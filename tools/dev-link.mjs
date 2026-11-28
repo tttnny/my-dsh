@@ -25,7 +25,7 @@
  *   node tools/dev-link.mjs --write                # 有问题的重连回仓库
  *   node tools/dev-link.mjs --write --package dsh-model-submenu
  *   node tools/dev-link.mjs --json
- *   node tools/dev-link.mjs --home tmp/host-smoke/home   # 查另一份 DSH 主目录
+ *   node tools/dev-link.mjs --home <副本 home 路径>      # 路径见 host-smoke 输出
  * 退出码：0 全部健康（或 --write 之后已健康），1 有问题（含孤儿软链；未写模式），2 跑不起来。
  */
 import { execFileSync } from 'node:child_process';

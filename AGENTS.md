@@ -12,7 +12,7 @@
 4. **状态只登记一处**：版本号归各包 `package.json`，功能域清单归根 `README.md`，preset order 归 `docs/rules/presets.md`；其他文件只写规则 + 指针。
 5. **文档只写现状**：旧路径、旧命令、旧结论在改动当场删掉。
 6. **读者是 agent**：给人看的只有根 `README.md` 与各包 `README.md`；本文件、`docs/rules/`、`presets/`、技能都写给 agent。
-7. **验证按本仓库的脚本跑**：在改动包目录按其 `scripts` 验证；仓库根不放 `package.json`、不装依赖，仓库级脚本只住 `tools/`，零仓库级依赖。验证、提交闸门与变异测试的细则见 [plugins.md](docs/rules/plugins.md)「验证」，命令索引见 [tools/README.md](tools/README.md)。
+7. **验证按本仓库的脚本跑**：在改动包目录按其 `scripts` 验证；仓库根不放 `package.json`、不装依赖，仓库级脚本只住 `tools/`，零仓库级依赖。包检查与变异测试见 [验证](docs/rules/plugins.md#验证)，提交前按 [提交闸门](docs/rules/plugins.md#提交闸门) 预检标题，命令索引见 [tools/README.md](tools/README.md)。
 
 ## 文档地图
 

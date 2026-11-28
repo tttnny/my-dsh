@@ -2,29 +2,29 @@
 /**
  * 宿主半边的装载冒烟：在本机再起一个 DSH 实例，看本仓的包能不能真的挂上去。
  *
- * 宿主半边只在进程启动时装载（见 docs/rules/dev-copy.md「生效时机」），所以「改完到底挂没挂上」
- * 此前只能靠重启正在服务会话的那个 GUI，或者临时现搭第二实例。这里把它做成一条命令：
- *
- *   1. 把当前 DSH_HOME 复制到 tmp/host-smoke/home（不带 sessions / storages / attachments / cache），
+ *   1. 在 tmp/host-smoke/ 下复制一份当前 DSH_HOME（不带 sessions / storages / attachments / cache），
  *      并把 profile 里 @lynn123411/* 的软链改写成指向本仓库的绝对路径——那份副本因此不会
  *      反写正在跑的那份 profile；
  *   2. 用 `port: 0` + `printUrl` 的覆盖层起一个实例（不改端口、不开浏览器、不碰启动器）；
  *   3. 登录换 cookie，判四件事：实例起来了、首页 200、启动日志里没有装载异常、
  *      每个声明了 dsh.client 的本仓插件都能从 `/plugins/??<包名>/client.js&rev=…` 取到；
- *   4. 收掉进程。失败时保留 home 与日志，直接给你看现场。
+ *   4. 收掉进程。--serve 保留进程供浏览器验收，按 Ctrl+C 结束。失败时保留 home 与日志。
  *
  * 用法：
  *   node tools/host-smoke.mjs                      # 当前 profile（$DSH_PROFILE，默认 web）
  *   node tools/host-smoke.mjs --profile web
  *   node tools/host-smoke.mjs --compose-only       # 只跑 --dump-config（0.1 秒，先排除组合问题）
+ *   node tools/host-smoke.mjs --serve              # 冒烟通过后保留实例，打印根地址与凭据文件路径
  *   node tools/host-smoke.mjs --keep               # 跑完保留 home 与日志
  * 退出码：0 装载通过，1 装载不通过，2 跑不起来。
  */
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
+import { clientBundleUrls } from './lib/client-bundles.mjs';
 import { currentKernel, dshHome, listPackages, repoRoot } from './lib/repo.mjs';
+import { exchangeWebLogin } from './lib/web-login.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -45,17 +45,34 @@ function parseArgs(argv) {
  * @param {string[]} argv - 可执行文件与参数。
  * @param {number} timeoutMs - 毫秒上限。
  * @param {(output: string) => string|undefined} [marker] - 每轮拿当前输出调一次，返回非 undefined 即算等到。
- * @returns {Promise<{status: number|null, output: string, marker?: string, timeout: boolean, kill: () => void}>}
  */
 async function run(argv, timeoutMs, marker) {
   const child = spawn(argv[0], argv.slice(1), { env: { ...process.env, DSH_HOME: tempHome }, stdio: ['ignore', 'pipe', 'pipe'] });
-  const kill = () => {
-    try {
-      child.kill('SIGTERM');
-    } catch {}
-  };
   let output = '';
   let matched;
+  let exited;
+  let forceStop;
+  const closed = new Promise((resolve) => {
+    child.once('error', (error) => { output += `${error.message}\n`; });
+    child.once('close', (code) => {
+      clearTimeout(forceStop);
+      exited = code ?? 1;
+      resolve(exited);
+    });
+  });
+  const kill = () => {
+    if (exited !== undefined || forceStop !== undefined) return closed;
+    child.kill('SIGTERM');
+    forceStop = setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
+    return closed;
+  };
+  const result = (status) => ({
+    status,
+    marker: matched,
+    get output() { return output; },
+    closed,
+    kill,
+  });
   const onData = (chunk) => {
     output += chunk.toString();
     if (marker !== undefined && matched === undefined) matched = marker(output);
@@ -64,11 +81,11 @@ async function run(argv, timeoutMs, marker) {
   child.stderr.on('data', onData);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    if (child.exitCode !== null) return { status: child.exitCode, output, marker: matched, timeout: false, kill };
-    if (matched !== undefined) return { status: 0, output, marker: matched, timeout: false, kill };
+    if (exited !== undefined) return result(exited);
+    if (matched !== undefined) return result(0);
     if (Date.now() > deadline) {
-      kill();
-      return { status: null, output, marker: matched, timeout: true, kill };
+      await kill();
+      return result(null);
     }
     await sleep(100);
   }
@@ -76,8 +93,13 @@ async function run(argv, timeoutMs, marker) {
 
 /** 日志末尾若干非空行。 */
 const logTail = (text, count) => text.split('\n').filter((line) => line !== '').slice(-count);
+const redactLogin = (text) => text.replace(/([?&]token=)[^\s&#]+/g, '$1[已隐藏]');
 
 const args = parseArgs(process.argv.slice(2));
+if (args.serve !== undefined && (args.serve !== true || args['compose-only'] !== undefined)) {
+  console.error('host-smoke: --serve 不接收参数，且不能与 --compose-only 同用');
+  process.exit(2);
+}
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const profile = typeof args.profile === 'string' ? args.profile : process.env.DSH_PROFILE ?? 'web';
 const home = dshHome();
@@ -95,17 +117,17 @@ try {
   process.exit(2);
 }
 
-const workspace = join(root, 'tmp/host-smoke');
+const workRoot = join(root, 'tmp/host-smoke');
+mkdirSync(workRoot, { recursive: true });
+const workspace = mkdtempSync(join(workRoot, 'run-'));
 const tempHome = join(workspace, 'home');
 const tempProfile = join(tempHome, 'profiles', profile);
 const logPath = join(workspace, `${profile}.log`);
 const overlayPath = join(workspace, 'overlay.yml');
-mkdirSync(workspace, { recursive: true });
 
 // ── 1. 复制一份 home（不碰正在服务的那份） ──────────────────────────────────
 const SKIP = new Set(['sessions', 'storages', 'attachments', 'cache', 'bot', '.DS_Store', '.pnpm-store']);
-rmSync(tempHome, { recursive: true, force: true });
-mkdirSync(tempHome, { recursive: true });
+mkdirSync(tempHome);
 for (const entry of readdirSync(home, { withFileTypes: true })) {
   if (SKIP.has(entry.name)) continue;
   cpSync(join(home, entry.name), join(tempHome, entry.name), { recursive: true, dereference: false, verbatimSymlinks: true });
@@ -162,25 +184,27 @@ if (missingBundles.length > 0) {
 }
 console.log('host-smoke: 组合解析通过（本仓 bundle 全部解析到）');
 if (args['compose-only'] === true) {
-  rmSync(tempHome, { recursive: true, force: true });
+  rmSync(workspace, { recursive: true, force: true });
   process.exit(0);
 }
 
 // ── 3. 起实例 ──────────────────────────────────────────────────────────────
-const boot = await run([kernel.bin, '--profile', profile, '--patch', overlayPath], 90_000, (output) => {
-  writeFileSync(logPath, output);
-  return /dsh web: (http\S+)/.exec(output)?.[1];
-});
+const boot = await run([kernel.bin, '--profile', profile, '--patch', overlayPath], 90_000,
+  (output) => /dsh web: (http\S+)(?=\s)/.exec(output)?.[1]);
 
-const url = boot.marker;
-if (url === undefined) {
-  console.error('host-smoke: 90 秒内没有打出实例地址——装载失败。日志末尾：');
-  for (const line of logTail(boot.output, 30)) console.error(`  ${line}`);
+const saveLog = () => writeFileSync(logPath, redactLogin(boot.output), { mode: 0o600 });
+if (boot.status !== 0 || boot.marker === undefined) {
+  await boot.kill();
+  saveLog();
+  console.error('host-smoke: 没有可用实例地址，日志末尾：');
+  for (const line of logTail(redactLogin(boot.output), 30)) console.error(`  ${line}`);
   console.error(`  完整日志 ${logPath.replace(`${root}/`, '')}`);
-  boot.kill();
   process.exit(1);
 }
-console.log(`host-smoke: 实例起来了 ${url.split('?')[0]}`);
+const login = new URL(boot.marker);
+const webRoot = new URL(login.href);
+webRoot.search = '';
+console.log(`host-smoke: 实例起来了 ${webRoot.href}`);
 
 // ── 4. 判据 ────────────────────────────────────────────────────────────────
 const failures = [];
@@ -189,40 +213,32 @@ const check = (label, ok, detail = '') => {
   if (!ok) failures.push(label);
 };
 
-const cookieJar = new Map();
-const request = async (target) => {
-  const response = await fetch(target, {
-    redirect: 'manual',
-    headers: cookieJar.size === 0 ? {} : { cookie: [...cookieJar].map(([k, v]) => `${k}=${v}`).join('; ') },
-  });
-  for (const cookie of response.headers.getSetCookie?.() ?? []) {
-    const [pair] = cookie.split(';');
-    const at = pair.indexOf('=');
-    cookieJar.set(pair.slice(0, at), pair.slice(at + 1));
-  }
-  return response;
-};
-
 try {
-  const auth = await request(url);
-  check('token 地址答 303 并种下会话 cookie', auth.status === 303, `HTTP ${auth.status}`);
-  const index = await request(new URL('/', url).href);
+  const cookie = await exchangeWebLogin(login);
+  check('Token 登录交换通过', true);
+  const request = (target) => fetch(new URL(target, webRoot), {
+    redirect: 'manual',
+    headers: { cookie: `${cookie.name}=${cookie.value}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const index = await request('');
   check('首页 200', index.status === 200, `HTTP ${index.status}`);
-  const html = await index.text();
+  const addresses = clientBundleUrls(await index.text());
+  const packagesByAddress = new Map();
 
   for (const entry of ownPackages.filter((item) => item.pkg.dsh?.client !== undefined)) {
-    const escaped = entry.name.replace('/', '%2F');
-    const match = [...html.matchAll(/plugins\/\?\?[^"'\s]+/g)]
-      .map((hit) => hit[0])
-      .find((candidate) => candidate.includes(entry.name) || candidate.includes(escaped));
-    if (match === undefined) {
-      check(`${entry.name} 的客户端 bundle 在首页清单里`, false, '首页没有它的行');
+    const address = addresses.get(entry.name);
+    if (address === undefined) {
+      check(`${entry.name}/client.js 在首页清单里`, false);
       continue;
     }
-    // 首页把 JSON 嵌在 <script> 里，`&rev=` 写成了 `&amp;rev=`；带半截实体去请求就是 404。
-    const bundle = await request(new URL(match.replaceAll('&amp;', '&'), url).href);
-    const body = await bundle.text();
-    check(`${entry.name} 的客户端 bundle 取得到`, bundle.status === 200 && body.length > 0, `HTTP ${bundle.status}，${body.length} 字节`);
+    if (!packagesByAddress.has(address)) packagesByAddress.set(address, []);
+    packagesByAddress.get(address).push(entry.name);
+  }
+  for (const [address, names] of packagesByAddress) {
+    const bundle = await request(address);
+    const { byteLength } = await bundle.arrayBuffer();
+    check(`客户端 bundle 取得到：${names.join('、')}`, bundle.status === 200 && byteLength > 0, `HTTP ${bundle.status}，${byteLength} 字节`);
   }
 
   // 加载期异常：这几条是宿主日志里装载失败的长相（见 docs/rules/client-wiring.md、dev-copy.md）。
@@ -239,12 +255,37 @@ try {
   check('探针跑完', false, error.message);
 }
 
-boot.kill();
+saveLog();
 console.log(`host-smoke: 日志 ${logPath.replace(`${root}/`, '')}`);
 if (failures.length > 0) {
+  await boot.kill();
   console.error(`host-smoke: FAIL（${failures.length}）——副本 home 与日志都留着看现场`);
   process.exit(1);
 }
-if (args.keep !== true) rmSync(tempHome, { recursive: true, force: true });
 console.log('host-smoke: PASS');
-process.exit(0);
+
+if (args.serve === true) {
+  const loginFile = join(workspace, 'login-url');
+  let stopped = false;
+  const stop = () => { stopped = true; void boot.kill(); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+    writeFileSync(loginFile, `${login.href}\n`, { mode: 0o600, flag: 'wx' });
+    console.log(`host-smoke: 浏览器验收地址 ${webRoot.href}，--login-file ${loginFile.replace(`${root}/`, '')}，按 Ctrl+C 结束`);
+    const code = await boot.closed;
+    if (!stopped) {
+      console.error(`host-smoke: 验收实例提前退出（${code}）`);
+      process.exitCode = 1;
+    }
+  } finally {
+    await boot.kill();
+    rmSync(loginFile, { force: true });
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    saveLog();
+  }
+} else {
+  await boot.kill();
+}
+if (args.keep !== true) rmSync(tempHome, { recursive: true, force: true });

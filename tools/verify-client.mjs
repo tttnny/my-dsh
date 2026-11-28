@@ -14,8 +14,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
+import { clientBundleUrls, countBundleMarker } from './lib/client-bundles.mjs';
 import { listPackages, repoRoot } from './lib/repo.mjs';
 import { exchangeWebLogin, resolveWebLogin } from './lib/web-login.mjs';
 
@@ -35,7 +36,7 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-const root = repoRoot(resolve(join(import.meta.dirname, '..')));
+const root = repoRoot(resolve(import.meta.dirname, '..'));
 const wanted = args._[0];
 if (wanted === undefined) {
   console.error('用法：node tools/verify-client.mjs <包名 | 包目录名> [--needle <文本>] [--build] [--json] [--url <Web GUI 根地址>] [--login-file <启动入口文件>]');
@@ -115,23 +116,12 @@ if (index.status !== 200) {
 const html = await index.text();
 
 // ── 3. 从首页抄这个插件的 bundle 地址（含 rev） ─────────────────────────────
-const escaped = entry.name.replace('/', '%2F');
-const candidates = [...html.matchAll(/plugins\/\?\?[^"'\s]+/g)]
-  .map((hit) => hit[0])
-  .filter((candidate) => candidate.includes(entry.name) || candidate.includes(escaped))
-  .map((candidate) => candidate.replaceAll('&amp;', '&'))
-  .sort((a, b) => a.length - b.length);
-if (candidates.length === 0) {
-  console.error(`verify-client: 首页清单里没有 ${entry.name}——它没挂上（见 docs/rules/client-wiring.md）`);
+const target = clientBundleUrls(html).get(entry.name);
+if (target === undefined) {
+  console.error(`verify-client: 首页清单里没有 ${entry.name}/client.js（见 docs/rules/client-wiring.md）`);
   process.exit(1);
 }
-const target = candidates[0];
 const rev = /[&?]rev=([^&"'\s]+)/.exec(target)?.[1];
-// 同一批里可能还有别的模块；只要这批地址里有它自己的 client.js，就说明这一条是它的入口。
-if (!target.includes(`${entry.name}/client.js`) && !target.includes(`${escaped}/client.js`)) {
-  console.error('verify-client: 首页清单里的地址没有包含这个包的 client.js');
-  process.exit(1);
-}
 
 const bundle = await request(target);
 if (bundle.status !== 200) {
@@ -143,7 +133,7 @@ const digest = createHash('sha256').update(body).digest('hex').slice(0, 12);
 
 // ── 4. 断言 ────────────────────────────────────────────────────────────────
 const needle = typeof args.needle === 'string' ? args.needle : undefined;
-const hits = needle === undefined ? undefined : body.split(needle).length - 1;
+const hits = needle === undefined ? undefined : countBundleMarker(body, needle);
 const report = {
   package: entry.name,
   rev: rev ?? null,
@@ -157,8 +147,8 @@ if (args.json === true) console.log(JSON.stringify(report, null, 2));
 else console.log(`verify-client: ${entry.name} rev=${rev ?? '（无）'} ${(report.bytes / 1024).toFixed(0)} KB sha256=${digest}`);
 
 if (needle !== undefined && hits === 0) {
-  console.error(`verify-client: 新产物没换上——bundle 里没有「${needle}」`);
-  console.error('  改了 src/ 就先 pnpm build；已构建还是这样，说明浏览器那侧拿的还是旧 rev（硬刷新 Cmd+Shift+R 再看）。');
+  console.error(`verify-client: ${rootUrl.href} 提供的 bundle（rev=${rev ?? '无'}）没有「${needle}」`);
+  console.error('  先确认 pnpm build 生成的入口包含该标记，再核对实例的 profile 和开发软链。需要时重新组合该 profile，重跑本命令通过后再刷新浏览器。见 docs/rules/dev-copy.md「生效时机」。');
   process.exit(1);
 }
 if (needle !== undefined) {

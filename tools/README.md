@@ -19,7 +19,7 @@
 | 发布前挑包：列出本地版本 registry 上还没有的包，并说明哪些包发不了（版本没改、缺 `publishConfig.access`）；Actions 的 `publish` 工作流第一步就是它 | `node tools/publish-plan.mjs [--packages <包名或目录>] [--dry-run] [--json]` |
 | 生成插件索引（DSH「发现」页的索引源）：从 npm registry 取本仓各包已发布的版本，连同图标写到输出目录 | `node tools/market-index.mjs [--out <目录>] [--url <索引 URL>] [--registry <registry>] [--expected '<JSON>'] [--json]` |
 | 变异测试：改一处、跑一条命令、默认还原（未提交的文件也能用） | `node tools/mutate.mjs --file <f> --from <旧> --to <新> -- <命令>`（另有 `--dry-run` 只数命中、`--keep` 留下变异） |
-| 宿主半边能不能装载（不重启正在服务的实例） | `node tools/host-smoke.mjs [--compose-only]` |
+| 宿主装载冒烟，加 `--serve` 保留隔离实例供浏览器验收 | `node tools/host-smoke.mjs [--compose-only \| --serve]` |
 | preset 的组合解析（`--dump-config`） | `node tools/preset-compose.mjs <id \| --all>` |
 | 「页面真的换上新产物了吗」 | `node tools/verify-client.mjs <包> --needle '<新写的类名或文案>' [--build]` |
 | 看一眼界面：点一下、量几何、拍图（会改会话状态，默认拦下并报警；等不到、点不到、页面报错一律退出码 1）；Chrome 用户目录与调试端口按进程分开，可并发跑 | `node tools/gui-shot.mjs --click '<选择器>' --shot tmp/ui.png [--allow-mutation]` |
@@ -33,6 +33,8 @@
 ## 验证 Web 实例
 
 `gui-shot.mjs` 和 `verify-client.mjs` 用 `DSH_WEB_URL` 或 `--url` 接收干净的 Web 根地址。启动器在运行清单登记了同地址实例时，脚本在进程内完成登录。验证单独启动的实例时，`--login-file` 指向本机只含该实例单行启动入口的文件。文件只给当前用户读写，用完清理。`dsh-env.mjs` 只显示实例的 HTTP origin。
+
+用 `host-smoke.mjs --serve` 时，从输出取根地址和 `--login-file` 路径，传给上述两条命令。在另一个终端做验证，结束后回到隔离实例按 `Ctrl+C`，脚本会停止实例并删除登录入口文件。每次的副本和日志在独立的 `tmp/host-smoke/run-*/` 目录。
 
 ## 约定
 

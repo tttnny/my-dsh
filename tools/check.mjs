@@ -79,6 +79,10 @@ const diagnostics = run([process.execPath, '--test', join(root, 'tools/test-dsh-
 results.push({ name: '（环境诊断脱敏）', command: 'node --test tools/test-dsh-env.mjs', ...diagnostics });
 if (!json) console.log(diagnostics.status === 0 ? 'check: 环境诊断脱敏通过' : 'check: 环境诊断脱敏不通过');
 
+const clientBundles = run([process.execPath, '--test', join(root, 'tools/test-client-bundles.mjs')], root, !json);
+results.push({ name: '（客户端清单解析）', command: 'node --test tools/test-client-bundles.mjs', ...clientBundles });
+if (!json) console.log(clientBundles.status === 0 ? 'check: 客户端清单解析通过' : 'check: 客户端清单解析不通过');
+
 let blocked = false;
 if (!ledgerOnly) {
   for (const entry of listPackages(root)) {

@@ -35,7 +35,9 @@
 
 版本范围声明与兼容验证分别核对。按插件实际调用的工具、服务、事件、slot 与数据契约查目标版，流程见 [内核升版](./kernel-upgrade.md)。Host 或 bundle patch 涉及 Loader 条目时，按 [preset 规则](./presets.md) 的「YAML 与 Loader 校验」验组合与真装载。直接读 patch 的自检使用目标 Loader 或 Include 的解析入口，覆盖 `!!js` 和 group 条目。
 
-Host HTTP 路由默认要求认证。使用路由参数传入的 Peer 判定访问权限，写操作另外核对 owner。Web 入口通过 `webserver/entry-url` 组装，Token Provider 负责登录交换。测试分别检查已认证请求与匿名请求。
+Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用传入的 Peer 判定访问权限，写操作核对 owner。测试覆盖已认证请求和匿名请求。Web 入口通过 `webserver/entry-url` 组装，Token Provider 负责登录交换。
+
+使用 `ctx.connection.fetch.register` 注册精确路径时，Connection 的 `/api` 入口要求认证，共享处理器做 owner 校验，通过后调用 `fetch(Request)`。参考[试判路由的宿主测试](../../plugins/dsh-subagent-judge-dispatch/scripts/smoke-host.mjs)，覆盖匿名 401、非 owner 403、owner 执行，以及拒绝请求时业务回调未执行。
 
 ## 配置界面
 
@@ -49,7 +51,7 @@ Host HTTP 路由默认要求认证。使用路由参数传入的 Peer 判定访�
 
 跨文件一致性由 `node tools/assert-ledger.mjs` 检查，判据与编号见[脚本头部](../../tools/assert-ledger.mjs)。改工具 schema 时，同步 `README.md` 中写死的字段数与描述条数；数字以实际注册的工具定义为准。
 
-**仓库级一次跑齐**：`node tools/check.mjs` 跑「台账 + 详情文档与配图（`assert-detail`）+ 每个包自己的 `check` + 产物新鲜度（`assert-artifacts`，放在最后）」，CI（[.github/workflows/check.yml](../../.github/workflows/check.yml)）跑的就是它。它不替你在包的目录里 `pnpm install`——缺依赖会明说并回退出码 2，别把「没跑」当成「通过」。
+**仓库级一次跑齐**：`node tools/check.mjs` 检查台账、详情文档与配图、仓库工具自检、各包自己的 `check`，最后检查产物新鲜度。CI（[.github/workflows/check.yml](../../.github/workflows/check.yml)）跑的就是它。它不替你在包的目录里 `pnpm install`——缺依赖会明说并回退出码 2，别把「没跑」当成「通过」。
 
 ### 证明断言有牙齿（变异测试）
 
@@ -70,9 +72,11 @@ Host HTTP 路由默认要求认证。使用路由参数传入的 Peer 判定访�
 - **要验平台分支，把探测结果做成可注入的替身**，不要在断言里读真环境。样本：`plugins/dsh-kimi-cu/scripts/test-exclusivity.mjs` 的 `fakeDetect`——真探测器在 Linux 上给 `mcp: null`，注册那条链根本跑不到。
 - **拿不准会不会只在 macOS 上过时，推之前跑一次** `node tools/ci-check.mjs`：它按 CI 的方式在干净 HOME 里装依赖并跑 `check`。
 
-### 提交闸门（`.githooks/pre-commit`）
+### 提交闸门
 
 提交闸门的检查顺序、触发路径、缺 `check` 脚本时的处理、安装与跳过方法，以 [.githooks/pre-commit](../../.githooks/pre-commit) 头部为准。
+
+提交前先预检拟用信息，再执行 `git commit`。单行用 `printf '%s\n' 'chore: 摘要' | .githooks/commit-msg /dev/stdin`。使用 `git commit -F` 时把同一个消息文件传给 [.githooks/commit-msg](../../.githooks/commit-msg)。
 
 闸门自己坏了代价最大，改完必须验收一次：走一次**真实提交**，成功路径打出 `pre-commit: 通过（<包名>）`；再确认它真的装着——`git config --get core.hooksPath` 应回 `.githooks`（这条配置不进版本库，新克隆默认没有闸门）。`SKIP_CHECK=1` 只在确实跑不了时用；「检查全过的提交反而被钩子拦住」是钩子自己的 bug，去修钩子。
 
