@@ -17,7 +17,7 @@ const CSS_TAG = `${PACKAGE_ID}/GrillingForm.css`;
  * @property {(fn: () => unknown, label?: string) => unknown} effect 随插件生命周期回收的副作用。
  * @property {{ register: (namespace: string, dictionaries: { zh: object, en: object }) => unknown }} locale 字典服务。
  * @property {{ inject: (name: string, fn: () => unknown) => unknown, register: (definition: object, component: unknown) => unknown }} slots 槽位服务。
- * @property {{ fork: (input: { sessionId: unknown, atSeq: number, increaseTitle: boolean }) => Promise<unknown> }} sessions 会话服务。
+ * @property {{ fork: (input: { sessionId: unknown, atSeq: number, increaseTitle: boolean }) => Promise<unknown>, binding?: (sessionId: unknown) => { eventSource: { subscribe: (fn: () => void) => () => void, getSnapshot: () => unknown } }|undefined }} sessions 会话服务。
  * @property {{ openSession: (childId: unknown) => unknown }} uiWorkspace 把会话打开的服务。
  */
 
@@ -58,6 +58,7 @@ export function apply(ctx) {
     id: PACKAGE_ID,
     locale: NS,
     inject: (/** @type {unknown} */ sessionId) => ({
+      eventSource: ctx.sessions.binding?.(sessionId)?.eventSource,
       /** @param {number} seq - 本轮结束位置。
        * @returns {Promise<unknown>} 分叉与打开子会话都完成；失败原样抛给调用方，由它画失败提示。 */
       forkAt: (seq) => ctx.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true })

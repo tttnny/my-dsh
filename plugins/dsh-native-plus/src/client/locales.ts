@@ -3,6 +3,9 @@ export const NS = 'nativeplus';
 
 /** 英文文案。 */
 export const en = {
+  'field.bodyDecoration': 'Conversation styling',
+  'field.workspaceActivity': 'Workspace activity indicator',
+  'activity.running': 'A session is running',
   'field.lineHeight': 'Line height',
   'hint.lineHeight': 'Line height for conversation body text.',
   'field.paragraphGap': 'Paragraph gap',
@@ -14,6 +17,9 @@ export const en = {
 
 /** 中文文案。 */
 export const zh: Record<keyof typeof en, string> = {
+  'field.bodyDecoration': '正文装饰',
+  'field.workspaceActivity': '工作区运行标记',
+  'activity.running': '有会话正在运行',
   'field.lineHeight': '行高',
   'hint.lineHeight': '对话正文的行高倍数。',
   'field.paragraphGap': '段落间距',

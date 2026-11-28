@@ -486,7 +486,7 @@ await test('导入是粘贴，粘进来的清单直接替换并立即写入', as
   // 导入即写入：文档里那一份 rows 就是粘进来的两条。
   const rowsWrite = writes.at(-1)?.find((op) => op.path[0] === 'rows');
   assert.ok(rowsWrite !== undefined, '导入之后应当已经写了一次 rows');
-  assert.deepEqual(rowsWrite.value, [
+  assert.deepEqual(rowsWrite.value.map(({ stableId, ...row }) => row), [
     { description: '评审代码', provider: 'a6api', model: 'kimi-k3', effort: 'high', enabled: true },
     { description: '跑测试', provider: 'magpie', model: 'deepseek/deepseek-flash', effort: 'low', enabled: true },
   ]);
@@ -557,10 +557,11 @@ await test('日志页复制分析提示词并反馈结果', async () => {
   clipboardWorks = true;
 });
 
-await test('「结果」列写「类型 3」与「未判成」，不写编号以外的花话', async () => {
+await test('「结果」列标出历史编号与未判成', async () => {
   const rows = [...container.querySelectorAll('.dsh-judge-log-row:not(.dsh-judge-log-head)')];
   assert.equal(rows.length, 2);
-  assert.equal(rows[0].children[0].textContent, '类型 3');
+  assert.equal(rows[0].children[0].textContent, '当时的类型 3');
+  assert.equal(document.getElementById(rows[0].children[0].getAttribute('aria-describedby'))?.textContent, zh['log.legacyType']);
   assert.equal(rows[1].children[0].textContent, '未判成');
   // 没判成的原因不在这一列里展开：悬停才说，列宽留给编号。
   assert.equal(rows[1].children[0].getAttribute('title'), null, '不用原生 title，那样键盘够不到');

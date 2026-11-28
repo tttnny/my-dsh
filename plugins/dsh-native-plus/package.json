@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-native-plus",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "在 DSH 自带的蓝白黑之上增强对话正文的排版与装饰：六级标题的蓝阶、引用与表格、代码块、行高与段距；侧边栏工作区行显示运行标记。",
   "type": "module",
   "main": "lib/index.js",
@@ -57,31 +57,31 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.2",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.2",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.1",
-    "react": "^18.2.0"
+    "@deepseek-ai/cordis": "^4.2.0-alpha.2",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.2",
+    "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.1",
-    "@deepseek-ai/dsh-client-locale": ">=0.2.3-alpha.2",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.2.3-alpha.2",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.2",
-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.3-alpha.2",
-    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.3-alpha.2",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.2",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.1",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.2",
+    "@deepseek-ai/dsh-client-locale": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.2",
     "@types/node": "^22.20.0",
-    "@types/react": "^19.2.18",
+    "@types/react": "~19.3.0",
     "esbuild": "^0.25.0",
     "jsdom": "^26.1.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^6.0.0"
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.2",
+    "dsh": ">=0.2.3-alpha.3",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

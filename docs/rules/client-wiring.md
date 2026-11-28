@@ -47,13 +47,15 @@ Host 在 schema 声明需要下发的 volatile 字段。Client 按 `@deepseek-ai
 
 ## 浏览器半边能 require 什么
 
-浏览器半边的 `require` 只有三条来路，第四条没有：**平台种子表**（Web shell 播种的那几个单例句柄：react 家族、`@deepseek-ai/cordis`、`@deepseek-ai/dsh-client-store`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-primitives` 等，全表见宿主 `packages/client/web/src/seed.ts` 的 `getStaticModules`）、**boot graph 里的一行**（即那个包也声明了 `dsh.client`）、**已经注册好的 factory**（已物化则直接取导出）。三者都不命中就抛：
+浏览器半边的 `require` 有三条来路：**平台种子表**（Web shell 播种的 react 家族、`@deepseek-ai/cordis`、`@deepseek-ai/dsh-client-store` 等，全表见目标宿主 `packages/client/web/src/seed.ts` 的 `getStaticModules`）、**boot graph 里的一行**（即那个包也声明了 `dsh.client`）、**已经注册好的 factory**（已物化则直接取导出）。`ui-slots`、`ui-primitives` 和 `ui-dockkit` 是动态插件包，由组合中的 `immediately` 行提供，不在种子表里；优先引用其 `<包名>/client` 导出。三者都不命中就抛：
 
 ```
 client-modules: require("<说明符>") missed the module table — not a platform seed word, not a materialized module, and no registered package factory (a build-time externals drift, or a dynamic dependency that did not arrive)
 ```
 
 它发生在**物化时**（页面第一次加载这个插件），宿主日志里没有对应条目，症状就是「插件不在页面上」。`dsh.client.inject` 只规定 factory 的**到达顺序**，不提供模块：要用的包不在种子表里，就得让那个包也有一条 `dsh.client` 行，并把说明符写进本包的 `dsh.client.external`。宿主把这条报错写成构建期纯净度门禁在运行时的镜像（`packages/client/modules/src/client/manifest.ts` 顶部那段模型说明）：构建期挡的是没进 external 的导入，运行时挡的是真的 `require` 到了。
+
+目标宿主使用 React 19。客户端构建把 `react`、`react/jsx-runtime`、`react-dom` 和 `react-dom/client` 留给宿主模块表，包内用与目标版一致的 React 及类型检查；核对构建产物和真实页面，避免混入另一份 React 或使用已删除的接口。具体版本和迁移步骤查目标版升级指南 `react-19-client-runtime`。
 
 ## 新增会话视图或分栏
 

@@ -24,6 +24,7 @@ import {
   importBlockStart,
   importBody,
   initialFormGate,
+  legacyRepliesFromWindow,
   isBlank,
   messageText,
   parseImportedAnswersResult,
@@ -90,7 +91,7 @@ test('身份记号：调用 id 里的 4 位小写字母数字，同一个 id 每
 });
 
 test('作答块的起止行：开头那行带这张表的身份记号，收尾行就是它自己', () => {
-  assert.equal(importBlockStart('k3f9'), '【拷问作答 k3f9】');
+  assert.equal(importBlockStart('k3f9'), '【拷问作答 v2:k3f9】');
 });
 
 test('身份记号：PTC 子调用 id 去掉「ptc」这三个字符、保留序号，同一轮与不同轮次都分得开', () => {
@@ -355,13 +356,13 @@ test('首次导入：块放在最前面，用户原有的文字整段接在后�
   const body = importBody(questions, { 1: { selected: [], custom: '选 A' } });
   assert.equal(
     applyImport('我另外想说一句。', body, 'k3f9'),
-    '【拷问作答 k3f9】\n1.\n- 选 A\n【/拷问作答】\n\n我另外想说一句。',
+    '【拷问作答 v2:k3f9】\n1.\n- 选 A\n【/拷问作答】\n\n我另外想说一句。',
   );
 });
 
 test('空作答照导：导出的块只有起止行，什么说明文字都不加', () => {
-  assert.equal(applyImport('', '', 'k3f9'), '【拷问作答 k3f9】\n【/拷问作答】');
-  assert.equal(applyImport('我另外想说一句。', '', 'k3f9'), '【拷问作答 k3f9】\n【/拷问作答】\n\n我另外想说一句。');
+  assert.equal(applyImport('', '', 'k3f9'), '【拷问作答 v2:k3f9】\n【/拷问作答】');
+  assert.equal(applyImport('我另外想说一句。', '', 'k3f9'), '【拷问作答 v2:k3f9】\n【/拷问作答】\n\n我另外想说一句。');
 });
 
 test('重复导入：原地替换这张表的块本身，块外手打的内容一个不动', () => {
@@ -370,18 +371,18 @@ test('重复导入：原地替换这张表的块本身，块外手打的内容�
   assert.match(second, /1\.\n- 改选 B/);
   assert.doesNotMatch(second, /选 A/);
   assert.equal(second.slice(-'前面的话。'.length), '前面的话。');
-  assert.equal((second.match(/【拷问作答 k3f9】/g) ?? []).length, 1, '同一张表只有一块');
+  assert.equal((second.match(/【拷问作答 v2:k3f9】/g) ?? []).length, 1, '同一张表只有一块');
 });
 
 test('导入：别的表的块一个不动，这张表的块另起一块', () => {
   const other = applyImport('', importBody(questions, { 1: { selected: [], custom: '别的表' } }), 'zzzz');
   const mine = applyImport(other, importBody(questions, { 2: { selected: [], custom: '我这张' } }), 'k3f9');
-  assert.match(mine, /【拷问作答 zzzz】\n1\.\n- 别的表\n【\/拷问作答】/);
-  assert.match(mine, /【拷问作答 k3f9】\n2\.\n- 我这张\n【\/拷问作答】/);
+  assert.match(mine, /【拷问作答 v2:zzzz】\n1\.\n- 别的表\n【\/拷问作答】/);
+  assert.match(mine, /【拷问作答 v2:k3f9】\n2\.\n- 我这张\n【\/拷问作答】/);
 });
 
 test('导入：草稿不是字符串时按空草稿算', () => {
-  assert.equal(applyImport(undefined, '', 'k3f9'), '【拷问作答 k3f9】\n【/拷问作答】');
+  assert.equal(applyImport(undefined, '', 'k3f9'), '【拷问作答 v2:k3f9】\n【/拷问作答】');
 });
 
 test('草稿一致性：草稿里那张块正是当前作答时为真，旧了、手改过、没块都为假', () => {
@@ -402,7 +403,7 @@ test('草稿里那张块的内容读得出来；没有块、起止行不配对�
   assert.equal(importBlockBody(applyImport('', '1.\n- A', 'k3f9'), 'k3f9'), '1.\n- A');
   assert.equal(importBlockBody(applyImport('', '', 'k3f9'), 'k3f9'), '');
   assert.equal(importBlockBody('我自己的话。', 'k3f9'), undefined);
-  assert.equal(importBlockBody('【拷问作答 k3f9】\n1.\n- A', 'k3f9'), undefined);
+  assert.equal(importBlockBody('【拷问作答 v2:k3f9】\n1.\n- A', 'k3f9'), undefined);
   assert.equal(importBlockBody(applyImport('', '1.\n- A', 'zzzz'), 'k3f9'), undefined);
 });
 
@@ -471,7 +472,7 @@ test('反解：只认这张表自己的块——别的表的块、不带记号�
   assert.equal(parseImportedAnswersResult('【拷问作答】\n1.\n- A：详情页\n【/拷问作答】', questions, 'k3f9').kind, 'none');
   assert.equal(parseImportedAnswersResult('我另外想说一句。', questions, 'k3f9').kind, 'none');
   assert.equal(parseImportedAnswersResult(undefined, questions, 'k3f9').kind, 'none');
-  assert.equal(parseImportedAnswersResult('【拷问作答 k3f9】\n1.\n- A', questions, 'k3f9').kind, 'none', '起止行不配对：当没有块');
+  assert.equal(parseImportedAnswersResult('【拷问作答 v2:k3f9】\n1.\n- A', questions, 'k3f9').kind, 'none', '起止行不配对：当没有块');
 });
 
 test('反解：块在但一条题号都认不出来时是 malformed（调用方退回本地那份）', () => {
@@ -836,6 +837,35 @@ const dispatchEvent = (subCallId, value, seq) => ({
 function pend(state, callId = 'call-1', argsRaw = args([call()])) {
   return foldFormGate(foldFormGate(state, callEvent(callId, argsRaw, 1)), resultEvent(callId, { ok: true, message: 'x' }, 2));
 }
+
+test('完整调用 id 区分相同旧记号，旧块只在已知调用唯一时解除闸门', () => {
+  const first = 'first-abcd';
+  const second = 'second-abcd';
+  const old = '【拷问作答 abcd】\n1.\n- A\n【/拷问作答】';
+  assert.notEqual(importBlockStart(first), importBlockStart(second));
+  assert.equal(pendingFormOf(foldFormGate(pend(initialFormGate(), first), userEvent(old, 3))), null);
+  const collision = pend(pend(initialFormGate(), first), second);
+  assert.equal(pendingFormOf(foldFormGate(collision, userEvent(old, 3))).callId, second);
+  assert.equal(pendingFormOf(foldFormGate(collision, userEvent(`${importBlockStart(first)}\n【/拷问作答】`, 3))).callId, second);
+  assert.equal(pendingFormOf(foldFormGate(collision, userEvent(`${importBlockStart(second)}\n【/拷问作答】`, 3))), null);
+});
+
+test('完整窗口按答复时待答表识别旧块，不完整或未打开不认领', () => {
+  const old = '【拷问作答 abcd】\n1.\n- A\n【/拷问作答】';
+  const events = [callEvent('first-abcd', args([call()]), 1), resultEvent('first-abcd', { ok: true }, 2),
+    userEvent(old, 3), callEvent('second-abcd', args([call()]), 4), resultEvent('second-abcd', { ok: true }, 5),
+    userEvent(old, 6)];
+  const window = { hasMore: false, entries: events.map((event) => ({ type: 'event', event })) };
+  assert.equal(legacyRepliesFromWindow(window, true).get('first-abcd'), old);
+  assert.equal(legacyRepliesFromWindow(window, true).has('second-abcd'), false);
+  assert.equal(legacyRepliesFromWindow({ ...window, hasMore: true }, true).size, 0);
+  assert.equal(legacyRepliesFromWindow(window, false).size, 0);
+  const ptc = { hasMore: false, entries: [dispatchStartEvent('run-abcd:ptc:1', { questions: [call()] }, 1),
+    dispatchEvent('run-abcd:ptc:1', { ok: true }, 2),
+    userEvent(`【拷问作答 ${shortFormId('run-abcd:ptc:1')}】\n【/拷问作答】`, 3)]
+    .map((event) => ({ type: 'event', event })) };
+  assert.equal(legacyRepliesFromWindow(ptc, true).has('run-abcd:ptc:1'), true);
+});
 
 test('闸门：调用事件先把这次调用记成候选，结果说投出去了才算有一张待答的表', () => {
   const afterCall = foldFormGate(initialFormGate(), callEvent('call-abc1234', args([call({ question: '继续吗？' })]), 3));

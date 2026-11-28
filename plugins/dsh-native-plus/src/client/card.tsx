@@ -8,10 +8,10 @@
  */
 import { useEffect, useState } from 'react';
 import * as React from 'react';
-import { Input } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { readSettings, type ConfigForm } from './binding.ts';
-import { FIELDS, defaultConfig, type Field } from './schema.ts';
+import { FIELDS, SWITCHES, defaultConfig, type Field } from './schema.ts';
 import { NS } from './locales.ts';
 
 /** 本地化函数。 */
@@ -131,6 +131,12 @@ export function NativePlusCard(
   return (
     <div className="dsh-np-card">
       <div className="dsh-np-rows">
+        {SWITCHES.map((field) => (
+          <Row key={field.key} title={t(field.label)}>
+            <Switch label={t(field.label)} checked={current[field.key] === true}
+              onChange={(next: boolean) => { write(field.key, next) }} />
+          </Row>
+        ))}
         {FIELDS.map((field) => (
           <Row
             key={field.key}

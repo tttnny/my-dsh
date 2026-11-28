@@ -54,11 +54,22 @@ test('不是数字的脏值退回出厂值', () => {
 
 test('投影写的就是一个根属性与两个变量，没有别的', () => {
   const projection = projectSettings(normalizeSettings({}));
-  assert.deepEqual(Object.keys(projection.attributes), [ROOT_ATTRIBUTE]);
+  assert.deepEqual(Object.keys(projection.attributes), [ROOT_ATTRIBUTE, 'data-np-activity']);
   assert.deepEqual(Object.keys(projection.variables).sort(), [...ROOT_VARIABLES].sort());
   assert.equal(projection.attributes[ROOT_ATTRIBUTE], 'on');
   assert.equal(projection.variables['--np-p-gap'], '10px');
   assert.equal(projection.variables['--np-line-height'], '1.75');
+});
+
+test('独立开关兼容旧配置并各自生效', () => {
+  assert.equal(normalizeSettings({ lineHeight: 1.8 }).workspaceActivity, true);
+  assert.equal(normalizeSettings({ bodyDecoration: 'false' }).bodyDecoration, true);
+  const bodyOff = projectSettings(normalizeSettings({ bodyDecoration: false }));
+  assert.equal(bodyOff.attributes[ROOT_ATTRIBUTE], null);
+  assert.equal(bodyOff.attributes['data-np-activity'], 'on');
+  const activityOff = projectSettings(normalizeSettings({ workspaceActivity: false }));
+  assert.equal(activityOff.attributes[ROOT_ATTRIBUTE], 'on');
+  assert.equal(activityOff.attributes['data-np-activity'], null);
 });
 
 test('投影不产生任何颜色', () => {

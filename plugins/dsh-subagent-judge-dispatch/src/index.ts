@@ -243,6 +243,35 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       config: resolvedConfig,
       log: () => log.readLatest(),
       apiKey: () => apiKey,
+      sample: async (task) => {
+        const cfg = resolvedConfig();
+        const budget = new JudgeBudget(lifetime.signal);
+        try {
+          const outcome = await judgeTaskType(
+            { url: cfg.endpointUrl, model: cfg.judgeModel, apiKey },
+            selectableRows(cfg.rows), composeJudgeSubject('', task), fetch, budget,
+          );
+          const decision = decideRewrite(outcome);
+          if (decision.kind !== 'rewrite') return { ok: false, reason: outcomeReason(outcome, decision) };
+          const route = decision.rewrite;
+          const llm = ctx.get('llm');
+          const allowed = () => ctx.get('subagentModelSelection')?.allowedRoutes()?.some(
+            (pair) => pair.provider === route.provider && pair.model === route.model,
+          ) === true;
+          try {
+            if (llm === undefined || !allowed()) throw new Error('Unavailable child route');
+            await budget.run((signal) => llm.resolveCallConfig(route, signal));
+            if (!allowed()) throw new Error('Child route no longer allowed');
+            budget.check();
+            return { ok: true, typeId: outcome.kind === 'matched' ? outcome.row.id : null, route, valid: true };
+          } catch {
+            return { ok: false, typeId: outcome.kind === 'matched' ? outcome.row.id : null, route, valid: false,
+              reason: budget.expired() ? 'timeout' : 'unavailable-route' };
+          }
+        } finally {
+          budget.dispose();
+        }
+      },
     });
     const disposers = routes.map((route) =>
       (connectionCtx as HostContext & { connection: HostConnectionHandle }).connection.fetch.register(route)
@@ -280,6 +309,7 @@ function buildEntry(
   const reason = routeFailure ?? outcomeReason(outcome, decision);
   return {
     typeId: matched && outcome.kind === 'matched' ? outcome.row.id : null,
+    ...matched && outcome.kind === 'matched' && outcome.row.stableId ? { typeKey: outcome.row.stableId } : {},
     provider: matched ? decision.rewrite.provider : resolved.provider,
     model: matched ? decision.rewrite.model : resolved.model,
     effort: matched

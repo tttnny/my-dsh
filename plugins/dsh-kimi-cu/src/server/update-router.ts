@@ -31,6 +31,7 @@ export function createUpdateRoute(updater: Updater): ConnectionFetchRoute {
     fetch: async (request: Request) => {
       if (request.method === 'GET') {
         try {
+          if (new URL(request.url).searchParams.has('status')) return json(updater.status());
           return json(await updater.check());
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 500);

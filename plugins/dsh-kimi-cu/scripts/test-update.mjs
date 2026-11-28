@@ -24,6 +24,7 @@ import {
 
 import { createStatusRoute } from '../src/server/router.ts';
 import { createUpdateRoute } from '../src/server/update-router.ts';
+import { runUpgradeProcess } from '../src/server/update-runtime.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -259,7 +260,7 @@ await test('run：超时归类为 timeout', async () => {
     runUpgrade: async () => ({ code: null, raw: '部分输出', timedOut: true, whenExited: Promise.resolve() }),
   });
   const events = await collect(updater);
-  assert.deepEqual(events.at(-1), { type: 'error', kind: 'timeout', raw: '部分输出' });
+  assert.ok(events.some((event) => event.kind === 'timeout'));
 });
 
 await test('run：非零退出码按输出分类', async () => {
@@ -291,14 +292,48 @@ await test('run：超时后锁留到子进程真的退出', async () => {
       return { code: null, raw: '部分输出', timedOut: true, whenExited };
     },
   });
-  const events = await collect(updater);
-  assert.equal(events.at(-1).kind, 'timeout');
+  const events = [];
+  const running = updater.run((event) => events.push(event));
+  while (!events.some((event) => event.kind === 'timeout')) await new Promise((done) => setTimeout(done, 0));
+  assert.equal(updater.status().state, 'running');
+  assert.equal(updater.status().timedOut, true);
   const second = await collect(updater);
   assert.deepEqual(second, [{ type: 'error', kind: 'busy', raw: '' }], '超时后进程还在跑，锁不能放');
   exit();
-  await new Promise((done) => setTimeout(done, 0));
+  await running;
   const third = await collect(updater);
   assert.equal(third.at(-1).kind, 'unconfirmed', '进程退出后锁要放');
+});
+
+await test('超时后进程退出时重新检测并重连，期间不可重复更新', async () => {
+  const exited = Promise.withResolvers();
+  const reconnectGate = Promise.withResolvers();
+  let version = '0.7.5';
+  const { updater } = harness({
+    current: async () => ({ path: '/fake/kimi-cu', version }),
+    runUpgrade: async () => ({ code: null, raw: 'waiting', timedOut: true, whenExited: exited.promise }),
+    reconnect: async () => { await reconnectGate.promise; return true; },
+  });
+  const events = [];
+  const running = updater.run((event) => events.push(event));
+  while (!events.some((event) => event.kind === 'timeout')) await new Promise((done) => setTimeout(done, 0));
+  version = '0.7.6';
+  exited.resolve({ code: 0, raw: 'complete' });
+  while (updater.status().stage !== 'restarting') await new Promise((done) => setTimeout(done, 0));
+  assert.equal((await collect(updater)).at(-1).kind, 'busy');
+  reconnectGate.resolve();
+  await running;
+  assert.equal(updater.status().state, 'finished');
+  assert.equal(updater.status().event.version, '0.7.6');
+  assert.equal(updater.status().event.reconnect, 'done');
+});
+
+await test('真实子进程超时后仍能取到退出码与完整输出', async () => {
+  const result = await runUpgradeProcess({ binaryPath: process.execPath, args: ['-e', "setTimeout(() => console.log('finished'), 80)"], onLine: () => {}, timeoutMs: 10 });
+  assert.equal(result.timedOut, true);
+  const exited = await result.whenExited;
+  assert.equal(exited.code, 0);
+  assert.match(exited.raw, /finished/);
 });
 
 await test('run：升级后版本读不出来不算确认变化，不重连', async () => {
@@ -384,6 +419,7 @@ await test('Connection 精确路由仅允许已认证的 owner 读状态、重�
     [statusRoute.path, 'GET'],
     [statusRoute.path + '?refresh=1', 'GET'],
     [updateRoute.path, 'GET'],
+    [updateRoute.path + '?status=1', 'GET'],
     [updateRoute.path, 'POST'],
   ];
   for (const [path, method] of routes) {

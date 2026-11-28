@@ -15,6 +15,7 @@ import {
   type UpdateEvent,
   type UpdateFailureKind,
   type UpdateStage,
+  type UpdateOperation,
 } from '../shared/update.ts';
 
 /** 一次 upgrade 调用的输入。 */
@@ -37,7 +38,7 @@ export interface UpgradeRun {
   /** 是否等到超时都没结束。 */
   timedOut: boolean;
   /** 子进程真正退出时 resolve；超时后锁要等它。 */
-  whenExited: Promise<void>;
+  whenExited: Promise<void | { code: number | null; raw: string }>;
 }
 
 /** 更新器依赖，测试里可以全部替身。 */
@@ -56,6 +57,7 @@ export interface UpdateDeps {
 
 /** 更新器：检查与执行。 */
 export interface Updater {
+  status: () => UpdateOperation;
   /** 读一次清单并与本机版本比较。 */
   check: () => Promise<UpdateCheck>;
   /**
@@ -185,6 +187,7 @@ export function classifyFailure(raw: string, timedOut: boolean): UpdateFailureKi
 export function createUpdater(deps: UpdateDeps): Updater {
   const now = deps.now ?? Date.now;
   let running = false;
+  let operation: UpdateOperation = { state: 'idle' };
 
   const readCurrent = async (refresh: boolean): Promise<{ path: string | null; version: string | null }> => {
     try {
@@ -231,7 +234,15 @@ export function createUpdater(deps: UpdateDeps): Updater {
       return;
     }
     running = true;
-    let release = true;
+    operation = { state: 'running', stage: 'checking', timedOut: false };
+    const send = emit;
+    const publish = (event: UpdateEvent): void => {
+      operation = event.type === 'stage'
+        ? { state: 'running', stage: event.stage, timedOut: operation.state === 'running' && operation.timedOut }
+        : { state: 'finished', event };
+      send(event);
+    };
+    emit = publish;
     try {
       emit({ type: 'stage', stage: 'checking' });
       const current = await readCurrent(true);
@@ -253,7 +264,7 @@ export function createUpdater(deps: UpdateDeps): Updater {
       }
       emit({ type: 'stage', stage: 'downloading' });
       let lastStage: UpdateStage = 'downloading';
-      const outcome = await deps.runUpgrade({
+      let outcome = await deps.runUpgrade({
         platform: deps.platform,
         binaryPath: current.path,
         version: deps.platform === 'win32' ? inspected.latest : null,
@@ -266,20 +277,22 @@ export function createUpdater(deps: UpdateDeps): Updater {
       });
 
       if (outcome.timedOut) {
-        // 进程还在跑：锁留到它真的退出，免得第二次更新并发替换同一个 app。
-        release = false;
-        void outcome.whenExited.finally(() => {
-          running = false;
-        });
-        emit({ type: 'error', kind: 'timeout', raw: outcome.raw });
-        return;
+        // 响应可结束，但锁和操作状态要保留到退出后的检测与重连完成。
+        operation = { state: 'running', stage: lastStage, timedOut: true };
+        send({ type: 'error', kind: 'timeout', raw: outcome.raw });
+        const exited = await outcome.whenExited;
+        outcome = { ...outcome, code: exited?.code ?? null, raw: exited?.raw ?? outcome.raw, timedOut: false };
       }
+      const after = await readCurrent(true);
       if (outcome.code !== 0) {
+        if (after.path !== null && after.version !== null && after.version !== current.version && deps.reconnect !== null) {
+          emit({ type: 'stage', stage: 'restarting' });
+          try { await deps.reconnect(); } catch { /* 失败结果仍以进程输出为准。 */ }
+        }
         emit({ type: 'error', kind: classifyFailure(outcome.raw, false), raw: outcome.raw });
         return;
       }
 
-      const after = await readCurrent(true);
       const target = inspected.latest;
       const targetOrder = after.version !== null && target !== null ? compareVersions(after.version, target) : null;
       const previousOrder = after.version !== null && current.version !== null ? compareVersions(after.version, current.version) : null;
@@ -299,10 +312,12 @@ export function createUpdater(deps: UpdateDeps): Updater {
         }
       }
       emit({ type: 'done', upToDate: !changed, version: after.version, reconnect, raw: outcome.raw });
+    } catch (error) {
+      emit({ type: 'error', kind: 'unknown', raw: error instanceof Error ? error.message : String(error) });
     } finally {
-      if (release) running = false;
+      running = false;
     }
   };
 
-  return { check, run };
+  return { check, run, status: () => operation };
 }

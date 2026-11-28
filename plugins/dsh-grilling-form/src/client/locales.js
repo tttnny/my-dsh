@@ -6,6 +6,8 @@ export const NS = 'grillingForm';
 /** 简体中文（键集的事实来源）。 */
 export const zh = {
   'row.frozenSummary': '本轮已过 · {total} 题 · 已填 {answered}',
+  'row.progress': '已填 {answered} / {total} 题',
+  'row.unrenderable': '表单无法显示，请查看工具调用详情',
   'row.superseded': '提问表单已被后面那张取代',
   'row.notShown': '这一轮没有投出表单',
   'row.failed': '调用失败',
@@ -28,6 +30,8 @@ export const zh = {
 /** 英文，键集与中文逐条对齐。 */
 export const en = {
   'row.frozenSummary': 'Round over · {total} question(s) · {answered} answered',
+  'row.progress': '{answered} / {total} answered',
+  'row.unrenderable': 'The form cannot be displayed; inspect the tool call',
   'row.superseded': 'The question form was replaced by a later one',
   'row.notShown': 'This round was not shown',
   'row.failed': 'Tool call failed',

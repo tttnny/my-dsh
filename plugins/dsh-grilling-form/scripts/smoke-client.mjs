@@ -304,18 +304,13 @@ test('多选选中态：方框填品牌色，勾是图标画的（不是圆圈�
   assert.doesNotMatch(multiCheckedRule, /radial-gradient/, '方框里不画点');
 });
 
-// ui-primitives 的导出名核对：安装副本入口的导出表就是浏览器模块表会给的键，
+// ui-primitives 的导出名核对：客户端产物的导出表就是浏览器模块表会给的键，
 // 源里引的名字不在表里 = 页面上那一处是 undefined（React 只 warning、测试全绿）。
 const require = createRequire(import.meta.url);
-const primitivesEntry = join(
-  dirname(require.resolve('@deepseek-ai/dsh-client-ui-primitives/package.json')),
-  'lib',
-  'index.js',
-);
+const primitivesEntry = require.resolve('@deepseek-ai/dsh-client-ui-primitives/client');
 const primitiveExports = new Set(
-  [...readFileSync(primitivesEntry, 'utf8').matchAll(/export \{([^}]*)\}/g)]
-    .flatMap((match) => match[1].split(',').map((name) => name.trim().split(/\s+as\s+/).pop()))
-    .filter((name) => name.length > 0),
+  [...readFileSync(primitivesEntry, 'utf8').matchAll(/\bexports\.([A-Za-z_$][\w$]*)\s*=/g)]
+    .map((match) => match[1]),
 );
 const primitiveImports = new Set();
 for (const file of readdirSync(join(root, 'src', 'client'))) {
@@ -323,13 +318,14 @@ for (const file of readdirSync(join(root, 'src', 'client'))) {
   const source = readFileSync(join(root, 'src', 'client', file), 'utf8');
   for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@deepseek-ai\/dsh-client-ui-primitives'/g)) {
     for (const name of match[1].split(',')) {
-      const identifier = name.trim().split(/\s+as\s+/).pop();
+      const identifier = name.trim().split(/\s+as\s+/)[0];
       if (identifier.length > 0) primitiveImports.add(identifier);
     }
   }
 }
 test('引到的 ui-primitives 名字都在安装副本的导出表里（成对改名后漏改即失败）', () => {
   assert.ok(primitiveImports.size > 0, '没有从 ui-primitives 引任何东西，下面的核对是空转');
+  assert.ok(primitiveExports.size > 0, '没有从客户端产物解析到导出表');
   const missing = [...primitiveImports].filter((name) => !primitiveExports.has(name));
   assert.deepEqual(missing, []);
 });

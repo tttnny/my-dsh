@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
@@ -7,7 +7,7 @@ import { isMcpConnecting, type DoctorCheck, type InstallPlan } from '../shared/s
 import type { UpdateCheck, UpdateFailureKind, UpdateStage } from '../shared/update.ts';
 import { NS } from './locales.ts';
 import { fetchStatus, type StatusResult } from './status-remote.ts';
-import { fetchUpdateCheck, startUpdate as runUpdate, type UpdateCheckResult } from './update-remote.ts';
+import { fetchUpdateCheck, fetchUpdateOperation, startUpdate as runUpdate, type UpdateCheckResult } from './update-remote.ts';
 
 /** 座位给的取词。 */
 type ConfigCardProps = PropsLocale<typeof NS>;
@@ -106,7 +106,37 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [update, setUpdate] = useState<UpdateState>({ kind: 'checking' });
-  const [run, setRun] = useState<RunState>({ kind: 'idle' });
+  const [run, setRun] = useState<RunState>({ kind: 'interrupted' });
+  const streaming = useRef(false);
+
+  useEffect(() => {
+    if ((run.kind !== 'running' && run.kind !== 'interrupted') || streaming.current) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async (): Promise<void> => {
+      const operation = await fetchUpdateOperation();
+      if (!alive) return;
+      if (operation === null) {
+        setRun({ kind: 'interrupted' });
+        timer = setTimeout(() => { void poll(); }, 2000);
+      } else if (operation.state === 'running') {
+        setRun({ kind: 'running', stage: operation.stage });
+        timer = setTimeout(() => { void poll(); }, 2000);
+      } else if (operation.state === 'idle') {
+        setRun({ kind: 'idle' });
+      } else if (operation.event.type === 'done') {
+        const event = operation.event;
+        setRun({ kind: 'done', upToDate: event.upToDate, version: event.version, reconnect: event.reconnect });
+        void fetchStatus(false).then((result) => { if (alive) setState(result); });
+        loadUpdate();
+      } else {
+        setRun({ kind: 'failed', failure: operation.event.kind, raw: operation.event.raw });
+        void fetchStatus(false).then((result) => { if (alive) setState(result); });
+      }
+    };
+    void poll();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [run.kind]);
 
   const loadUpdate = (): void => {
     setUpdate({ kind: 'checking' });
@@ -146,7 +176,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     setState({ kind: 'loading' });
     setCopied(false);
     setCopyFailed(false);
-    setRun({ kind: 'idle' });
+    setRun({ kind: 'interrupted' });
     setUpdate({ kind: 'checking' });
     void fetchStatus(true).then((result) => {
       setState(result);
@@ -168,6 +198,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   };
 
   const updateNow = (): void => {
+    streaming.current = true;
     setRun({ kind: 'running', stage: 'checking' });
     void runUpdate((event) => {
       if (event.type === 'stage') {
@@ -175,13 +206,18 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
         return;
       }
       if (event.type === 'error') {
-        setRun({ kind: 'failed', failure: event.kind, raw: event.raw });
+        streaming.current = false;
+        setRun(event.kind === 'timeout' || event.kind === 'busy'
+          ? { kind: 'interrupted' }
+          : { kind: 'failed', failure: event.kind, raw: event.raw });
         return;
       }
+      streaming.current = false;
       setRun({ kind: 'done', upToDate: event.upToDate, version: event.version, reconnect: event.reconnect });
       void fetchStatus(false).then((result) => setState(result));
       loadUpdate();
     }).then((outcome) => {
+      streaming.current = false;
       if (outcome.kind === 'interrupted') setRun({ kind: 'interrupted' });
       if (outcome.kind === 'error') setRun({ kind: 'failed', failure: 'unknown', raw: outcome.message });
     });

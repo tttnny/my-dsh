@@ -32,6 +32,7 @@ export type { CredentialsRemoteLike };
 
 /** One type row as the page edits it; `id` is derived, never stored. */
 export interface TypeRowDraft {
+  stableId?: string;
   description: string;
   provider: string;
   model: string;
@@ -150,12 +151,22 @@ export interface DispatchRemoteLike {
   log(): Promise<LogRow[]>;
   preview(): Promise<string | null>;
   probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string }>;
+  sample?(task: string): Promise<SampleResult>;
+}
+
+export interface SampleResult {
+  ok: boolean;
+  reason?: string;
+  typeId?: number | null;
+  valid?: boolean;
+  route?: { provider: string; model: string; reasoningEffort: string };
 }
 
 /** The three route paths, shared with the Host half by literal. */
 export const LOG_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/log';
 export const PREVIEW_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/preview';
 export const PROBE_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/probe';
+export const SAMPLE_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/sample';
 
 /** Decode a response body, treating an unreadable one as absent. */
 async function readJson(response: Response): Promise<any> {
@@ -170,14 +181,11 @@ async function readJson(response: Response): Promise<any> {
 export function createDispatchRemote(): DispatchRemoteLike {
   return {
     async log(): Promise<LogRow[]> {
-      try {
-        const response = await fetch(LOG_ROUTE_PATH);
-        if (!response.ok) return [];
-        const body = await readJson(response);
-        return Array.isArray(body?.entries) ? (body.entries as LogRow[]) : [];
-      } catch {
-        return [];
-      }
+      const response = await fetch(LOG_ROUTE_PATH);
+      if (!response.ok) throw new Error('Log request failed');
+      const body = await readJson(response);
+      if (body?.ok !== true || !Array.isArray(body.entries)) throw new Error('Invalid log response');
+      return body.entries as LogRow[];
     },
     async preview(): Promise<string | null> {
       try {
@@ -204,6 +212,13 @@ export function createDispatchRemote(): DispatchRemoteLike {
         return { ok: false, latencyMs: 0, reason: 'unreachable' };
       }
     },
+    async sample(task: string): Promise<SampleResult> {
+      const response = await fetch(SAMPLE_ROUTE_PATH, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task }),
+      });
+      if (!response.ok) throw new Error('Sample request failed');
+      return await readJson(response) ?? { ok: false, reason: 'unreachable' };
+    },
   };
 }
 
@@ -216,6 +231,7 @@ export function readRow(value: unknown): TypeRowDraft {
   const record = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
   const text = (key: string): string => (typeof record[key] === 'string' ? (record[key] as string) : '');
   return {
+    ...typeof record.stableId === 'string' && record.stableId !== '' ? { stableId: record.stableId } : {},
     description: text('description'),
     provider: text('provider'),
     model: text('model'),
@@ -746,7 +762,7 @@ export class DispatchCardStore {
   }
 
   /** Stage one cell of one row; a text cell commits on blur, a menu choice at once. */
-  cell(index: number, key: Exclude<keyof TypeRowDraft, 'enabled'>, value: string): void {
+  cell(index: number, key: 'description' | 'provider' | 'model' | 'effort', value: string): void {
     const rows = this.state.rows.map((row, at) => (at === index ? { ...row, [key]: value } : row));
     // Choosing a model drops an effort that model does not declare, so a write can
     // never carry an effort the selected route cannot run.
@@ -873,7 +889,9 @@ export class DispatchCardStore {
         ops.push({ op: 'set', path: ['logEnabled'], value: this.state.logEnabled });
       }
     } else if (JSON.stringify(this.state.rows) !== JSON.stringify(this.state.committed.rows)) {
-      ops.push({ op: 'set', path: ['rows'], value: this.state.rows.map((row) => ({ ...row })) });
+      const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
+      this.state = { ...this.state, rows };
+      ops.push({ op: 'set', path: ['rows'], value: rows });
     }
 
     const typedKey = section === 'judge' ? this.state.key.text.trim() : '';
@@ -964,7 +982,11 @@ export class DispatchCardStore {
 
   /** Read the runtime log from the Host. */
   async refreshLog(): Promise<void> {
-    if (this.remote === null) return;
+    if (this.remote === null) {
+      this.state = { ...this.state, logLoaded: true, logFailed: true };
+      this.notify();
+      return;
+    }
     try {
       const entries = await this.remote.log();
       this.state = { ...this.state, log: entries, logLoaded: true, logFailed: false };
@@ -991,6 +1013,14 @@ export class DispatchCardStore {
       return await this.remote.probe();
     } catch {
       return { ok: false, latencyMs: 0, reason: 'unreachable' };
+    }
+  }
+
+  async sample(task: string): Promise<SampleResult> {
+    try {
+      return await this.remote?.sample?.(task) ?? { ok: false, reason: 'unreachable' };
+    } catch {
+      return { ok: false, reason: 'unreachable' };
     }
   }
 

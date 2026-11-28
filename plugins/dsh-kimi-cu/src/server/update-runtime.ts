@@ -48,8 +48,8 @@ export function runUpgradeProcess(input: RunUpgradeProcessInput): Promise<Upgrad
     let pending = '';
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
-    let markExited = (): void => {};
-    const whenExited = new Promise<void>((done) => {
+    let markExited = (_result: { code: number | null; raw: string }): void => {};
+    const whenExited = new Promise<{ code: number | null; raw: string }>((done) => {
       markExited = done;
     });
 
@@ -72,7 +72,7 @@ export function runUpgradeProcess(input: RunUpgradeProcessInput): Promise<Upgrad
     try {
       child = spawn(input.binaryPath, input.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
-      markExited();
+      markExited({ code: null, raw: error instanceof Error ? error.message : String(error) });
       finish({ code: null, raw: error instanceof Error ? error.message : String(error), timedOut: false });
       return;
     }
@@ -82,12 +82,12 @@ export function runUpgradeProcess(input: RunUpgradeProcessInput): Promise<Upgrad
     child.stdout?.on('data', (chunk: string) => push(chunk));
     child.stderr?.on('data', (chunk: string) => push(chunk));
     child.on('error', (error) => {
-      markExited();
+      markExited({ code: null, raw: raw + error.message });
       finish({ code: null, raw: raw + (error instanceof Error ? error.message : String(error)), timedOut: false });
     });
     child.on('close', (code) => {
-      markExited();
       if (pending !== '') input.onLine(pending);
+      markExited({ code, raw });
       finish({ code, raw, timedOut: false });
     });
 

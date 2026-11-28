@@ -264,7 +264,7 @@ test('刚投出：题号、题干、选项、推荐徽标、自填框、导入�
   assert.match(markup, /<textarea/);
   assert.match(markup, /导入输入框/);
   assert.doesNotMatch(markup, /dsg-header|dsg-detail|dsg-optionDescription/);
-  assert.doesNotMatch(markup, /已填/);
+  assert.match(markup, /已填 1 \/ 2 题/);
 });
 
 test('摊开、不折叠：可填时页面上没有折叠行，也没有卡片壳', () => {
@@ -437,6 +437,32 @@ test('槽位没给分叉动作时也不画那个键（不画一个点了没用�
 // --- 冻结 ---
 
 const replyNode = (text, seq = 9, kind = 'user') => ({ kind, seq, content: [{ type: 'text', text }] });
+test('历史块缺少完整记录证明时不冻结，避免截断窗口误认', () => {
+  globalThis.localStorage = fakeStorage();
+  const first = settled(shown, { callId: 'first-abcd', seq: 5 });
+  const second = settled(shown, { callId: 'second-abcd', seq: 10 });
+  const old = replyNode('【拷问作答 abcd】\n2.\n- 历史回答\n【/拷问作答】', 12);
+  const unique = html({ call: first, nodes: [first, old] }).markup;
+  assert.doesNotMatch(unique, /data-readonly="true"/);
+  assert.doesNotMatch(unique, /历史回答/);
+  assert.doesNotMatch(html({ call: first, nodes: [first, second, old] }).markup, /data-readonly="true"/);
+  assert.doesNotMatch(html({ call: second, nodes: [first, second, old] }).markup, /data-readonly="true"/);
+});
+test('完整事件窗口把旧答复恢复到当时待答表，窗口截断时撤销', () => {
+  globalThis.localStorage = fakeStorage();
+  const text = '【拷问作答 call1】\n2.\n- 历史回答\n【/拷问作答】';
+  const events = [
+    { type: 'tool/call', seq: 3, data: { name: 'grilling_form', callId: CALL, arguments: argsRaw } },
+    { type: 'tool/result', seq: 5, data: { message: { toolCallId: CALL, content: [{ type: 'text', text: shown }] } } },
+    { type: 'user/message', seq: 9, data: { content: [{ type: 'text', text }] } },
+  ];
+  const eventSource = (hasMore) => ({ subscribe: () => () => {}, getSnapshot: () => ({ hasMore, entries: events.map((event) => ({ type: 'event', event })) }) });
+  const props = { nodes: [settled(shown), replyNode(text)], useSession: (select) => select({ openState: 'open' }) };
+  // 旧算法会去掉符号并补足四位，call-1 的记号是 all1。
+  events[2].data.content[0].text = '【拷问作答 all1】\n2.\n- 历史回答\n【/拷问作答】';
+  assert.match(html({ ...props, eventSource: eventSource(false) }).markup, /历史回答/);
+  assert.doesNotMatch(html({ ...props, eventSource: eventSource(true) }).markup, /data-readonly="true"/);
+});
 /** 冻结态顶上那行摘要（切掉图标与标签，只留那句「本轮已过 · N 题 · 已填 M」）。 */
 const summaryText = (markup) => decodeEntities(/本轮已过[^<]*/.exec(markup)?.[0] ?? '');
 
@@ -456,7 +482,7 @@ test('冻结：整块不可折叠、始终摊开——摘要行留着但不可�
   assert.match(markup, /data-checked="true"/);
   assert.match(markup, /<input class="dsg-optionInput" type="checkbox"[^>]*disabled=""/);
   assert.match(markup, /自填的补充/);
-  assert.match(markup, /<textarea[^>]*readonly=""/);
+  assert.match(markup, /<textarea[^>]*\sreadonly=""/i);
   // 不是「一行行答案」，也不再有导入键
   assert.doesNotMatch(markup, /dsg-answer/);
   assert.doesNotMatch(markup, /导入输入框/);
@@ -856,9 +882,9 @@ test('没投出但结果里没有说明时，至少有一句人话', () => {
   assert.match(markup, /这一轮没有投出表单/);
 });
 
-test('结果形状不认识：工具行也不画（轮次里没有可画的表）', () => {
-  assert.equal(rowHtml(settled(JSON.stringify({ pending: true, message: 'old' }))).markup, '');
-  assert.equal(rowHtml(settled(JSON.stringify({ rejected: true, violations: ['x'] }))).markup, '');
+test('结果形状不认识：工具行提示无法显示', () => {
+  assert.match(rowHtml(settled(JSON.stringify({ pending: true, message: 'old' }))).markup, /表单无法显示/);
+  assert.match(rowHtml(settled(JSON.stringify({ rejected: true, violations: ['x'] }))).markup, /表单无法显示/);
 });
 
 test('调用失败：给失败说明', () => {

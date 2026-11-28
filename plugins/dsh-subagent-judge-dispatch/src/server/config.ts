@@ -24,6 +24,7 @@ import { DEFAULT_ENABLED, enabledFor, type SessionOverrides } from '../enablemen
 
 /** One type-list row as the configuration document stores it. */
 const TypeRowSchema = z.object({
+  stableId: z.string().default(''),
   /** Whether this type takes part in judgements; a row written before the switch existed counts as on. */
   enabled: z.boolean().default(true),
   /** Criterion text the judge reads for this type. */
@@ -63,6 +64,7 @@ export interface PluginConfigRefs {
 
 /** One stored row, before the page assigns its sequence number. */
 export interface StoredRow {
+  stableId?: string;
   /** Whether this type takes part in judgements. */
   enabled: boolean;
   description: string;
@@ -94,6 +96,7 @@ export function readPluginConfig(refs: PluginConfigRefs): ResolvedConfig {
   // name a different type; the reader accepted that when choosing continuous
   // numbering. A row that is not offered keeps its place and carries number 0.
   const rows: TypeRow[] = numberTypeRows((Array.isArray(stored) ? stored : []).map((row) => ({
+    stableId: typeof row?.stableId === 'string' ? row.stableId : '',
     enabled: row?.enabled !== false,
     description: typeof row?.description === 'string' ? row.description : '',
     provider: typeof row?.provider === 'string' ? row.provider : '',

@@ -2,11 +2,11 @@
  * This plugin's exact Fetch routes, carried by Connection's authenticated
  * `/api` transport below the shared channel.
  *
- * Three surfaces, and no fourth: configuration is read and written through
- * DSH's own shared configuration form (`ctx.configForms`) and the `credentials`
- * Remote API, so nothing here touches either. What is left is what only the
- * Host knows — the runtime log, the exact text a judgement would send, and
- * whether the judge endpoint answers at all.
+ * Configuration and credentials use DSH services. These four exact routes
+ * serve the log, prompt preview, connectivity probe and sample judgement.
+ * The physical /api carrier requires authentication; Connection's shared Fetch
+ * handler checks that the admitted Peer is an owner before invoking any exact
+ * route. The exact-route callback receives only Request, not the Peer.
  */
 
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
@@ -24,6 +24,7 @@ export const PREVIEW_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/preview';
 
 /** Judge endpoint probe route path. */
 export const PROBE_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/probe';
+export const SAMPLE_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/sample';
 
 function sendJson(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -48,6 +49,7 @@ export interface DispatchRouteFace {
   log(): LogEntry[] | Promise<LogEntry[]>;
   /** The judge key resolved from credentials, or '' when unset. */
   apiKey(): string;
+  sample(task: string): Promise<unknown>;
 }
 
 /**
@@ -108,7 +110,22 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
     },
   };
 
-  return [log, preview, probe];
+  const sample: ConnectionFetchRoute = {
+    path: SAMPLE_ROUTE_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        const body: unknown = await request.json();
+        const task = typeof body === 'object' && body !== null && 'task' in body ? body.task : undefined;
+        if (typeof task !== 'string' || task.trim() === '' || task.length > 10000) return sendJson(400, { ok: false });
+        return sendJson(200, await face.sample(task));
+      } catch {
+        return sendJson(500, { ok: false });
+      }
+    },
+  };
+  return [log, preview, probe, sample];
 }
 
 /** One-line error text for a route failure. */

@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { Context, Service } from '@deepseek-ai/cordis';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 
 import * as plugin from '../lib/index.js';
 import { createMcpConnection } from '../src/server/mcp.ts';
@@ -142,6 +143,7 @@ function host() {
   const ctx = new Context();
   new SystemPrompt(ctx, {});
   new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry());
   return ctx;
 }
 

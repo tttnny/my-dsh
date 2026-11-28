@@ -1,6 +1,6 @@
 import z from '@deepseek-ai/schemastery';
 
-import { FIELDS } from './client/schema.ts';
+import { FIELDS, SWITCHES } from './client/schema.ts';
 
 /**
  * `@lynn123411/dsh-native-plus` —— 在 DSH 原生的蓝白黑之上增强对话正文的排版与装饰。
@@ -26,6 +26,7 @@ function buildShape(): Record<string, unknown> {
   for (const field of FIELDS) {
     shape[field.key] = z.number().step(field.step).min(field.min).max(field.max).default(field.default).volatile();
   }
+  for (const field of SWITCHES) shape[field.key] = z.boolean().default(field.default).volatile();
   return shape;
 }
 

@@ -1,6 +1,8 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
+import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-settings';
 import { isEnabledFor, nudgeAfterOf, type PluginConfig } from './config.js';
@@ -23,8 +25,8 @@ import { parseUpdate } from './client/row-model.js';
 /** 稳定 Cordis loader 名：与 cordis.patch.yml 那条行的 id、配置命名空间同字面量。 */
 export const name = 'dsh-notify-user';
 
-/** 只需要 tools：注册工具。催办接的是事件，不需要额外服务。 */
-export const inject = ['tools'];
+/** 工具注册表与已有 Agent 清单。 */
+export const inject = ['tools', 'agents'];
 
 export { Config } from './config.js';
 
@@ -117,16 +119,22 @@ export function apply(ctx: Context, config: PluginConfig): void {
   installNudge(ctx, controller, NOTIFY_TOOL_NAME);
 
   // 催办阈值只控制注入提醒；工具只受会话开关限制。
-  const registerTool = (): (() => void) => ctx.tools.register(notifyTool(config.summaryOnly.get()), {
-    when: ({ agent }) => enabledIn(agent.session),
-  });
-  let disposeTool = registerTool();
+  const registry = new AgentToolRegistry();
+  let disposeTool = registry.register(notifyTool(config.summaryOnly.get()));
+  ctx.effect(() => () => disposeTool());
+  ctx.tools.include(registry);
+  const sync = (agent: Agent): void => registry.set(agent, enabledIn(agent.session) ? [NOTIFY_TOOL_NAME] : []);
+  const syncAll = (): void => { for (const agent of ctx.agents.list()) sync(agent); };
+  ctx.on('agent/created', ({ agent }) => { sync(agent); });
+  syncAll();
 
   // 只报摘要只改工具面，不重挂插件：配置合并进来后换一份定义。
   ctx.on('loader/volatile-update', (paths) => {
-    if (!paths.some(path => path[0] === SUMMARY_ONLY_FIELD)) return;
-    disposeTool();
-    disposeTool = registerTool();
+    if (paths.some(path => path[0] === SUMMARY_ONLY_FIELD)) {
+      disposeTool();
+      disposeTool = registry.register(notifyTool(config.summaryOnly.get()));
+    }
+    if (paths.some(path => path[0] === 'defaultEnabled' || path[0] === 'sessionOverrides')) syncAll();
   });
 
   // 配置界面在插件页的卡片上，关掉内核按 Config schema 自动生成的那份设置页。

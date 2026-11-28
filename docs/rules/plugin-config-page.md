@@ -80,7 +80,7 @@ Client 运行时服务和 UI 包从平台模块表或本包声明的 `dsh.client
 ## 静默失败
 
 - key（包名）写歪一个字符 → 配置**永远不出现且无报错**。判定面就一条：卡片只在 bundle 的包名出现在**活着的**座位注册里时才渲染——宿主把「有配置」算成 `ledger.bundles.has(pkg.name)`，ledger 从当前的 `plugins.bundle.config` 注册项里取 `key`（宿主 `packages/client/ui-plugin-manager/src/client/config-ledger.ts`），所以 key 差一个字符、大小写不同，或者 `whileServed` 包住后宿主没服务那个命名空间，卡片都直接不画，页面上没有任何提示。
-- 注册项没走 `slots.inject`、直接在 `apply` 顶层注册 → 插件页未挂载时 `register` 抛 `slot "plugins.bundle.config" is not declared (a parent entry's children table must declare it)`（宿主 `packages/client/ui-slots/src/index.ts` 的 `register` 第一句），未声明就必抛，没有「静默不生效」这条路。
+- 注册项没走 `slots.inject`、直接在 `apply` 顶层注册 → 插件页未挂载时 `register` 抛 `slot "plugins.bundle.config" is not declared (a parent entry's children table must declare it)`（宿主 `packages/client/ui-slots/src/client/index.ts` 的 `register` 第一句），未声明就必抛，没有「静默不生效」这条路。
 - `locale/*.json` 没写进 `exports`、或没进 `files` → 标题退回包名、简介退回 `package.json` 的 `description`。
 - 漏声明 Client 服务依赖 → 此 Client entry 激活失败。先查浏览器的同步诊断，再按 [client-wiring.md](./client-wiring.md) 自检。
 

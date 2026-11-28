@@ -94,7 +94,7 @@ import { normalizeOption, readExplanation } from './recommendation.js';
  * 闸门投影的状态：`pending` 是投出去还没等到作答的那张表，`call` 是刚发出、结果还没落库的那次调用。
  * 两个槽位都要有：读闸门发生在调用事件之后、结果事件之前，那时新调用已经进了 `call`，
  * 而它有没有真的投出去还不知道——照 `call` 判会把旧表误判成没人等着。
- * @typedef {{ call: FormCall|null, pending: FormCall|null }} FormGate
+ * @typedef {{ call: FormCall|null, pending: FormCall|null, seen: string[] }} FormGate
  */
 
 /**
@@ -171,7 +171,7 @@ export function shortFormId(callId) {
  * @returns {string} 起止行。
  */
 export function importBlockStart(callId) {
-  return `【拷问作答 ${shortFormId(callId)}】`;
+  return `【拷问作答 v2:${encodeURIComponent(String(callId))}】`;
 }
 
 /**
@@ -599,15 +599,16 @@ export function importBody(questions, answers) {
  * 这张表的作答块在草稿里的位置。起止行不配对、或块不属于这张表（身份记号不符）时按没有块处理。
  * @param {unknown} draft - 输入框草稿。
  * @param {unknown} callId - 这张表那次调用的 id。
- * @returns {{start: number, end: number}|undefined} 块的绝对区间；end 是收尾行之后的位置。
+ * @returns {{start: number, end: number, headerLength: number}|undefined} 块的绝对区间；end 是收尾行之后的位置。
  */
-function findImportBlock(draft, callId) {
+function findImportBlock(draft, callId, legacy = false) {
   if (typeof draft !== 'string') return undefined;
-  const start = draft.indexOf(importBlockStart(callId));
+  const header = legacy ? `【拷问作答 ${shortFormId(callId)}】` : importBlockStart(callId);
+  const start = draft.indexOf(header);
   if (start === -1) return undefined;
-  const stop = draft.indexOf(IMPORT_BLOCK_END, start + importBlockStart(callId).length);
+  const stop = draft.indexOf(IMPORT_BLOCK_END, start + header.length);
   if (stop === -1) return undefined;
-  return { start, end: stop + IMPORT_BLOCK_END.length };
+  return { start, end: stop + IMPORT_BLOCK_END.length, headerLength: header.length };
 }
 
 /**
@@ -625,10 +626,10 @@ function blockTextOf(body, callId) {
  * @param {unknown} draft - 当前草稿。
  * @param {unknown} callId - 这张表那次调用的 id。
  * @returns {string|undefined} 块内正文。 */
-export function importBlockBody(draft, callId) {
-  const block = findImportBlock(draft, callId);
+export function importBlockBody(draft, callId, legacy = false) {
+  const block = findImportBlock(draft, callId, legacy);
   if (block === undefined) return undefined;
-  const text = /** @type {string} */ (draft).slice(block.start + importBlockStart(callId).length, block.end - IMPORT_BLOCK_END.length);
+  const text = /** @type {string} */ (draft).slice(block.start + block.headerLength, block.end - IMPORT_BLOCK_END.length);
   return text.replace(/^\n/, '').replace(/\n$/, '');
 }
 
@@ -756,8 +757,8 @@ function blankAnswers(questions) {
  * @param {unknown} callId - 这张表那次调用的 id。
  * @returns {ParseHit|ParseMiss} 反解结果。
  */
-export function parseImportedAnswersResult(text, questions, callId) {
-  const body = importBlockBody(text, callId);
+export function parseImportedAnswersResult(text, questions, callId, legacy = false) {
+  const body = importBlockBody(text, callId) ?? (legacy ? importBlockBody(text, callId, true) : undefined);
   if (body === undefined) return { kind: 'none', answers: undefined };
   if (isBlank(body)) return { kind: 'parsed', answers: blankAnswers(questions) };
   const entries = splitImportedBody(questions, body);
@@ -777,7 +778,7 @@ export function parseImportedAnswersResult(text, questions, callId) {
  * @returns {{ answers: AnswerTable, fallback: boolean }} 冻结渲染要用的作答表，以及它是不是退回的本地那份。
  */
 export function frozenFormAnswers(questions, storedAnswers, text, callId) {
-  const parsed = parseImportedAnswersResult(text, questions, callId);
+  const parsed = parseImportedAnswersResult(text, questions, callId, true);
   if (parsed.kind === 'parsed') {
     // 反解出来的那份照样过一遍收敛：块的形状是用户手写的，单选那题写了两行选项也只会留一项。
     return { answers: applyRecommendedDefaults(questions, parsed.answers), fallback: false };
@@ -792,7 +793,7 @@ export function frozenFormAnswers(questions, storedAnswers, text, callId) {
  * @returns {FormGate} 初值。
  */
 export function initialFormGate() {
-  return { call: null, pending: null };
+  return { call: null, pending: null, seen: [] };
 }
 
 /**
@@ -844,11 +845,38 @@ export function foldFormGate(state, event) {
     const pending = state.pending;
     if (pending === null) return state;
     // 认的是**配对的块**，不是那行开头：只有一句开头（没有收尾行）什么都没答。
+    const legacyUnique = state.seen.filter((id) => shortFormId(id) === shortFormId(pending.callId)).length === 1;
     return importBlockBody(messageText(data), pending.callId) === undefined
+      && (!legacyUnique || importBlockBody(messageText(data), pending.callId, true) === undefined)
       ? state
       : { ...state, pending: null };
   }
   return state;
+}
+
+/** 完整事件窗口中按当时的待答表归属旧答复；窗口不完整时绝不推断。
+ * @param {unknown} window - 会话事件窗口。
+ * @param {boolean} open - 会话初始加载已完成。
+ * @returns {Map<string, string>} 调用 id 到其最早的旧答复文字。 */
+export function legacyRepliesFromWindow(window, open) {
+  const replies = new Map();
+  if (!open || !isRecord(window) || window.hasMore !== false || !Array.isArray(window.entries)) return replies;
+  let gate = initialFormGate();
+  for (const entry of window.entries) {
+    if (!isRecord(entry) || entry.type !== 'event' || !isRecord(entry.event)) continue;
+    const event = /** @type {SessionEventLike} */ (entry.event);
+    const pending = gate.pending;
+    const next = foldFormGate(gate, event);
+    if (event.type === 'user/message' && pending !== null && next.pending === null) {
+      const text = messageText(event.data);
+      if (importBlockBody(text, pending.callId) === undefined
+        && importBlockBody(text, pending.callId, true) !== undefined && !replies.has(pending.callId)) {
+        replies.set(pending.callId, text);
+      }
+    }
+    gate = next;
+  }
+  return replies;
 }
 
 /**
@@ -864,7 +892,7 @@ function settleFormGate(state, callId, resultText) {
   if (call === null || callId !== call.callId) return state;
   const result = readResult(resultText);
   return result !== undefined && result.shown
-    ? { call: null, pending: call }
+    ? { ...state, call: null, pending: call, seen: [...new Set([...state.seen, call.callId])] }
     : { ...state, call: null };
 }
 
@@ -889,6 +917,7 @@ export function formReplyAfter(nodes, callId) {
     if (!isRecord(node)) continue;
     if (node.kind !== 'user' && node.kind !== 'steering') continue;
     if (typeof node.seq !== 'number' || node.seq <= mineSeq) continue;
+    // chat 快照可能是截断窗口，不能用窗口内唯一推断全会话唯一。
     if (importBlockBody(messageText(node), callId) === undefined) continue;
     if (reply === undefined || node.seq < /** @type {number} */ (reply.seq)) reply = node;
   }
@@ -1039,9 +1068,10 @@ export function supersededAfter(chat, turn) {
  * 交回它的题面：新表要把题干一模一样的那些题的勾选搬过来。
  * @param {unknown} chat - chat 视图快照（ChatSnapshotLike）。
  * @param {unknown} turn - 这一轮的轮次号。
+ * @param {Map<string, string>} [legacyReplies] - 完整事件窗口认出的旧答复。
  * @returns {{ callId: unknown, questions: Question[] }|undefined} 被取代的那张表。
  */
-export function replacedForm(chat, turn) {
+export function replacedForm(chat, turn, legacyReplies = new Map()) {
   if (!isRecord(chat) || typeof turn !== 'number') return undefined;
   const mine = roundCall(chat, turn);
   if (mine === undefined || !replacesEarlier(argsRawOf(mine.block))) return undefined;
@@ -1053,7 +1083,7 @@ export function replacedForm(chat, turn) {
     if (round === undefined) continue;
     const model = readCallModel(round.block);
     if (model.state !== 'form' || model.questions.length === 0) continue;
-    if (formReplyAfter(snapshot.legacy?.nodes, round.callId) !== undefined) return undefined;
+    if (legacyReplies.has(String(round.callId)) || formReplyAfter(snapshot.legacy?.nodes, round.callId) !== undefined) return undefined;
     return { callId: round.callId, questions: model.questions };
   }
   return undefined;
@@ -1201,6 +1231,7 @@ function normalizeGate(value) {
   return {
     call: isFormCall(value.call) ? value.call : null,
     pending: isFormCall(value.pending) ? value.pending : null,
+    seen: Array.isArray(value.seen) ? value.seen.filter((id) => typeof id === 'string') : [],
   };
 }
 
@@ -1223,9 +1254,8 @@ export function pendingFormOf(state) {
 export const FORM_GATE_UNIT = {
   key: GATE_KEY,
   // 折叠语义的第 2 版：闸门认原生与 PTC 两套事件（见 foldFormGate），旧版折出来的状态不作数。
-  stateVersion: 2,
+  stateVersion: 3,
   stateSchema: { parse: (value) => normalizeGate(value) },
   init: () => initialFormGate(),
   apply: (state, event) => foldFormGate(state, event),
 };
-

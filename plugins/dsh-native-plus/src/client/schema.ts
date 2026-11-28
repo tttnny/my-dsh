@@ -29,6 +29,11 @@ export const FIELDS: readonly Field[] = [
   { key: 'paragraphGap', label: 'field.paragraphGap', hint: 'hint.paragraphGap', min: 4, max: 24, step: 1, unit: 'px', default: 10 },
 ];
 
+export const SWITCHES = [
+  { key: 'bodyDecoration', label: 'field.bodyDecoration', default: true },
+  { key: 'workspaceActivity', label: 'field.workspaceActivity', default: true },
+] as const;
+
 /** 配置值的类型。 */
 export type ConfigValue = string | number | boolean;
 
@@ -39,6 +44,7 @@ export type Config = Record<string, ConfigValue>;
 export function defaultConfig(): Config {
   const out: Config = {};
   for (const field of FIELDS) out[field.key] = field.default;
+  for (const field of SWITCHES) out[field.key] = field.default;
   return out;
 }
 
@@ -68,6 +74,9 @@ export function normalizeConfig(raw: Partial<Record<string, unknown>> | undefine
   const out: Config = {};
   for (const field of FIELDS) {
     out[field.key] = clampNumber(source[field.key], field.min, field.max, field.default);
+  }
+  for (const field of SWITCHES) {
+    out[field.key] = typeof source[field.key] === 'boolean' ? source[field.key] as boolean : field.default;
   }
   return out;
 }

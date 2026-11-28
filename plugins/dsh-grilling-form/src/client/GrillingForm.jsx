@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Button,
   IconBranchOutlineRegular,
@@ -15,6 +15,7 @@ import {
   drawsForm,
   drawsNote,
   formReplyAfter,
+  legacyRepliesFromWindow,
   messageText,
   readCallModel,
   replacedForm,
@@ -54,6 +55,8 @@ import { carriedAnswers, createFormSession, initialFormAnswers } from '../form-s
  *   useConversation: (selector: (snapshot: ConversationSnapshot) => unknown) => unknown,
  *   openFile?: (path: string) => void,
  *   forkAt?: (seq: number) => Promise<unknown>,
+ *   eventSource?: { subscribe: (fn: () => void) => () => void, getSnapshot: () => unknown },
+ *   useSession?: (selector: (state: { openState: string }) => boolean) => boolean,
  * }} TailProps
  */
 
@@ -117,6 +120,8 @@ import { carriedAnswers, createFormSession, initialFormAnswers } from '../form-s
  * }} OptionListProps
  */
 
+const emptyEventSource = { subscribe: () => () => {}, getSnapshot: () => undefined };
+
 /**
  * grilling_form 的浏览器半边：两个注册项共用这一个模块。
  *
@@ -153,7 +158,12 @@ import { carriedAnswers, createFormSession, initialFormAnswers } from '../form-s
  * @param {TailProps} props - 轮次尾部的槽位数据、标准属性与注入的分叉动作。
  * @returns {import('react').ReactNode} 本轮的表单；本轮没有表就什么都不画。
  */
-export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation, inputActions, openFile, forkAt }) {
+export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation, inputActions, openFile, forkAt, eventSource, useSession }) {
+  const source = eventSource ?? emptyEventSource;
+  const eventWindow = useSyncExternalStore(
+    (listener) => source.subscribe(listener), () => source.getSnapshot(), () => source.getSnapshot(),
+  );
+  const open = useSession?.((state) => state.openState === 'open') ?? false;
   // 平台发布的会话快照没有可导入的类型，这里把 chat 视图按**本插件真正读到的成员**
   // （轮次位置索引、节点表、legacy 发言节点）命个名——形状就是 form-model 的
   // ChatSnapshotLike，与 roundCall 读的是同一份。断言在这里只起命名作用，不再放宽别的。
@@ -167,9 +177,12 @@ export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation
   if (!drawsForm(model)) return null;
   // 这块作答块认的是这次调用的 id：别的表、别的轮次的块都不会被当成它的作答。
   const reply = formReplyAfter(chat?.legacy?.nodes, round.callId);
-  const superseded = reply === undefined && supersededAfter(chat, turn?.turn);
+  const legacyReplies = legacyRepliesFromWindow(eventWindow, open);
+  const legacyReply = legacyReplies.get(String(round.callId));
+  const replyText = reply === undefined ? legacyReply : messageText(reply);
+  const superseded = replyText === undefined && supersededAfter(chat, turn?.turn);
   // 取代发生的那一刻：把旧表题干一样的那些题的勾选搬过来。草稿由用户自己点导入才会动。
-  const replaced = reply === undefined && !superseded ? replacedForm(chat, turn?.turn) : undefined;
+  const replaced = replyText === undefined && !superseded ? replacedForm(chat, turn?.turn, legacyReplies) : undefined;
   const carried = carriedAnswers({ sessionId, storage: storageOf(), replaced, questions: model.questions });
   return (
     <GrillingForm
@@ -182,7 +195,7 @@ export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation
       t={t}
       useInput={useInput}
       inputActions={inputActions}
-      replyText={reply === undefined ? undefined : messageText(reply)}
+      replyText={replyText}
       superseded={superseded}
       forkSeq={typeof turn?.end?.seq === 'number' ? turn.end.seq : undefined}
       openFile={openFile}
@@ -198,11 +211,12 @@ export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation
  */
 export function GrillingFormRow({ block, toolName, t, inspect }) {
   const model = readCallModel(block);
-  if (!drawsNote(model)) return null;
+  const unrenderable = model.state === 'unknown' || (model.state === 'form' && !drawsForm(model));
+  if (!drawsNote(model) && !unrenderable) return null;
   return (
     <div className="dsg-root" data-tool={toolName} data-state={model.state}>
       <div className="dsg-form">
-        {model.state === 'notShown'
+        {unrenderable ? <p className="dsg-failure">{t('row.unrenderable')}</p> : model.state === 'notShown'
           ? <p className="dsg-verdict">{model.message ?? t('row.notShown')}</p>
           : <p className="dsg-failure">{model.failure ?? t('row.failed')}</p>}
       </div>
@@ -336,7 +350,10 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
                 answered: questionsAnswered(model.questions, answers),
               })}
             </p>
-          ) : null}
+          ) : <p className="dsg-summary">{t('row.progress', {
+            total: model.questions.length,
+            answered: questionsAnswered(model.questions, answers),
+          })}</p>}
           <QuestionList
             questions={model.questions}
             answers={answers}

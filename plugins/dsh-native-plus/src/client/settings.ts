@@ -11,6 +11,7 @@ import { defaultConfig, normalizeConfig, type Config } from './schema.ts';
 
 /** 本插件在 `<html>` 上用的根属性：开着时才加，关掉整层样式一并失效。 */
 export const ROOT_ATTRIBUTE = 'data-native-plus';
+export const ACTIVITY_ROOT_ATTRIBUTE = 'data-np-activity';
 
 /** 一份配置投影出来的结果。 */
 export interface Projection {
@@ -44,11 +45,11 @@ export function projectSettings(settings: Settings, enabled = true): Projection 
   if (!enabled) {
     const variables: Record<string, null> = {};
     for (const name of ROOT_VARIABLES) variables[name] = null;
-    return { attributes: { [ROOT_ATTRIBUTE]: null }, variables };
+    return { attributes: { [ROOT_ATTRIBUTE]: null, [ACTIVITY_ROOT_ATTRIBUTE]: null }, variables };
   }
 
   return {
-    attributes: { [ROOT_ATTRIBUTE]: 'on' },
+    attributes: { [ROOT_ATTRIBUTE]: settings.bodyDecoration ? 'on' : null, [ACTIVITY_ROOT_ATTRIBUTE]: settings.workspaceActivity ? 'on' : null },
     variables: {
       '--np-line-height': String(Number(settings.lineHeight)),
       '--np-p-gap': `${Number(settings.paragraphGap)}px`,

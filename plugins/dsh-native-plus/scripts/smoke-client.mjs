@@ -143,6 +143,8 @@ const injectCalls = [];
 /** 主题通道被碰过几次：本插件一次都不该碰。 */
 const paletteLayers = [];
 const errors = [];
+let activityText = '有会话正在运行';
+const localeListeners = new Set();
 
 /** 服务表：只有这里列出的服务存在；读别的就是「未声明」。 */
 function services() {
@@ -165,6 +167,8 @@ function services() {
       register: (options) => { slotRegistrations.push(options); return () => {}; },
     },
     locale: {
+      bind: () => () => activityText,
+      subscribe: (listener) => { localeListeners.add(listener); return () => localeListeners.delete(listener); },
       register: (namespace, dictionaries) => {
         localeRegistrations.push({ namespace, dictionaries });
         return () => {};
@@ -242,7 +246,7 @@ try {
 /* ---- 侧边栏：两行有归属的工作区行，一行归未分组桶 ---- */
 const sidebarMarkup = [
   '<aside><div data-sidebar-list-area>',
-  '<div data-row-key="workspace:ws-running" aria-expanded="false">项目</div>',
+  '<div data-row-key="workspace:ws-running" aria-expanded="false" aria-label="项目" aria-describedby="host-description">项目</div>',
   '<div data-row-key="workspace:ws-idle">笔记</div>',
   '<div data-row-key="workspace:">未分组</div>',
   '</div></aside>',
@@ -305,6 +309,22 @@ sessionStore.push(sessionsWith(['s-running']));
 document.body.insertAdjacentHTML('beforeend', sidebarMarkup);
 await Promise.resolve();
 check('侧边栏晚于插件挂载时，折叠行也显示运行标记', marked('workspace:ws-running'));
+check('运行描述附加在原有描述之后，保留原有标签', rowOf('workspace:ws-running').getAttribute('aria-label') === '项目'
+  && rowOf('workspace:ws-running').getAttribute('aria-describedby').startsWith('host-description ')
+  && rowOf('workspace:ws-running').querySelector('[data-np-activity-description]')?.textContent === '有会话正在运行');
+activityText = 'A session is running';
+for (const listener of localeListeners) listener();
+check('切换语言时更新运行描述', rowOf('workspace:ws-running').querySelector('[data-np-activity-description]')?.textContent === activityText);
+rowOf('workspace:ws-running').querySelector('[data-np-activity-description]').remove();
+await Promise.resolve();
+check('宿主移除描述节点后重新补回', rowOf('workspace:ws-running').querySelector('[data-np-activity-description]')?.textContent === activityText);
+form.push({ workspaceActivity: false });
+check('关闭运行标记清理状态与描述，保留宿主描述', !marked('workspace:ws-running')
+  && rowOf('workspace:ws-running').getAttribute('aria-describedby') === 'host-description'
+  && !rowOf('workspace:ws-running').querySelector('[data-np-activity-description]'));
+form.push({ workspaceActivity: true });
+check('重新启用运行标记恢复状态和描述', marked('workspace:ws-running')
+  && !!rowOf('workspace:ws-running').querySelector('[data-np-activity-description]'));
 check('回合在跑：别的工作区不受影响', !marked('workspace:ws-idle'));
 
 sessionStore.push(sessionsWith(['s-running', 's-second']));
@@ -331,6 +351,8 @@ sessionStore.push(sessionsWith(['s-running']));
 const originalRow = rowOf('workspace:ws-running');
 const rebuiltRow = originalRow.cloneNode(true);
 rebuiltRow.removeAttribute('data-np-running');
+rebuiltRow.querySelector('[data-np-activity-description]')?.remove();
+rebuiltRow.setAttribute('aria-describedby', 'host-description');
 originalRow.replaceWith(rebuiltRow);
 await Promise.resolve();
 check('行被重建后标记补回来', marked('workspace:ws-running'));
@@ -338,6 +360,8 @@ check('行被重建后标记补回来', marked('workspace:ws-running'));
 const otherPanel = document.createElement('main');
 otherPanel.append(rebuiltRow.cloneNode(true));
 otherPanel.firstElementChild.removeAttribute('data-np-running');
+otherPanel.firstElementChild.querySelector('[data-np-activity-description]')?.remove();
+otherPanel.firstElementChild.setAttribute('aria-describedby', 'host-description');
 document.body.append(otherPanel);
 await Promise.resolve();
 sessionStore.push(sessionsWith([]));
@@ -357,13 +381,15 @@ const beforeUnload = ['data-native-plus']
 check('卸载前确实写满了属性（否则下面那条是空转）', beforeUnload.length === 1, beforeUnload.join('、'));
 
 for (const dispose of ctx.effects.splice(0)) dispose();
-const PROJECTED_ATTRIBUTES = ['data-native-plus'];
+const PROJECTED_ATTRIBUTES = ['data-native-plus', 'data-np-activity'];
 const leftover = PROJECTED_ATTRIBUTES.filter((name) => rootElement.getAttribute(name) !== null);
 check('卸载后根元素不留属性', leftover.length === 0, leftover.join('、'));
 const leftVars = ['--np-line-height', '--np-p-gap'].filter((name) => rootElement.style.getPropertyValue(name) !== '');
 check('卸载后根元素不留变量', leftVars.length === 0, leftVars.join('、'));
 check('卸载后样式标签全删了', document.head.querySelectorAll('style[data-plugin]').length === 0);
 check('卸载后行上的运行标记全清', document.querySelectorAll('[data-np-running]').length === 0);
+check('卸载后运行描述清除，宿主描述保留', !document.querySelector('[data-np-activity-description]')
+  && rowOf('workspace:ws-running').getAttribute('aria-describedby') === 'host-description');
 
 const restarted = makeCtx('restarted', exported.inject ?? []);
 exported.apply(restarted);

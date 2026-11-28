@@ -19,6 +19,7 @@ import {
   describeChoice,
   describeModel,
   DispatchCardStore,
+  createDispatchRemote,
   exportJudgeJson,
   exportRowsJson,
   parseJudgeJson,
@@ -368,7 +369,8 @@ await test('导入整份清单后立即写入', async () => {
   ]);
   await store.commit('rows');
   assert.equal(host.writes.length, 1);
-  assert.deepEqual(host.writes[0][0].value, [
+  assert.match(host.writes[0][0].value[0].stableId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(host.writes[0][0].value.map(({ stableId, ...row }) => row), [
     { description: '评审代码', provider: 'a6api', model: 'kimi-k3', effort: 'high', enabled: true },
   ]);
 });
@@ -386,7 +388,7 @@ await test('排序与开关立即保存并保留行内容', async () => {
   await store.commit('rows');
   const rows = host.writes.at(-1)[0].value;
   assert.deepEqual(rows.map(row => [row.description, row.enabled]), [['乙', false], ['甲', true]]);
-  assert.deepEqual(parseRowsJson(exportRowsJson(rows)).rows, rows);
+  assert.deepEqual(parseRowsJson(exportRowsJson(rows)).rows, rows.map(({ stableId, ...row }) => row));
 });
 
 await test('加一行与删一行都当场写入', async () => {
@@ -590,6 +592,35 @@ await test('导入认得缺字段与多出来的字段', () => {
 await test('命名空间与包名是两个字面量，各自写在各自的地方', () => {
   assert.equal(SETTINGS_NAMESPACE, 'dsh-subagent-judge-dispatch');
   assert.equal(ALLOWED_MODELS_NAMESPACE, 'subagent-model-selection-settings');
+});
+
+await test('日志读取失败保留旧列表，重试成功后更新', async () => {
+  const original = globalThis.fetch;
+  let response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 1 }] }));
+  globalThis.fetch = async () => response;
+  try {
+    const store = new DispatchCardStore();
+    store.attach({ form: null, allowedForm: null, session: null, remote: createDispatchRemote(), credentials: null, t: x => x });
+    await store.refreshLog();
+    response = new Response('failed', { status: 500 });
+    await store.refreshLog();
+    assert.equal(store.getState().logFailed, true);
+    assert.equal(store.getState().log[0].typeId, 1);
+    response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 2 }] }));
+    await store.refreshLog();
+    assert.equal(store.getState().logFailed, false);
+    assert.equal(store.getState().log[0].typeId, 2);
+  } finally { globalThis.fetch = original; }
+});
+
+await test('类型标识在排序后保持不变', async () => {
+  const { store } = makeStore();
+  store.addRow();
+  await store.commit('rows');
+  const ids = store.getState().rows.map(row => row.stableId);
+  store.moveRow(0, 1);
+  await store.commit('rows');
+  assert.deepEqual(store.getState().rows.map(row => row.stableId), ids.reverse());
 });
 
 console.log(`${passed}/${total} passed`);

@@ -4,7 +4,20 @@ import {
   UPDATE_ROUTE_PATH,
   type UpdateCheck,
   type UpdateEvent,
+  type UpdateOperation,
 } from '../shared/update.ts';
+
+/** 读取宿主持有的操作状态，网络失败不能视为进程已退出。 */
+export async function fetchUpdateOperation(): Promise<UpdateOperation | null> {
+  try {
+    const response = await fetch(UPDATE_ROUTE_PATH + '?status=1', { cache: 'no-store' });
+    if (!response.ok) return null;
+    const body = await response.json() as UpdateOperation;
+    return body.state === 'idle' || body.state === 'running' || body.state === 'finished' ? body : null;
+  } catch {
+    return null;
+  }
+}
 
 /** 一次检查的结果。 */
 export type UpdateCheckResult =

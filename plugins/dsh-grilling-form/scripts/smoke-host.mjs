@@ -1,7 +1,7 @@
 /**
  * 宿主半边自检：**依赖基线中的真实内核服务**，断言这个工具「投出表单就结束本轮」的每一步，
  * 以及闸门那三分支。承重点全在真货上：真 cordis Context、真 ctx.tools（ToolRuntime：工具经它
- * 注册、再经它取回）、真会话投影（SessionProjectionRegistry：闸门就是挂在它上面的一个单元）。
+ * 注册、再经原生根注册表取回）、真会话投影（SessionProjectionRegistry：闸门就是挂在它上面的一个单元）。
  * 假的只有两处：**执行上下文**（真 DSH 里 exec.concludeTurn() 把本轮标记为结束，这里换成假件
  * 记录「喊没喊过」）与**会话**（只给投影读得到的那些成员：事件序列、按 seq 取事件、按序读全量）。
  *
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope';
@@ -48,6 +49,7 @@ function host(options = {}) {
   const ctx = new Context();
   new SystemPrompt(ctx, {});
   new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry('smoke-host'));
   if (options.projections !== false) new SessionProjectionRegistry(ctx);
   if (options.skills !== false) new SkillRegistry(ctx);
   return ctx;

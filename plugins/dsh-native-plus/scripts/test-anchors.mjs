@@ -99,7 +99,7 @@ function ungatedRules(css) {
   for (const rule of withoutKeyframes(strip(css)).matchAll(/([^{}]+)\{[^{}]*\}/g)) {
     const selector = rule[1].trim();
     if (selector === '' || selector.startsWith('@')) continue;
-    if (!selector.startsWith("html[data-native-plus='on']")) offenders.push(selector);
+    if (!selector.startsWith("html[data-native-plus='on']") && !selector.startsWith("html[data-np-activity='on']")) offenders.push(selector);
   }
   return offenders;
 }

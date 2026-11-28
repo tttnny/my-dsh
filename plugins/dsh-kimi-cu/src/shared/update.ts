@@ -45,3 +45,9 @@ export type UpdateEvent =
     raw: string;
   }
   | { type: 'error'; kind: UpdateFailureKind; raw: string };
+
+/** 宿主保留最近一次操作，供断流或重新打开页面后读取。 */
+export type UpdateOperation =
+  | { state: 'idle' }
+  | { state: 'running'; stage: UpdateStage; timedOut: boolean }
+  | { state: 'finished'; event: Extract<UpdateEvent, { type: 'done' | 'error' }> };

@@ -8,6 +8,7 @@
 
 /** One row of the task-type list: what the judge reads, and what it selects. */
 export interface TypeRow {
+  stableId?: string;
   /**
    * Sequence number the page assigns and the judge answers with, counted over
    * the rows the judge is offered — switched on and filled in. 0 for a row that
@@ -84,6 +85,8 @@ export type ProbeOutcome =
  * Host's native subagent list has no model column and plugins cannot add one.
  */
 export interface LogEntry {
+  /** Opaque identifier of the selected configured row, absent in older records. */
+  typeKey?: string;
   /** Type number the judgement returned, or null when none matched. */
   typeId: number | null;
   /** Provider route the child was given, or the one it kept on a fallback. */

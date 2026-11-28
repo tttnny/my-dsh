@@ -20,7 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client';
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client';
-import { bindProjection, BUNDLE_NAME, BUNDLE_CONFIG_SLOT, SETTINGS_NAMESPACE, type ConfigForm } from './binding.ts';
+import { bindProjection, readSettings, BUNDLE_NAME, BUNDLE_CONFIG_SLOT, SETTINGS_NAMESPACE, type ConfigForm } from './binding.ts';
 import { CARD_CSS } from './card-css.ts';
 import { NativePlusCard } from './card.tsx';
 import { NS, en, zh } from './locales.ts';
@@ -102,6 +102,8 @@ interface ClientServices {
   };
   locale: {
     register(namespace: string, dictionaries: { zh: unknown; en: unknown }): () => void;
+    bind(namespace: string): (key: string) => string;
+    subscribe(listener: () => void): () => void;
   };
   /** 工作区列表：侧边栏工作区行的归属来源。 */
   workspaces: { list: SnapshotSource<WorkspaceListLike> };
@@ -158,6 +160,15 @@ export function apply(ctx: ClientContext): void {
           workspaces: injected.workspaces.list,
           sessions: injected.sessions.list,
           statuses: injected.uiSession.sessionStatus,
+        }, {
+          enabled: {
+            getSnapshot: () => readSettings(services.configForms.get(SETTINGS_NAMESPACE))?.workspaceActivity !== false,
+            subscribe: (listener) => services.configForms.get(SETTINGS_NAMESPACE).subscribe(listener),
+          },
+          description: {
+            getSnapshot: () => services.locale.bind(NS)('activity.running'),
+            subscribe: (listener) => services.locale.subscribe(listener),
+          },
         }),
       'dsh-native-plus: workspace activity',
     );

@@ -33,7 +33,7 @@ function fakeStorage(seed = {}) {
 const SESSION = 'sess-1';
 /** 这一轮的调用 id。**4 位字母数字**：作答块里的身份记号就是它自己（shortFormId 的产物）。 */
 const CALL = 'c001';
-const MARK = CALL;
+const MARK = `v2:${CALL}`;
 const KEY = `dsh-grilling-form.${SESSION}`;
 const questions = [
   {
@@ -61,10 +61,10 @@ const singleQuestion = {
 };
 /** 一张表的作答块。这里的调用 id 都写成「自己就是自己的记号」（4 位字母数字）。 */
 const blockWith = (callId, body) => (
-  body === '' ? `【拷问作答 ${callId}】\n【/拷问作答】` : `【拷问作答 ${callId}】\n${body}\n【/拷问作答】`
+  body === '' ? `【拷问作答 v2:${callId}】\n【/拷问作答】` : `【拷问作答 v2:${callId}】\n${body}\n【/拷问作答】`
 );
 /** 这一轮（CALL）那张作答块。 */
-const blockOf = (body) => blockWith(MARK, body);
+const blockOf = (body) => blockWith(CALL, body);
 const sessionOf = (overrides = {}) => createFormSession({
   questions,
   sessionId: SESSION,

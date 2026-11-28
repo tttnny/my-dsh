@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { mock } from 'node:test';
 
 import { Context } from '@deepseek-ai/cordis';
+import { apply as applyConnection, ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection';
 
 import * as plugin from '../lib/index.js';
 
@@ -356,6 +357,92 @@ async function judgeOnce(handlers, agent, fetchStub, source = agent.testDelegati
 
 const answer = (choice) =>
   async () => new Response(JSON.stringify({ answers: { task_type: { choice } } }), { status: 200 });
+
+await test('样例试判发送正文并验证选中路线，不写日志', async () => {
+  const mounted = mount();
+  const saved = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, init) => {
+    request = { url, body: JSON.parse(init.body) };
+    return answer('2')();
+  };
+  try {
+    await new Promise(resolveTick => setTimeout(resolveTick, 0));
+    const route = mounted.routes.find(item => item.path.endsWith('/sample'));
+    const response = await route.fetch(new Request('http://localhost/sample', {
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
+    }));
+    const result = await response.json();
+    assert.equal(request.url, 'http://judge.invalid/v1/systemone');
+    assert.equal(request.body.state.message, '审查样例代码');
+    assert.equal(result.typeId, 2);
+    assert.equal(result.valid, true);
+    assert.equal(result.route.model, 'kimi-k3');
+    const refused = mount({}, { allowedRoutes: () => [] });
+    await new Promise(resolveTick => setTimeout(resolveTick, 0));
+    const refusedRoute = refused.routes.find(item => item.path.endsWith('/sample'));
+    const refusedResult = await (await refusedRoute.fetch(new Request('http://localhost/sample', {
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
+    }))).json();
+    assert.equal(refusedResult.valid, false);
+    assert.equal(refusedResult.reason, 'unavailable-route');
+    const log = await mounted.routes.find(item => item.path.endsWith('/log')).fetch();
+    assert.deepEqual((await log.json()).entries, []);
+  } finally { globalThis.fetch = saved; resolvedRefs.length = 0; }
+});
+
+await test('样例路由经真实 Connection 拒绝匿名及非 owner', async () => {
+  const mounted = mount();
+  await new Promise(resolveTick => setTimeout(resolveTick, 0));
+  const route = mounted.routes.find(item => item.path.endsWith('/sample'));
+  const ctx = new Context();
+  const authentication = new ConnectionAuthentication(ctx);
+  const connection = new HostConnectionService(ctx, []);
+  const owner = connection.browserPeer;
+  const outsider = { principal: { kind: 'other' }, signal: new AbortController().signal };
+  const unregisterAuthentication = authentication.register({ authenticate: request => {
+    const token = request.headers.authorization;
+    return token === 'owner' ? owner : token === 'other' ? outsider : undefined;
+  } });
+  const unregisterRoute = connection.fetch.register(route);
+  const handler = connection.createSharedFetchHandler('/api');
+  const saved = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return answer('2')(); };
+  const request = () => new Request(`http://localhost${route.path}`, {
+    method: 'POST', body: JSON.stringify({ task: '样例任务' }),
+  });
+  try {
+    const anonymous = authentication.authenticate({ headers: {} });
+    assert.equal(anonymous.rejection, 401);
+    assert.equal(calls, 0);
+    const admittedOther = authentication.authenticate({ headers: { authorization: 'other' } });
+    assert.equal((await handler.fetch(request(), admittedOther.peer)).status, 403);
+    assert.equal(calls, 0);
+    const admittedOwner = authentication.authenticate({ headers: { authorization: 'owner' } });
+    const response = await handler.fetch(request(), admittedOwner.peer);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).ok, true);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = saved;
+    resolvedRefs.length = 0;
+    await unregisterRoute();
+    await unregisterAuthentication();
+    await owner.dispose();
+  }
+});
+
+await test('真实 Connection 将共享 API 注册为必须认证', async () => {
+  const ctx = new Context();
+  const routes = [];
+  ctx.provide('webServer', { register(route) { routes.push(route); return () => {}; } });
+  applyConnection(ctx);
+  await new Promise(resolveTick => setTimeout(resolveTick, 0));
+  const carrier = routes.find(route => route.path === '/api');
+  assert.ok(carrier);
+  assert.equal(carrier.auth, 'required');
+});
 
 async function assertNotJudged(handlers, agent) {
   let calls = 0;

@@ -260,6 +260,9 @@ export function JudgeDispatchPanel(
   const [previewOpen, setPreviewOpen] = useState(false);
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<{ ok: boolean; latencyMs: number; reason?: string } | null>(null);
+  const [sampleTask, setSampleTask] = useState('');
+  const [sampling, setSampling] = useState(false);
+  const [sampleResult, setSampleResult] = useState<Awaited<ReturnType<typeof dispatchCardStore.sample>> | null>(null);
   const [detail, setDetail] = useState<LogRow | null>(null);
   /** Which row's dropdown is open, and which of the two. */
   const [openMenu, setOpenMenu] = useState<{ index: number; kind: 'model' | 'effort' } | null>(null);
@@ -396,6 +399,7 @@ export function JudgeDispatchPanel(
           >⠿</button>
         </td>
         <td>
+          {draft.stableId && <span className="dsh-judge-hint">{t('log.typeKey').replace('{key}', draft.stableId)}</span>}
           {rowHints(state.rows, index, t).map((hint) => (
             <span key={hint} className="dsh-judge-off">{hint}</span>
           ))}
@@ -711,6 +715,25 @@ export function JudgeDispatchPanel(
           {t('preview.open')}
         </Button>
       </div>
+      <div className="dsh-judge-section">
+        <div className="dsh-judge-title">{t('sample.title')}</div>
+        <div className="dsh-judge-desc">{t('sample.desc')}</div>
+        <textarea aria-label={t('sample.title')} value={sampleTask} maxLength={10000} onChange={(event) => setSampleTask(event.target.value)} />
+        <Button variant="outline" size="sm" disabled={sampling || !sampleTask.trim() || state.writing !== ''} onClick={() => void (async () => {
+          setSampling(true);
+          await dispatchCardStore.flush();
+          const current = dispatchCardStore.getState();
+          if (current.writeFailed || current.key.failed || current.endpointUrl !== current.committed.endpointUrl
+            || current.judgeModel !== current.committed.judgeModel || JSON.stringify(current.rows) !== JSON.stringify(current.committed.rows)) setSampleResult({ ok: false, reason: 'write' });
+          else setSampleResult(await dispatchCardStore.sample(sampleTask));
+          setSampling(false);
+        })()}>{sampling ? t('sample.running') : t('sample.send')}</Button>
+        {sampleResult && <div role="status">
+          {sampleResult.typeId != null && <div>{t('log.resultJudged').replace('{id}', String(sampleResult.typeId))}</div>}
+          {sampleResult.route && <div>{[sampleResult.route.provider, sampleResult.route.model, sampleResult.route.reasoningEffort].join(' · ')}</div>}
+          <div>{sampleResult.ok ? t('sample.valid') : `${t('sample.failed')} ${sampleResult.reason === 'write' ? t('write.invalid') : reasonText(sampleResult.reason)}`}</div>
+        </div>}
+      </div>
     </div>
   );
 
@@ -735,7 +758,7 @@ export function JudgeDispatchPanel(
         )}
         <div className="dsh-judge-desc">{t('log.desc')}</div>
         {state.logFailed && <div className="dsh-judge-note-bad">{t('log.loadFailed')}</div>}
-        {state.logLoaded && state.log.length === 0 && (
+        {state.logLoaded && !state.logFailed && state.log.length === 0 && (
           <div className="dsh-judge-desc">{t('log.empty')}</div>
         )}
         {state.log.length > 0 && (
@@ -754,7 +777,7 @@ export function JudgeDispatchPanel(
                   text: t('log.resultInherited'),
                   hint: entry.reason === undefined ? '' : reasonText(entry.reason),
                 }
-                : { text: t('log.resultJudged').replace('{id}', String(entry.typeId)), hint: '' };
+                : { text: t('log.resultHistorical').replace('{id}', String(entry.typeId)), hint: entry.typeKey ? t('log.typeKey').replace('{key}', entry.typeKey) : t('log.legacyType') };
               return (
                 <button
                   key={index}

@@ -9,9 +9,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Context } from '@deepseek-ai/cordis';
+import { Context, Service } from '@deepseek-ai/cordis';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 
 import * as plugin from '../lib/index.js';
 
@@ -33,10 +34,16 @@ async function test(label, fn) {
 }
 
 /** 起一个真内核上下文：工具表 + 它写工具 schema 用的提示词服务。 */
-function host() {
+function host(existing = []) {
   const ctx = new Context();
   new SystemPrompt(ctx, {});
   new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry());
+  class Agents extends Service {
+    constructor() { super(ctx, 'agents'); this.items = existing; }
+    list() { return this.items; }
+  }
+  new Agents();
   return ctx;
 }
 
@@ -46,8 +53,8 @@ function host() {
  * @param {object} [extra] - 配置里其余的字段（例如 `resetOnProse`）。
  * @param {object} [config] - 直接给一份配置替身，用来验「现读」；省略时按前两个参数造。
  */
-function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter: threshold, ...extra })) {
-  const ctx = host();
+function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter: threshold, ...extra }), existing = []) {
+  const ctx = host(existing);
   plugin.apply(ctx, config);
   const signal = new AbortController().signal;
   let calls = 0;
@@ -56,12 +63,13 @@ function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter:
     ctx,
     signal,
     tool: ctx.tools.get('notify_user'),
-    /** 某一步真正能用的工具名：`when` 在 resolve 时求值。 */
-    async admitted(agent, modelSelection = {}) {
-      const set = await ctx.tools.resolve({ agent, modelSelection, signal });
-      const names = [...set.view(agent).keys()];
-      set.dispose();
-      return names;
+    /** 已有或新创建的 agent 能从根注册表看到的工具。 */
+    async admitted(agent) {
+      if (!ctx.agents.list().includes(agent)) {
+        ctx.agents.list().push(agent);
+        await ctx.serial('agent/created', { agent, source: 'startup' });
+      }
+      return ctx.tools.getAll(agent).map(tool => tool.name);
     },
     /** 一次模型直接发起的工具调用（根调用）。 */
     rootCall(agent, name = 'read', result = { isError: false, content: [] }) {
@@ -135,7 +143,7 @@ function noticeOf(decision) {
 
 await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名', () => {
   assert.equal(plugin.name, 'dsh-notify-user');
-  assert.deepEqual(plugin.inject, ['tools']);
+  assert.deepEqual(plugin.inject, ['tools', 'agents']);
 });
 
 await test('配置形状：阈值默认 10 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认关，正文默认收起，时间默认关，位置默认边界，主动汇报默认开', () => {
@@ -435,6 +443,28 @@ await test('开着的会话立即提供工具，关掉的会话和子代理始�
   assert.equal((await h.admitted(childAgent(), modelSelection)).includes('notify_user'), false, '子代理没有此工具');
   for (let index = 0; index < 3; index += 1) await h.rootCall(off);
   assert.equal((await h.admitted(off, modelSelection)).includes('notify_user'), false, '关掉的会话到阈值也没有');
+});
+
+await test('重载时同步已有 agent，配置变化立即更新工具可见性', async () => {
+  let enabled = true;
+  let overrides = {};
+  const config = {
+    nudgeAfter: { get: () => 3 }, resetOnProse: { get: () => true },
+    summaryOnly: { get: () => false }, defaultEnabled: { get: () => enabled },
+    sessionOverrides: { get: () => overrides },
+  };
+  const agent = mainAgent();
+  const child = childAgent();
+  const h = harness(3, {}, config, [agent, child]);
+  assert.equal(h.ctx.tools.getAll(agent).some(tool => tool.name === 'notify_user'), true);
+  assert.equal(h.ctx.tools.getAll(child).some(tool => tool.name === 'notify_user'), false);
+  enabled = false;
+  h.ctx.emit('loader/volatile-update', [['defaultEnabled']]);
+  assert.equal(h.ctx.tools.getAll(agent).some(tool => tool.name === 'notify_user'), false);
+  overrides = { 'session-main': true };
+  h.ctx.emit('loader/volatile-update', [['sessionOverrides', 'session-main']]);
+  assert.equal(h.ctx.tools.getAll(agent).some(tool => tool.name === 'notify_user'), true);
+  assert.equal(h.ctx.tools.getAll(child).some(tool => tool.name === 'notify_user'), false);
 });
 
 await test('下游拒绝这一步时不追加消息，也不吞掉这次催办', async () => {

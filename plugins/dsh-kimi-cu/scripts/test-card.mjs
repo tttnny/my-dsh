@@ -71,11 +71,13 @@ let fetchCode = 200;
 let updateBody = DEFAULT_UPDATE;
 let updateCode = 200;
 let postController = null;
+let operationBody = { state: 'idle' };
 
 globalThis.fetch = async (url, init = {}) => {
   fetchUrl = String(url);
   fetchMethod = init.method ?? 'GET';
   if (fetchUrl.includes('/dsh-kimi-cu/update')) {
+    if (fetchUrl.includes('?status=1')) return Response.json(operationBody);
     if (fetchMethod === 'POST') {
       const stream = new ReadableStream({
         start(controller) { postController = controller; },
@@ -146,6 +148,7 @@ async function mount(status, options = {}) {
   fetchUrl = '';
   fetchMethod = 'GET';
   postController = null;
+  operationBody = options.operation ?? { state: 'idle' };
   const container = document.createElement('div');
   document.body.appendChild(container);
   const reactRoot = createRoot(container);
@@ -406,6 +409,7 @@ await test('更新失败：显示分类文案、可展开原始输出与重试',
 await test('更新流提前结束时显示结果未知，恢复重新检测', async () => {
   const { container } = await mount(INSTALLED, { update: NEWER });
   await act(async () => { buttonByText(container, '更新到 0.7.6').click(); });
+  operationBody = null;
   await act(async () => {
     postController.enqueue(new TextEncoder().encode('{"type":"stage","stage":"installing"}\n'));
     postController.close();
@@ -413,6 +417,16 @@ await test('更新流提前结束时显示结果未知，恢复重新检测', as
   await flush();
   assert.match(container.textContent ?? '', /更新结果未知/);
   assert.equal(buttonByText(container, '重新检测').disabled, false);
+});
+
+await test('重新打开卡片读取正在运行的操作，结束后显示结果', async () => {
+  const { container, reactRoot } = await mount(INSTALLED, { update: NEWER, operation: { state: 'running', stage: 'installing', timedOut: true } });
+  assert.match(container.textContent, /正在替换安装/);
+  assert.equal(buttonByText(container, '更新中').disabled, true);
+  operationBody = { state: 'finished', event: { type: 'done', upToDate: false, version: '0.7.6', reconnect: 'done', raw: '' } };
+  await act(async () => { await new Promise((done) => setTimeout(done, 2100)); });
+  assert.match(container.textContent, /已更新到 0\.7\.6/);
+  await act(async () => { reactRoot.unmount(); });
 });
 
 console.log('\ntest-card: ' + passed + '/' + total + ' 条断言通过');

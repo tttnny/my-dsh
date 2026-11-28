@@ -26,20 +26,23 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 配置界面在宿主「插件」页本插件的详情页上。
 
-全部 2 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 的一张字段表里。每条声明自己的标题、说明、上下界与默认值；宿主半边的 schema、浏览器的投影、配置卡片与自检都从这张表生成，不会出现「卡片上有、投影里没有」。
+全部 4 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 里，宿主 schema 与配置卡片共用这些定义。
 
 | 字段 | 范围 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | 行高 | 1.4–2 | 1.75 | 正文行高倍数，按字号乘出来，宿主调字号时跟着走。 |
 | 段落间距 | 4–24px | 10px | 段落之间、段落与列表、表格、代码块之间的空隙。 |
+| 正文装饰 | 开 / 关 | 开 | 控制正文排版与装饰。 |
+| 工作区运行标记 | 开 / 关 | 开 | 控制工作区圆点与无障碍描述。 |
 
-本插件的两个可调项就是这两个字段：行高与段落间距。
+四个可调项互相独立，旧配置缺少开关时沿用开启状态。
 
-投影只写一个根属性与两个变量：
+投影写两个根属性与两个变量：
 
 | 名字 | 作用 |
 | --- | --- |
-| `data-native-plus` | 根属性，四张样式表全部挂在它下面；关掉整层就整段不匹配 |
+| `data-native-plus` | 正文排版与装饰开关 |
+| `data-np-activity` | 工作区运行标记开关 |
 | `--np-line-height` | 正文行高倍数 |
 | `--np-p-gap` | 段落间距 |
 
@@ -96,7 +99,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 | 子代理在跑 | 从 `projectionsBySession[父会话].values.subagentCatalog` 找到子代理，再用相同的状态判据 |
 | 会话属于哪个工作区 | `workspaces.list` 的 `items[].sessionIds`；不在任何工作区的归未分组桶 |
 
-为什么要写属性而不是纯 CSS：宿主折叠工作区时不渲染里面的会话行（`sessions: expanded ? … : []`），`:has()` 拿不到任何信号。所以判据在 [src/client/workspace-activity.ts](./src/client/workspace-activity.ts) 里算，行上只留本插件自己的 `data-np-running`，样式表认这个属性。侧边栏列表挂载后，`MutationObserver` 只观察 `[data-sidebar-list-area]` 内的工作区行和祖先的直接子节点变化。列表或工作区行被替换时补回标记。
+宿主折叠工作区时不渲染里面的会话行，所以判据在 [src/client/workspace-activity.ts](./src/client/workspace-activity.ts) 里算。运行时行上附加屏幕阅读器可读的描述，保留宿主已有的 `aria-label` 和 `aria-describedby`；停止、关闭开关或卸载时撤掉插件自己的描述。语言随宿主语言切换。侧边栏列表挂载后，`MutationObserver` 只观察 `[data-sidebar-list-area]` 内的工作区行和祖先的直接子节点变化。列表或工作区行被替换时补回标记。
 
 ## 模型体验
 

@@ -19,7 +19,7 @@ import * as plugin from '../lib/index.js';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 /** 包名：与包内 cordis.patch.yml 那条装配行的 name 独立比对，不共用字面量。 */
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
-const { FIELDS, defaultConfig } = await import('../src/client/schema.ts');
+const { FIELDS, SWITCHES, defaultConfig } = await import('../src/client/schema.ts');
 
 let passed = 0;
 let total = 0;
@@ -67,7 +67,7 @@ function valueOf(resolved, field) {
 
 await test('Config 的键集与字段表一一对上', () => {
   const resolved = new plugin.Config({});
-  assert.deepEqual(Object.keys(resolved).sort(), FIELDS.map((field) => field.key).sort());
+  assert.deepEqual(Object.keys(resolved).sort(), [...FIELDS, ...SWITCHES].map((field) => field.key).sort());
 });
 
 await test('Config 的默认值与浏览器半边那份出厂配置逐字段一致', () => {

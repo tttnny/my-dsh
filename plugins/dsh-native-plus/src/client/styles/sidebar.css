@@ -7,11 +7,11 @@
  * 颜色只取宿主令牌：点用 label-tertiary，与会话行行首那个运行中的圆环同色。
  */
 
-html[data-native-plus='on'] [data-row-key^='workspace:'][data-np-running] {
+html[data-np-activity='on'] [data-row-key^='workspace:'][data-np-running] {
   position: relative;
 }
 
-html[data-native-plus='on'] [data-row-key^='workspace:'][data-np-running]::after {
+html[data-np-activity='on'] [data-row-key^='workspace:'][data-np-running]::after {
   content: '';
   position: absolute;
   inset-inline-end: 8px;
@@ -31,18 +31,18 @@ html[data-native-plus='on'] [data-row-key^='workspace:'][data-np-running]::after
  * 不跟 :focus-within：工作区行本身可聚焦（role=treeitem + tabindex），点一下就会
  * 聚焦，而那时操作条并没有展开，点先消失会让人以为标记丢了。 */
 @media (hover: hover) {
-  html[data-native-plus='on'] [data-row-key^='workspace:'][data-np-running]:hover::after {
+  html[data-np-activity='on'] [data-row-key^='workspace:'][data-np-running]:hover::after {
     visibility: hidden;
   }
 }
 
-html[data-native-plus='on'] [data-row-key^='workspace:'][data-np-running]:has([aria-expanded='true'])::after {
+html[data-np-activity='on'] [data-row-key^='workspace:'][data-np-running]:has([aria-expanded='true'])::after {
   visibility: hidden;
 }
 
 /* 减少动态效果时不呼吸，留一个静止的点。 */
 @media (prefers-reduced-motion: reduce) {
-  html[data-native-plus='on'] [data-row-key^='workspace:'][data-np-running]::after {
+  html[data-np-activity='on'] [data-row-key^='workspace:'][data-np-running]::after {
     animation: none;
   }
 }

@@ -42,6 +42,7 @@ function readEntry(value: unknown): LogEntry | undefined {
   const metrics = readMetrics(item.metrics);
   return {
     typeId: count(item.typeId) || null,
+    ...typeof item.typeKey === 'string' && /^[0-9a-f-]{36}$/i.test(item.typeKey) ? { typeKey: item.typeKey } : {},
     provider: text(item.provider),
     model: text(item.model),
     effort: text(item.effort),
@@ -92,7 +93,7 @@ export class LogStore {
 
   async readLatest(): Promise<LogEntry[]> {
     const previous = this.entries;
-    const disk = await this.readDisk().catch(() => this.entries);
+    const disk = await this.readDisk();
     // A local commit can complete while the file read observes its old inode.
     return this.snapshot(this.entries === previous ? disk : this.entries);
   }
@@ -109,11 +110,10 @@ export class LogStore {
   private async readDisk(): Promise<LogEntry[]> {
     try {
       const parsed: unknown = JSON.parse(await fs.readFile(this.filePath, 'utf8'));
-      return Array.isArray(parsed)
-        ? newest(parsed.map(readEntry).filter((entry): entry is LogEntry => entry !== undefined))
-        : [];
+      if (!Array.isArray(parsed)) throw new Error('Invalid log format');
+      return newest(parsed.map(readEntry).filter((entry): entry is LogEntry => entry !== undefined));
     } catch (error) {
-      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
   }
