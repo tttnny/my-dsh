@@ -1,1 +1,1 @@
-![A progress card between two collapsed tool groups, and the Progress updates switch in the model menu](preview.svg)
+![Two progress updates appear between folded tool groups while checking release-note links](preview.svg)

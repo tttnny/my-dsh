@@ -1,1 +1,1 @@
-![KimiCU 正在操作的 TextEdit 窗口：标题栏、工具栏、标尺与一行正文，蓝色虚拟光标带着光晕停在行尾](preview.zh.svg)
+![KimiCU 点击 macOS 计算器的等号键，窗口显示 128 × 24 的结果 3,072。](preview.zh.svg)

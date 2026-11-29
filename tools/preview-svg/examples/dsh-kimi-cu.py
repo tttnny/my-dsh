@@ -1,135 +1,150 @@
 #!/usr/bin/env python3
-"""
-场景：KimiCU 正在操作的 TextEdit 窗口 + 虚拟光标。
+"""Draw the macOS Calculator window from a live KimiCU multiplication run."""
 
-窗口取自真实截图（1172×976，缩到 620 宽后取顶部 300px），工具栏控件、标尺刻度与正文
-位置由截图上逐行扫描得到；虚拟光标取自 KimiCU.app 的 Overlay bundle（cursor.png /
-cursor_halo.png）。
-
-  python3 tools/preview-svg/examples/dsh-kimi-cu.py > tmp/scene.json
-"""
+import argparse
 import json
-import os
+from pathlib import Path
 import sys
 
-sys.path.insert(0, "tools/preview-svg")
-from fontTools.ttLib import TTFont  # noqa: E402
-from ui import circle, line, path, rect, text  # noqa: E402
-
-# 正文宽度按同一份字体量出来，光标才好停在行尾而不是压在字上
-_BODY_FONT = TTFont("tmp/preview-svg/fonts/NotoSansSC-Regular.otf")
-_BODY_UPEM = _BODY_FONT["head"].unitsPerEm
-_BODY_CMAP = _BODY_FONT.getBestCmap()
-_BODY_HMTX = _BODY_FONT["hmtx"]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ui import circle, line, path, rect, text
 
 
-def body_width(s, size):
-    """一段正文的排版宽度。"""
-    return sum(_BODY_HMTX[_BODY_CMAP[ord(c)]][0] * size / _BODY_UPEM for c in s)
+SOURCE = "tools/preview-svg/examples/dsh-kimi-cu.py"
+WINDOW_X, WINDOW_Y, SCALE = 425, 32, 0.58
+WINDOW_FILL, KEY_FILL, KEY_TEXT = "#252525", "#454545", "#FFFFFF"
 
-W, H = 640, 300
-OX, OY, S = 10, 8, 0.96875          # 窗口在画布上的位置与缩放
-X = lambda v: round(OX + v * S, 2)   # noqa: E731
-Y = lambda v: round(OY + v * S, 2)   # noqa: E731
-L = lambda v: round(v * S, 2)        # noqa: E731
 
-zh = "--zh" in sys.argv
-title = "未命名.rtf — 已编辑" if zh else "Untitled.rtf — Edited"
-body = "会议纪要：下周三之前把方案发出去。" if zh else "Meeting notes: send the plan out before Wednesday."
-font_name = "苹方-简" if zh else "PingFang SC"
-style_name = "常规体" if zh else "Regular"
+def window_x(points):
+    return round(WINDOW_X + points * SCALE, 2)
 
-elements = [
-    rect(0, 0, W, H, fill="#E9EBEF"),
-    rect(OX, OY, 620, 300, r=10, fill="#FFFFFF", shadow={"dy": 6, "blur": 14, "color": "#0F172A", "opacity": 0.16}),
-    line(OX, Y(22), OX + 620, Y(22), "#EDEDEE"),
-    # 蓝色工具项
-    rect(X(6), Y(7), L(72), L(20), r=10, fill="#6E6BF2"),
-    rect(X(28), Y(12), L(26), L(9), r=1.6, fill="#FFFFFF", opacity=0.95),
-    rect(X(31), Y(15), L(6), L(3), r=0.8, fill="#6E6BF2"),
-    circle(X(50), Y(21), L(2.6), fill="#FFFFFF"),
-    text(title, X(110), Y(17), 10.5, "#A6A6AB"),
-    # 工具栏
-    rect(X(9), Y(28), L(92), L(24), r=6, fill="#EDEDEE"),
-    text("B", X(19), Y(45), 11, "#3B3B3F", 600),
-    text("I", X(38), Y(45), 11, "#3B3B3F"),
-    text("U", X(57), Y(45), 11, "#3B3B3F"),
-    text("S", X(76), Y(45), 11, "#3B3B3F"),
-    line(X(29), Y(33), X(29), Y(47), "#D8D8DA"),
-    line(X(48), Y(33), X(48), Y(47), "#D8D8DA"),
-    line(X(67), Y(33), X(67), Y(47), "#D8D8DA"),
-    rect(X(108), Y(28), L(21), L(24), r=6, fill="#000000"),
-    rect(X(138), Y(28), L(22), L(24), r=6, fill="#FFFFFF", stroke="#E3E3E5"),
-    text("S", X(145), Y(45), 11, "#3B3B3F"),
-    line(X(141), Y(44), X(157), Y(31), "#E5484D", width=1.4),
-    rect(X(163), Y(28), L(85), L(24), r=6, fill="#EDEDEE"),
-    text(font_name, X(173), Y(45), 10.5, "#3B3B3F"),
-    rect(X(256), Y(28), L(85), L(24), r=6, fill="#EDEDEE"),
-    text(style_name, X(266), Y(45), 10.5, "#3B3B3F"),
-    rect(X(349), Y(28), L(52), L(24), r=6, fill="#EDEDEE"),
-    text("12", X(360), Y(45), 10.5, "#3B3B3F"),
-    # 对齐四连
-    rect(X(409), Y(28), L(103), L(24), r=6, fill="#EDEDEE"),
-    line(X(417), Y(35), X(433), Y(35), "#5B5B60"),
-    line(X(417), Y(40), X(433), Y(40), "#5B5B60"),
-    line(X(417), Y(45), X(428), Y(45), "#5B5B60"),
-    line(X(443), Y(35), X(459), Y(35), "#5B5B60"),
-    line(X(446), Y(40), X(456), Y(40), "#5B5B60"),
-    line(X(443), Y(45), X(459), Y(45), "#5B5B60"),
-    line(X(469), Y(35), X(485), Y(35), "#5B5B60"),
-    line(X(472), Y(40), X(482), Y(40), "#5B5B60"),
-    line(X(469), Y(45), X(480), Y(45), "#5B5B60"),
-    line(X(495), Y(35), X(511), Y(35), "#5B5B60"),
-    line(X(498), Y(40), X(508), Y(40), "#5B5B60"),
-    line(X(495), Y(45), X(511), Y(45), "#5B5B60"),
-    # 列表与行距
-    rect(X(519), Y(28), L(48), L(24), r=6, fill="#EDEDEE"),
-    line(X(527), Y(35), X(559), Y(35), "#5B5B60"),
-    line(X(531), Y(40), X(559), Y(40), "#5B5B60"),
-    line(X(527), Y(45), X(559), Y(45), "#5B5B60"),
-    rect(X(575), Y(28), L(53), L(24), r=6, fill="#EDEDEE"),
-    text("1.0", X(584), Y(45), 10.5, "#3B3B3F"),
-    # 标尺
-    line(OX, Y(52), OX + 620, Y(52), "#EDEDEE"),
-    line(OX, Y(90), OX + 620, Y(90), "#F0F0F1"),
-]
 
-# 标尺刻度：每 40px 一个三角，每 8px 一根细刻度，每 40px 一个数字
-for index in range(15):
-    x = X(7 + index * 40)
-    elements.append(path(f"M{x} {Y(56)} l{L(7)} {L(4)} l-{L(7)} {L(4)} Z", fill="#B4B4B8"))
-    elements.append(text(str(index * 2), x, Y(80), 8.5, "#8A8A90"))
-for index in range(75):
-    x = X(7 + index * 8)
-    tall = index % 5 == 0
-    elements.append(line(x, Y(84 if tall else 86), x, Y(90), "#D6D6DA"))
+def window_y(points):
+    return round(WINDOW_Y + points * SCALE, 2)
 
-elements.append(text(body, X(6), Y(122), 12, "#1A1A1C"))
 
-# 虚拟光标：光晕 + 圆角三角 + 白色描边
-tip_x, tip_y = X(6) + body_width(body, 12) + 10, Y(112)
-elements += [
-    circle(tip_x + 16, tip_y + 20, 50, fill="url(#halo)"),
-    path(
-        f"M{tip_x} {tip_y} L{tip_x + 5} {tip_y + 50} L{tip_x + 16} {tip_y + 39} "
-        f"L{tip_x + 27} {tip_y + 58} L{tip_x + 36} {tip_y + 53} L{tip_x + 25} {tip_y + 35} "
-        f"L{tip_x + 42} {tip_y + 33} Z",
-        fill="#56A4FF", stroke="#FFFFFF", strokeWidth=5.5, linejoin="round",
-    ),
-]
+def recording_badge():
+    # During binding, macOS replaces the traffic lights with a sharing badge.
+    # The bound window capture shows a 66×20pt pill and a white screen/person glyph.
+    x, y = window_x(42), window_y(21)
+    return [
+        rect(window_x(16), window_y(16), 38.28, 11.6, r=5.8, fill="url(#recordingFill)"),
+        path(
+            f"M{x + 7.8} {y + 1.2} v-.5 q0-.7-.7-.7 h-6.4 q-.7 0-.7.7 "
+            "v4.6 q0 .7 .7 .7 h4.1",
+            stroke="#FFFFFF", strokeWidth=0.9, linecap="round", linejoin="round",
+        ),
+        circle(x + 7.65, y + 2.8, 1.05, fill="#FFFFFF"),
+        path(f"M{x + 5.45} {y + 6.3} c0-1.25 1.1-2.1 2.2-2.1 s2.2 .85 2.2 2.1 z",
+             fill="#FFFFFF"),
+    ]
 
-scene = {
-    "width": W,
-    "height": H,
-    "background": "#E9EBEF",
-    "defs": [
-        '<radialGradient id="halo">'
-        '<stop offset="0" stop-color="#6EACEC" stop-opacity="0.5"/>'
-        '<stop offset="0.55" stop-color="#6EACEC" stop-opacity="0.2"/>'
-        '<stop offset="1" stop-color="#6EACEC" stop-opacity="0"/>'
-        "</radialGradient>"
-    ],
-    "elements": elements,
-}
-scene["source"] = os.path.relpath(__file__)
-json.dump(scene, sys.stdout, ensure_ascii=False)
+
+def calculator():
+    # KimiCU's window-local AX bounds are 230×408 points. The 460×816px
+    # capture supplies the fills, glyph baselines and toolbar silhouettes.
+    result = [
+        rect(WINDOW_X, WINDOW_Y, round(230 * SCALE, 2), round(408 * SCALE, 2),
+             r=14, fill=WINDOW_FILL,
+             shadow={"dy": 8, "blur": 12, "color": "#253B6B", "opacity": 0.21}),
+        text("128×24", window_x(219), window_y(80), 12, "#A3A3A3", anchor="end"),
+        text("3,072", window_x(219), window_y(119), 18, "#DEDEDE", anchor="end"),
+        *recording_badge(),
+    ]
+    for x in (114, 204):
+        result.append(circle(window_x(x), window_y(26), 10.5,
+                             fill="#2C2C2C", stroke="#1A1A1A", strokeWidth=0.55))
+    sidebar_x, mode_x, icon_y = window_x(114), window_x(204), window_y(26)
+    result.extend([
+        rect(sidebar_x - 5, icon_y - 4, 10, 8, r=1, stroke="#717171", strokeWidth=0.7),
+        line(sidebar_x - 1.4, icon_y - 4, sidebar_x - 1.4, icon_y + 4, "#717171", 0.7),
+        rect(mode_x - 3, icon_y - 5, 6, 10, r=1, stroke="#717171", strokeWidth=0.7),
+        line(mode_x - 2, icon_y - 2.1, mode_x + 2, icon_y - 2.1, "#717171", 0.7),
+    ])
+    for x in (-1.5, 0, 1.5):
+        for y in (0, 2, 3.8):
+            result.append(circle(mode_x + x, icon_y + y, 0.42, fill="#717171"))
+
+    rows = (
+        ("delete", "AC", "%", "÷"),
+        ("7", "8", "9", "×"),
+        ("4", "5", "6", "−"),
+        ("1", "2", "3", "+"),
+        ("negate", "0", ".", "="),
+    )
+    for row, keys in enumerate(rows):
+        for column, key in enumerate(keys):
+            # AX key frames start at (10, 133), span 48 points and step by 54.
+            x, y = window_x(34 + column * 54), window_y(157 + row * 54)
+            result.append(circle(x, y, round(24 * SCALE, 2), fill=KEY_FILL,
+                                 stroke="#171717", strokeWidth=0.45))
+            if key == "delete":
+                result.append(path(
+                    f"M{x - 6} {y} l4 -4.5 h6 q1 0 1 1 v7 q0 1 -1 1 h-6 z "
+                    f"M{x - 0.5} {y - 2} l4 4 m0 -4 l-4 4",
+                    stroke=KEY_TEXT, strokeWidth=0.85, linecap="round", linejoin="round",
+                ))
+            elif key == "negate":
+                result.append(path(
+                    f"M{x - 5.4} {y - 2.7} h3.5 m-1.75 -1.75 v3.5 "
+                    f"M{x - 3.2} {y + 4.9} l6.4 -9.8 M{x + 1.8} {y + 3} h3.5",
+                    stroke=KEY_TEXT, strokeWidth=0.9, linecap="round",
+                ))
+            else:
+                result.append(text(key, x, y + 4.4, 12.2, KEY_TEXT, anchor="middle"))
+    return result
+
+
+def cursor():
+    # Trace of KimiCU's cursor.png, with the white edge and blue body.
+    # The tip touches the lower-right edge of the actual equals glyph.
+    x, y = window_x(201), window_y(376)
+    return [
+        circle(x, y, 17, fill="url(#cursorHalo)"),
+        path(
+            f"M{x} {y + 1} c0 -2 2 -3 3.6 -1.9 l12.1 8.1 "
+            "c1.6 1.1 1.3 3.1 -0.7 3.5 l-4.7 0.9 q-1.1 0.2 -1.9 1.1 "
+            "l-3.2 3.9 c-1.4 1.6 -3.5 0.8 -3.7 -1.2 z",
+            fill="url(#cursorFill)", stroke="#FFFFFF", strokeWidth=1.6,
+            linejoin="round",
+        ),
+    ]
+
+
+def scene(zh):
+    prompt, reply = (
+        ("请用计算器算出 128 × 24。", "计算结果是 3,072。")
+        if zh else
+        ("Calculate 128 × 24 in Calculator.", "The result is 3,072.")
+    )
+    return {
+        "source": SOURCE,
+        "width": 640,
+        "height": 300,
+        "background": "url(#desktopBackground)",
+        "defs": [
+            '<linearGradient id="desktopBackground" x2="1" y2="1">'
+            '<stop stop-color="#F8FAFF"/><stop offset="1" stop-color="#DAE6FA"/></linearGradient>',
+            '<linearGradient id="recordingFill" x2="0" y2="1">'
+            '<stop stop-color="#7471E8"/><stop offset="1" stop-color="#6968E9"/></linearGradient>',
+            '<linearGradient id="cursorFill" x2="0" y2="1">'
+            '<stop stop-color="#6EB3FF"/><stop offset="1" stop-color="#338FF6"/></linearGradient>',
+            '<radialGradient id="cursorHalo"><stop stop-color="#56A4FF" stop-opacity=".42"/>'
+            '<stop offset="1" stop-color="#56A4FF" stop-opacity="0"/></radialGradient>',
+        ],
+        "elements": [
+            rect(48, 96, 300, 47, r=11, fill="#FFFFFF", stroke="#CCD9EF"),
+            path("M65 111 h12 q2 0 2 2 v9 q0 2 -2 2 h-5 l-4 3 v-3 h-3 q-2 0 -2 -2 v-9 q0 -2 2 -2 z",
+                 stroke="#426BAA", strokeWidth=1.3, linejoin="round"),
+            text(prompt, 90, 125, 14, "#233F6B", weight=500),
+            text(reply, 48, 190, 21, "#172C52", weight=500),
+            *calculator(),
+            *cursor(),
+        ],
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--zh", action="store_true")
+    print(json.dumps(scene(parser.parse_args().zh), ensure_ascii=False))

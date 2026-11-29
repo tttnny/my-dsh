@@ -1,1 +1,1 @@
-![A TextEdit window KimiCU is working in: title bar, toolbar, ruler and one line of text, with the blue virtual cursor and its glow resting at the end of the line](preview.svg)
+![KimiCU clicks the equals key in macOS Calculator, which shows 3,072 for 128 × 24.](preview.svg)

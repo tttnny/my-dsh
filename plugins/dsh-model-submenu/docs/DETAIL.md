@@ -1,1 +1,1 @@
-![The composer model menu: the Model row opens the cross-provider picker, and the Effort row is a blue-to-violet slider at its highest level](preview.svg)
+![The model picker shows provider tabs, a starred Kimi K2.5, and a check beside the active DeepSeek V4 Pro.](preview.svg)

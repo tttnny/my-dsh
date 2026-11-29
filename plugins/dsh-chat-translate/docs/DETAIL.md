@@ -1,1 +1,1 @@
-![Two process-step paragraphs of an assistant reply shown in Chinese, followed by the final answer paragraph left in English](preview.svg)
+![English assistant text about checking an offline map beside its Chinese translation, with the Show the original tooltip beside the translation.](preview.svg)

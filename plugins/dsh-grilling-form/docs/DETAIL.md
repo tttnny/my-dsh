@@ -1,1 +1,1 @@
-![The tail of a completed turn: the "Completed in 2s" row, then the first question of a grilling form with its number and type, the question text, a background note, and two single-choice options with the recommended one marked and selected](preview.svg)
+![An offline map question in the chat, with trails and contour lines checked as recommended, a written request to keep the scale bar, and an Import to composer button.](preview.svg)
