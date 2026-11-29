@@ -70,7 +70,7 @@ Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用�
 几条会让变异测试骗到自己的坑，都是本仓库实测过的：
 
 - **先确认断言脚本打的是 `src/` 还是构建产物**：`dsh-chat-translate` 的 `scripts/test-client-wiring.mjs` 与 `scripts/test-render.mjs`（后者经 `tools/lib/dom-harness.mjs`）读 `lib/client.js`，改完 `src/` 必须先 `pnpm build` 再跑，否则测的还是旧产物——变异后忘了重建，会得到一条假的「断言没抓住」。`dsh-grilling-form` 用 `pnpm test` 自己先构建一次来消除这个前提；`dsh-chat-translate` 的其余脚本与 `dsh-subagent-judge-dispatch` 的决策测试直接打 `src/`。照抄邻居前先看它 `import` 的是哪一边。
-  `node tools/assert-artifacts.mjs` 比较 `src/` 与 `lib/` 各自最新文件的修改时间，源码较新或 `lib/` 为空时以退出码 1 报错；任一目录不存在，或 `lib/` 含被 git 跟踪的文件时跳过。这是时间粗检，不能替代 `build`、逐文件镜像核对与发布清单检查（见 [release.md](./release.md)「产物与清单」）。它在提交闸门与仓库级 `check` 中放在包检查之后。**只跑单个读产物的脚本**时不经过这道检查，改完 `src/` 后先在包目录 `pnpm build`。
+  `node tools/assert-artifacts.mjs` 比较 `src/` 与 `lib/` 各自最新文件的修改时间，源码较新或 `lib/` 为空时报错；任一目录不存在，或 `lib/` 含被 Git 跟踪的文件时跳过。仓库级 `check` 在包检查之后运行它。发布另查压缩包清单，见 [发版与退役](./release.md#产物与清单)。只跑单个读取产物的脚本前，先在包目录 `pnpm build`。
 - **使用变异工具**：`node tools/mutate.mjs` 要求 `--from` 恰好命中一处，默认还原并核对内容；未提交与未跟踪的文件也能使用。参数与还原策略见[脚本头部](../../tools/mutate.mjs)。
 - **探针的锚点要唯一**：往源码里塞临时探针时，别拿 `str.replace(x, y, 1)` 打在「文件里第一个 `  return (`」这类到处都有的形状上——它会插进另一个函数，报出来的还是 `Invalid hook call` 这种看不懂的错。锚点带上上下文，或改用 `git apply` 的补丁。
 - **收尾核对 `git status --short`**：与变异前的工作区状态比较，确认没有留下变异或引入任务外改动，原有未提交内容仍在。多数包的 `pnpm check` 会重写已被 `.gitignore` 忽略的 `lib/`，这些构建产物不进 `git status`。
@@ -84,17 +84,17 @@ Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用�
 
 ### 提交闸门
 
-提交闸门的检查顺序、触发路径、缺 `check` 脚本时的处理、安装与跳过方法，以 [.githooks/pre-commit](../../.githooks/pre-commit) 头部为准。
+提交钩子只做内核基线和源码台账检查，触发路径、启用和跳过方法见 [.githooks/pre-commit](../../.githooks/pre-commit)。开发时可以在改动包目录随时跑 `pnpm check`，CI 和发布会按各自范围自动运行。
 
 提交前先预检拟用信息，再执行 `git commit`。单行用 `printf '%s\n' 'chore: 摘要' | .githooks/commit-msg /dev/stdin`。使用 `git commit -F` 时把同一个消息文件传给 [.githooks/commit-msg](../../.githooks/commit-msg)。
 
-闸门自己坏了代价最大，改完必须验收一次：走一次**真实提交**，成功路径打出 `pre-commit: 通过（<包名>）`；再确认它真的装着——`git config --get core.hooksPath` 应回 `.githooks`（这条配置不进版本库，新克隆默认没有闸门）。`SKIP_CHECK=1` 只在确实跑不了时用；「检查全过的提交反而被钩子拦住」是钩子自己的 bug，去修钩子。
+修改钩子后，在隔离副本走一次真实提交，确认打出 `pre-commit: 通过（<包名>）`。用 `git config --get core.hooksPath` 确认当前副本启用了 `.githooks`。新克隆需自行配置。
 
 ### 仓库级 check 与 CI
 
-`node tools/check.mjs` 跑仓库级检查及各包 `check`。`--ledger-only` 只跳过包级检查，仓库检查项见[脚本](../../tools/check.mjs)。缺包依赖时全量检查会报退出码 2，先在对应包目录安装再重跑。
+`node tools/check.mjs` 用已安装的依赖跑全仓验证。`--ledger-only` 只跑仓库级检查，缺包依赖时可用 `--install` 先冻结安装再检查。台账在包构建之后读取工具产物，检查项见 [check.mjs](../../tools/check.mjs)。
 
-[CI](../../.github/workflows/check.yml) 在 PR 和推送 `main` 时运行，任务名为 `check`。改动涉及 `plugins/`、`presets/`、`tools/`、`.githooks/`、`.github/` 或取不到比较基准时，先逐包冻结安装，再跑全量检查。其他改动跑 `--ledger-only`。真装载、开发软链和运行内核的 preset 抄本比对需要在装了 DSH 的机器上验证。
+[CI](../../.github/workflows/check.yml) 在 PR 和推送 `main` 时运行，任务名为 `check`。仓库级静态检查每次都跑。包内改动只选中对应包，共享脚本、工作流、无法判定范围的改动或缺少比较基准时跑全量。根文档、插件详情页的文档和配图、配图生成脚本，以及仅修改插件 `version` 的提交无需触发包测试。插件的构建和自检若开始依赖这些文件或字段，应同步调整[检查范围](../../tools/lib/check-scope.mjs)。真装载、开发软链和运行内核的 preset 抄本比对需要在装了 DSH 的机器上验证。
 
 **每个包的 `pnpm-workspace.yaml` 是安装契约的一部分，别当本机偏好**。pnpm 11 起有两条默认安全策略，干净环境（CI 就是这样）一定生效：拒绝安装发布不满 24 小时的包，并拒绝执行未登记的依赖构建脚本。本仓库刻意跟随内核的 alpha 版本线——升版当天就要装——所以这两条一定撞上，表现是 CI 的 `install` 一步红、而本机全绿。两处各治一半，缺一不可：
 
@@ -113,7 +113,7 @@ allowBuilds:
 HOME=./tmp/ci-home COREPACK_HOME=./tmp/ci-home/corepack corepack pnpm install --frozen-lockfile
 ```
 
-整段流程（干净 HOME、corepack 钉版本、逐包 install、仓库级 check）由 `node tools/ci-check.mjs` 一次跑完，它要联网。日常不用跑——`check` 与 `publish` 两个工作流在干净 runner 上跑的就是这一套；只在 CI 红了要本机复现、或改动动了安装契约（依赖声明、lock、`pnpm-workspace.yaml` 的放行项、`packageManager`）时才用它。这条安装约定由 `assert-ledger.mjs` 判据 12 守着：任何包缺 `packageManager`，或有依赖的包缺 `pnpm-workspace.yaml` 的放行项，提交时就会红。
+`node tools/ci-check.mjs` 用干净 HOME 和 corepack 全量复现，需联网。CI 失败或改动了安装契约（依赖声明、lock、`pnpm-workspace.yaml` 的放行项、`packageManager`）时用它。安装声明由 [台账判据 12](../../tools/assert-ledger.mjs) 检查。
 
 ### 类型检查
 

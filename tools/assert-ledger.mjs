@@ -24,7 +24,8 @@
  * 判据来自 docs/rules/plugins.md、release.md、presets.md、to-readme.md 与 AGENTS.md；
  * 改了那些约定就同步改这里，两边是同一件事的两个位置，不允许只改一边。
  *
- * 用法：node tools/assert-ledger.mjs [--quiet] [--dsh <版本>]
+ * 用法：node tools/assert-ledger.mjs [--quiet] [--dsh <版本>] [--source-only]
+ * --source-only 跳过依赖已构建产物的判据 14，用于本地提交。
  * 退出码：0 全部一致，1 有漂移（逐条打印文件与修法）。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -633,7 +634,7 @@ if (!existsSync(copiesPath)) {
 // 插件 README/DETAILS 里会写「几个字段、几条描述」这类数字给模型看的事实。它是从源码数出来的，
 // 不是独立的一份约定；加一个字段时忘了改它，读文档的人（模型）就会照错的形状调用工具。
 // 这里直接读构建产物里注册的工具定义来数，两边只能一致。
-for (const entry of pluginPackages) {
+for (const entry of args['source-only'] ? [] : pluginPackages) {
   const claimed = [];
   for (const name of ['README.md', 'DETAILS.md']) {
     const path = join(entry.dir, name);

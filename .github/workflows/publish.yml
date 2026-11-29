@@ -57,16 +57,10 @@ jobs:
           node tools/publish-plan.mjs "${args[@]}" > tmp/publish-plan.json
           echo "提交 $GITHUB_SHA · 标签 ${DIST_TAG:-latest} · 演练 $DRY_RUN" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install dependencies
+      - name: Check selected packages and verify archives
         run: |
           corepack enable
-          node tools/install-dependencies.mjs
-
-      - name: Check repository
-        run: node tools/check.mjs
-
-      - name: Pack and verify archives
-        run: node tools/release-packages.mjs pack tmp/publish-plan.json tmp/release
+          node tools/release-packages.mjs pack tmp/publish-plan.json tmp/release
 
       - name: Publish verified archives
         id: release

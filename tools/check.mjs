@@ -1,53 +1,51 @@
 #!/usr/bin/env node
 /**
- * 仓库级 check：把 `.githooks/pre-commit` 对本次改动做的事，对**全部包**跑一遍。
- *
- * 提交闸门只看改动的包，且只在这台装了钩子的机器上生效；CI 或换台机器想一次跑齐时用它。
- * 顺序是：先台账（`assert-ledger.mjs`）、详情文档与诊断输出，再每个包在自己
- * 目录跑它 `scripts` 里的 `check`，最后一道是产物新鲜度（`assert-artifacts.mjs`：`lib/` 不能比
- * `src/` 旧）。它放最后是因为多数包的 `check` 自带构建，跑完就修好了；留在这里抓的是「check
- * 跑完产物还旧」——那说明这个包的 check 不构建、而自检里有读 `lib/` 的脚本。
- *
- * 包的依赖要先装好：`docs/rules/plugins.md`「验证」里那条约定（仓库根不放依赖）没有变——
- * 这个脚本不替你 install，缺 node_modules 就报出来。CI 的装法见 `.github/workflows/check.yml`。
- *
- * 用法：
- *   node tools/check.mjs                 # 仓库级检查 + 全部包的 check
- *   node tools/check.mjs --ledger-only   # 只跑仓库级检查，不安装依赖
- *   node tools/check.mjs --json          # 机器读；可与 --ledger-only 同用
+ * 仓库级检查和包级 check。默认检查所有现役包，使用包内已装依赖。
+ *   node tools/check.mjs --ledger-only            # 仓库级检查，包括现有产物的新鲜度
+ *   node tools/check.mjs --install --base <SHA>   # CI：按提交差异选包，基准不可用则全量
+ *   node tools/check.mjs --install --packages <目录[,目录]>  # 指定包，逐包冻结安装
+ *   node tools/check.mjs --json                   # 机器读
  * 退出码：0 全通过，1 有检查返回非零，2 有包因缺 node_modules 被跳过或参数不对。
- * 子命令无法启动会记录状态 2；未触发上述缺依赖标记时，汇总退出码仍为 1。
  */
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseArgs, promisify } from 'node:util';
 
+import { affectedPackages, selectPackages } from './lib/check-scope.mjs';
 import { hasDependencies, listPackages, repoRoot } from './lib/repo.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i += 1) {
-    const key = argv[i];
-    if (!key.startsWith('--')) continue;
-    const next = argv[i + 1];
-    out[key.slice(2)] = next === undefined || next.startsWith('--') ? true : ((i += 1), next);
-  }
-  return out;
-}
+const root = repoRoot(resolve(join(import.meta.dirname, '..')));
+const packages = listPackages(root);
+const exec = promisify(execFile);
+const maxBuffer = 64 * 1024 * 1024;
 
-const args = parseArgs(process.argv.slice(2));
-const known = new Set(['json', 'ledger-only']);
-for (const key of Object.keys(args)) {
-  if (!known.has(key)) {
-    console.error(`check: 认不得的参数 --${key}；只认 --json 与 --ledger-only`);
+function readScope() {
+  try {
+    const { values } = parseArgs({ options: {
+      json: { type: 'boolean' },
+      'ledger-only': { type: 'boolean' },
+      install: { type: 'boolean' },
+      base: { type: 'string' },
+      packages: { type: 'string' },
+    } });
+    const { base, packages: paths, 'ledger-only': ledgerOnly, install } = values;
+    if (Number(base !== undefined) + Number(paths !== undefined) + Number(ledgerOnly === true) > 1) {
+      throw new Error('--base、--packages 和 --ledger-only 只能选一个');
+    }
+    if (ledgerOnly && install) throw new Error('--ledger-only 无需 --install');
+    const selected = ledgerOnly ? []
+      : paths !== undefined ? selectPackages(packages, paths.split(','))
+      : base !== undefined ? affectedPackages(root, packages, base)
+      : packages;
+    return { ...values, selected, scoped: paths !== undefined || base !== undefined };
+  } catch (error) {
+    console.error(`check: ${error.message}`);
     process.exit(2);
   }
 }
-const json = args.json === true;
-const ledgerOnly = args['ledger-only'] === true;
 
-const root = repoRoot(resolve(join(import.meta.dirname, '..')));
+const { json, install, selected, scoped } = readScope();
 
 /** 在一个目录跑一条命令，回传结果（输出在非 json 模式下原样透传）。 */
 function run(command, cwd, passthrough) {
@@ -55,7 +53,7 @@ function run(command, cwd, passthrough) {
     cwd,
     encoding: 'utf8',
     stdio: passthrough ? ['ignore', 'inherit', 'inherit'] : ['ignore', 'pipe', 'pipe'],
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer,
   });
   return {
     status: result.status ?? (result.error === undefined ? 1 : 2),
@@ -65,10 +63,41 @@ function run(command, cwd, passthrough) {
   };
 }
 
+async function runPackageCommand(entry, args) {
+  if (!install) return run(['pnpm', ...args], entry.dir, !json);
+  try {
+    const output = await exec('pnpm', args, { cwd: entry.dir, encoding: 'utf8', maxBuffer });
+    return { status: 0, ...output };
+  } catch ({ code, stdout, stderr, message }) {
+    if (Number.isInteger(code)) return { status: code, stdout, stderr };
+    return { status: 2, stdout, stderr, error: message };
+  }
+}
+
+async function checkPackage(entry) {
+  const results = [];
+  const name = entry.rel;
+  const hasCheck = typeof entry.pkg.scripts?.check === 'string';
+  if (install && hasDependencies(entry.pkg)) {
+    const result = await runPackageCommand(entry, ['install', '--frozen-lockfile']);
+    results.push({ name, command: 'pnpm install --frozen-lockfile', ...result });
+    if (result.status !== 0) return results;
+  }
+  if (!hasCheck) {
+    results.push({ name, command: '(没有 check 脚本)', status: 0, skipped: true });
+  } else if (hasDependencies(entry.pkg) && !existsSync(join(entry.dir, 'node_modules'))) {
+    results.push({ name, command: 'pnpm check', status: 2, missingDependencies: true,
+      error: `缺 node_modules：先在 ${name} 安装依赖` });
+  } else {
+    if (!json && !install) console.log(`\n=== ${name} → pnpm check`);
+    const result = await runPackageCommand(entry, ['check']);
+    results.push({ name, command: 'pnpm check', ...result });
+  }
+  return results;
+}
+
 const results = [];
-const ledger = run(['node', join(root, 'tools/assert-ledger.mjs')], root, !json);
-results.push({ name: '（仓库台账）', command: 'node tools/assert-ledger.mjs', ...ledger });
-if (!json) console.log(ledger.status === 0 ? 'check: 台账通过' : 'check: 台账不通过');
+if (!json && scoped) console.log(`check: 包级范围 ${selected.map(({ rel }) => rel).join('、') || '无'}`);
 
 // 详情文档与配图：每个包都要有 meta.detail、成对的文档与自包含 SVG，发布后才读得到。
 const detail = run(['node', join(root, 'tools/assert-detail.mjs')], root, !json);
@@ -83,37 +112,45 @@ const clientBundles = run([process.execPath, '--test', join(root, 'tools/test-cl
 results.push({ name: '（客户端清单解析）', command: 'node --test tools/test-client-bundles.mjs', ...clientBundles });
 if (!json) console.log(clientBundles.status === 0 ? 'check: 客户端清单解析通过' : 'check: 客户端清单解析不通过');
 
-let blocked = false;
-if (!ledgerOnly) {
-  for (const entry of listPackages(root)) {
-    const script = entry.pkg.scripts?.check;
-    const label = entry.rel;
-    if (typeof script !== 'string') {
-      if (!json) console.log(`check: 跳过 ${label}（它的 scripts 里没有 check）`);
-      results.push({ name: label, command: '(没有 check 脚本)', status: 0, skipped: true, stdout: '', stderr: '' });
-      continue;
+const checkScope = run([process.execPath, '--test', join(root, 'tools/test-check-scope.mjs')], root, !json);
+results.push({ name: '（检查范围）', command: 'node --test tools/test-check-scope.mjs', ...checkScope });
+if (!json) console.log(checkScope.status === 0 ? 'check: 检查范围通过' : 'check: 检查范围不通过');
+
+// Independent packages write to their own directories. Keep two jobs in CI and group each package's logs.
+const queue = selected.entries();
+const checked = new Array(selected.length);
+async function worker() {
+  for (const [index, entry] of queue) {
+    const entries = await checkPackage(entry);
+    checked[index] = entries;
+    if (json) continue;
+    for (const { name, command, stdout, stderr, skipped } of entries) {
+      if (install || skipped) console.log(`\n=== ${name} → ${command}`);
+      if (stdout) process.stdout.write(stdout);
+      if (stderr) process.stderr.write(stderr);
     }
-    if (hasDependencies(entry.pkg) && !existsSync(join(entry.dir, 'node_modules'))) {
-      blocked = true;
-      const message = `缺 node_modules：先 cd ${entry.rel} && pnpm install`;
-      if (!json) console.error(`check: 跑不起来 ${label} —— ${message}`);
-      results.push({ name: label, command: 'pnpm check', status: 2, stdout: '', stderr: message });
-      continue;
-    }
-    if (!json) console.log(`\n=== ${label} → pnpm check`);
-    const result = run(['pnpm', 'check'], entry.dir, !json);
-    results.push({ name: label, command: 'pnpm check', ...result });
   }
 }
+await Promise.all(Array.from({ length: install ? 2 : 1 }, worker));
+results.push(...checked.flat());
+
+// The ledger includes assertions that read build output, so run it after the package builds.
+const ledger = run(['node', join(root, 'tools/assert-ledger.mjs')], root, !json);
+results.push({ name: '（仓库台账）', command: 'node tools/assert-ledger.mjs', ...ledger });
+if (!json) console.log(ledger.status === 0 ? 'check: 台账通过' : 'check: 台账不通过');
 
 // 产物新鲜度放在各包的 check **之后**：绝大多数包的 check 里带构建，跑完它自己就修好了；
 // 这里要抓的是「check 跑完了，产物还是比源码旧」——那说明这个包的 check 不构建，而它的自检
 // 里有读 lib/ 的脚本。放在最前面只会对「本来就打算构建」的包误报。
-const artifacts = run(['node', join(root, 'tools/assert-artifacts.mjs')], root, !json);
-results.push({ name: '（产物新鲜度）', command: 'node tools/assert-artifacts.mjs', ...artifacts });
-if (!json) console.log(artifacts.status === 0 ? 'check: 产物新鲜' : 'check: 产物比源码旧（有包的 check 不构建，却读 lib/）');
+if (!scoped || selected.length > 0) {
+  const args = scoped ? ['--packages', selected.map(({ rel }) => rel).join(',')] : [];
+  const artifacts = run(['node', join(root, 'tools/assert-artifacts.mjs'), ...args], root, !json);
+  results.push({ name: '（产物新鲜度）', command: 'node tools/assert-artifacts.mjs', ...artifacts });
+  if (!json) console.log(artifacts.status === 0 ? 'check: 产物新鲜' : 'check: 产物比源码旧（有包的 check 不构建，却读 lib/）');
+}
 
 const failed = results.filter((result) => result.status !== 0);
+const blocked = failed.some(({ missingDependencies }) => missingDependencies);
 if (json) {
   console.log(JSON.stringify({
     ok: failed.length === 0 && !blocked,

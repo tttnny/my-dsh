@@ -8,7 +8,7 @@
 
 1. **先把版本号加上去**：`npm publish` 同版本第二次必被 registry 拒绝，白跑一遍。改该包 `package.json` 的 `version`（`dsh-baseline --write --bump patch` 只在声明真改了时才加位——内核升版那一轮已顺带加过，日常发版要自己改）。完成判据：该包的 `version` 与 `npm view @lynn123411/dsh-<name> version` 答的不一样。
 2. **scoped 包带 `publishConfig.access: "public"`**：不带就发不出去或发成受限包。`node tools/new-plugin.mjs` 生成的骨架默认写这一项；手写新包漏了它，`node tools/assert-ledger.mjs` 判据 15 会在提交时拦下。
-3. 跑仓库级检查（见 [plugins.md](./plugins.md)「验证」），实际打包并检查产物清单。
+3. 跑仓库级检查，冻结安装并检查本次待发包，实际打包并核验归档清单。
 
 本机是否补跑 `node tools/ci-check.mjs`，按[仓库级 check 与 CI](./plugins.md#仓库级-check-与-ci)的适用条件判断。
 
@@ -18,13 +18,13 @@ Actions 页面手动触发 `publish` 工作流（[.github/workflows/publish.yml]
 
 ```bash
 gh workflow run publish.yml --repo tttnny/my-dsh -f packages=<包名> [-f dry_run=true]
-gh run watch
+gh run view <运行 ID> --json jobs
 ```
 
 - `packages` 留空时自动挑 registry 上没有的本地版本。也可以写包名、目录名或包路径，以逗号或空格分隔。正式发布指定了已有版本时，计划阶段直接失败。
 - 整仓升版发布前，按 [内核升版](./kernel-upgrade.md) 确认全量基线通过，再按升版范围和各包 `package.json` 列出预期发布的包名、版本。用 `node tools/publish-plan.mjs --json` 核对 `publish` 列表与预期一致。预期包出现在跳过或拦下列表时先弄清原因，再用核对过的包名单触发正式发布。
 - `dry_run` 可在任意分支运行，执行安装、检查和打包。显式指定包时可演练已发布的版本，无需 `NPM_TOKEN`。
-- 正式发布选择 `main`。工作流按 `check.yml` 的装法安装依赖，跑 `node tools/check.mjs`，再为整批包生成压缩包并检查内容。上传步骤使用经过上述检查的压缩包，并写入标签和逐包结果。上传需要仓库 Actions secret `NPM_TOKEN`。
+- 正式发布选择 `main`。`publish` 任务按发布计划选包，在同一 runner 安装、检查、打包并上传归档。上传需要仓库 Actions secret `NPM_TOKEN`。查看 `Publish verified archives` 步骤和任务摘要确认 npm 结果，索引重建有自己的任务结果。
 - 批量发布中途失败时，从任务摘要取剩余包名，只触发这些包。如果上传结果不明，先核对报错的包是否已发。
 - 推送事件要几分钟才进 Actions 队列：`gh run list` 立刻看不到运行不等于没触发，过几分钟再查；要立刻跑就用 `gh workflow run <工作流>` 手动触发。
 
@@ -42,7 +42,7 @@ gh run watch
 
 - **产物不入库**：`build` 生成的镜像目录（`lib/` 这类与 `src/` 对应的副本）由包的 `.gitignore` 挡住、留在 `files` 里、并由 `check` 的产物门禁断言未被 git 跟踪——`files` 不含产物目录时 npm 会漏打运行入口。手写源码形式的 `lib/` 属源码，不受这条约束。
 - **镜像与 `src/` 一一对应**：`build` 必须在 emit 前清掉上一轮的声明产物（`rmSync('lib/types')`，见 `dsh-chat-translate` 的 `build.mjs`），因为 `tsc` 从不清理 `outDir`：删掉或改名的模块会把它旧的 `.d.ts` 一直留在 `lib/types` 里，而 `files` 含 `lib`，旧声明会随发布包发出去。这条只能由「清镜像」保证——`lib` 是 gitignore 的、`git status` 不显示，「产物未被跟踪」那道门禁也看不见陈旧文件。目前只有 `dsh-chat-translate` 发声明产物，它靠 `build.mjs` 的两处保证一致：先 `rmSync('lib/types')`，再让 `tsc` 重新 emit，emit 失败置 `process.exitCode = 1`（只 `warn` 会让整个声明镜像静默消失）。要再加一道逐文件对账的闸门（陈旧与缺失两个方向都查），`archive/` 下某个已归档插件的 `scripts/assert-lib-mirror.mjs` 就是现成实现，抄一份进该包的 `check` 即可。
-- 构建产物由包自己的 `build` 生成。带 `scripts.prepack` 的包在 `npm pack` 时重建。工作流检查压缩包包含运行入口、bundle patch 和详情资源，记录 SHA-256，上传前复核摘要并直接发布压缩包。
+- 构建产物由包自己的 `build` 生成。`check` 已刷新运行入口，且 `prepack` 仅执行 `pnpm run build`、没有 `prepare` 或 `postpack` 时，直接打包这次构建的产物。其他打包钩子照常执行。工作流检查压缩包包含运行入口、bundle patch 和详情资源，记录 SHA-256，上传前复核摘要并直接发布压缩包。
 - 内核升版后各包声明的批量跟随与版本号，一次做完：`node tools/dsh-baseline.mjs --write --bump patch`（见 [plugins.md](./plugins.md)「版本与依赖」）。
 - 删掉任何文件时当场同步 `files`、`scripts` 与镜像断言，清单只写还存在的条目。许可声明见 [plugins.md](./plugins.md)「许可」。
 

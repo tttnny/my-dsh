@@ -9,28 +9,21 @@
  * 「手写 lib」的包不受这条约束：`lib/` 本身是源码，随 git 跟踪，
  * 它没有 `src/` 可对应，判据是「`src/` 存在且 `lib/` 未被 git 跟踪」。
  *
- * 用法：node tools/assert-artifacts.mjs [--json]
+ * 用法：node tools/assert-artifacts.mjs [--json] [--packages <目录[,目录]>]
  * 退出码：0 全部新鲜（或这个包没有产物目录），1 有陈旧产物，2 跑不起来。
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { parseArgs } from 'node:util';
 
+import { selectPackages } from './lib/check-scope.mjs';
 import { listPackages, repoRoot } from './lib/repo.mjs';
 
 /** 产物目录名。本仓各包统一用 `lib/`。 */
 const ARTIFACT_DIR = 'lib';
 /** 产物对应的源码目录名。 */
 const SOURCE_DIR = 'src';
-
-/** 逐个解析 `--flag`。 */
-function parseArgs(argv) {
-  const out = {};
-  for (const key of argv) {
-    if (key.startsWith('--')) out[key.slice(2)] = true;
-  }
-  return out;
-}
 
 /**
  * 一个目录树里最新一个文件的修改时间。
@@ -87,11 +80,20 @@ function libIsTracked(dir) {
   }
 }
 
-const args = parseArgs(process.argv.slice(2));
 const root = repoRoot(join(import.meta.dirname, '..'));
+let args;
+let packages;
+try {
+  ({ values: args } = parseArgs({ options: { json: { type: 'boolean' }, packages: { type: 'string' } } }));
+  packages = listPackages(root);
+  if (args.packages !== undefined) packages = selectPackages(packages, args.packages.split(','));
+} catch (error) {
+  console.error(`assert-artifacts: ${error.message}`);
+  process.exit(2);
+}
 const findings = [];
 
-for (const entry of listPackages(root)) {
+for (const entry of packages) {
   const artifactDir = join(entry.dir, ARTIFACT_DIR);
   const sourceDir = join(entry.dir, SOURCE_DIR);
   if (!existsSync(artifactDir) || !existsSync(sourceDir)) continue;

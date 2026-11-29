@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, posix, resolve } from 'node:path';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 
@@ -48,13 +48,31 @@ function assertPackedFiles({ dir, kind, pkg }, files) {
 function pack(planFile, outputDir) {
   const plan = readJson(planFile);
   if (!plan.publish?.length) throw new Error('没有可打包的包');
-  const packages = new Map(listPackages(repoRoot(import.meta.dirname)).map((entry) => [entry.rel, entry]));
-  mkdirSync(outputDir, { recursive: true });
-  const archives = plan.publish.map(({ rel, name, version }) => {
+  const root = repoRoot(import.meta.dirname);
+  const packages = new Map(listPackages(root).map((entry) => [entry.rel, entry]));
+  const selected = plan.publish.map(({ rel, name, version }) => {
     const entry = packages.get(rel);
-    if (entry?.name !== name || entry.pkg.version !== version) throw new Error('包声明与计划不一致：' + rel);
+    if (!entry || entry.name !== name || entry.pkg.version !== version) throw new Error('包声明与计划不一致：' + rel);
+    return entry;
+  });
+  const checkStarted = Date.now();
+  const check = spawnSync(process.execPath, ['tools/check.mjs', '--install', '--packages', selected.map(({ rel }) => rel).join(',')], {
+    cwd: root, stdio: 'inherit',
+  });
+  if (check.status !== 0) throw new Error('待发包检查失败：' + (check.error?.message ?? check.signal ?? check.status));
+
+  mkdirSync(outputDir, { recursive: true });
+  const archives = selected.map((entry) => {
+    const { rel, pkg: { name, version, main, scripts = {} } } = entry;
     console.log('\n=== npm pack ' + name + '@' + version);
-    const result = spawnSync('npm', ['pack', '--json', '--pack-destination', outputDir], {
+    const args = ['pack', '--json', '--pack-destination', outputDir];
+    // Omit the build-only hook when the package check actually regenerated the runtime entry.
+    if (scripts.prepack === 'pnpm run build' && scripts.check && !scripts.prepare && !scripts.postpack
+        && typeof main === 'string' && main.replace(/^\.\//, '').startsWith('lib/')
+        && statSync(join(entry.dir, main), { throwIfNoEntry: false })?.mtimeMs >= checkStarted) {
+      args.push('--ignore-scripts');
+    }
+    const result = spawnSync('npm', args, {
       cwd: entry.dir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
     });
     if (result.stderr) process.stderr.write(result.stderr);

@@ -8,7 +8,7 @@
 | 改完包 / 根 README / 规则文档后查台账一致性 | `node tools/assert-ledger.mjs [--dsh <版本>] [--quiet]` |
 | 查插件页的详情文档与配图：`meta.detail` 指向、文件成对、SVG 自包含、成对大小、`files` 覆盖 | `node tools/assert-detail.mjs` |
 | 画插件页配图：场景 JSON 渲成 SVG，文字转路径（要 python3 + fontTools，字体见 [plugin-preview.md](../docs/rules/plugin-preview.md)） | `python3 tools/preview-svg/gen.py --scene tmp/scene.json --out plugins/dsh-<name>/docs/preview.svg` |
-| 仓库级检查，验证顺序见 [plugins.md](../docs/rules/plugins.md)「验证」；`--ledger-only` 跳过包级 `check`，仍查台账、详情文档与配图、产物新鲜度 | `node tools/check.mjs [--ledger-only] [--json]` |
+| 仓库级检查。默认全量，`--ledger-only` 只跑仓库级检查，`--base` 按提交差异选包，`--packages` 指定包目录，`--install` 冻结安装选中包的依赖 | `node tools/check.mjs [--ledger-only \| --base <SHA> \| --packages <包目录[,包目录]>] [--install] [--json]` |
 | 铺一个新插件的骨架（宿主 + 浏览器两半边，生成即 `pnpm check` 绿；默认还会跑 `pnpm install`） | `node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only] [--no-install] [--link] [--out 目录]` |
 | 内核升版后把全部包的版本声明改齐；`--check` 比较在用内核与全部包声明，提交闸门的分工见 [.githooks/pre-commit](../.githooks/pre-commit) 头部 | `node tools/dsh-baseline.mjs [--write] [--bump patch] [--check] [--dsh <版本>] [--only <包名>]` |
 | 两版之间改了什么：默认比已装内核的安装产物；`--from-source` 比源码 tag（旧内核没装也能用），不给新版本就比当前已装内核；`--declared` 只看本仓声明过的包，`--presets` 在包差异之后附加一节官方 preset，`--all` 连 `package.json` 的版本号变动一起列，`--all-paths` 列出 `packages/` 之外的变动，`--list` 只列这台机器装了哪些内核 | `node tools/kernel-diff.mjs <旧版本> [<新版本>] [--from-source] [--declared] [--presets] [--all] [--only <包名>]`、`node tools/kernel-diff.mjs --list` |

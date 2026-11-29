@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 /**
- * 按 CI 的方式把仓库重跑一遍：干净 HOME、corepack 钉住的 pnpm、逐包 `pnpm install
- * --frozen-lockfile`，最后跑 `node tools/check.mjs`。
+ * 用干净 HOME 和 corepack，跑 `node tools/check.mjs --install` 全量复现安装与验证。
  *
  * 本机的 pnpm 用户配置可能把安全策略关掉（macOS 上是
  * `~/Library/Preferences/pnpm/config.yaml`），于是「本机全绿、CI 全红」。这个脚本把
  * CI 的环境条件搬到本机：仓库复制到 `tmp/ci-check/repo`（不带 node_modules、.git 与 tmp），
  * HOME 指向 `tmp/ci-check/home`，用空 home 里装出的 corepack 外壳跑 pnpm。
  *
- * 日常不用跑：`check` 与 `publish` 两个工作流在干净 runner 上跑的就是这一套，而且 `publish`
- * 把它排在 `npm publish` 之前。它留给两种情况——CI 红了要本机复现；或这次改动动了安装契约
+ * `check` 与 `publish` 都用这套安装与验证，分别按改动和发布计划选包。本地全量复现适用于
+ * CI 失败或改动了安装契约
  * （依赖声明、lock、`pnpm-workspace.yaml` 的放行项、`packageManager`），因为本机的 pnpm
  * 用户配置可能把安全策略关掉。它比工作流多覆盖一处：副本取自工作区，未提交的改动也在里面。
  *
@@ -93,11 +92,8 @@ if (run('corepack', ['enable', '--install-directory', binDir], workRepo) !== 0) 
 
 console.log(`ci-check: 干净 HOME ${workHome}`);
 console.log(`ci-check: 工作区副本 ${workRepo}`);
-const installStatus = run('node', ['tools/install-dependencies.mjs'], workRepo);
-if (installStatus !== 0) stop(`安装失败；现场保留在 ${work}`, installStatus);
-
-console.log('\n=== node tools/check.mjs');
-const checkStatus = run('node', ['tools/check.mjs'], workRepo);
+console.log('\n=== node tools/check.mjs --install');
+const checkStatus = run('node', ['tools/check.mjs', '--install'], workRepo);
 if (checkStatus !== 0) {
   console.error(`ci-check: check 退出码 ${checkStatus}；现场保留在 ${work}`);
   process.exit(checkStatus === 2 ? 2 : 1);
