@@ -91,16 +91,3 @@ node tools/ci-check.mjs
 内核升版会改各包的 `engines.dsh` 与依赖声明，属于安装契约改动，因此这一步是必做项。安装契约、干净环境重跑的流程与适用条件见 [plugins.md](./plugins.md)「仓库级 check 与 CI」；此命令要联网。
 
 **完成判据**：`ci-check: ok`。然后提交，走 `.githooks/pre-commit`。
-
-## 什么时候用哪条命令
-
-| 想知道 | 命令 |
-| --- | --- |
-| 两版之间宿主包改了什么 | `node tools/kernel-diff.mjs <旧> --from-source [--declared]` |
-| 官方 preset 动没动 | `node tools/kernel-diff.mjs <旧> --from-source --declared --presets` |
-| 官方 preset 动在哪几行 | `node tools/preset-copy.mjs <id> --official-diff` |
-| 抄本与在用内核的官方是否一致 | `node tools/preset-copy.mjs <id> --diff` |
-| 把官方改动合并回抄本 | `node tools/preset-copy.mjs <id> --recopy` |
-| 提示词变量是否还都注册着 | `node tools/preset-copy.mjs <id> --variables` |
-| 随包技能能不能被真装载 | `node tools/probes/preset-skills.mjs --preset <id>` |
-| 换台机器（CI）能不能过 | `node tools/ci-check.mjs` |

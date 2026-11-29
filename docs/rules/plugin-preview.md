@@ -1,12 +1,8 @@
 # 插件详情配图（`docs/preview.svg`）
 
-插件页那张图不是插画，是界面。画它之前先把界面渲染出来，照着量出来的数值画；凭印象画出来的东西和真实界面对不上，读者第一眼就能看出来。
+先渲染插件生效后的界面，再按截图和实测尺寸画配图。
 
 ## 一、先选材：画效果，不画设置
-
-配图下面是配置卡、组件列表和来源信息。**图里再画一遍这些，就是重复**：读者往下滚一屏看到同样的东西，图就白占了位置。
-
-画插件**生效时**的样子——它让界面多出来、或者改掉了什么：
 
 | 该画 | 不该画 |
 | --- | --- |
@@ -36,7 +32,7 @@ dsh --profile prev-<name> --port <端口> --no-open                  # 另起实
 5. **生成**：`python3 tools/preview-svg/examples/<包目录名>.py > tmp/scene.json` 后 `python3 tools/preview-svg/gen.py --scene tmp/scene.json --out plugins/dsh-<name>/docs/preview.svg`。文字在生成时转成路径，不依赖浏览器字体。
 6. **比对**：`"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --screenshot=tmp/<pkg>/mine.png --window-size=640,300 "file://$PWD/plugins/dsh-<name>/docs/preview.svg"`，再和真实截图裁出的同一区域同尺寸相减（PIL 一行 `ImageChops.difference`），逐行看差异。
 
-比对看什么：位置与尺寸要对齐到 0–1px，剩下的差异应该只落在字形边缘。整行错位、整块偏移都说明坐标抄错了。各包实测平均差 0.9–12（0–255），主要来自字体替换。
+位置与尺寸对齐到 0–1px，差异应主要落在字形边缘。整行错位或整块偏移时，回查坐标与尺寸。
 
 ## 四、跟着内容走的位置要算，不要写死
 
@@ -74,16 +70,5 @@ Noto 的拉丁字母比 macOS 的 PingFang 宽一点，长串英文用 `condense
 
 ## 八、收尾
 
-- 取图用的临时 profile 删掉（`rm -rf ~/.dsh/profiles/prev-*`），实例 `job_kill` 掉，端口释放。
+- 停止本次取图启动的实例并确认端口释放，再删除本次创建的那个临时 profile。
 - 为取图打开的应用窗口关掉，别留在用户桌面上。
-- 场景脚本留在 `tools/preview-svg/examples/`，改图时改它，不要手改 SVG。
-
-## 九、常见错法
-
-- **画设置不画效果**：把插件页上的配置卡画进配图，和下方内容重复（kimi-cu 第一版就是这样）。
-- **凭印象画**：把进度卡画成白底圆角卡片，实际是蓝点加蓝色标题的裸行。
-- **在开发 profile 里截图**：菜单里多出别的插件的滑块或装饰。
-- **只拍整页不量数值**：字号差 1px、圆角差 4px，叠在一起就是「不像」。
-- **写死跟随文字的位置**：中文版光标在行尾，英文版就压在字上。
-- **半截字**：右边被画布裁断的句子。
-- **用 `text` 元素**：换台机器字体一换，整张图就散了。

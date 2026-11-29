@@ -8,7 +8,7 @@ preset 范围的前门。
 
 ## preset README
 
-与插件同一套三节（范例 `presets/plugin-upgrade-cordis/README.md`）：一级标题 `# <id> — <显示名>` 下面先用一段话概括；之后依次是 `## 功能`——写它给模型 / 用户带来什么；`## 特性`——写身份来源、组件取舍、声明形态与硬边界；`## 安装`——给 `dsh plugin --profile web add @lynn123411/dsh-preset-<id>` 代码块，另一条开发副本命令（`./presets/<id>`）紧接其后。
+一级标题 `# <id> — <显示名>` 下先写一段简介，再按[范例](../../presets/plugin-upgrade-cordis/README.md)写三节。`## 功能` 写它给模型和用户带来什么，`## 特性` 写身份来源、组件取舍、声明形态与边界，`## 安装` 给 npm 安装命令和开发副本命令。
 
 这三节之外**不再加节**：与官方 preset 的逐项对照、组成、声明形态、安装步骤、验证流程、实测记录、已知边界、许可这些配置指南内容整体放同目录的 `DETAILS.md`，README 里留一句指针（npm 的 `files` 要带上它）。README 只写现状，`DETAILS.md` 才写版本走廊与实测记录。
 
@@ -27,7 +27,7 @@ preset 由**插件组合包（bundle）**声明：`package.json` 的 `dsh.bundle
 
 ## 版本与依赖
 
-- `engines.dsh` 是 preset **唯一**的版本声明位，取值规则见 [plugins.md](./plugins.md)「版本与依赖」——写大于等于当前版本的 SemVer 范围，不写精确版本。
+- preset 的内核兼容范围只声明在 `engines.dsh`，取值见[版本与依赖](./plugins.md#版本与依赖)。
 - preset bundle 不编译、不 import 内核包，**不声明 `peerDependencies` / `peerDependenciesMeta`**：纯元数据没有用处，而 `auto-install-peers` 会把 registry 包物化下来、可能顶掉开发副本。
 
 ## 行名解析

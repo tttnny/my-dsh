@@ -1,35 +1,23 @@
 # AGENTS.md
 
-`my-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)(DSH)的插件/preset合集。
-
-查 DSH 宿主实现、契约类型、官方门禁或版本差异时，按 [内核升版](docs/rules/kernel-upgrade.md) 确认运行版本、源码 tag 与迁移指南。
+`my-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的插件和 preset 合集。创造模式下开发、验证或排查插件，从[插件规则](docs/rules/plugins.md)开始。
 
 ## 硬约束
 
-1. **发布听令，发完即止**：`npm publish` / `git push` 只在用户下令后执行（`npm publish` 走 Actions 的 `publish` 工作流：用户自己点 Run workflow，或让 agent 用 `gh workflow run` 触发，见 [docs/rules/release.md](docs/rules/release.md)）；发完不装、不查、不追问。
-2. **开发副本是 `link:`**：`~/.dsh/profiles/web/node_modules/@lynn123411/dsh-*` 保持软链到本仓库目录；仓库根不放 `node_modules`。
-3. **客户端半边只读已声明的服务**：按 [客户端接线](docs/rules/client-wiring.md) 声明依赖，并检查浏览器端的装载或同步诊断。
-4. **状态只登记一处**：版本号归各包 `package.json`，功能域清单归根 `README.md`，preset order 归 `docs/rules/presets.md`；其他文件只写规则 + 指针。
-5. **文档只写现状**：旧路径、旧命令、旧结论在改动当场删掉。
-6. **读者是 agent**：给人看的只有根 `README.md` 与各包 `README.md`；本文件、`docs/rules/`、`presets/`、技能都写给 agent。
-7. **验证按本仓库的脚本跑**：在改动包目录按其 `scripts` 验证；仓库根不放 `package.json`、不装依赖，仓库级脚本只住 `tools/`，零仓库级依赖。包检查与变异测试见 [验证](docs/rules/plugins.md#验证)，提交前按 [提交闸门](docs/rules/plugins.md#提交闸门) 预检标题，命令索引见 [tools/README.md](tools/README.md)。
+- **发布听令，发完即止**。`npm publish` 和 `git push` 只在用户下令后执行。发布方式与停止条件见[发版与退役](docs/rules/release.md#发完即止)。
+- **开发副本用 `link:`**。`web` profile 中的自有包指向本仓库目录，见[开发副本](docs/rules/dev-copy.md)。
+- **验证在包目录执行**。按改动包的 `scripts` 验证，提交前按[提交闸门](docs/rules/plugins.md#提交闸门)预检标题。仓库根不放 `package.json` 和 `node_modules`，仓库级脚本放 `tools/`，零仓库级依赖。
+- **状态只登记一处**。版本号归各包 `package.json`，功能域清单归根 `README.md`，preset order 分配归[preset 台账](docs/rules/presets.md#order-台账)。其他规则文档引用对应来源，改动时同步删掉过期路径、命令和结论。
+- **按读者写文档**。根与各包的 `README.md` 面向用户，规则和技能面向 agent。
 
 ## 文档地图
 
 | 这一步在做什么 | 文档 |
 | --- | --- |
-| 改 / 发 / 排障 `plugins/` 下的插件 | `docs/rules/plugins.md`（前门） |
-| `npm publish`、产物与 `files` 门禁、镜像陈旧、退役归档 | `docs/rules/release.md` |
-| 建 / 校验开发副本、问「改完多久生效」、撞 `Cannot find package` | `docs/rules/dev-copy.md` |
-| 插件从页面消失、宿主日志无异常 | `docs/rules/client-wiring.md` |
-| 插件配置界面放哪、key 怎么来、静默失败 | `docs/rules/plugin-config-page.md` |
-| `presets/` | `docs/rules/presets.md` |
-| 根 `README.md` 的骨架与插件表 | `docs/rules/to-readme.md` |
-| 跑 / 改仓库级工具：台账、仓库级 check、新插件骨架、内核基线跟进、内核差异、宿主冒烟、界面截图、开发副本、回顾一个会话改了什么 | `tools/README.md` |
-| 内核升版后按固定顺序跟一遍：先看宿主变动，再跟 preset，再跟 plugins，最后按 CI 重跑 | `docs/rules/kernel-upgrade.md` |
-| issue 与 wayfinder 票务、triage label | `docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md` |
-| 查 / 定名领域术语，写文档时该用哪个词 | `GLOSSARY.md` |
-
-## 领域文档
-
-单上下文：根有 `GLOSSARY.md`；ADR 目录 `docs/adr/` 尚未建立，由 `domain-modeling` 技能在真正定下决策时再建（见 `docs/agents/domain.md`）。
+| 发布、产物门禁或退役 | [发版与退役](docs/rules/release.md) |
+| 改 `presets/` | [Preset 规则](docs/rules/presets.md) |
+| 改根 README 的骨架或插件表 | [根 README 规则](docs/rules/to-readme.md) |
+| 找或改仓库级脚本 | [工具索引](tools/README.md) |
+| 查运行版本、宿主契约、官方门禁或迁移差异 | [内核升版](docs/rules/kernel-upgrade.md) |
+| 处理 issue、wayfinder 或 triage label | [Issue 规则](docs/agents/issue-tracker.md)、[标签表](docs/agents/triage-labels.md) |
+| 查领域术语或设计决策 | [术语表](GLOSSARY.md)、[领域文档规则](docs/agents/domain.md) |

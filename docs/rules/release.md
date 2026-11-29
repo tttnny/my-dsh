@@ -10,7 +10,7 @@
 2. **scoped 包带 `publishConfig.access: "public"`**：不带就发不出去或发成受限包。`node tools/new-plugin.mjs` 生成的骨架默认写这一项；手写新包漏了它，`node tools/assert-ledger.mjs` 判据 15 会在提交时拦下。
 3. 跑仓库级检查（见 [plugins.md](./plugins.md)「验证」），实际打包并检查产物清单。
 
-`publish` 工作流在干净 runner 上先执行 `pnpm install --frozen-lockfile` 与 `node tools/check.mjs`，通过后才执行 `npm publish`。本机是否补跑 `node tools/ci-check.mjs`，按 [plugins.md](./plugins.md)「仓库级 check 与 CI」的适用条件判断。`git push` 同样只在用户下令后执行。
+本机是否补跑 `node tools/ci-check.mjs`，按[仓库级 check 与 CI](./plugins.md#仓库级-check-与-ci)的适用条件判断。
 
 ## 在 GitHub Actions 里发
 
@@ -36,7 +36,7 @@ gh run watch
 
 ## 发布不回装
 
-`npm publish` 只把包推上 registry，profile 里的自有包全程保持 `link:` 指向仓库目录——「这家代码对不对」一律在仓库里验。确需固定版本时按 [dev-copy.md](./dev-copy.md) 的例外显式装。
+开发 profile 保持 `link:`，改动在发布前用开发副本验收。确需固定版本时按[开发副本规则](./dev-copy.md#保持软链)显式安装。
 
 ## 产物与清单
 
@@ -77,7 +77,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/vnd.npm.install
 2. **删根 README 的行**：插件表删该行并修正该功能域的 `rowspan` 合并数（该域只剩一行时连 `rowspan` 一起去掉）；preset 表删该行。完成判据：`node tools/assert-ledger.mjs` 判据 7 通过（它查根 README 与包目录互相覆盖）。
 3. **清引用**：`docs/rules/`、`tools/*.mjs` 头部示例、`tools/README.md`、根 `.gitignore`（该包的遗留配置文件名），以及邻居包的注释与断言里点到它的地方，全部改指仍在维护的包或改成不指名的写法。完成判据：`node tools/assert-ledger.mjs` 判据 13 通过——它扫全仓活文件，残留一处就报。preset 另有 [presets.md](./presets.md)「order 台账」删行、[tools/lib/preset-copies.json](./../../tools/lib/preset-copies.json) 删登记、`tools/probes/` 删该 preset 专用的探针与配套 `check`。
 4. **在每个装过它的 profile 里卸载**：`dsh plugin --profile <name> remove <包名>`（`--profile` 必填，就是那个装过它的 profile）。归档只搬仓库目录，profile 的 `dependencies` 与 `dsh.profile.bundles` 里仍留着这个包名，而 `dev-link` 只删软链、删不掉清单；清单留着，registry 装的那份下次同步还会被物化回来。完成判据：`grep -n '<包名>' ~/.dsh/profiles/<name>/package.json` 没有输出（`dependencies` 与 `dsh.profile.bundles` 两处都搜不到），且 `ls ~/.dsh/profiles/<name>/node_modules/<包名>` 不存在。
-5. **清开发副本**：`node tools/dev-link.mjs --write` 删掉各 profile 里指向归档目录的孤儿软链。完成判据：`node tools/dev-link.mjs` 报 `孤儿软链 0 个` 且退出码 0。
+5. **清开发副本**。用 `node tools/dev-link.mjs --all-profiles` 只读核对。`web` 中若有孤儿软链，用 `node tools/dev-link.mjs --write` 清理。其他 profile 若仍有该归档包的链接，核对目标后清掉该链接。复查时确认各 profile 均无该包的残留。
 6. **跑门禁**：`node tools/check.mjs`（台账 + 全部包的 `check`）。完成判据：`check: n/n 通过`，且 `git grep -n '<包名>'` 只回 `archive/` 下的结果。
 
 已发布过的包，用户下令后在同一轮把 registry 上**全部版本**标弃用——不传版本范围就是全量，消息指回归档路径与最后可用版本：

@@ -15,15 +15,13 @@
 
 **`plugins.item` 被官方设置页占用**（宿主 `packages/client/ui-plugin-manager/src/client/slot-contract.ts` 的 JSDoc：一个宿主平面命名空间配一个官方伴随包），**本仓插件不用它**；要卡片就落 `plugins.bundle.config`。
 
-**本仓插件一律用 `plugins.bundle.config`**：key 只有包名一个字段，配置「不点第二下就能改」；`row.config` 要先展开某一行才够得着，而承载浏览器半边的是裸包名那一行（见 [client-wiring.md](./client-wiring.md)「裸包名那一行才带浏览器半边」）。
-
 `plugins.detail.{actions,badge,section}` 是给**别人**的插件画补充内容的 list slot（渲染时拿 `subject`，无话可说返回 null），不是配置入口。
 
 ## key 与命名空间
 
 - key 是 **bundle 的 npm 包名**（`@lynn123411/dsh-<name>`）。
 - 它与**本插件的 Host 设置命名空间**是两个不同的字面量：命名空间是该 bundle patch 里那一行的 `id`，卡片自己用 `ctx.configForms.get(<命名空间>)`（或 `whileServed([<命名空间>], …)`）读写。
-- **改 key 或改命名空间都要同步全部参与者与测试断言**；key 写歪一个字符的症状是配置**永远不出现且没有任何报错**。
+- 改 key 或命名空间时，同步读取方、注册方和测试断言。
 
 ## 注册写法
 
@@ -44,18 +42,12 @@ ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
 
 ## 每个插件各持一份接线模块
 
-`plugin-page.ts`（`BUNDLE_NAME` + `BUNDLE_CONFIG_SLOT` + `BUNDLE_CONFIG_KEY` + `setupPluginPage`）在两个包内各有一份，是同一套做法的两份拷贝，不是可以互相 import 的共享模块。三件事必须一致，改一处就改全部：
-
-- **包名 key**：`BUNDLE_NAME` 等于本包 `package.json` 的 `name`，`BUNDLE_CONFIG_KEY` 等于它。两份文件的导出面本身就不一样（`plugins/dsh-chat-translate` 那份的 `BUNDLE_NAME` 不导出，`plugins/dsh-subagent-judge-dispatch` 那份导出），所以「从邻居 import 一个符号」这条路走不通。
-- **座位常量**：`BUNDLE_CONFIG_SLOT` 一律是 `plugins.bundle.config`，写错就落到不存在的座位上（`register` 当场抛，见「静默失败」）。
-- **`setupPluginPage` 的 inject 时机**：先取 `slots.inject(slot, register)` 的返回，不能改成在 `apply` 顶层直接 `register`；`inject` 的回调才是插件页挂载时注册、塌缩时拆除的那一段。
-
-两份文件：
+改动接线约定时，核对下面两份实现和各自断言。每个插件从本包的模块导入。
 
 - `plugins/dsh-chat-translate/src/client/settings/plugin-page.ts`
 - `plugins/dsh-subagent-judge-dispatch/src/client/settings/plugin-page.ts`
 
-Client 运行时服务和 UI 包从平台模块表或本包声明的 `dsh.client.external` 取。构建门禁拒绝未声明的 `@deepseek-ai/*` 运行时值导入，避免复制服务实例或留下模块表无法解析的说明符。可以按包名显式内联无宿主服务、注册副作用和共享实例要求的工具库，例如官方迁移指南要求的 `@deepseek-ai/dsh-util-text-search`。新插件骨架 `tools/new-plugin.mjs` 自带构建门禁。
+客户端运行时依赖按[模块来源规则](./client-wiring.md#浏览器半边能-require-什么)声明。
 
 ## 卡片的脸面
 

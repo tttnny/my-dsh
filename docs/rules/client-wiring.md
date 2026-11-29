@@ -1,6 +1,6 @@
 # 插件从页面消失、宿主日志无异常
 
-同一个症状（插件不在页面上、宿主日志无异常）有几种成因，分节给判别与做法；其中「工具行没落成 root entry」与「多源判据」两节决定浏览器半边挂在哪一行。
+新增或改动客户端半边时，核对服务声明、承载 bundle 的 Loader 行和模块来源，再在浏览器检查装载与同步诊断。插件未出现在页面上时，从同步诊断查起。
 
 ## 先看浏览器同步诊断
 
@@ -8,7 +8,7 @@
 
 ## 客户端半边读了未声明的服务
 
-整条 loader entry 变 failed（宿主半边照常加载）。
+客户端只读取已声明的服务。漏声明时，客户端 Loader entry 激活失败，宿主半边照常加载。
 
 普通假 context 会放过未声明服务，到了真实 profile 才会触发 Cordis 校验。判别力全在守卫上——假 context 读到未声明服务就抛内核那条 `cannot get property "x" without inject`，守卫自身还要有反例断言（如 `guard rejects an undeclared service read`）证明它仍会抛，守卫失效时那份绿灯是假的。守卫惯例名 `scripts/smoke-client.mjs`，并进所在包的 `check`（见 [plugins.md](./plugins.md)「验证」）；存量样本 `plugins/dsh-chat-translate/scripts/test-client-wiring.mjs`、`plugins/dsh-model-submenu/scripts/smoke-client.mjs`。
 
@@ -22,7 +22,7 @@ Host 在 schema 声明需要下发的 volatile 字段。Client 按 `@deepseek-ai
 
 要让它有：包**同时**列进 profile `package.json` 的 `dsh.profile.bundles`，并在包内 `cordis.patch.yml` 有一条**根层 insert 行**——浏览器半边就是靠这一行被服务的。这一行可以顺带在宿主半边注册插件本体：`plugins/dsh-chat-translate` 是单行两用的样本，客户端 bundle 与工具注册同挂一行。
 
-**一个包只保留一条承载浏览器半边的根层行。** 第二条同包的行不会多出一个浏览器半边，只会让宿主半边再挂一份：Loader 按 entry id 记账，id 不同的两条行是两个 entry、两次 `apply`（id 相同的塌成一条，后写的生效）；而 client-modules 按 `baseUrl + specifier` 认源，把第二条当成同一个 source 静默折叠，不报错（见「多源判据是 baseUrl 加 specifier」）。症状是宿主半边跑了两遍，注册、监听、定时器各两套。
+**一个包只保留一条承载浏览器半边的根层行。** 同包重复装载的症状见[多源判据](#多源判据是-baseurl-加-specifier)。
 
 ## 裸包名那一行才带浏览器半边
 
@@ -40,7 +40,7 @@ Host 在 schema 声明需要下发的 volatile 字段。Client 按 `@deepseek-ai
 
 「同一个包多源」判的是 `baseUrl + specifier`（宿主 `packages/client/modules/src/index.ts` 的 `sourceKey`），不是行数：
 
-- **同一棵解析树里的同 specifier**：两条行算同一个 source，**静默折叠**，不报错。折叠的是浏览器半边的来源登记，两条行各自的宿主半边照常各挂一份（见「工具行没落成 root entry」末尾那条硬约束）。
+- **同一棵解析树里的同 specifier**。客户端来源静默合并。Loader 按 entry id 记账，不同 id 各执行一次 `apply`，注册、监听和定时器会重复。id 相同时后写的行生效。
 - **同一 packageName、两个不同 baseUrl**：才抛 `client-modules: package <包名> resolves from multiple active Loader sources: <行与 baseUrl 列表>; remove one entry`。启动时它让整条 client-modules 激活失败；运行中到达的同一种冲突只记一条 warning，页面继续服务上一次的图，这个包的浏览器半边停在旧内容。
 
 本仓最常见的翻车点是后一种：开发副本的 `link:` 与已装的一份同时出现在两棵解析树里（包名相同、目录不同）。判别办法是先看报错里列出的两个 `baseUrl`，再用 `node tools/dev-link.mjs` 确认开发副本只有一份、指向本仓库。
@@ -54,6 +54,8 @@ client-modules: require("<说明符>") missed the module table — not a platfor
 ```
 
 它发生在**物化时**（页面第一次加载这个插件），宿主日志里没有对应条目，症状就是「插件不在页面上」。`dsh.client.inject` 只规定 factory 的**到达顺序**，不提供模块：要用的包不在种子表里，就得让那个包也有一条 `dsh.client` 行，并把说明符写进本包的 `dsh.client.external`。宿主把这条报错写成构建期纯净度门禁在运行时的镜像（`packages/client/modules/src/client/manifest.ts` 顶部那段模型说明）：构建期挡的是没进 external 的导入，运行时挡的是真的 `require` 到了。
+
+本仓新插件骨架会检查未声明的 `@deepseek-ai/*` 运行时值导入。无宿主服务、注册副作用或共享实例要求的工具库可按包名显式内联，例如 `@deepseek-ai/dsh-util-text-search`。
 
 目标宿主使用 React 19。客户端构建把 `react`、`react/jsx-runtime`、`react-dom` 和 `react-dom/client` 留给宿主模块表，包内用与目标版一致的 React 及类型检查；核对构建产物和真实页面，避免混入另一份 React 或使用已删除的接口。具体版本和迁移步骤查目标版升级指南 `react-19-client-runtime`。
 

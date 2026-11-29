@@ -4,7 +4,7 @@
 
 ## 先挑宿主的现成控件，别自绘
 
-宿主 checkout（路径见根 `AGENTS.md`）里有两份清单，动手前先读：
+先用 `node tools/dsh-env.mjs --json` 找宿主 checkout，再读两份清单。
 
 - `packages/client/ui-primitives/README.md` 的组件目录：**弹窗用 `Modal`**（居中、遮罩、Esc、点遮罩关闭、关闭按钮、`useModalLayer` 的顶层 Tab/Esc 归属与焦点回收都在它里面；打开后焦点落在关闭按钮上，想换成别的控件就给它 `data-modal-autofocus`，别用 React 的 `autoFocus`——那会让焦点回收失效），下拉用 `Menu` / `MenuSurface`，气泡用 `Tooltip`。本地化文案一律由调用方传：该包没有语言兜底，缺 label 直接类型报错。
 - `docs/web-styling.md`：样式归属与组件规则（下面三条是它的原文加上本仓的取用口径）。

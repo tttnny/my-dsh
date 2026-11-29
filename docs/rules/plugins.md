@@ -1,12 +1,26 @@
 # 插件（`plugins/dsh-<name>/`）
 
-插件范围的前门。
+创造模式下开发插件时，先按下表读取当前任务的细则，再按本页「验证」检查改动。会话里有插件工程技能时，用它查通用做法，本仓库的开发副本、验证和发布按这里的规则执行。
+
+## 按分支取细则
+
+| 这一步在做什么 | 细则 |
+| --- | --- |
+| 建或校验开发软链、加载新构建、排查 `Cannot find package` | [开发副本](./dev-copy.md) |
+| 声明客户端服务依赖、挂载客户端组件、排查页面上缺失的插件 | [客户端接线](./client-wiring.md) |
+| 注册插件配置卡、确定 key、排查入口缺失或标题回退 | [配置页](./plugin-config-page.md) |
+| 选宿主控件、改样式、验浏览器交互 | [插件界面](./plugin-ui.md) |
+| 做插件详情配图 | [详情配图](./plugin-preview.md) |
+| 自建 LLM 适配器的 usage 映射 | [Usage 映射](./llm-adapter.md) |
+| 核对宿主契约或处理内核升版 | [内核升版](./kernel-upgrade.md) |
+| 发布、检查打包清单、查已发布版本或处理退役 | [发版与退役](./release.md) |
+| 找仓库脚本及其参数 | [工具索引](../../tools/README.md) |
 
 ## 目录与包名
 
-一个插件一个目录：目录名 `dsh-<name>`，npm 包名 `@lynn123411/dsh-<name>`，目录内含 `README.md`。发布形态是 **bundle 包**：`package.json` 声明 `dsh.bundle.patch`，安装时包名自动登记进 profile 的 `dsh.profile.bundles`；形态标在根 `README.md` 的「说明」列。
+一个插件一个目录，目录名 `dsh-<name>`，npm 包名 `@lynn123411/dsh-<name>`，目录内含 `README.md`。以 bundle 包发布，在 `package.json` 声明 `dsh.bundle.patch`。安装登记和开发软链见[开发副本](./dev-copy.md#建立与校验)。
 
-新建插件用 `node tools/new-plugin.mjs dsh-<name>`（`--host-only` 只铺宿主半边）：它按当前内核基线生成 package.json、tsconfig、build.mjs、`cordis.patch.yml`、两半边的自检骨架、README（七节）、`docs/` 下的详情文档与占位配图、locale 与图标，生成即 `pnpm check` 绿；收尾只有两步（根 README 加一行、改 `src/` 里的 TODO），它会把这两步打出来。
+新建插件用 `node tools/new-plugin.mjs dsh-<name>`（`--host-only` 只生成宿主半边）。按工具输出填写 `src/` 的 TODO，并按[根 README 规则](./to-readme.md)登记新包。
 
 ## 许可
 
@@ -18,7 +32,7 @@
 
 插件页的详情文档是另一份：`docs/DETAIL.md` 与 `docs/DETAIL.zh.md` 各一行图，配图放同目录的 `docs/preview.svg` 与 `docs/preview.zh.svg`；`locale/<语言>.json` 的 `meta.detail` 指向它，`files` 带 `docs`。文件成对与图片形态由 `node tools/assert-detail.mjs` 检查；配图怎么选材（画效果，不画页面下方已有的配置卡）、怎么取真实界面、怎么量数值、怎么比对，见 [plugin-preview.md](./plugin-preview.md)。
 
-只写现状：每条都是当前行为，不写本包的版本号与变更叙事（形态标在根 `README.md` 表格）。上游来源集中写在 `## 上游`，不散落到其余各节；上游的版本号只在这一节里出现。实测记录不进文档，验证一节只写怎么验、由哪条断言守着。
+正文写当前行为，包版本读 `package.json`。上游来源和版本集中放在 `## 上游`，验证一节只写运行方法和对应断言。
 
 ## 版本与依赖
 
@@ -39,19 +53,15 @@ Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用�
 
 使用 `ctx.connection.fetch.register` 注册精确路径时，Connection 的 `/api` 入口要求认证，共享处理器做 owner 校验，通过后调用 `fetch(Request)`。参考[试判路由的宿主测试](../../plugins/dsh-subagent-judge-dispatch/scripts/smoke-host.mjs)，覆盖匿名 401、非 owner 403、owner 执行，以及拒绝请求时业务回调未执行。
 
-## 配置界面
-
-插件的配置界面住在宿主「插件」页，**不占设置页**：注册进 `plugins.bundle.config`。形态、key 约定、注册写法与静默失败见 [plugin-config-page.md](./plugin-config-page.md)。
-
 ## 验证
 
-改完在**所在包目录**跑 `pnpm check`：各包自己拼的构建 / 类型 / 测试 / 产物门禁链。漏了 `check` 的包以它自己 `scripts` 里的那几条为准。新克隆的仓库先在该包目录 `pnpm install`（仓库根从不装依赖）：缺 `node_modules` 时 `check.mjs` 回退出码 2，那是「没跑起来」，不是「检查不通过」。发布时是否重建产物，见 [release.md](./release.md)「产物与清单」的 `prepack` 规则。
+在改动包目录跑 `pnpm check`。包没有 `check` 时，按该包的 `scripts` 验证。需要安装依赖时，在包目录跑 `pnpm install`。
 
-**内核基线**由 `node tools/dsh-baseline.mjs --check` 比较在用内核与全部包声明，是提交闸门的第 0 道检查；它与台账的分工、读不到内核时的处理见 [.githooks/pre-commit](../../.githooks/pre-commit) 头部。
+**内核基线**由 `node tools/dsh-baseline.mjs --check` 比较在用内核与包声明。提交钩子只检查改动包，见[提交闸门](#提交闸门)。
 
 跨文件一致性由 `node tools/assert-ledger.mjs` 检查，判据与编号见[脚本头部](../../tools/assert-ledger.mjs)。改工具 schema 时，同步 `README.md` 中写死的字段数与描述条数；数字以实际注册的工具定义为准。
 
-**仓库级一次跑齐**：`node tools/check.mjs` 检查台账、详情文档与配图、仓库工具自检、各包自己的 `check`，最后检查产物新鲜度。CI（[.github/workflows/check.yml](../../.github/workflows/check.yml)）跑的就是它。它不替你在包的目录里 `pnpm install`——缺依赖会明说并回退出码 2，别把「没跑」当成「通过」。
+跨包改动和文档检查按[仓库级 check 与 CI](#仓库级-check-与-ci)选择检查范围。
 
 ### 证明断言有牙齿（变异测试）
 
@@ -70,7 +80,7 @@ Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用�
 `process.platform`、真实探测器、`/Applications` 路径这类宿主事实，会让同一份断言在 macOS 与 CI 的 ubuntu 上给出不同结果：本机绿、CI 红，而那时已经推上去了。
 
 - **要验平台分支，把探测结果做成可注入的替身**，不要在断言里读真环境。样本：`plugins/dsh-kimi-cu/scripts/test-exclusivity.mjs` 的 `fakeDetect`——真探测器在 Linux 上给 `mcp: null`，注册那条链根本跑不到。
-- **拿不准会不会只在 macOS 上过时，推之前跑一次** `node tools/ci-check.mjs`：它按 CI 的方式在干净 HOME 里装依赖并跑 `check`。
+- 有平台差异时在目标平台验证。怀疑本机安装配置掩盖了问题时，用下文的 `ci-check.mjs` 复现干净安装。
 
 ### 提交闸门
 
@@ -80,10 +90,11 @@ Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用�
 
 闸门自己坏了代价最大，改完必须验收一次：走一次**真实提交**，成功路径打出 `pre-commit: 通过（<包名>）`；再确认它真的装着——`git config --get core.hooksPath` 应回 `.githooks`（这条配置不进版本库，新克隆默认没有闸门）。`SKIP_CHECK=1` 只在确实跑不了时用；「检查全过的提交反而被钩子拦住」是钩子自己的 bug，去修钩子。
 
-### 仓库级 check 与 CI（`tools/check.mjs`、`.github/workflows/check.yml`）
+### 仓库级 check 与 CI
 
-`check` 工作流在每个 PR 和每次推送 `main` 时运行，任务名称固定为 `check`。包、仓库工具或工作流改动由 `node tools/install-dependencies.mjs` 逐包冻结安装，再跑完整检查。其他改动运行 `node tools/check.mjs --ledger-only`，查台账、详情文档与配图以及产物新鲜度。无法取得比较基准时跑全量。
-三件事它做不到，别把它读成「全绿就没问题」：它不装依赖（缺 node_modules 报退出码 2）；`tools/host-smoke.mjs` 这类要真内核的检查只在装了 DSH 的机器上有意义，CI 上跑不了——真装载仍要本机验收；`assert-ledger.mjs` 的判据 9（开发副本是不是软链）与判据 11（preset 抄本与运行中内核比对）都读本机的 `$DSH_HOME` 与内核，没装就跳过且退出码仍为 0，这两条不能靠 CI 兜底。
+`node tools/check.mjs` 跑仓库级检查及各包 `check`。`--ledger-only` 只跳过包级检查，仓库检查项见[脚本](../../tools/check.mjs)。缺包依赖时全量检查会报退出码 2，先在对应包目录安装再重跑。
+
+[CI](../../.github/workflows/check.yml) 在 PR 和推送 `main` 时运行，任务名为 `check`。改动涉及 `plugins/`、`presets/`、`tools/`、`.githooks/`、`.github/` 或取不到比较基准时，先逐包冻结安装，再跑全量检查。其他改动跑 `--ledger-only`。真装载、开发软链和运行内核的 preset 抄本比对需要在装了 DSH 的机器上验证。
 
 **每个包的 `pnpm-workspace.yaml` 是安装契约的一部分，别当本机偏好**。pnpm 11 起有两条默认安全策略，干净环境（CI 就是这样）一定生效：拒绝安装发布不满 24 小时的包，并拒绝执行未登记的依赖构建脚本。本仓库刻意跟随内核的 alpha 版本线——升版当天就要装——所以这两条一定撞上，表现是 CI 的 `install` 一步红、而本机全绿。两处各治一半，缺一不可：
 
@@ -114,17 +125,3 @@ HOME=./tmp/ci-home COREPACK_HOME=./tmp/ci-home/corepack corepack pnpm install --
 - **纯 JS 不等于不需要闸门**：`allowJs: true` + `checkJs: true` 后 `tsc` 照样看实现（只读 `.d.ts` 不看 `.js` 是没开这两项的结果）。纯 JS 包接进来时冒的错基本是**类型信息缺口**（JSDoc 没铺满、`isRecord` 这类判定函数没写成类型谓词），不是代码的错；`plugins/dsh-grilling-form` 是这类样本。
 
 首次接入的债要**先量清再消**：跑出完整清单、按错因分类贴回该包的票，再决定消哪些、哪些用写明理由的 `@ts-expect-error` 收口；不要在没看过清单的情况下直接接进 `check`，那会让 `check` 立刻变红。范围默认只放 `src`（含 `allowJs` 下的 `.js`/`.jsx`）；`scripts/*.mjs` 纳不纳入是各自包的单独立项。
-
-## 按分支取细则
-
-| 这一步在做什么 | 细则 |
-| --- | --- |
-| 建 / 校验开发副本、问「改完多久生效」、撞 `Cannot find package` | [dev-copy.md](./dev-copy.md) |
-| `npm publish`、产物与 `files` 门禁、插件退役归档 | [release.md](./release.md) |
-| 查已发布版本、`npm view` 像卡住 | [release.md](./release.md)「查已发布版本」 |
-| 用户反馈「刚发的包装不上」 | [release.md](./release.md)「用户反馈『刚发的包装不上』」 |
-| 插件从页面消失、宿主日志无异常、组件要进浏览器 | [client-wiring.md](./client-wiring.md) |
-| 配置页放哪、key 怎么拼、卡片没有入口 / 标题退回包名 | [plugin-config-page.md](./plugin-config-page.md) |
-| 改插件的界面、挑宿主现成控件、要肉眼确认 | [plugin-ui.md](./plugin-ui.md) |
-| 自建 LLM 适配器的 usage 映射 | [llm-adapter.md](./llm-adapter.md) |
-| 建新插件骨架、内核基线跟进、宿主半边冒烟、台账、找 `dsh` 二进制 | `tools/README.md` |

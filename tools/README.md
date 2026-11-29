@@ -1,6 +1,6 @@
 # `tools/`（仓库级工具）
 
-写给 agent。仓库级工具的放置与依赖约定见根 [AGENTS.md](../AGENTS.md) 第 7 条。各脚本用 `node tools/<name>.mjs` 调用；具体环境前提见脚本头部，例如 `ui-preview.mjs` 借用插件包安装的 esbuild 与 React。
+仓库级工具的放置与依赖约定见根 [AGENTS.md](../AGENTS.md#硬约束)。各脚本用 `node tools/<name>.mjs` 调用，环境前提见脚本头部。例如 `ui-preview.mjs` 借用插件包安装的 esbuild 与 React。
 
 | 这一步在做什么 | 命令 |
 | --- | --- |

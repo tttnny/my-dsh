@@ -6,13 +6,15 @@
 
 ## 建立与校验
 
+用 `dsh plugin --profile web add <本仓库包目录>` 建立开发副本并登记 bundle。目录按调用位置解析，在仓库根可用 `./plugins/dsh-<name>`。
+
 `node tools/dev-link.mjs` 默认只读检查开发 profile × 全部自有包：软链、目标版本、被物化成 registry 版本的入口，以及声明了 `dsh.client` 却没登记进 `dsh.profile.bundles` 的包。要看别的 profile 加 `--all-profiles` 或 `--profile <名字>`——那里「物化成 registry 版本」不算问题，只有软链断了、依赖缺失、bundle 没登记才算。另扫 `node_modules/@lynn123411/` 下已断开或指向 `archive/` 的孤儿软链。
 
 日常只修开发 profile，用 `node tools/dev-link.mjs --write`（默认就是 `web`）。要动别的 profile 必须显式写 `--profile <名字>` 或 `--all-profiles`——那会把那里的发布副本换成开发软链，只在有意为之的时候用。只重连某个包时另加 `--package <包名或目录名>`；该参数只筛选在维护的包，孤儿软链仍按选中的 profile 全部清理。
 
 `--write` 执行 `pnpm add "link:<实际包绝对路径>" --offline` 并删除孤儿软链，**不登记 `dsh.profile.bundles`**。只缺 bundle 登记时它不重连依赖，要按输出执行 `dsh plugin --profile <name> add <实际包目录>`。
 
-归档包要先在每个装过它的 profile 里卸载，清掉 `dependencies` 与 `dsh.profile.bundles`，再用工具清孤儿软链；仅删除软链不能阻止 profile 同步再次物化清单中的包。顺序与完成判据见 [release.md](./release.md)「退役（归档）」。
+归档包的卸载和软链清理按[退役步骤](./release.md#退役归档)执行。
 
 ## 保持软链
 
