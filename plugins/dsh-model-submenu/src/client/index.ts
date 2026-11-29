@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { EffortTint } from './EffortTint.tsx'
 import { ModelMenuBridge } from './ModelMenuBridge.tsx'
 import { ModelPickerFallback, ModelPickerHost } from './ModelPickerHost.tsx'
+import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
 import { createPickerStore } from './picker-state.ts'
 import { createFactsSource, type DescribeFace } from './facts-source.ts'
 import { NS, en, zh } from './locales.ts'
@@ -108,6 +109,13 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: faceOf,
     }, ModelMenuBridge))
+    scope.slots.inject('conversation.input.model.pane', () => scope.slots.register({
+      name: 'conversation.input.model.pane',
+      key: QUICK_MODELS_PANE,
+      registrant: '@lynn123411/dsh-model-submenu',
+      locale: NS,
+      inject: faceOf,
+    }, QuickModels))
     scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
       name: 'conversation.input.overlay',
       id: 'model-picker',

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Model picker",
-    "description": "Enhances the composer model menu: the model row opens a cross-provider dialog, and the reasoning row becomes a colored slider.",
+    "description": "Open the quick list from the model row, or use its right arrow to browse all models. Adjust reasoning effort with a colored slider.",
     "detail": "docs/DETAIL.md"
   }
 }

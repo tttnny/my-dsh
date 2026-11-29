@@ -20,6 +20,15 @@ export const FAVORITES_KEY = 'dsh-model-submenu.favorites'
 /** The part of `Storage` this module uses; absent or throwing reads mean "none". */
 export type FavoritesStorage = Pick<Storage, 'getItem' | 'setItem'>
 
+/** A browser can withhold access to localStorage itself. */
+export function storageOf(): FavoritesStorage | undefined {
+  try {
+    return globalThis.localStorage
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Read the table, keeping only rows that name both halves.
  * @param storage - browser storage, or undefined when the browser withholds it.

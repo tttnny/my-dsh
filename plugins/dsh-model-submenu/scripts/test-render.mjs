@@ -45,6 +45,8 @@ const primitives = primitivesStub({
   IconFlatListOutlineRegular: () => createElement('span', null),
   IconWarningOutlineRegular: () => createElement('span', null),
   IconSearchOutlineRegular: () => createElement('span', null),
+  MenuGroup: ({ label, children }) => createElement('div', { role: 'group', 'aria-label': label }, children),
+  StateDot: () => createElement('span', null),
   Tag: ({ tone, className, children }) => createElement('span', { 'data-tone': tone, className }, children),
   isMobileDevice: () => false,
 })
@@ -84,10 +86,12 @@ const pluginStyle = 'style[data-plugin-css="@lynn123411/dsh-model-submenu/ModelO
 assert.equal(document.querySelector(pluginStyle), null, '加载模块时不写入样式')
 exported.apply(ctx)
 const bridgeEntry = registrations.find((entry) => entry.options.name === 'conversation.input.model.options')
+const quickEntry = registrations.find((entry) => entry.options.name === 'conversation.input.model.pane')
 const hostEntry = registrations.find((entry) => entry.options.id === 'model-picker')
 const fallbackEntry = registrations.find((entry) => entry.options.name === 'conversation.input.right')
 const tintEntry = registrations.find((entry) => entry.options.id === 'model-effort-tint')
 assert.ok(bridgeEntry !== undefined, '菜单桥没有注册')
+assert.ok(quickEntry !== undefined, '快捷选择详情页没有注册')
 assert.ok(hostEntry !== undefined, '浮层弹窗没有注册')
 assert.ok(fallbackEntry !== undefined, '工具栏兜底入口没有注册')
 assert.ok(tintEntry !== undefined, '触发器着色没有注册')
@@ -141,6 +145,7 @@ const loads = []
 const selections = []
 const outcomes = []
 const dismissals = []
+const panes = []
 const failures = []
 const picker = exported.createPickerStore()
 /** Open and close through act, so React flushes the store change inside the test. */
@@ -150,6 +155,8 @@ const closePicker = () => { act(() => { picker.close() }) }
 const table = {
   'picker.title': '切换模型',
   'picker.browse': '浏览模型',
+  'picker.browseAll': '浏览全部模型',
+  'picker.quick': '快捷切换模型',
   'picker.all': '全部',
   'picker.search': '搜索模型或提供商…',
   'picker.close': '关闭',
@@ -345,15 +352,25 @@ const bridgeProps = {
   ...face,
   locked: false,
   dismiss: () => { dismissals.push('dismiss') },
+  openPane: (pane) => { panes.push(pane) },
   reportFailure: (message) => { failures.push(message) },
 }
 
-await test('点宿主的第一格：先关菜单，再把开合请求交给 store，宿主自己的下钻不执行', () => {
+const browseAll = () => surface.querySelector('button[aria-haspopup="dialog"]')
+
+await test('模型行主体打开快捷选择，仅右侧按钮关闭菜单并打开完整弹窗', () => {
   closePicker()
   dismissals.length = 0
+  panes.length = 0
   hostCellClicks.length = 0
   mountFreshBridge()
-  click(cell('model'))
+  click(cellValue('model'))
+  assert.deepEqual(panes, [{ key: quickEntry.options.key, title: '快捷切换模型' }])
+  assert.equal(cell('model').dataset.modelMenuPane, quickEntry.options.key)
+  assert.equal(picker.getSnapshot().sessionId, null)
+  assert.deepEqual(dismissals, [])
+  assert.equal(cell('model').nextElementSibling.firstElementChild, browseAll())
+  click(browseAll())
   assert.deepEqual(dismissals, ['dismiss'])
   assert.equal(picker.getSnapshot().sessionId, 'session-1')
   assert.deepEqual(hostCellClicks, [], '宿主那格的下钻必须被拦下')
@@ -362,15 +379,18 @@ await test('点宿主的第一格：先关菜单，再把开合请求交给 stor
 await test('宿主锁定时模型行和推理等级都不能提交', () => {
   closePicker()
   dismissals.length = 0
+  panes.length = 0
   hostCellClicks.length = 0
   selections.length = 0
   mountFreshBridge({ ...bridgeProps, locked: true })
   click(cell('model'))
+  browseAll().click()
   click(cell('effort').querySelector("span[class*='cellLabel']"))
   key(slider(), 'ArrowRight')
   assert.equal(slider().getAttribute('aria-disabled'), 'true')
   assert.equal(picker.getSnapshot().sessionId, null)
   assert.deepEqual(dismissals, [])
+  assert.deepEqual(panes, [])
   assert.deepEqual(hostCellClicks, [])
   assert.deepEqual(selections, [])
 })
@@ -607,6 +627,39 @@ await test('点菜单里的非菜单项：一概不动', () => {
 await test('桥本身不画任何可见内容', () => {
   assert.equal(container.textContent, '')
   assert.equal(container.querySelector('span[hidden]') !== null, true, '标记必须留在宿主菜单面板里')
+})
+
+await test('快捷列表仅显示当前模型与仍可用的收藏，选中项不重复，选收藏时恢复档位', async () => {
+  unmount()
+  setState(snapshot())
+  dismissals.length = 0
+  selections.length = 0
+  localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([
+    { provider: 'magpie', model: 'a' },
+    { provider: 'a6api', model: 'kimi' },
+    { provider: 'offline', model: 'missing' },
+  ]))
+  localStorage.setItem('dsh-model-submenu.efforts', JSON.stringify([
+    { provider: 'a6api', model: 'kimi', effort: 'max' },
+  ]))
+  try {
+    mount(createElement(quickEntry.component, bridgeProps))
+    const rows = [...container.querySelectorAll('[role="menuitemradio"]')]
+    assert.deepEqual(rows.map((row) => [row.title, row.getAttribute('aria-checked')]), [
+      ['Model A', 'true'], ['Kimi K3', 'false'],
+    ])
+    click(rows[0])
+    assert.deepEqual(selections, [])
+    key(rows[1], 'Tab')
+    await flush()
+    assert.deepEqual(selections, [{ provider: 'a6api', model: 'kimi', reasoningEffort: 'max' }])
+    assert.deepEqual(dismissals, ['dismiss', 'dismiss'])
+  } finally {
+    unmount()
+    localStorage.removeItem('dsh-model-submenu.favorites')
+    localStorage.removeItem('dsh-model-submenu.efforts')
+    setState(snapshot())
+  }
 })
 
 await test('触发器上的档位文字染成档位色，默认态交还宿主的颜色', () => {

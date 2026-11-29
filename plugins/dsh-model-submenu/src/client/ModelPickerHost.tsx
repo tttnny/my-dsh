@@ -13,9 +13,9 @@ import { ModelPicker } from './ModelPicker.tsx';
 import type { FactsSource } from './facts-source.ts';
 import {
   readFavorites,
+  storageOf,
   toggleFavorite,
   type FavoriteModel,
-  type FavoritesStorage,
 } from './favorites.ts';
 import {
   effortFor,
@@ -159,13 +159,4 @@ export function ModelPickerFallback({ sessionId, picker, available, directory, t
   }}>
     {t('picker.browse')}
   </Button>;
-}
-
-/** Isolate the browser's storage so a locked-down browser reads as "no favorites". */
-function storageOf(): FavoritesStorage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
 }

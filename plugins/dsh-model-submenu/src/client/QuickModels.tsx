@@ -1,0 +1,90 @@
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { IconCheckOutlineRegular, MenuGroup, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ModelDirectoryState, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { effortFor, readEfforts } from './effort-memory.ts'
+import { isFavorite, readFavorites, storageOf } from './favorites.ts'
+import { planModelCommit, sameModel, selectionOf } from './selection.ts'
+import type { CatalogModel } from './rows.ts'
+import css from './ModelOptions.module.css'
+
+export const QUICK_MODELS_PANE = 'lynn-quick-models'
+
+type QuickModelsProps = PropsRuntime<'conversation.input.model.pane'>
+  & PropsLocale<'modelSubmenu'>
+  & Pick<ModelSelectInjected, 'directory' | 'resolveText' | 'select'>
+
+/** The current model and available favorites, grouped like the Host's picker. */
+export function QuickModels({ locked, dismiss, reportFailure, directory, resolveText, select, t }: QuickModelsProps) {
+  const state = useSyncExternalStore<ModelDirectoryState>((listener) => directory.subscribe(listener), () => directory.getSnapshot())
+  const [favorites] = useState(() => readFavorites(storageOf()))
+  const open = useRef(false)
+  useLayoutEffect(() => {
+    open.current = true
+    return () => { open.current = false }
+  }, [])
+
+  const live = selectionOf(state)
+  const busy = locked || state.pending !== null
+  const groups = state.groups.flatMap((group) => {
+    const models = group.models.filter((model) =>
+      (live !== null && sameModel(live, group.id, model.id)) || isFavorite(favorites, group.id, model.id))
+    return models.length === 0 ? [] : [{ ...group, models }]
+  })
+
+  const choose = async (provider: string, model: CatalogModel): Promise<void> => {
+    if (busy || directory.getSnapshot().pending !== null) return
+    const remembered = effortFor(readEfforts(storageOf()), provider, model.id)
+    const selection = planModelCommit(live, provider, model.id, () => model.reasoning, remembered)
+    if (selection === null) {
+      dismiss()
+      return
+    }
+    const result = await select(selection)
+    if (result === undefined) return
+    if (result.ok) {
+      if (open.current) dismiss()
+      return
+    }
+    reportFailure(result.error.code === 'session/writer-held'
+      ? t('error.sessionInUse')
+      : t('error.action', { message: `${result.error.code}: ${result.error.message}` }))
+  }
+
+  return <div role="menu" aria-label={t('picker.quick')} aria-busy={busy}>
+    {groups.length === 0 && <div className={css.notice} role="status">
+      {t(state.status === 'loading' ? 'status.loading' : 'status.empty')}
+    </div>}
+    {groups.map((group) => <MenuGroup key={group.id} label={group.name}>
+      {group.models.map((model) => {
+        const selected = live !== null && sameModel(live, group.id, model.id)
+        const pending = state.pending !== null && sameModel(state.pending, group.id, model.id)
+        return <button
+          key={model.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={selected}
+          aria-disabled={busy}
+          autoFocus={selected}
+          className={css.quickOption}
+          title={model.name}
+          onClick={() => { void choose(group.id, model) }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Tab' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.stopPropagation()
+            void choose(group.id, model)
+          }}
+        >
+          <span className={css.quickCopy}>
+            <span className={css.quickName}>{model.name}</span>
+            {model.badge !== undefined && <Tag className={css.quickBadge} tone={model.badge.tone}>{resolveText(model.badge.text)}</Tag>}
+          </span>
+          <span className={css.quickCheck} aria-hidden="true">
+            {pending ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
+          </span>
+        </button>
+      })}
+    </MenuGroup>)}
+  </div>
+}

@@ -1,10 +1,11 @@
 /**
- * Bridge the Host's own model menu: the model cell opens the all-provider
- * picker, and the effort cell carries the reasoning-level slider.
+ * Bridge the Host's own model menu: the model cell opens a short list, its
+ * trailing button opens the all-provider picker, and the effort cell carries
+ * the reasoning-level slider.
  *
  * The Host owns the root menu's model and effort cells and opens a submenu for each.
- * While the root pane is open, this entry redirects the first cell to the model
- * dialog and mounts the slider in the second cell.
+ * While the root pane is open, this entry redirects the first cell to a detail
+ * pane and mounts the slider in the second cell.
  *
  * Only the model menu's own direct buttons with the expected label, value and
  * chevron are recognized. The options slot output sits in its own wrapper,
@@ -16,9 +17,11 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { EffortSlider } from './EffortSlider.tsx';
+import { QUICK_MODELS_PANE } from './QuickModels.tsx';
 import type { PickerStore } from './picker-state.ts';
 import { effortChoices, liveReasoning, planEffortCommit, selectionOf, type Selection } from './selection.ts';
 import css from './ModelOptions.module.css';
@@ -51,11 +54,13 @@ export type ModelMenuBridgeProps = PropsRuntime<'conversation.input.model.option
  * @returns an inert marker plus the slider while the effort cell is present.
  */
 export function ModelMenuBridge({
-  sessionId, picker, locked, dismiss, reportFailure, available, directory, select, t,
+  sessionId, picker, locked, dismiss, openPane, reportFailure, available, directory, select, t,
 }: ModelMenuBridgeProps) {
   const markerRef = useRef<HTMLSpanElement | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const [surface, setSurface] = useState<HTMLElement | null>(null);
+  const [modelRow, setModelRow] = useState<HTMLButtonElement | null>(null);
+  const [browseMount, setBrowseMount] = useState<HTMLElement | null>(null);
   const [effortRow, setEffortRow] = useState<HTMLElement | null>(null);
   const [rowLabel, setRowLabel] = useState<string | null>(null);
 
@@ -77,6 +82,7 @@ export function ModelMenuBridge({
   const defaultIndex = declared >= 0 ? declared : 0;
   const busy = locked || state.pending !== null;
   const canDefault = !busy && !defaultActive;
+  const showQuickModels = available && modelRow !== null && browseMount !== null;
   // One detent is not a choice: leave the Host's row exactly as it is.
   const showSlider = available && levels.length >= 2 && effortRow !== null;
 
@@ -90,6 +96,35 @@ export function ModelMenuBridge({
     const nextLabel = nextRow?.querySelector(cellLabel)?.textContent?.trim() ?? '';
     if (nextLabel !== (rowLabel ?? '')) setRowLabel(nextLabel);
   });
+
+  useLayoutEffect(() => {
+    const menu = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]');
+    const row = available && menu ? hostCell(menu, 0) : null;
+    if (row === null) {
+      setModelRow(null);
+      setBrowseMount(null);
+      return;
+    }
+    const mount = row.ownerDocument.createElement('span');
+    mount.style.display = 'contents';
+    row.after(mount);
+    // Set this before the Host's return-focus effect runs on a pane switch.
+    const previousPane = row.dataset.modelMenuPane;
+    const previousPopup = row.getAttribute('aria-haspopup');
+    row.dataset.modelMenuPane = QUICK_MODELS_PANE;
+    row.setAttribute('aria-haspopup', 'menu');
+    row.classList.add(css.modelCell!);
+    setModelRow(row);
+    setBrowseMount(mount);
+    return () => {
+      mount.remove();
+      row.classList.remove(css.modelCell!);
+      if (previousPane === undefined) delete row.dataset.modelMenuPane;
+      else row.dataset.modelMenuPane = previousPane;
+      if (previousPopup === null) row.removeAttribute('aria-haspopup');
+      else row.setAttribute('aria-haspopup', previousPopup);
+    };
+  }, [available]);
 
   const submit = (selection: Selection | null): void => {
     if (selection === null || busy || directory.getSnapshot().pending !== null) return;
@@ -112,11 +147,11 @@ export function ModelMenuBridge({
     submit(planEffortCommit(live, undefined));
   };
 
-  // The Host rebuilds `dismiss` on every render, so the listener reads the
-  // current one through a ref instead of being torn down and reinstalled.
-  const latest = useRef({ sessionId, picker, dismiss, available, busy, showSlider, effortRow, canDefault, commitDefault });
+  // The listener reads current controls without reinstalling on every render.
+  const openQuickModels = () => openPane({ key: QUICK_MODELS_PANE, title: t('picker.quick') });
+  const latest = useRef({ modelRow, showQuickModels, openQuickModels, busy, showSlider, effortRow, canDefault, commitDefault });
   useLayoutEffect(() => {
-    latest.current = { sessionId, picker, dismiss, available, busy, showSlider, effortRow, canDefault, commitDefault };
+    latest.current = { modelRow, showQuickModels, openQuickModels, busy, showSlider, effortRow, canDefault, commitDefault };
   });
 
   useLayoutEffect(() => {
@@ -124,16 +159,13 @@ export function ModelMenuBridge({
     const redirect = (event: MouseEvent): void => {
       const target = event.target;
       const request = latest.current;
-      if (!(target instanceof Node) || event.defaultPrevented || !request.available) return;
-      const modelCell = hostCell(surface, 0);
-      if (modelCell?.contains(target)) {
+      if (!(target instanceof Node) || event.defaultPrevented) return;
+      if (request.showQuickModels && request.modelRow?.contains(target)) {
         // Capture on the surface runs before the React root's bubble listener, so
         // stopping here keeps the cell's own drill handler from ever running.
         event.preventDefault();
         event.stopPropagation();
-        if (request.busy) return;
-        request.dismiss();
-        request.picker.open(request.sessionId);
+        if (!request.busy) request.openQuickModels();
         return;
       }
       const row = request.effortRow;
@@ -186,6 +218,25 @@ export function ModelMenuBridge({
 
   return <>
     <span ref={markerRef} hidden />
+    {showQuickModels && createPortal(
+      <button
+        className={css.modelBrowse}
+        type="button"
+        role="menuitem"
+        aria-haspopup="dialog"
+        aria-label={t('picker.browseAll')}
+        title={t('picker.browseAll')}
+        disabled={busy}
+        onClick={() => {
+          if (directory.getSnapshot().pending !== null) return;
+          dismiss();
+          picker.open(sessionId);
+        }}
+      >
+        <IconChevronRightOutlineRegular size={12} />
+      </button>,
+      browseMount,
+    )}
     {showSlider && effortRow !== null && createPortal(
       <div ref={sliderRef} className={css.sliderCell}>
         <EffortSlider

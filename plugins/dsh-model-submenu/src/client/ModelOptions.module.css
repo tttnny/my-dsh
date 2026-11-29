@@ -11,6 +11,92 @@
   display: contents;
 }
 
+/* Align the separate dialog button over the root model row's trailing edge. */
+.modelCell.modelCell {
+  anchor-name: --dsh-quick-model-row;
+  padding-inline-end: 14px;
+}
+
+.modelCell > svg:last-child {
+  visibility: hidden;
+}
+
+.modelBrowse {
+  position: absolute;
+  position-anchor: --dsh-quick-model-row;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  inset-inline-end: anchor(end);
+  width: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.modelBrowse:hover:not(:disabled),
+.modelBrowse:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.quickOption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  outline: none;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.quickOption:hover:not([aria-disabled='true']),
+.quickOption:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.quickOption[aria-disabled='true'] {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.quickCopy {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.quickName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.quickBadge {
+  flex: none;
+}
+
+.quickCheck {
+  display: grid;
+  place-items: center;
+  flex: 0 0 14px;
+}
+
 /* ── the reasoning-level slider ──────────────────────────────────────────── */
 
 /* The Host's effort cell is a flex row: label, value, chevron. The slider takes
@@ -288,7 +374,8 @@
 
 /* ── the picker dialog ───────────────────────────────────────────────────── */
 
-.pickerDialog {
+/* Keep the picker dimensions when the host Modal stylesheet loads later. */
+.pickerDialog.pickerDialog {
   width: min(680px, 100%);
   height: min(640px, 80vh);
   gap: 0;
@@ -391,4 +478,3 @@
   display: flex;
   flex-wrap: wrap;
 }
-
