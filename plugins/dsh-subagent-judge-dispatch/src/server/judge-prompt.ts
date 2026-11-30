@@ -25,17 +25,15 @@ import type { TypeRow } from './types.ts';
 /** The one question key the plugin asks. */
 const QUESTION_KEY = 'task_type';
 
-/**
- * The question's instructions line.
- *
- * It says what to weigh, not what the types are: the types themselves arrive as
- * the criteria map, so the reader's own descriptions are the whole criterion
- * list and nothing here can drift from them.
- */
+/** System One choice key for keeping the original selection. */
+export const NONE_OPTION_ID = 'none';
+export const NONE_CRITERION = 'None of the configured task types applies. Keep the original model selection.';
+
 export const QUESTION_INSTRUCTIONS =
   'Which single task type below does the delegated job best match? '
   + 'Weigh what the job actually requires, not how it is phrased. '
-  + 'Answer with the number of exactly one listed type.';
+  + 'Choose the number of a matching configured type, including an applicable catch-all type. '
+  + 'Choose "none" only if no configured type applies.';
 
 /** The option id the connectivity check offers: the only one it offers. */
 export const PROBE_OPTION_ID = '1';
@@ -70,24 +68,12 @@ export interface JudgeRequest {
   questions: { [QUESTION_KEY]: JudgeChoice };
 }
 
-/**
- * Whether one row is complete enough to be offered to the judge.
- *
- * A row needs its provider, model and effort: a half-filled row could otherwise
- * be chosen and then have nothing to write, which would turn the reader's
- * unfinished edit into a delegation that silently lost its route. This is the
- * ONE place that rule lives — the page, the config gate and the rewrite all ask
- * this function rather than restating the three comparisons.
- *
- * The parameter is narrowed to the three fields the rule reads, so the page's
- * draft row (which carries no sequence number) and the server's numbered row
- * both satisfy it without either shape being converted into the other.
- *
- * @param row - one row, numbered or drafted.
- * @returns whether the judge may choose it.
- */
-export function isSelectableRow(row: Pick<TypeRow, 'provider' | 'model' | 'effort'>): boolean {
-  return row.provider.trim() !== '' && row.model.trim() !== '' && row.effort.trim() !== '';
+type RowRoute = Pick<TypeRow, 'provider' | 'model' | 'effort' | 'useDefaultEffort'>;
+
+/** Whether the row has a model route and an explicit effort choice. */
+export function isSelectableRow(row: RowRoute): boolean {
+  return row.provider.trim() !== '' && row.model.trim() !== '' &&
+    (row.useDefaultEffort === true || row.effort.trim() !== '');
 }
 
 /**
@@ -108,21 +94,11 @@ export function isRowEnabled(row: { enabled?: boolean }): boolean {
   return row.enabled !== false;
 }
 
-/** The fields a row must carry to be judged: the switch, and the route it runs on. */
-type RowOffering = { enabled?: boolean } & Pick<TypeRow, 'provider' | 'model' | 'effort'>;
+type RowOffering = RowRoute & { enabled?: boolean; description: string };
 
-/**
- * Whether one row is offered to the judge: switched on, and its route filled in.
- *
- * The two conditions are one rule because the judge's list is exactly the rows
- * that pass both — a row switched off is one the reader does not want judged,
- * and a half-filled row could be chosen and then have nothing to write.
- *
- * @param row - one row, stored, numbered or drafted.
- * @returns whether the judge may choose it.
- */
+/** Whether the row is on and has both a criterion and a complete route. */
 export function isOfferedRow(row: RowOffering): boolean {
-  return isRowEnabled(row) && isSelectableRow(row);
+  return isRowEnabled(row) && row.description.trim() !== '' && isSelectableRow(row);
 }
 
 /**
@@ -220,7 +196,7 @@ function clipTaskText(text: string): string {
 /**
  * Build the exact body sent to the judge endpoint.
  *
- * @param rows - the selectable rows, in page order.
+ * @param rows - the numbered rows, in page order.
  * @param model - the judge model id.
  * @param subject - the text the judge classifies, from {@link composeJudgeSubject}.
  * @returns the request body.
@@ -231,7 +207,8 @@ export function buildJudgeRequest(
   subject: string,
 ): JudgeRequest {
   const criteria: Record<string, string> = {};
-  for (const row of rows) criteria[String(row.id)] = row.description;
+  for (const row of selectableRows(rows)) criteria[String(row.id)] = row.description;
+  criteria[NONE_OPTION_ID] = NONE_CRITERION;
   return {
     model,
     state: { message: subject },
@@ -274,10 +251,7 @@ export function buildProbeRequest(model: string): JudgeRequest {
 /**
  * Serialize one request body the way the page shows it.
  *
- * Both the preview and a logged judgement display this text, while the call
- * itself sends the same object compacted onto the wire. Deriving both from one
- * body is what keeps the shown text from describing a different request than
- * the one that went out.
+ * The preview displays this text. The call sends the same object as compact JSON.
  *
  * @param body - the request body.
  * @returns the pretty-printed JSON.
@@ -294,7 +268,7 @@ export function formatJudgeRequest(body: JudgeRequest): string {
  * inventing a task. The two markers are told apart, because the real subject is
  * a label line followed by the task text and the preview should read that way.
  *
- * @param rows - the selectable rows, in page order.
+ * @param rows - the numbered rows, in page order.
  * @param model - the judge model id.
  * @returns the pretty-printed preview text.
  */
@@ -307,6 +281,7 @@ export function buildPreview(rows: readonly TypeRow[], model: string): string {
 /** What reading the judge's answer produced. */
 export type JudgeDecision =
   | { kind: 'row'; row: TypeRow }
+  | { kind: 'none' }
   | { kind: 'empty' }
   | { kind: 'unmatched' };
 
@@ -315,8 +290,8 @@ export type JudgeDecision =
  *
  * The protocol's own shape is `answers.<key>.choice`; the two fallbacks are the
  * ones the reference clients read, so an endpoint that answers the shorter way
- * still works. Anything else — a missing body, a non-string, an empty string —
- * yields `undefined` and is treated as no answer.
+ * still works. Choices can be nonempty strings or finite numbers. Other values
+ * yield `undefined`.
  *
  * @param payload - the decoded response body.
  * @returns the chosen option id, or undefined when the body names none.
@@ -344,12 +319,9 @@ export function readChoice(payload: unknown): string | undefined {
 /**
  * Turn the judge's answer into a decision.
  *
- * The choice is the type row's number. Matching is by that number's numeric
- * value, so an endpoint that answers `"3"` and one that answers `3` agree; a
- * number no listed row carries is `unmatched`, and a body naming no choice at
- * all is `empty`. Both travel to the log as their own reason, because "it
- * answered nothing" and "it answered something I do not have" send the reader
- * to different fixes.
+ * The special choice asks to keep the original selection. Type choices match
+ * their numeric value, so an endpoint that answers `"3"` and one that answers
+ * `3` agree. An unknown choice is `unmatched`; an absent one is `empty`.
  *
  * @param payload - the decoded response body.
  * @param rows - the selectable rows, in page order.
@@ -358,8 +330,9 @@ export function readChoice(payload: unknown): string | undefined {
 export function readJudgeAnswer(payload: unknown, rows: readonly TypeRow[]): JudgeDecision {
   const choice = readChoice(payload);
   if (choice === undefined) return { kind: 'empty' };
+  if (choice === NONE_OPTION_ID) return { kind: 'none' };
   const wanted = Number(choice);
   if (!Number.isFinite(wanted)) return { kind: 'unmatched' };
-  const row = rows.find((candidate) => candidate.id === wanted);
+  const row = rows.find((candidate) => candidate.id === wanted && isOfferedRow(candidate));
   return row === undefined ? { kind: 'unmatched' } : { kind: 'row', row };
 }

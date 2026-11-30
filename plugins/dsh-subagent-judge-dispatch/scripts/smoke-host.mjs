@@ -20,6 +20,8 @@ import { Context } from '@deepseek-ai/cordis';
 import { apply as applyConnection, ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection';
 
 import * as plugin from '../lib/index.js';
+import { judgeKeyRef } from '../src/server/credentials.ts';
+import { NONE_CRITERION, NONE_OPTION_ID } from '../src/server/judge-prompt.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
@@ -69,6 +71,7 @@ function makeConfig(overrides = {}) {
     enabled: true,
     sessionOverrides: {},
     logEnabled: true,
+    logDetails: false,
     endpointUrl: 'http://judge.invalid',
     judgeModel: 'jev-latest',
     rows: [
@@ -82,6 +85,7 @@ function makeConfig(overrides = {}) {
     enabled: ref('enabled'),
     sessionOverrides: ref('sessionOverrides'),
     logEnabled: ref('logEnabled'),
+    logDetails: ref('logDetails'),
     endpointUrl: ref('endpointUrl'),
     judgeModel: ref('judgeModel'),
     rows: ref('rows'),
@@ -296,13 +300,7 @@ function mount(configOverrides = {}, options = {}) {
     });
     return original(name, listener);
   };
-  ctx.credentials = {
-    resolve: async (ref) => {
-      resolvedRefs.push(ref);
-      return { value: 'test-key' };
-    },
-    describe: async () => ({ configured: true, writable: true }),
-  };
+  ctx.credentials = options.credentials ?? testCredentials();
   ctx.sessions = {
     get(id) {
       if (id === 'session-main' && options.parentSession) return options.parentSession;
@@ -334,12 +332,23 @@ function mount(configOverrides = {}, options = {}) {
   ctx.provide('connection', {
     fetch: { register: (route) => { routes.push(route); return () => {}; } },
   });
-  plugin.apply(ctx, makeConfig(configOverrides));
-  return { ctx, handlers, routes };
+  const config = makeConfig(configOverrides);
+  plugin.apply(ctx, config);
+  return { ctx, handlers, routes, config };
 }
 
-/** 凭据服务被问过哪些引用名；用来证明插件读的是自己那个固定引用。 */
-const resolvedRefs = [];
+function testCredentials(values = new Map([[plugin.JUDGE_API_KEY_REF, 'test-key']]), records = new Map()) {
+  return {
+    resolve: async (ref) => values.has(ref) ? { value: values.get(ref) } : undefined,
+    describe: async (ref) => ({ configured: values.has(ref), writable: true }),
+    readRecord: async (key) => records.get(key),
+    modifyRecord: async (key, mutate) => {
+      const value = await mutate(records.get(key));
+      if (value !== undefined) records.set(key, value);
+      return records.get(key);
+    },
+  };
+}
 
 /** Create one child through the captured hook with a stubbed judge endpoint. */
 async function judgeOnce(handlers, agent, fetchStub, source = agent.testDelegation ? 'resume' : 'startup') {
@@ -347,7 +356,7 @@ async function judgeOnce(handlers, agent, fetchStub, source = agent.testDelegati
   globalThis.fetch = fetchStub;
   try {
     assert.equal(handlers.length, 1, 'agent/created 应当只挂一个监听器');
-    // 让 apply() 里那次凭据读取落地
+    // 等可选的 Connection 接线完成。
     await new Promise((resolveTick) => setTimeout(resolveTick, 0));
     await handlers[0]({ agent, source });
     return agent.model.selected;
@@ -363,7 +372,9 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
   const mounted = mount();
   const saved = globalThis.fetch;
   let request;
+  let requests = 0;
   globalThis.fetch = async (url, init) => {
+    requests++;
     request = { url, body: JSON.parse(init.body) };
     return answer('2')();
   };
@@ -371,11 +382,11 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     await new Promise(resolveTick => setTimeout(resolveTick, 0));
     const route = mounted.routes.find(item => item.path.endsWith('/sample'));
     const response = await route.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码', label: '评审' }),
     }));
     const result = await response.json();
     assert.equal(request.url, 'http://judge.invalid/v1/systemone');
-    assert.equal(request.body.state.message, '审查样例代码');
+    assert.equal(request.body.state.message, 'Delegation label: 评审\n\n审查样例代码');
     assert.equal(result.typeId, 2);
     assert.equal(result.valid, true);
     assert.equal(result.route.model, 'kimi-k3');
@@ -385,11 +396,12 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     const refusedResult = await (await refusedRoute.fetch(new Request('http://localhost/sample', {
       method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
     }))).json();
-    assert.equal(refusedResult.valid, false);
-    assert.equal(refusedResult.reason, 'unavailable-route');
+    assert.equal(refusedResult.ok, false);
+    assert.equal(refusedResult.reason, 'no-authorized-route');
+    assert.equal(requests, 1, '没有任何可选模型时不应外发样例');
     const log = await mounted.routes.find(item => item.path.endsWith('/log')).fetch();
     assert.deepEqual((await log.json()).entries, []);
-  } finally { globalThis.fetch = saved; resolvedRefs.length = 0; }
+  } finally { globalThis.fetch = saved; }
 });
 
 await test('样例路由经真实 Connection 拒绝匿名及非 owner', async () => {
@@ -427,7 +439,6 @@ await test('样例路由经真实 Connection 拒绝匿名及非 owner', async ()
     assert.equal(calls, 1);
   } finally {
     globalThis.fetch = saved;
-    resolvedRefs.length = 0;
     await unregisterRoute();
     await unregisterAuthentication();
     await owner.dispose();
@@ -462,11 +473,25 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['credentials', 'sessions']);
 });
 
-await test('判断密钥从插件自己那个固定引用读，不是从页面填的名字', async () => {
+await test('旧密钥只迁移给原服务，同站点更新密钥立即生效，换地址时不传旧密钥', async () => {
   assert.equal(plugin.JUDGE_API_KEY_REF, 'SUBAGENT_JUDGE_API_KEY');
-  // 读的是哪个引用名，只有「问过哪个名字」能证明；替身对任何名字都回同一个值，
-  // 所以断言落在记账上，不落在读到的值上。
-  assert.deepEqual(resolvedRefs, ['SUBAGENT_JUDGE_API_KEY']);
+  const keys = new Map([[plugin.JUDGE_API_KEY_REF, 'old-key']]);
+  const credentials = testCredentials(keys);
+  const { handlers, config } = mount({}, { credentials });
+  const headers = [];
+  const fetchStub = async (_url, init) => {
+    headers.push(init.headers.authorization);
+    assert.equal(init.redirect, 'error');
+    return answer('1')();
+  };
+  await judgeOnce(handlers, childAgent('key-old'), fetchStub);
+  keys.set(await judgeKeyRef('http://judge.invalid/path'), 'new-key');
+  await judgeOnce(handlers, childAgent('key-new'), fetchStub);
+  config.endpointUrl = { get: () => 'https://another-judge.invalid' };
+  await judgeOnce(handlers, childAgent('key-new-origin'), fetchStub);
+  const restarted = mount({ endpointUrl: 'https://another-judge.invalid' }, { credentials });
+  await judgeOnce(restarted.handlers, childAgent('key-restart'), fetchStub);
+  assert.deepEqual(headers, ['Bearer old-key', 'Bearer new-key', undefined, undefined]);
 });
 
 await test('判断成功时三项一起写到这次调用上', async () => {
@@ -488,8 +513,8 @@ await test('答复对不上清单时同样一个字都不写', async () => {
   assert.equal(result, undefined);
 });
 
-await test('日志保存判断模型、所选类型描述及未截断的任务正文', async () => {
-  const mounted = mount();
+await test('开启日志详情后保存判断模型、所选类型描述及限长正文', async () => {
+  const mounted = mount({ logDetails: true });
   // connection 是通过 ctx.inject 取的可选服务：那条 fiber 在自己的回合里才装载。
   await new Promise((resolveTick) => setTimeout(resolveTick, 0));
   const logRoute = mounted.routes.find((route) => route.path === '/api/dsh-subagent-judge-dispatch/log');
@@ -510,7 +535,12 @@ await test('日志保存判断模型、所选类型描述及未截断的任务�
   assert.ok(request.state.message.length < taskText.length);
   assert.equal(entry.typeId, 2);
   assert.equal(entry.typeDescription, request.questions.task_type.criteria['2']);
-  assert.equal(entry.taskText, taskText);
+  assert.ok(entry.taskText.endsWith('…'));
+  assert.ok(taskText.startsWith(entry.taskText.slice(0, -1)));
+  assert.ok(Buffer.byteLength(entry.taskText) <= 4096);
+  assert.equal(entry.status, 'applied');
+  assert.equal(entry.matchedTypeId, entry.typeId);
+  assert.equal(entry.model, 'kimi-k3');
   assert.deepEqual(entry.metrics, {
     judgeModel: 'jev-latest', optionCount: 2, subjectLength: request.state.message.length,
   });
@@ -531,6 +561,8 @@ await test('请求失败时仍保留判断模型和选项数量', async () => {
   assert.equal(body.entries[0].reason, 'unreachable');
   assert.equal(body.entries[0].metrics.judgeModel, 'jev-latest');
   assert.equal(body.entries[0].metrics.optionCount, 2);
+  assert.equal(body.entries[0].taskText, undefined);
+  assert.equal(body.entries[0].typeDescription, undefined);
 });
 
 await test('主代理自己不被判断', async () => {
@@ -647,7 +679,7 @@ await test('关掉的任务类型不发给判断模型，编号由后面的行�
     body = JSON.parse(init.body);
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
-  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2'], '编号连续，关掉的行不占号');
+  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2', NONE_OPTION_ID], '关掉的行不占号');
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
   assert.equal(result.model, 'kimi-k3', '答复的 2 是清单里第三条那行');
 });
@@ -665,7 +697,7 @@ await test('没填全的行不占编号，判断模型收到的编号连续', as
     body = JSON.parse(init.body);
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
-  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2']);
+  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2', NONE_OPTION_ID]);
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
   assert.equal(result.model, 'kimi-k3', '答复的 2 是第三条那行，不是第二条');
 });
@@ -683,7 +715,7 @@ await test('预览路由与判断请求读同一份编号', async () => {
   const previewRoute = mounted.routes.find((route) => route.path === '/api/dsh-subagent-judge-dispatch/preview');
   const previewBody = await (await previewRoute.fetch(new Request('http://host/api/preview'), {})).json();
   const criteria = JSON.parse(previewBody.preview).questions.task_type.criteria;
-  assert.deepEqual(criteria, { '1': '机械修改', '2': '评审代码' });
+  assert.deepEqual(criteria, { '1': '机械修改', '2': '评审代码', [NONE_OPTION_ID]: NONE_CRITERION });
 
   let sent;
   const result = await judgeOnce(mounted.handlers, childAgent('child-preview-match'), async (_url, init) => {
@@ -740,7 +772,7 @@ await test('发送的请求体形状：一个问题、编号为键、描述为�
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
   assert.equal(body.model, 'jev-latest');
-  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2']);
+  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2', NONE_OPTION_ID]);
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
 });
 
@@ -927,11 +959,16 @@ await test('改写前核对实时允许名单、供应商和模型支持的推�
   ];
   for (const [index, options] of candidates.entries()) {
     const mounted = mount({}, options);
-    const result = await judgeOnce(mounted.handlers, childAgent(`child-blocked-${index}`), answer('2'));
+    let sent = 0;
+    const result = await judgeOnce(mounted.handlers, childAgent(`child-blocked-${index}`), async () => {
+      sent++;
+      return answer('2')();
+    });
     assert.equal(result, undefined);
     const route = mounted.routes.find((item) => item.path.endsWith('/log'));
     const body = await (await route.fetch(new Request('http://host/api/log'), {})).json();
-    assert.equal(body.entries[0]?.reason, 'unavailable-route');
+    assert.equal(sent, index < 2 ? 0 : 1);
+    assert.equal(body.entries[0]?.reason, index < 2 ? 'no-authorized-route' : 'unavailable-route');
     assert.equal(body.entries[0]?.model, INHERITED.model);
   }
 
@@ -1001,7 +1038,7 @@ await test('真实 Cordis 插件作用域能读取宿主的可选模型服务', 
   const ctx = new Context();
   const agent = freshChildAgent('child-real-scope');
   const parent = parentWithCalls([{ description: '跑一下测试', prompt: '把测试跑一遍' }]);
-  ctx.provide('credentials', { resolve: async () => ({ value: 'test-key' }) });
+  ctx.provide('credentials', testCredentials());
   ctx.provide('sessions', { get: () => parent });
   const modelRoute = { provider: 'a6api', model: 'kimi-k3' };
   ctx.provide('subagentModelSelection', { allowedRoutes: () => [modelRoute] });
@@ -1034,6 +1071,58 @@ await test('判断期间记录的模型选择优先于自动改写', async () =>
   });
   assert.equal(await judgeOnce(handlers, agent, answer('2')), undefined);
   assert.equal(own.filter((event) => event.type === 'model/selection').length, 2);
+});
+
+await test('等待答复时禁用旧规则，另一条还开着也不能写入旧结果', async () => {
+  const mounted = mount();
+  const result = await judgeOnce(mounted.handlers, childAgent('child-outdated-rule'), async () => {
+    const rows = mounted.config.rows.get();
+    mounted.config.rows = { get: () => [{ ...rows[0], enabled: false }, rows[1]] };
+    return answer('1')();
+  });
+  assert.equal(result, undefined);
+  const logRoute = mounted.routes.find((route) => route.path.endsWith('/log'));
+  const { entries: [entry] } = await (await logRoute.fetch()).json();
+  assert.equal(entry.reason, 'settings-changed');
+  assert.equal(entry.status, 'kept');
+  assert.equal(entry.typeId, null);
+  assert.equal(entry.matchedTypeId, 1, '仍记下服务选的是旧清单里的 1');
+  assert.equal(entry.typeDescription, undefined, '默认日志不保存类型描述');
+  assert.equal(entry.taskText, undefined, '默认日志不保存任务正文');
+  assert.equal(typeof entry.phaseTimingsMs.judge, 'number');
+});
+
+await test('等密钥时撤销允许列表，此次任务正文不再发出', async () => {
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let allowed = [{ provider: 'a6api', model: 'kimi-k3' }];
+  const credentials = testCredentials();
+  credentials.resolve = async () => {
+    started.resolve();
+    return pending.promise;
+  };
+  const mounted = mount({}, { credentials, allowedRoutes: () => allowed });
+  const running = assertNotJudged(mounted.handlers, childAgent('child-revoked-before-send'));
+  await started.promise;
+  allowed = [];
+  pending.resolve({ value: 'key' });
+  await running;
+});
+
+await test('判断服务可保留原模型，也可以选用模型默认强度', async () => {
+  const chosen = { provider: 'a6api', model: 'kimi-k3' };
+  const validate = [];
+  const mounted = mount({ rows: [{ ...chosen, description: '评审代码', useDefaultEffort: true }] }, {
+    preflight: async (route) => { validate.push(route); return { ...route, reasoningEffort: 'medium' }; },
+  });
+  assert.equal(await judgeOnce(mounted.handlers, childAgent('child-choice-none'), answer(NONE_OPTION_ID)), undefined);
+  assert.deepEqual(validate, []);
+  assert.deepEqual(await judgeOnce(mounted.handlers, childAgent('child-default-effort'), answer('1')), chosen);
+  assert.deepEqual(validate, [chosen]);
+  const logRoute = mounted.routes.find((route) => route.path.endsWith('/log'));
+  const { entries } = await (await logRoute.fetch()).json();
+  assert.equal(entries.find((entry) => entry.status === 'applied')?.effort, 'medium');
+  assert.equal(entries.find((entry) => entry.status === 'kept')?.reason, 'no-match');
 });
 
 await test('已经落盘成 user/message 的那份也认，两次读到同一段正文', async () => {

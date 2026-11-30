@@ -1,13 +1,8 @@
 import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection';
-import { SETTINGS_NAMESPACE } from './enablement.ts';
-import {
-  isJudgeUsable,
-  readPluginConfig,
-  type PluginConfigRefs,
-  type ResolvedConfig,
-} from './server/config.ts';
-import { JUDGE_API_KEY_REF, type CredentialsServiceLike } from './server/credentials.ts';
-import { decideRewrite, outcomeReason } from './server/dispatch.ts';
+import type { ProbeResult, SampleResult } from './contract.ts';
+import { enabledFor, SETTINGS_NAMESPACE } from './enablement.ts';
+import type { PluginConfigRefs } from './server/config.ts';
+import type { CredentialsServiceLike } from './server/credentials.ts';
 import {
   hasRecordedRoute,
   isSubagent,
@@ -17,11 +12,13 @@ import {
   type SessionLike,
 } from './server/identity.ts';
 import { JudgeBudget } from './server/judge-budget.ts';
-import { judgeTaskType } from './server/judge-client.ts';
-import { composeJudgeSubject, selectableRows } from './server/judge-prompt.ts';
+import { probeJudge } from './server/judge-client.ts';
+import { createJudgeCredentials } from './server/judge-credentials.ts';
+import { createJudgePolicy } from './server/judge-policy.ts';
+import { buildPreview } from './server/judge-prompt.ts';
 import { LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
-import type { FallbackReason, LogEntry } from './server/types.ts';
+import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings, TypeRow } from './server/types.ts';
 
 /**
  * Stable Cordis loader name; the same literal as the `id` of this plugin's row
@@ -131,26 +128,22 @@ class JudgedChildren {
 export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   const log = new LogStore();
   const lifetime = new AbortController();
-  /** Children already judged, so a ten-step child is asked about once. */
   const judged = new JudgedChildren();
-  let apiKey = '';
-
   void log.init();
 
-  const resolvedConfig = (): ResolvedConfig => readPluginConfig(config);
-
-  /** Re-read the judge key; a key set outside the page takes effect at once. */
-  const refreshKey = async (): Promise<void> => {
-    try {
-      apiKey = ((await ctx.credentials.resolve(JUDGE_API_KEY_REF))?.value ?? '').trim();
-    } catch {
-      apiKey = '';
-    }
-  };
-  void refreshKey();
-  ctx.on('credentials/reference-updated', () => {
-    void refreshKey();
+  const credentials = createJudgeCredentials(ctx.credentials, config.endpointUrl.get());
+  const policy = createJudgePolicy({
+    refs: config,
+    allowedRoutes: () => ctx.get('subagentModelSelection')?.allowedRoutes(),
+    routeValidator: () => {
+      const llm = ctx.get('llm');
+      return llm?.resolveCallConfig.bind(llm);
+    },
+    resolveKey: credentials.resolve,
   });
+
+  const cancelWith = (signal?: AbortSignal) => signal === undefined
+    ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]);
 
   // Settings are read and written through the Plugins page's own card; DSH must
   // not also derive a generic settings form for the same entry.
@@ -176,99 +169,132 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   ctx.on('agent/created', async ({ agent, source, signal }: {
     agent?: RequestAgent; source: string; signal?: AbortSignal;
   }) => {
-    const cancellation = signal === undefined ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]);
+    const cancellation = cancelWith(signal);
     if (agent === undefined || !isSubagent(agent) || judged.has(agent.id) || cancellation.aborted) return;
     if (source !== 'startup' && source !== 'resume') return;
     const resumed = source === 'resume';
 
     const budget = new JudgeBudget(cancellation);
+    const timings: PhaseTimings = {};
+    let rootId: string | undefined;
+    let taskText: string | undefined;
+    let stage: DispatchLogStage = 'eligibility';
+    const finish = (
+      status: DispatchLogStatus, reason?: DispatchLogReason, matched?: TypeRow, metrics?: JudgeMetrics, selected?: RouteSelection,
+    ) => {
+      const now = policy.settings();
+      if (cancellation.aborted || !now.logEnabled || !enabledFor(now.sessionOverrides, now.enabled, rootId)) return;
+      log.append(buildEntry({
+        route: selected ?? agent.model.current(), status, stage, reason, matched, metrics,
+        taskText: now.logDetails ? taskText : undefined, details: now.logDetails,
+        timings, latencyMs: budget.elapsed(),
+      }));
+    };
+
     try {
+      let settings = policy.settings();
+      const hasOverrides = Object.keys(settings.sessionOverrides ?? {}).length > 0;
+      if (!hasOverrides && !settings.enabled) return;
       const lookup = (id: string) => ctx.sessions.get(id) as SessionLike | undefined;
       const parentId = agent.session.header.parentSession;
-      const rootId = parentId ? await budget.run(() => resolveRootSessionId(parentId, async (id) => {
-        budget.check();
-        return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id))?.header;
-      })) : undefined;
-      const cfg = resolvedConfig();
-      if (cancellation.aborted || !isJudgeUsable(cfg, rootId) || judged.has(agent.id)) return;
-      const task = readDelegatedTask(agent, lookup, resumed);
-      if (task === undefined || task.explicitRoute) return;
-      judged.add(agent.id);
-
-      const { label, text: taskText } = task;
-      const inherited = agent.model.current() ?? { provider: '', model: '' };
-      const outcome = await judgeTaskType(
-        { url: cfg.endpointUrl, model: cfg.judgeModel, apiKey },
-        selectableRows(cfg.rows),
-        composeJudgeSubject(label, taskText),
-        fetch,
-        budget,
-      );
-      let decision = decideRewrite(outcome);
-      let routeFailure: FallbackReason | undefined;
-      if (decision.kind === 'rewrite') {
-        const route = decision.rewrite;
-        const llm = ctx.get('llm');
-        const allowed = (): boolean => ctx.get('subagentModelSelection')?.allowedRoutes()?.some(
-          (pair) => pair.provider === route.provider && pair.model === route.model,
-        ) === true;
-        try {
-          if (llm === undefined || !allowed()) throw new Error('Unavailable child route');
-          await budget.run((preflightSignal) => llm.resolveCallConfig(route, preflightSignal));
-          if (!allowed()) throw new Error('Child route no longer allowed');
-          if (cancellation.aborted || !isJudgeUsable(resolvedConfig(), rootId) || hasRecordedRoute(agent.session, resumed)) return;
+      if (hasOverrides && parentId) {
+        rootId = await budget.run(() => resolveRootSessionId(parentId, async (id) => {
           budget.check();
-          agent.model.select(route);
-        } catch {
-          decision = { kind: 'none' };
-          routeFailure = budget.expired() ? 'timeout' : 'unavailable-route';
-        }
+          return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id))?.header;
+        }));
+        settings = policy.settings();
+      }
+      if (judged.has(agent.id) || !enabledFor(settings.sessionOverrides, settings.enabled, rootId)) return;
+
+      const plan = policy.prepare(settings);
+      timings.eligibility = budget.elapsed();
+      if (typeof plan === 'string') return finish('skipped', plan);
+
+      stage = 'task';
+      let started = performance.now();
+      const task = readDelegatedTask(agent, lookup, resumed);
+      timings.task = Math.round(performance.now() - started);
+      if (task === undefined) {
+        return finish('skipped', hasRecordedRoute(agent.session, resumed) ? 'recorded-route' : 'unidentified-task');
+      }
+      if (task.explicitRoute) return finish('skipped', 'explicit-route');
+      judged.add(agent.id);
+      taskText = task.text;
+
+      const checkTask = (): DispatchLogReason | undefined => {
+        const current = policy.settings();
+        if ((rootId === undefined && !hasOverrides && Object.keys(current.sessionOverrides ?? {}).length > 0)
+          || !enabledFor(current.sessionOverrides, current.enabled, rootId)) return 'settings-changed';
+        if (hasRecordedRoute(agent.session, resumed)) return 'recorded-route';
+      };
+      stage = 'judge';
+      const result = await policy.evaluate(plan, { label: task.label, text: task.text }, budget, timings, checkTask);
+      if (result.kind === 'keep') {
+        stage = result.stage;
+        return finish('kept', result.reason, result.match?.row, result.metrics);
       }
 
-      if (resolvedConfig().logEnabled && !cancellation.aborted) {
-        log.append(buildEntry(inherited, decision, outcome, taskText, budget.elapsed(), routeFailure));
+      stage = 'apply';
+      started = performance.now();
+      const { row, route } = result.match;
+      let reason: DispatchLogReason | undefined;
+      try {
+        budget.check();
+        reason = policy.planIsCurrent(plan) ? checkTask() : 'settings-changed';
+        if (reason === undefined && !policy.isAllowed(route)) reason = 'unavailable-route';
+        if (reason === undefined) agent.model.select(route);
+      } catch {
+        reason = budget.expired() ? 'timeout' : 'unavailable-route';
+      } finally {
+        timings.apply = Math.round(performance.now() - started);
       }
+      if (reason !== undefined) return finish('kept', reason, row, result.metrics);
+      finish('applied', undefined, row, result.metrics, { ...route, reasoningEffort: result.match.resolvedEffort });
     } catch {
-      // A judge outage, an unreadable parent log or a Host rejection of the
-      // selection costs this delegation latency and nothing else.
+      if (!budget.expired()) return;
+      try { finish('kept', 'timeout'); } catch { /* Recording never interrupts creation. */ }
     } finally {
       budget.dispose();
     }
   });
 
-  // The three reads only the Host can answer. Connection's /api transport is
+  // Connection's /api transport is
   // composed by a Web carrier; without one the plugin loads and simply has no
   // HTTP surface.
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
-      config: resolvedConfig,
       log: () => log.readLatest(),
-      apiKey: () => apiKey,
-      sample: async (task) => {
-        const cfg = resolvedConfig();
-        const budget = new JudgeBudget(lifetime.signal);
+      preview: () => buildPreview(policy.previewRows(), policy.settings().judgeModel),
+      keyConfigured: () => credentials.configured(policy.settings().endpointUrl),
+      probe: async (signal): Promise<ProbeResult> => {
+        const snapshot = policy.settings();
+        const budget = new JudgeBudget(cancelWith(signal));
         try {
-          const outcome = await judgeTaskType(
-            { url: cfg.endpointUrl, model: cfg.judgeModel, apiKey },
-            selectableRows(cfg.rows), composeJudgeSubject('', task), fetch, budget,
-          );
-          const decision = decideRewrite(outcome);
-          if (decision.kind !== 'rewrite') return { ok: false, reason: outcomeReason(outcome, decision) };
-          const route = decision.rewrite;
-          const llm = ctx.get('llm');
-          const allowed = () => ctx.get('subagentModelSelection')?.allowedRoutes()?.some(
-            (pair) => pair.provider === route.provider && pair.model === route.model,
-          ) === true;
-          try {
-            if (llm === undefined || !allowed()) throw new Error('Unavailable child route');
-            await budget.run((signal) => llm.resolveCallConfig(route, signal));
-            if (!allowed()) throw new Error('Child route no longer allowed');
-            budget.check();
-            return { ok: true, typeId: outcome.kind === 'matched' ? outcome.row.id : null, route, valid: true };
-          } catch {
-            return { ok: false, typeId: outcome.kind === 'matched' ? outcome.row.id : null, route, valid: false,
-              reason: budget.expired() ? 'timeout' : 'unavailable-route' };
+          if (!snapshot.endpointUrl || !snapshot.judgeModel) return { ok: false, reason: 'unconfigured', latencyMs: 0 };
+          const apiKey = await budget.run(() => credentials.resolve(snapshot.endpointUrl));
+          const current = policy.settings();
+          if (current.endpointUrl !== snapshot.endpointUrl || current.judgeModel !== snapshot.judgeModel) {
+            return { ok: false, reason: 'unconfigured', latencyMs: budget.elapsed() };
           }
+          return await probeJudge({ url: snapshot.endpointUrl, model: snapshot.judgeModel, apiKey }, fetch, budget);
+        } catch {
+          return { ok: false, reason: budget.expired() ? 'timeout' : 'unreachable', latencyMs: budget.elapsed() };
+        } finally {
+          budget.dispose();
+        }
+      },
+      sample: async (task, signal): Promise<SampleResult> => {
+        const snapshot = policy.settings();
+        const plan = policy.prepare(snapshot);
+        if (typeof plan === 'string') return { ok: false, reason: plan };
+        const budget = new JudgeBudget(cancelWith(signal));
+        try {
+          const result = await policy.evaluate(plan, task, budget, {});
+          if (result.kind === 'ready') return { ok: true, typeId: result.match.row.id, route: result.match.route, valid: true };
+          return {
+            ok: false, reason: result.reason,
+            ...result.match && { typeId: result.match.row.id, route: result.match.route, valid: false },
+          };
         } finally {
           budget.dispose();
         }
@@ -299,29 +325,29 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
  * resolved provider, model and effort — rather than a blank, because the point
  * of the row is what the child ran on.
  */
-function buildEntry(
-  resolved: RouteSelection,
-  decision: ReturnType<typeof decideRewrite>,
-  outcome: Awaited<ReturnType<typeof judgeTaskType>>,
-  taskText: string,
-  latencyMs: number,
-  routeFailure: FallbackReason | undefined,
-): LogEntry {
-  const matched = decision.kind === 'rewrite';
-  const reason = routeFailure ?? outcomeReason(outcome, decision);
+function buildEntry({ route, status, stage, reason, matched, metrics, taskText, details, timings, latencyMs }: {
+  route?: RouteSelection;
+  status: DispatchLogStatus;
+  stage: DispatchLogStage;
+  reason?: DispatchLogReason;
+  matched?: TypeRow;
+  metrics?: JudgeMetrics;
+  taskText?: string;
+  details: boolean;
+  timings: PhaseTimings;
+  latencyMs: number;
+}): LogEntry {
   return {
-    typeId: matched && outcome.kind === 'matched' ? outcome.row.id : null,
-    ...outcome.kind === 'matched' ? { typeDescription: outcome.row.description } : {},
-    taskText,
-    ...matched && outcome.kind === 'matched' && outcome.row.stableId ? { typeKey: outcome.row.stableId } : {},
-    provider: matched ? decision.rewrite.provider : resolved.provider,
-    model: matched ? decision.rewrite.model : resolved.model,
-    effort: matched
-      ? decision.rewrite.reasoningEffort
-      : typeof resolved.reasoningEffort === 'string' ? resolved.reasoningEffort : '',
-    ...reason === undefined ? {} : { reason },
+    status, stage, reason, metrics,
+    typeId: status === 'applied' ? matched?.id ?? null : null,
+    ...matched && { matchedTypeId: matched.id, matchedTypeKey: matched.stableId },
+    ...status === 'applied' && matched?.stableId && { typeKey: matched.stableId },
+    ...details && matched && { typeDescription: matched.description },
+    taskText, phaseTimingsMs: timings,
+    provider: route?.provider ?? '',
+    model: route?.model ?? '',
+    effort: route?.reasoningEffort ?? '',
     at: Date.now(),
     latencyMs,
-    ...outcome.metrics === undefined ? {} : { metrics: outcome.metrics },
   };
 }

@@ -1,10 +1,5 @@
 /**
- * Decision-core self-check: what the plugin writes, and what it refuses to.
- *
- * The load-bearing assertion here is the negative one. "A failed judgement
- * writes nothing" is the rule that keeps a judge outage from silently
- * re-routing every delegation, and the only way to know the rule has teeth is
- * to assert the untouched object comes back by identity.
+ * Decision-core, protocol, log storage and Fetch route checks.
  *
  * Run: node scripts/test-decision.mjs
  */
@@ -12,7 +7,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { rmSync } from 'node:fs';
-import * as fs from 'node:fs/promises';
+import fsPromises, * as fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,11 +26,15 @@ import {
   readChoice,
   readJudgeAnswer,
   selectableRows,
+  NONE_CRITERION,
+  NONE_OPTION_ID,
   SUBJECT_HEAD_CHARS,
   SUBJECT_TAIL_CHARS,
 } from '../src/server/judge-prompt.ts';
 import { judgeTaskType, probeJudge } from '../src/server/judge-client.ts';
-import { LogStore, LOG_KEEP, LOG_PAGE_LIMIT } from '../src/server/log-store.ts';
+import {
+  LogStore, LOG_KEEP, LOG_PAGE_LIMIT, LOG_FILE_MAX_BYTES, LOG_TASK_MAX_BYTES, LOG_DESCRIPTION_MAX_BYTES,
+} from '../src/server/log-store.ts';
 import { readPluginConfig, isJudgeUsable } from '../src/server/config.ts';
 import { resolveEndpointUrl } from '../src/server/endpoint.ts';
 import {
@@ -42,7 +42,9 @@ import {
   LOG_ROUTE_PATH,
   PROBE_ROUTE_PATH,
   PREVIEW_ROUTE_PATH,
+  SAMPLE_ROUTE_PATH,
 } from '../src/server/router.ts';
+import { KEY_STATUS_ROUTE_PATH } from '../src/contract.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -71,6 +73,11 @@ function entryAt(typeId) {
   };
 }
 
+function withoutId({ id, ...entry }) {
+  assert.match(id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+  return entry;
+}
+
 let passed = 0;
 let total = 0;
 async function test(label, fn) {
@@ -96,6 +103,21 @@ function row(overrides = {}) {
     effort: 'low',
     ...overrides,
   };
+}
+
+const routeJudgeEndpoint = { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' };
+
+function routeFor(path, overrides = {}) {
+  const route = createFetchRoutes({
+    log: () => [],
+    preview: () => buildPreview([], routeJudgeEndpoint.model),
+    probe: async () => ({ ok: false, latencyMs: 0, reason: 'unconfigured' }),
+    keyConfigured: async () => false,
+    sample: async () => ({ ok: false }),
+    ...overrides,
+  }).find((candidate) => candidate.path === path);
+  assert.ok(route, `路由已注册：${path}`);
+  return route;
 }
 
 console.log(`# ${root}`);
@@ -136,6 +158,14 @@ await test('改写时三项齐全，强度不被丢掉', () => {
   assert.equal(decision.rewrite.provider, 'd1api');
   assert.equal(decision.rewrite.model, 'deepseek-v4.1-flash');
   assert.equal(decision.rewrite.reasoningEffort, 'max');
+});
+
+await test('选择模型默认强度时，交给 Host 解析强度', () => {
+  const configured = row({ effort: '', useDefaultEffort: true });
+  assert.deepEqual(selectableRows([configured]), [configured]);
+  assert.deepEqual(decideRewrite({ kind: 'matched', row: configured, latencyMs: 1 }), {
+    kind: 'rewrite', rewrite: { provider: configured.provider, model: configured.model },
+  });
 });
 
 await test('只把填全的行交给判断模型', () => {
@@ -188,7 +218,7 @@ await test('编号跳过没填全的行，有效列表没有缺号', () => {
   assert.deepEqual(offered.map((r) => r.id), [1, 2], '交给判断模型的编号连续，没有缺号');
   assert.deepEqual(
     Object.keys(buildJudgeRequest(offered, 'judge-x', '任务正文').questions.task_type.criteria),
-    ['1', '2'],
+    ['1', '2', NONE_OPTION_ID],
   );
 });
 
@@ -207,7 +237,9 @@ await test('判断请求的编号连续，关掉的行不在 criteria 里', () =
     { enabled: true, description: '评审代码', provider: 'a6api', model: 'k3', effort: 'high' },
   ]);
   const request = buildJudgeRequest(selectableRows(rows), 'judge-x', '任务正文');
-  assert.deepEqual(request.questions.task_type.criteria, { '1': '机械修改', '2': '评审代码' });
+  assert.deepEqual(request.questions.task_type.criteria, {
+    '1': '机械修改', '2': '评审代码', [NONE_OPTION_ID]: NONE_CRITERION,
+  });
 });
 
 await test('预览同样只列打开的行，编号与判断请求一致', () => {
@@ -216,7 +248,7 @@ await test('预览同样只列打开的行，编号与判断请求一致', () =>
     { enabled: true, description: '机械修改', provider: 'd1api', model: 'm1', effort: 'low' },
   ]);
   const preview = JSON.parse(buildPreview(selectableRows(rows), 'judge-x'));
-  assert.deepEqual(preview.questions.task_type.criteria, { '1': '机械修改' });
+  assert.deepEqual(preview.questions.task_type.criteria, { '1': '机械修改', [NONE_OPTION_ID]: NONE_CRITERION });
 });
 
 await test('预览、判断请求与答复读取用的是同一份编号', () => {
@@ -228,7 +260,7 @@ await test('预览、判断请求与答复读取用的是同一份编号', () =>
   ]));
   const request = buildJudgeRequest(offered, 'judge-x', '任务正文');
   const preview = JSON.parse(buildPreview(offered, 'judge-x'));
-  assert.deepEqual(request.questions.task_type.criteria, { '1': 'a', '2': 'd' });
+  assert.deepEqual(request.questions.task_type.criteria, { '1': 'a', '2': 'd', [NONE_OPTION_ID]: NONE_CRITERION });
   assert.deepEqual(preview.questions.task_type.criteria, request.questions.task_type.criteria);
   const decision = readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, offered);
   assert.equal(decision.kind, 'row');
@@ -260,25 +292,28 @@ await test('改写成功时日志不记原因', () => {
   assert.equal(outcomeReason(outcome, decideRewrite(outcome)), undefined);
 });
 
-await test('四种失败原因各记各的，选中的残缺行记 incomplete', () => {
+await test('保留原路由的原因分别记录，选中的残缺行记 incomplete', () => {
   for (const reason of ['unreachable', 'timeout', 'unmatched']) {
     const outcome = { kind: 'fallback', reason, latencyMs: 3 };
     assert.equal(outcomeReason(outcome, decideRewrite(outcome)), reason);
   }
-  // 判断本身成功了，但它选中的那一行填不全：这是第五种，与「答复对不上清单」不同。
   const incomplete = { kind: 'matched', row: row({ effort: '' }), latencyMs: 3 };
   assert.equal(outcomeReason(incomplete, decideRewrite(incomplete)), 'incomplete');
 });
 
-await test('判断请求的形状：一个问题、键是编号、值是描述', () => {
+await test('判断请求只有一个问题，编号对应类型描述，并提供 none', () => {
   const request = buildJudgeRequest([row({ id: 1 }), row({ id: 2, description: '评审代码' })], 'judge-x', '任务正文');
   assert.equal(request.model, 'judge-x');
   assert.deepEqual(request.state, { message: '任务正文' });
+  assert.deepEqual(Object.keys(request.questions), ['task_type']);
   const question = request.questions.task_type;
   assert.equal(question.type, 'choice');
-  assert.deepEqual(Object.keys(question.criteria), ['1', '2']);
+  assert.equal(NONE_OPTION_ID, 'none');
+  assert.deepEqual(Object.keys(question.criteria), ['1', '2', NONE_OPTION_ID]);
   assert.equal(question.criteria['2'], '评审代码');
-  assert.ok(question.instructions.length > 0);
+  assert.equal(question.criteria[NONE_OPTION_ID], NONE_CRITERION);
+  assert.match(question.instructions, /catch-all/);
+  assert.match(question.instructions, /"none"/);
 });
 
 await test('判断模型的输入：标签在前、任务正文在后', () => {
@@ -338,11 +373,12 @@ await test('预览里标签与任务正文两处都标注派工时才填，且�
 await test('答复读取：三种形状都认', () => {
   assert.equal(readChoice({ answers: { task_type: { choice: '3' } } }), '3');
   assert.equal(readChoice({ task_type: { choice: '3' } }), '3');
+  assert.equal(readChoice({ task_type: '3' }), '3');
   assert.equal(readChoice({ answers: { task_type: { choice: 3 } } }), '3');
   assert.equal(readChoice({ answers: { task_type: { choice: '  2  ' } } }), '2');
 });
 
-await test('答复读取：空值与非字符串都算没有答复', () => {
+await test('答复读取：空值和无效形状算没有答复', () => {
   for (const payload of [
     undefined,
     null,
@@ -359,10 +395,14 @@ await test('答复读取：空值与非字符串都算没有答复', () => {
 });
 
 await test('答复匹配：编号对上清单才算选中', () => {
-  const rows = [row({ id: 1 }), row({ id: 3, description: '评审代码' })];
-  assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '3' } } }, rows).kind, 'row');
+  const selected = row({ id: 3, description: '其他可处理任务' });
+  const rows = [row({ id: 1 }), row({ id: 0, enabled: false }), selected];
+  for (const choice of ['3', 3]) {
+    assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice } } }, rows), { kind: 'row', row: selected });
+  }
   // 清单里没有这个编号
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, rows).kind, 'unmatched');
+  assert.equal(readJudgeAnswer({ task_type: 0 }, rows).kind, 'unmatched');
   // 非数字
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '评审' } } }, rows).kind, 'unmatched');
   // 空答复
@@ -413,6 +453,21 @@ await test('判断调用：答复为空时落到 unmatched', async () => {
   );
   assert.equal(outcome.kind, 'fallback');
   assert.equal(outcome.reason, 'unmatched');
+});
+
+await test('判断调用：选择 none 时保留原路由并记录 no-match', async () => {
+  const outcome = await judgeTaskType(
+    { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
+    [row()],
+    '任务正文',
+    async () => Response.json({ answers: { task_type: { choice: NONE_OPTION_ID } } }),
+  );
+  assert.equal(outcome.kind, 'fallback');
+  assert.equal(outcome.reason, 'no-match');
+  assert.equal(outcome.metrics.optionCount, 1);
+  const decision = decideRewrite(outcome);
+  assert.deepEqual(decision, { kind: 'none' });
+  assert.equal(outcomeReason(outcome, decision), 'no-match');
 });
 
 await test('判断调用：成功时带回选中的行与耗时', async () => {
@@ -470,7 +525,8 @@ await test('日志：文件留最近 200 条，新的在前', async () => {
   const store = newLog('keep.json');
   await store.init();
   for (let i = 1; i <= LOG_KEEP + 5; i += 1) store.append(entryAt(i));
-  const list = store.list();
+  await store.flush();
+  const list = await store.readLatest();
   assert.equal(list.length, LOG_KEEP);
   assert.equal(list[0].typeId, LOG_KEEP + 5);
   assert.equal(list[LOG_KEEP - 1].typeId, 6);
@@ -487,20 +543,24 @@ await test('日志：页面那一层只取最近 10 条，文件里还有更多'
   assert.equal(page[0].typeId, 25);
   assert.equal(page[9].typeId, 16);
   assert.ok(all.length > page.length, '文件里的记录比页面展示的多');
+  await store.flush();
 });
 
 await test('日志：换了进程也读得回来', async () => {
   const file = join(tmpHome, 'restart.json');
   const first = new LogStore(file);
   await first.init();
-  first.append(entryAt(1));
+  const input = { ...entryAt(1), id: '177b4a7e-0d45-4592-8417-038f92a9adb1' };
+  first.append(input);
+  first.append(input);
+  const appended = first.list();
+  assert.deepEqual(appended.map(withoutId), [entryAt(1), entryAt(1)]);
+  assert.equal(new Set([input.id, ...appended.map(({ id }) => id)]).size, 3);
   await first.flush();
 
   const second = new LogStore(file);
   await second.init();
-  const list = second.list();
-  assert.equal(list.length, 1);
-  assert.deepEqual(list[0], entryAt(1));
+  assert.deepEqual(second.list(), appended);
 });
 
 await test('日志：多个进程从同一个初始快照追加时写入只保留最新记录', async () => {
@@ -539,6 +599,7 @@ await test('日志：多个进程从同一个初始快照追加时写入只保�
     const reader = new LogStore(file);
     const entries = await reader.readLatest();
     assert.deepEqual(entries.map(({ at }) => at), Array.from({ length: LOG_KEEP }, (_, index) => 240 - index));
+    assert.equal(new Set(entries.map(({ id }) => id)).size, LOG_KEEP);
   } finally {
     for (const { child } of workers) child.stdin.end();
     await Promise.allSettled(workers.map(({ closed }) => closed));
@@ -552,13 +613,15 @@ await test('日志：新详情可跨进程读取，旧记录继续兼容，无�
     requestSummary: 'task text', childLabel: 'task label', parentTitle: 'title text',
     metrics: { ...entryAt(id).metrics, extra: 'private criteria' },
   });
-  await fs.writeFile(file, JSON.stringify([withText(1)]), 'utf8');
+  await fs.writeFile(file, JSON.stringify([withText(1), withText(1)]), 'utf8');
   const store = new LogStore(file);
-  assert.deepEqual(await store.readLatest(), [entryAt(1)]);
+  assert.deepEqual(await store.readLatest(), [entryAt(1), entryAt(1)]);
   const details = { taskText: '运行测试\n记录结果', typeDescription: '执行任务' };
   store.append({ ...withText(2), ...details });
+  const appended = store.list()[0];
+  assert.deepEqual(withoutId(appended), { ...entryAt(2), ...details });
   await store.flush();
-  const expected = [{ ...entryAt(2), ...details }, entryAt(1)];
+  const expected = [appended, entryAt(1), entryAt(1)];
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), expected);
   assert.deepEqual(await new LogStore(file).readLatest(), expected);
 });
@@ -573,7 +636,114 @@ await test('日志：先追加后读盘时，刚记下的一条不会被旧记�
   await loading;
   await store.flush();
   const list = store.list();
-  assert.deepEqual(list, [entryAt(2), entryAt(1)]);
+  assert.deepEqual([withoutId(list[0]), ...list.slice(1)], [entryAt(2), entryAt(1)]);
+});
+
+await test('日志：原子替换后仍在等待的记录只展示一次，期间新追加的记录也会写盘', async () => {
+  const file = join(tmpHome, 'rename-race.json');
+  const store = new LogStore(file);
+  const rename = fs.rename;
+  const renamed = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let paused = false;
+  fsPromises.rename = async (from, to) => {
+    await rename(from, to);
+    if (to === file && !paused) {
+      paused = true;
+      renamed.resolve();
+      await resume.promise;
+    }
+  };
+  syncBuiltinESMExports();
+
+  try {
+    store.append(entryAt(1));
+    const first = store.list()[0];
+    await Promise.race([
+      renamed.promise,
+      store.flush().then(() => assert.fail('写入必须暂停在实际替换完成之后')),
+    ]);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), [first]);
+    assert.deepEqual(await store.readLatest(), [first]);
+
+    store.append(entryAt(2));
+    store.append(entryAt(3));
+    const visible = store.list();
+    assert.deepEqual(visible.map(({ at }) => at), [3, 2, 1]);
+    assert.deepEqual(await store.readLatest(), visible);
+    resume.resolve();
+    await store.flush();
+    assert.deepEqual(await new LogStore(file).readLatest(), visible);
+    assert.deepEqual(store.list(), visible);
+  } finally {
+    resume.resolve();
+    await store.flush();
+    fsPromises.rename = rename;
+    syncBuiltinESMExports();
+  }
+});
+
+await test('日志：只保存合法的状态、阶段、选中项与阶段耗时', async () => {
+  const file = join(tmpHome, 'event.json');
+  const store = new LogStore(file);
+  const event = {
+    status: 'kept', stage: 'preflight', matchedTypeId: 2,
+    matchedTypeKey: '177b4a7e-0d45-4592-8417-038f92a9adb1', reason: 'unavailable-route',
+  };
+  store.append({
+    ...entryAt(1), ...event, typeId: null,
+    phaseTimingsMs: { eligibility: 0, judge: 1.25, preflight: 2, task: -1, apply: Infinity, unknown: 9 },
+  });
+  store.append({
+    ...entryAt(2), status: 'rewritten', stage: 'answer', matchedTypeId: 1.5,
+    matchedTypeKey: 'foreign key', phaseTimingsMs: { judge: '1', apply: NaN }, reason: 'no-match',
+  });
+  await store.flush();
+  assert.deepEqual((await new LogStore(file).readLatest()).map(withoutId), [
+    { ...entryAt(2), reason: 'no-match' },
+    { ...entryAt(1), ...event, typeId: null, phaseTimingsMs: { eligibility: 0, judge: 1.25, preflight: 2 } },
+  ]);
+});
+
+await test('日志：新详情按 UTF-8 字节截断，旧详情读回时保持原样', async () => {
+  const file = join(tmpHome, 'detail-limit.json');
+  const details = {
+    taskText: '甲🧪'.repeat(LOG_TASK_MAX_BYTES),
+    typeDescription: '乙🧪'.repeat(LOG_DESCRIPTION_MAX_BYTES),
+  };
+  const legacy = { ...entryAt(1), ...details };
+  await fs.writeFile(file, JSON.stringify([legacy]), 'utf8');
+  const store = new LogStore(file);
+  assert.deepEqual(await store.readLatest(), [legacy]);
+  store.append({ ...entryAt(2), ...details });
+  await store.flush();
+  const [appended, old] = await new LogStore(file).readLatest();
+  assert.deepEqual(old, legacy);
+  for (const [field, limit] of [['taskText', LOG_TASK_MAX_BYTES], ['typeDescription', LOG_DESCRIPTION_MAX_BYTES]]) {
+    const prefix = appended[field].slice(0, -1);
+    assert.ok(prefix.length > 0 && details[field].startsWith(prefix) && prefix.isWellFormed());
+    assert.ok(Buffer.byteLength(appended[field]) <= limit);
+    assert.match(appended[field], /…$/);
+  }
+});
+
+await test('日志：文件大小按实际序列化字节限制，优先保留最新的记录', async () => {
+  const file = join(tmpHome, 'file-limit.json');
+  const store = new LogStore(file);
+  const total = LOG_KEEP / 2;
+  const oversized = { ...entryAt(total + 1), taskText: '"'.repeat(LOG_FILE_MAX_BYTES / 2) };
+  await fs.writeFile(file, JSON.stringify([oversized]), 'utf8');
+  assert.deepEqual(await store.readLatest(), [oversized]);
+  for (let i = 1; i <= total; i += 1) {
+    store.append({ ...entryAt(i), taskText: '"'.repeat(LOG_TASK_MAX_BYTES) });
+  }
+  await store.flush();
+  const bytes = await fs.readFile(file);
+  assert.ok(bytes.length <= LOG_FILE_MAX_BYTES);
+  const persisted = JSON.parse(bytes.toString('utf8'));
+  assert.ok(persisted.length > 1 && persisted.length < total);
+  assert.deepEqual(persisted.map(({ at }) => at), Array.from({ length: persisted.length }, (_, index) => total - index));
+  assert.deepEqual(store.list(), persisted);
 });
 
 await test('日志：文件缺失或残缺都不抛，从空日志起步', async () => {
@@ -603,7 +773,8 @@ await test('日志：读出来的副本改不动内部记录', async () => {
   store.append(entryAt(1));
   store.list()[0].model = 'tampered';
   store.list()[0].metrics.judgeModel = 'tampered';
-  assert.deepEqual(store.list()[0], entryAt(1));
+  assert.deepEqual(withoutId(store.list()[0]), entryAt(1));
+  await store.flush();
 });
 
 await test('端点地址：没带路径时自动补上，已经带了就不再补', () => {
@@ -645,6 +816,8 @@ await test('配置读取：编号按清单顺序给，永远从 1 连着', () =>
   assert.deepEqual(config.rows.map((r) => r.enabled), [true, true], '存储里没写 enabled 的行当作打开');
   assert.equal(config.rows[1].description, 'b');
   assert.equal(config.endpointUrl, 'http://judge.invalid/v1/systemone', '读出来的是拼好的完整地址');
+  assert.equal(config.logDetails, false);
+  assert.equal(readPluginConfig({ ...refs, logDetails: { get: () => true } }).logDetails, true);
 });
 
 await test('配置读取：关掉的行留在清单里但不占编号', () => {
@@ -734,13 +907,15 @@ await test('连通性检查：地址或模型没填时给出 unconfigured', asyn
   assert.equal(called, false, '没填地址就不该发请求');
 });
 
-await test('连通性检查：答复的编号对不上时给出 unmatched', async () => {
-  const outcome = await probeJudge(
-    { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
-    async () => new Response(JSON.stringify({ answers: { task_type: { choice: '7' } } }), { status: 200 }),
-  );
-  assert.equal(outcome.ok, false);
-  assert.equal(outcome.reason, 'unmatched');
+await test('连通性检查：答复其他编号或 none 时给出 unmatched', async () => {
+  for (const choice of ['7', NONE_OPTION_ID]) {
+    const outcome = await probeJudge(
+      { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
+      async () => Response.json({ answers: { task_type: { choice } } }),
+    );
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.reason, 'unmatched');
+  }
 });
 
 await test('连通性检查的请求体：只带模型，任务正文是那一段固定说明', () => {
@@ -750,95 +925,56 @@ await test('连通性检查的请求体：只带模型，任务正文是那一�
   assert.match(body.state.message, /连接测试/);
 });
 
-// 路由层是页面真正按下去的那一层。之前这一层一条测试都没有，于是「探测要先把类型
-// 填全」这种设计错误一路到了页面上。
 await test('探测路由：一条类型都没有也照样去测端点', async () => {
-  const route = createFetchRoutes({
-    config: () => ({
-      enabled: true, logEnabled: true,
-      endpointUrl: 'http://judge.invalid', judgeModel: 'judge-x',
-      rows: [],
-    }),
-    log: () => [],
-    apiKey: () => '',
-  }).find((candidate) => candidate.path === PROBE_ROUTE_PATH);
-  assert.ok(route, '探测路由注册上了');
-  const realFetch = globalThis.fetch;
   let requests = 0;
-  globalThis.fetch = async () => {
-    requests += 1;
-    throw new Error('connection refused');
-  };
-  try {
-    const response = await route.fetch(new Request('http://host/api/probe', { method: 'POST' }), {});
-    const body = await response.json();
-    assert.equal(requests, 1);
-    assert.equal(body.ok, false);
-    assert.equal(body.reason, 'unreachable');
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const route = routeFor(PROBE_ROUTE_PATH, {
+    probe: () => probeJudge(routeJudgeEndpoint, async () => {
+      requests += 1;
+      throw new Error('connection refused');
+    }),
+  });
+  const response = await route.fetch(new Request(`http://host${PROBE_ROUTE_PATH}`, { method: 'POST' }), {});
+  const body = await response.json();
+  assert.equal(requests, 1);
+  assert.equal(body.ok, false);
+  assert.equal(body.reason, 'unreachable');
 });
 
 await test('探测路由：地址与模型都在、端点答得出时算通（清单仍是空的）', async () => {
-  const route = createFetchRoutes({
-    config: () => ({
-      enabled: true, logEnabled: true,
-      endpointUrl: 'http://judge.invalid', judgeModel: 'judge-x',
-      rows: [],
-    }),
-    log: () => [],
-    apiKey: () => '',
-  }).find((candidate) => candidate.path === PROBE_ROUTE_PATH);
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(
-    JSON.stringify({ answers: { task_type: { choice: '1' } } }),
-    { status: 200 },
-  );
-  try {
-    const response = await route.fetch(new Request('http://host/api/probe', { method: 'POST' }), {});
-    const body = await response.json();
-    assert.equal(body.ok, true, '端点答得出就该算通，跟类型清单无关');
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const request = new Request(`http://host${PROBE_ROUTE_PATH}`, { method: 'POST' });
+  const route = routeFor(PROBE_ROUTE_PATH, {
+    probe: (signal) => {
+      assert.equal(signal, request.signal);
+      return probeJudge(routeJudgeEndpoint, async () => Response.json({ answers: { task_type: { choice: '1' } } }));
+    },
+  });
+  const response = await route.fetch(request, {});
+  const body = await response.json();
+  assert.equal(body.ok, true, '端点答得出就该算通，跟类型清单无关');
 });
 
 await test('日志路由：磁盘还没读完时也要等，不能报成空日志', async () => {
   let release;
   const gate = new Promise((resolveGate) => { release = resolveGate; });
-  const route = createFetchRoutes({
-    config: () => ({
-      enabled: true, logEnabled: true,
-      endpointUrl: 'http://judge.invalid', judgeModel: 'judge-x',
-      rows: [],
-    }),
+  const route = routeFor(LOG_ROUTE_PATH, {
     // 模拟「读文件还没回来」：路由必须等它，而不是抢先交出空数组。
     log: async () => {
       await gate;
       return [entryAt(1)];
     },
-    apiKey: () => '',
-  }).find((candidate) => candidate.path === LOG_ROUTE_PATH);
-  const pending = route.fetch(new Request('http://host/api/log'), {});
+  });
+  const pending = route.fetch(new Request(`http://host${LOG_ROUTE_PATH}`), {});
   release();
   const body = await (await pending).json();
   assert.equal(body.entries.length, 1, '等到了那条记录，而不是空数组');
 });
 
 await test('日志路由：接口只回最近 10 条，不是文件里的全部', async () => {
-  const route = createFetchRoutes({
-    config: () => ({
-      enabled: true, logEnabled: true,
-      endpointUrl: 'http://judge.invalid', judgeModel: 'judge-x',
-      rows: [],
-    }),
+  const route = routeFor(LOG_ROUTE_PATH, {
     // 文件里存着更多，接口这一层只交出页面要的那一段。
     log: () => Array.from({ length: 40 }, (_unused, index) => entryAt(40 - index)),
-    apiKey: () => '',
-  }).find((candidate) => candidate.path === LOG_ROUTE_PATH);
-  assert.ok(route, '日志路由注册上了');
-  const response = await route.fetch(new Request('http://host/api/log'), {});
+  });
+  const response = await route.fetch(new Request(`http://host${LOG_ROUTE_PATH}`), {});
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.entries.length, 10);
@@ -846,19 +982,45 @@ await test('日志路由：接口只回最近 10 条，不是文件里的全部'
 });
 
 await test('预览路由：清单为空时也答得出（预览的是将要发出去的那段）', async () => {
-  const route = createFetchRoutes({
-    config: () => ({
-      enabled: true, logEnabled: true,
-      endpointUrl: 'http://judge.invalid', judgeModel: 'judge-x',
-      rows: [],
-    }),
-    log: () => [],
-    apiKey: () => '',
-  }).find((candidate) => candidate.path === PREVIEW_ROUTE_PATH);
-  const response = await route.fetch(new Request('http://host/api/preview'), {});
+  const route = routeFor(PREVIEW_ROUTE_PATH);
+  const response = await route.fetch(new Request(`http://host${PREVIEW_ROUTE_PATH}`), {});
   const body = await response.json();
   assert.equal(body.ok, true);
-  assert.match(body.preview, /judge-x/);
+  const preview = JSON.parse(body.preview);
+  assert.equal(preview.model, routeJudgeEndpoint.model);
+  assert.deepEqual(preview.questions.task_type.criteria, { [NONE_OPTION_ID]: NONE_CRITERION });
+});
+
+await test('密钥状态路由只返回是否已配置', async () => {
+  const route = routeFor(KEY_STATUS_ROUTE_PATH, { keyConfigured: async () => true });
+  const response = await route.fetch(new Request(`http://host${KEY_STATUS_ROUTE_PATH}`), {});
+  assert.deepEqual(await response.json(), { configured: true });
+});
+
+await test('试判路由拒绝无效任务，并把有效任务、标签和请求信号交给 Host', async () => {
+  const received = [];
+  const route = routeFor(SAMPLE_ROUTE_PATH, {
+    sample: async (subject, signal) => {
+      received.push({ subject, signal });
+      return { ok: true, typeId: 1 };
+    },
+  });
+  const requestFor = (payload) => new Request(`http://host${SAMPLE_ROUTE_PATH}`, {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+  for (const payload of [{ task: ' ' }, { task: '甲'.repeat(10001) }, { task: '测试', label: 1 }]) {
+    const response = await route.fetch(requestFor(payload), {});
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { ok: false });
+  }
+  assert.deepEqual(received, []);
+
+  const request = requestFor({ task: '运行测试', label: '验证' });
+  const response = await route.fetch(request, {});
+  assert.deepEqual(await response.json(), { ok: true, typeId: 1 });
+  assert.equal(received.length, 1);
+  assert.deepEqual(received[0].subject, { text: '运行测试', label: '验证' });
+  assert.equal(received[0].signal, request.signal);
 });
 
 console.log(`${passed}/${total} passed`);

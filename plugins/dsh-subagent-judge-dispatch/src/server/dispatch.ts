@@ -3,22 +3,18 @@
  * onto a subagent's next model call — or write nothing at all.
  *
  * This module holds the one rule that matters most, so it is a pure function
- * that a test can drive directly: **any** judgement that did not end in a
- * usable row writes nothing. Not "writes the inherited values", not "writes a
- * partial route" — nothing. Writing anything is a replacement, so a fallback
- * that wrote the parent's own values back would still be an overwrite, and a
- * partial write would drop the inherited reasoning effort
- * (`resolveChildAgentOptions` deletes it when a route changes without one).
+ * that a test can drive directly: the original selection is kept whenever the
+ * judgement ends without a usable row.
  */
 
 import { isOfferedRow } from './judge-prompt.ts';
 import type { FallbackReason, JudgeOutcome, TypeRow } from './types.ts';
 
-/** The three fields a rewrite carries, all present or none at all. */
+/** The selected route, with an effort only when the row names one explicitly. */
 export interface RouteRewrite {
   provider: string;
   model: string;
-  reasoningEffort: string;
+  reasoningEffort?: string;
 }
 
 /** What to write for one judged subagent. */
@@ -29,9 +25,8 @@ export type DispatchDecision =
 /**
  * Turn a judgement into the rewrite it authorises.
  *
- * The three fields travel as one object because they must be written as one:
- * a route change without an explicit effort makes the Host drop the inherited
- * effort, so a caller can never be handed two of the three.
+ * Selecting the model default omits reasoningEffort so the Host can resolve it
+ * for the selected route.
  *
  * @param outcome - what the judge call produced.
  * @returns the rewrite, or `none` when the child must inherit unchanged.
@@ -39,15 +34,13 @@ export type DispatchDecision =
 export function decideRewrite(outcome: JudgeOutcome): DispatchDecision {
   if (outcome.kind !== 'matched') return { kind: 'none' };
   const row: TypeRow = outcome.row;
-  // A row the judge could select but that is switched off or missing a piece is
-  // not a rewrite this plugin may make; leaving the child alone is always safe.
   if (!isOfferedRow(row)) return { kind: 'none' };
   return {
     kind: 'rewrite',
     rewrite: {
       provider: row.provider.trim(),
       model: row.model.trim(),
-      reasoningEffort: row.effort.trim(),
+      ...(row.useDefaultEffort === true ? {} : { reasoningEffort: row.effort.trim() }),
     },
   };
 }
@@ -76,4 +69,3 @@ export function outcomeReason(
   if (outcome.kind !== 'matched') return outcome.reason;
   return 'incomplete';
 }
-

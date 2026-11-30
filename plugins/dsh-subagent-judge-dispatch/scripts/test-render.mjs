@@ -77,9 +77,9 @@ const primitives = primitivesStub({
     )
     : null,
   Input: ({ className, ...rest }) => createElement('input', { ...rest, className }),
-  Button: ({ children, onClick, disabled }) => createElement(
+  Button: ({ children, onClick, disabled, 'aria-label': ariaLabel }) => createElement(
     'button',
-    { type: 'button', disabled: disabled === true ? true : undefined, onClick },
+    { type: 'button', disabled: disabled === true ? true : undefined, onClick, 'aria-label': ariaLabel },
     children,
   ),
   Switch: ({ checked, onChange, label, disabled }) => createElement('input', {
@@ -137,7 +137,14 @@ const primitives = primitivesStub({
 const exported = await loadClientBundle({ root, primitives });
 
 /** 表单替身保留宿主的写入队列、revision 检查和会话配置的分层。 */
-let hostBase = {};
+let hostBase = {
+  allowedModels: [
+    { provider: 'magpie', model: 'deepseek/deepseek-flash' },
+    { provider: 'magpie', model: 'plain' },
+    { provider: 'magpie', model: 'unlisted' },
+    { provider: 'a6api', model: 'kimi-k3' },
+  ],
+};
 let hostUser = {
   logEnabled: true,
   endpointUrl: 'http://127.0.0.1:3425',
@@ -214,7 +221,15 @@ const ctx = {
     whileServed: (_namespaces, register) => register(new Set()),
   },
   remote: {
-    session: { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) },
+    session: { modelCatalog: async () => ({ ok: true, value: { groups: [
+      { id: 'magpie', name: 'Magpie', models: [
+        { id: 'deepseek/deepseek-flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'low' }, { id: 'default' }] } },
+        { id: 'plain', name: 'Plain model' },
+      ] },
+      { id: 'a6api', name: 'A6 API', models: [
+        { id: 'kimi-k3', name: 'Kimi', reasoning: { efforts: [{ id: 'high' }] } },
+      ] },
+    ] } }) },
     credentials: {
       describe: async () => ({ ok: true, value: {} }),
       set: async () => ({ ok: true }),
@@ -531,6 +546,56 @@ await test('粘进来的不是清单时说清楚是哪一种问题', async () =>
   assert.equal(container.querySelector('textarea.dsh-judge-paste'), null, '取消之后弹窗关掉');
 });
 
+await test('强度菜单将模型默认与适配器的 default 档位分开，非推理模型也能选择默认', async () => {
+  const firstRow = () => container.querySelector('.dsh-judge-table tbody tr');
+  const field = () => firstRow().children[3].querySelector('input');
+  const saved = () => hostForm.getSnapshot().value.rows[0];
+  const choose = async (label) => {
+    await click(field());
+    await click(buttonIn(firstRow().children[3], label));
+  };
+
+  await choose(zh['rows.useDefaultEffort']);
+  assert.equal(saved().useDefaultEffort, true);
+  assert.equal(saved().effort, '');
+  assert.equal(field().value, zh['rows.effortDefault']);
+
+  await choose('default');
+  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false);
+  assert.equal(saved().effort, 'default');
+  assert.equal(field().value, 'default');
+
+  await click(firstRow().children[2].querySelector('input'));
+  await click(buttonIn(firstRow(), 'magpie/plain'));
+  assert.equal(saved().model, 'plain');
+  assert.equal(firstRow().classList.contains('dsh-judge-row-off'), true, '未选强度时是草稿');
+  await choose(zh['rows.useDefaultEffort']);
+  assert.equal(saved().useDefaultEffort, true);
+  assert.equal(firstRow().classList.contains('dsh-judge-row-off'), false, '非推理模型使用默认后可参与判断');
+});
+
+await test('模型目录缺少该路线时还能手填强度或选择模型默认', async () => {
+  const firstRow = () => container.querySelector('.dsh-judge-table tbody tr');
+  const field = () => firstRow().children[3].querySelector('input');
+  const saved = () => hostForm.getSnapshot().value.rows[0];
+  const choose = async (label) => {
+    await click(firstRow().querySelector(`button[aria-label="${zh['rows.effortChoices']} 1"]`));
+    await click(buttonIn(firstRow().children[3], label));
+  };
+
+  await click(firstRow().children[2].querySelector('input'));
+  await click(buttonIn(firstRow(), 'magpie/unlisted'));
+  assert.equal(saved().useDefaultEffort, true, '换模型后继续使用该模型的默认值');
+  assert.equal(field().readOnly, true);
+  await choose(zh['rows.effortPlaceholder']);
+  assert.equal(field().readOnly, false);
+  await type(field(), 'catalogue-unknown-effort');
+  await act(async () => { field().dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })); });
+  assert.equal(saved().effort, 'catalogue-unknown-effort');
+  await choose(zh['rows.useDefaultEffort']);
+  assert.equal(saved().useDefaultEffort, true);
+});
+
 await test('点开日志页后，四列按顺序摆好', async () => {
   await click([...container.querySelectorAll('[role="tab"]')].find((node) => node.textContent === zh['tab.log']));
   const head = container.querySelector('.dsh-judge-log-head');
@@ -626,7 +691,7 @@ await test('旧日志中缺少的详情有提示，未判成时明确显示未�
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog !== null);
   assert.deepEqual([...dialog.querySelectorAll('dd')].map((node) => node.textContent), [
-    zh['log.detailMissing'], zh['log.detailUnmatched'], zh['log.detailMissing'],
+    zh['log.detailMissing'], zh['log.detailUnmatched'], zh['reason.unmatched'], zh['log.detailMissing'],
   ]);
 });
 

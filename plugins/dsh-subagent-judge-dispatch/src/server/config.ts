@@ -35,6 +35,8 @@ const TypeRowSchema = z.object({
   model: z.string().default(''),
   /** Reasoning effort id this type runs at. */
   effort: z.string().default(''),
+  /** An explicit choice to let the Host supply the model's default. */
+  useDefaultEffort: z.const(true),
 });
 
 /** This plugin's live configuration. */
@@ -44,6 +46,8 @@ export const Config: Schema = z.object({
   sessionOverrides: z.dict(z.boolean()).default({}).volatile(),
   /** Whether judgements are written to the plugin's own log. */
   logEnabled: z.boolean().default(true).volatile(),
+  /** Whether new log entries may retain bounded copies of task text and type descriptions. */
+  logDetails: z.boolean().default(false).volatile(),
   /** Judge service address, as the reader typed it; the path is appended when a call is made. */
   endpointUrl: z.string().default('').volatile(),
   /** Judge model id. */
@@ -57,6 +61,7 @@ export interface PluginConfigRefs {
   readonly enabled: Volatile<boolean>;
   readonly sessionOverrides: Volatile<SessionOverrides>;
   readonly logEnabled: Volatile<boolean>;
+  readonly logDetails?: Volatile<boolean>;
   readonly endpointUrl: Volatile<string>;
   readonly judgeModel: Volatile<string>;
   readonly rows: Volatile<StoredRow[]>;
@@ -71,6 +76,7 @@ export interface StoredRow {
   provider: string;
   model: string;
   effort: string;
+  useDefaultEffort?: true;
 }
 
 /** A detached plain read of this plugin's configuration. */
@@ -78,6 +84,7 @@ export interface ResolvedConfig {
   enabled: boolean;
   sessionOverrides: SessionOverrides;
   logEnabled: boolean;
+  logDetails: boolean;
   /** Full judge URL: the stored address with the service path applied. */
   endpointUrl: string;
   judgeModel: string;
@@ -90,26 +97,34 @@ export interface ResolvedConfig {
  * @returns a detached plain config value.
  */
 export function readPluginConfig(refs: PluginConfigRefs): ResolvedConfig {
-  const stored = refs.rows.get();
+  return { ...readConfigState(refs), rows: readConfigRows(refs.rows.get()) };
+}
+
+export function readConfigRows(stored: readonly StoredRow[]): TypeRow[] {
   // The number is positional, so deleting, moving, switching off or filling in
   // a row renumbers the rest. A log entry written before that edit may therefore
   // name a different type; the reader accepted that when choosing continuous
   // numbering. A row that is not offered keeps its place and carries number 0.
-  const rows: TypeRow[] = numberTypeRows((Array.isArray(stored) ? stored : []).map((row) => ({
+  return numberTypeRows((Array.isArray(stored) ? stored : []).map((row) => ({
     stableId: typeof row?.stableId === 'string' ? row.stableId : '',
     enabled: row?.enabled !== false,
     description: typeof row?.description === 'string' ? row.description : '',
     provider: typeof row?.provider === 'string' ? row.provider : '',
     model: typeof row?.model === 'string' ? row.model : '',
     effort: typeof row?.effort === 'string' ? row.effort : '',
+    ...(row?.useDefaultEffort === true ? { useDefaultEffort: true as const } : {}),
   })));
+}
+
+export function readConfigState(refs: PluginConfigRefs): Omit<ResolvedConfig, 'rows'> {
+  const judgeModel = refs.judgeModel.get();
   return {
     enabled: refs.enabled.get() ?? DEFAULT_ENABLED,
     sessionOverrides: refs.sessionOverrides.get(),
     logEnabled: refs.logEnabled.get() !== false,
+    logDetails: refs.logDetails?.get() === true,
     endpointUrl: resolveEndpointUrl(refs.endpointUrl.get()),
-    judgeModel: typeof refs.judgeModel.get() === 'string' ? refs.judgeModel.get() : '',
-    rows,
+    judgeModel: typeof judgeModel === 'string' ? judgeModel.trim() : '',
   };
 }
 

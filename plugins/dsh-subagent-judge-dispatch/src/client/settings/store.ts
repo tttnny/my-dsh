@@ -23,12 +23,16 @@
  */
 
 import { DEFAULT_ENABLED } from '../../enablement.ts';
-import { isSelectableRow } from '../../server/judge-prompt.ts';
+import {
+  KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
+  type SampleResult,
+} from '../../contract.ts';
+import { isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
 import type { LogEntry as LogRow } from '../../server/types.ts';
-import { JUDGE_API_KEY_REF, type CredentialsRemoteLike } from '../../server/credentials.ts';
+import { judgeKeyRef, judgeOrigin, type CredentialsRemoteLike } from '../../server/credentials.ts';
 
-export { JUDGE_API_KEY_REF };
 export type { CredentialsRemoteLike };
+export type { SampleResult } from '../../contract.ts';
 
 /** One type row as the page edits it; `id` is derived, never stored. */
 export interface TypeRowDraft {
@@ -38,6 +42,7 @@ export interface TypeRowDraft {
   model: string;
   effort: string;
   enabled: boolean;
+  useDefaultEffort?: true;
 }
 
 /** One selectable model and the efforts it declares. */
@@ -48,6 +53,8 @@ export interface ModelOption {
   label: string;
   /** Effort ids this exact route declares, in catalogue order. */
   efforts: string[];
+  /** Whether those efforts came from a catalogue entry for this model. */
+  catalogued: boolean;
 }
 
 /** One log row as the Host serves it. */
@@ -82,17 +89,19 @@ export interface PageState {
   enabled: boolean;
   /** Whether the log switch is on. */
   logEnabled: boolean;
+  logDetails: boolean;
   endpointUrl: string;
   judgeModel: string;
   rows: TypeRowDraft[];
   /** Model options read from the Host's allowlist plus the adapter catalogue. */
   models: ModelOption[];
-  /** Whether the adapter catalogue was read; false means the effort column is free text. */
+  /** Whether the Host returned its adapter catalogue. */
   catalogRead: boolean;
   /** Persisted values, for computing dirtiness and reverting. */
   committed: {
     enabled: boolean;
     logEnabled: boolean;
+    logDetails: boolean;
     endpointUrl: string;
     judgeModel: string;
     rows: TypeRowDraft[];
@@ -141,7 +150,7 @@ export interface SessionRemoteLike {
 }
 
 /**
- * The Host's three runtime reads.
+ * The Host runtime operations used by the card.
  *
  * They are plain Fetch calls on this plugin's own routes rather than a Remote
  * namespace: the routes ride Connection's authenticated `/api` transport, which
@@ -151,22 +160,9 @@ export interface DispatchRemoteLike {
   log(): Promise<LogRow[]>;
   preview(): Promise<string | null>;
   probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string }>;
-  sample?(task: string): Promise<SampleResult>;
+  keyConfigured?(): Promise<boolean>;
+  sample?(task: string, label?: string): Promise<SampleResult>;
 }
-
-export interface SampleResult {
-  ok: boolean;
-  reason?: string;
-  typeId?: number | null;
-  valid?: boolean;
-  route?: { provider: string; model: string; reasoningEffort: string };
-}
-
-/** The three route paths, shared with the Host half by literal. */
-export const LOG_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/log';
-export const PREVIEW_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/preview';
-export const PROBE_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/probe';
-export const SAMPLE_ROUTE_PATH = '/api/dsh-subagent-judge-dispatch/sample';
 
 /** Decode a response body, treating an unreadable one as absent. */
 async function readJson(response: Response): Promise<any> {
@@ -212,9 +208,14 @@ export function createDispatchRemote(): DispatchRemoteLike {
         return { ok: false, latencyMs: 0, reason: 'unreachable' };
       }
     },
-    async sample(task: string): Promise<SampleResult> {
+    async keyConfigured(): Promise<boolean> {
+      const response = await fetch(KEY_STATUS_ROUTE_PATH);
+      if (!response.ok) throw new Error('Credential status request failed');
+      return (await readJson(response))?.configured === true;
+    },
+    async sample(task: string, label = ''): Promise<SampleResult> {
       const response = await fetch(SAMPLE_ROUTE_PATH, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, label }),
       });
       if (!response.ok) throw new Error('Sample request failed');
       return await readJson(response) ?? { ok: false, reason: 'unreachable' };
@@ -237,6 +238,7 @@ export function readRow(value: unknown): TypeRowDraft {
     model: text('model'),
     effort: text('effort'),
     enabled: record.enabled !== false,
+    ...(record.useDefaultEffort === true ? { useDefaultEffort: true as const } : {}),
   };
 }
 
@@ -354,6 +356,7 @@ export function buildModelOptions(
       model,
       label: found?.label ?? model,
       efforts: found?.efforts ?? [],
+      catalogued: found !== undefined,
     });
   }
   return options;
@@ -368,11 +371,9 @@ export type RowHintKeyTranslator = (key: RowHintKey) => string;
 /**
  * Everything wrong with one row, as sentences to show under its number.
  *
- * Three faults, one place. A row whose model route is incomplete is not offered
- * to the judge at all; a row with a blank or repeated description is offered
- * with a criterion the judge cannot tell apart from another. None of them blocks
- * a write — the reader may be halfway through typing — so they are reported
- * beside the row while the list is written as it stands.
+ * An incomplete route or a blank description leaves the row out of the request.
+ * Identical descriptions can make two offered rows hard to distinguish. The
+ * list still saves each of these rows as a draft or an editable criterion.
  *
  * @param rows - every row on the page, in page order.
  * @param index - which row to describe.
@@ -396,9 +397,7 @@ export function rowHints(rows: readonly TypeRowDraft[], index: number, t: RowHin
 /**
  * The task-type list as plain JSON text, for copying out.
  *
- * The shape is the stored one — an array of `{ description, provider, model,
- * effort }` — with the sequence numbers left out: they are positional, and
- * writing them would invite a reader to think they are part of the setting.
+ * The shape is the stored one, with positional numbers and local row IDs left out.
  *
  * @param rows - the rows as they stand on the page.
  * @returns indented JSON text.
@@ -413,6 +412,7 @@ export function exportRowsJson(rows: readonly TypeRowDraft[]): string {
       model: row.model,
       effort: row.effort,
       enabled: row.enabled,
+      ...(row.useDefaultEffort === true ? { useDefaultEffort: true } : {}),
     })),
     null,
     2,
@@ -422,10 +422,10 @@ export function exportRowsJson(rows: readonly TypeRowDraft[]): string {
 /**
  * Whether a row carries nothing at all.
  * @param row - the row to inspect.
- * @returns true when all four fields are empty or whitespace.
+ * @returns true when the row has no text or choice to export.
  */
 function isBlankRow(row: TypeRowDraft): boolean {
-  return [row.description, row.provider, row.model, row.effort]
+  return row.useDefaultEffort !== true && [row.description, row.provider, row.model, row.effort]
     .every((field) => field.trim() === '');
 }
 
@@ -439,9 +439,8 @@ export type RowsImport =
  * Read a pasted task-type list.
  *
  * The text is checked before it can reach the page: it must be one JSON array,
- * every element must be an object, and the four fields must be strings. An
- * unknown field is ignored rather than refused, so a list copied from a newer
- * version still loads what it understands.
+ * every element must be an object, and any text fields must be strings.
+ * Unknown fields are ignored so a list copied from a newer version can load.
  *
  * @param text - what the reader pasted.
  * @returns the rows, or the fault that stopped it.
@@ -462,15 +461,12 @@ export function parseRowsJson(text: string): RowsImport {
     // 字段存在但不是文字，是形状不对；缺字段当作空串，那是合法的残缺记录。
     const wrongType = ['description', 'provider', 'model', 'effort']
       .some((key) => record[key] !== undefined && typeof record[key] !== 'string');
-    if (wrongType || (record.enabled !== undefined && typeof record.enabled !== 'boolean')) return { ok: false, error: 'shape' };
-    const field = (key: string): string => (typeof record[key] === 'string' ? (record[key] as string) : '');
-    const row = {
-      description: field('description'),
-      provider: field('provider'),
-      model: field('model'),
-      effort: field('effort'),
-      enabled: record.enabled !== false,
-    };
+    if (wrongType || (record.enabled !== undefined && typeof record.enabled !== 'boolean') ||
+      (record.useDefaultEffort !== undefined && record.useDefaultEffort !== true)) {
+      return { ok: false, error: 'shape' };
+    }
+    const row = readRow(record);
+    delete row.stableId;
     // 空白行照收不误、直接跳过：导出会带来这种行，拒收会让这份 JSON 自己读不回来。
     if (isBlankRow(row)) continue;
     rows.push(row);
@@ -571,6 +567,7 @@ export class DispatchCardStore {
     writable: false,
     enabled: DEFAULT_ENABLED,
     logEnabled: true,
+    logDetails: false,
     endpointUrl: '',
     judgeModel: '',
     rows: [],
@@ -579,6 +576,7 @@ export class DispatchCardStore {
     committed: {
       enabled: DEFAULT_ENABLED,
       logEnabled: true,
+      logDetails: false,
       endpointUrl: '',
       judgeModel: '',
       rows: [],
@@ -602,6 +600,8 @@ export class DispatchCardStore {
   private session: SessionRemoteLike | null = null;
   private remote: DispatchRemoteLike | null = null;
   private credentials: CredentialsRemoteLike | null = null;
+  private keyEndpoint = '';
+  private keyStatusRevision = 0;
   private offForm: (() => void) | null = null;
   private offAllowed: (() => void) | null = null;
   private translate: (key: string) => string = (key) => key;
@@ -670,31 +670,32 @@ export class DispatchCardStore {
       }
     }
     if (revision !== this.modelLoadRevision) return;
-    // Whether the effort column may offer a fixed list. When the catalogue could
-    // not be read the column falls back to free text rather than going
-    // unavailable: an empty list would otherwise disable the effort cell on
-    // every row, and a table where no row can be completed is a table that
-    // silently stops judging anything.
     this.state = { ...this.state, models: buildModelOptions(allowed, groups), catalogRead };
     this.notify();
   }
 
-  /** Read the status-only view of the judgement key. */
+  /** Read the status for the committed address; discard replies for an older address. */
   async refreshKeyStatus(): Promise<void> {
-    if (this.credentials === null) return;
+    const revision = ++this.keyStatusRevision;
+    const endpoint = this.state.committed.endpointUrl;
+    let configured = false;
     try {
-      const response = await this.credentials.describe([JUDGE_API_KEY_REF]);
-      if (!response.ok) return;
-      const info = response.value[JUDGE_API_KEY_REF];
-      this.state = {
-        ...this.state,
-        key: { ...this.state.key, configured: info?.configured === true },
-      };
-      this.notify();
+      if (judgeOrigin(endpoint) !== undefined) {
+        if (this.remote?.keyConfigured !== undefined) configured = await this.remote.keyConfigured();
+        else if (this.credentials !== null) {
+          const ref = await judgeKeyRef(endpoint);
+          if (ref !== undefined) {
+            const response = await this.credentials.describe([ref]);
+            configured = response.ok && response.value[ref]?.configured === true;
+          }
+        }
+      }
     } catch {
-      // The key stays "not configured": the status is an enrichment, and a
-      // failed read must not claim a key that may not be there.
+      // An unavailable status is never reported as a stored key.
     }
+    if (revision !== this.keyStatusRevision) return;
+    this.state = { ...this.state, key: { ...this.state.key, configured } };
+    this.notify();
   }
 
   /**
@@ -714,10 +715,12 @@ export class DispatchCardStore {
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
       logEnabled: typeof value.logEnabled === 'boolean' ? value.logEnabled : true,
+      logDetails: value.logDetails === true,
       endpointUrl: typeof value.endpointUrl === 'string' ? value.endpointUrl : '',
       judgeModel: typeof value.judgeModel === 'string' ? value.judgeModel : '',
       rows,
     };
+    const keyOriginChanged = judgeOrigin(committed.endpointUrl) !== judgeOrigin(this.state.committed.endpointUrl);
     // A reader can switch back to the committed value while its replacement is
     // in flight. Keep that edit through the acknowledgement of the older write.
     const staged = (key: keyof PageState['committed']): boolean => {
@@ -736,11 +739,14 @@ export class DispatchCardStore {
       committed,
       enabled: staged('enabled') ? this.state.enabled : committed.enabled,
       logEnabled: staged('logEnabled') ? this.state.logEnabled : committed.logEnabled,
+      logDetails: staged('logDetails') ? this.state.logDetails : committed.logDetails,
       endpointUrl: staged('endpointUrl') ? this.state.endpointUrl : committed.endpointUrl,
       judgeModel: staged('judgeModel') ? this.state.judgeModel : committed.judgeModel,
       rows: staged('rows') ? this.state.rows : committed.rows,
+      key: keyOriginChanged ? { ...this.state.key, configured: false } : this.state.key,
     };
     if (notify) this.notify();
+    if (keyOriginChanged) void this.refreshKeyStatus();
   }
 
   /**
@@ -763,33 +769,43 @@ export class DispatchCardStore {
   }
 
   /** Flip one switch and write it: a switch is one complete decision. */
-  toggle(key: 'enabled' | 'logEnabled', value: boolean): void {
-    this.stage(key === 'enabled' ? { enabled: value } : { logEnabled: value });
+  toggle(key: 'enabled' | 'logEnabled' | 'logDetails', value: boolean): void {
+    this.stage({ [key]: value });
     void this.commit('judge');
   }
 
   /** Stage the judgement key; its control commits when focus leaves it or on Enter. */
   key(text: string): void {
+    this.keyEndpoint = this.state.endpointUrl;
     this.stage({ key: { ...this.state.key, text, failed: false, error: '' } });
   }
 
   /** Stage one cell of one row; a text cell commits on blur, a menu choice at once. */
   cell(index: number, key: 'description' | 'provider' | 'model' | 'effort', value: string): void {
+    if (key === 'effort') {
+      this.chooseEffort(index, value);
+      return;
+    }
     const rows = this.state.rows.map((row, at) => (at === index ? { ...row, [key]: value } : row));
     // Choosing a model drops an effort that model does not declare, so a write can
     // never carry an effort the selected route cannot run.
     this.stage({ rows: key === 'model' ? this.reconcileEffort(rows, index) : rows });
   }
 
+  /** Stage an explicit effort id, an empty draft, or the model default (undefined). */
+  chooseEffort(index: number, effort: string | undefined): void {
+    const rows = this.state.rows.map((row, at) => at === index
+      ? readRow({ ...row, effort: effort ?? '', useDefaultEffort: effort === undefined })
+      : row);
+    this.stage({ rows });
+  }
+
   /** Drop an effort the freshly selected model does not declare. */
   private reconcileEffort(rows: TypeRowDraft[], index: number): TypeRowDraft[] {
     const row = rows[index];
     if (row === undefined) return rows;
-    const option = this.state.models.find(
-      (candidate) => candidate.provider === row.provider && candidate.model === row.model,
-    );
-    if (option === undefined || option.efforts.length === 0) return rows;
-    if (row.effort !== '' && !option.efforts.includes(row.effort)) {
+    const efforts = this.effortsFor(row);
+    if (efforts !== undefined && row.effort !== '' && !efforts.includes(row.effort)) {
       return rows.map((candidate, at) => (at === index ? { ...candidate, effort: '' } : candidate));
     }
     return rows;
@@ -900,13 +916,18 @@ export class DispatchCardStore {
       if (this.state.logEnabled !== this.state.committed.logEnabled) {
         ops.push({ op: 'set', path: ['logEnabled'], value: this.state.logEnabled });
       }
+      if (this.state.logDetails !== this.state.committed.logDetails) {
+        ops.push({ op: 'set', path: ['logDetails'], value: this.state.logDetails });
+      }
     } else if (JSON.stringify(this.state.rows) !== JSON.stringify(this.state.committed.rows)) {
       const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
       this.state = { ...this.state, rows };
       ops.push({ op: 'set', path: ['rows'], value: rows });
     }
 
-    const typedKey = section === 'judge' ? this.state.key.text.trim() : '';
+    const rawKey = section === 'judge' ? this.state.key.text : '';
+    const typedKey = rawKey.trim();
+    const keyEndpoint = this.keyEndpoint;
     if (ops.length === 0 && typedKey === '') {
       // Nothing is left to write: the drafts match the document again, so a
       // failure about this section is no longer the current fact.
@@ -927,7 +948,7 @@ export class DispatchCardStore {
     let failure = '';
     let keyFailed = false;
     if (typedKey !== '') {
-      const result = await this.writeKey(typedKey);
+      const result = await this.writeKey(keyEndpoint, rawKey);
       if (!result.ok) {
         failure = result.error;
         keyFailed = true;
@@ -968,16 +989,19 @@ export class DispatchCardStore {
    * refuses a write, so that result decides the outcome. The key value is handed
    * straight to the service and is never copied into the page state.
    *
-   * @param value - the staged key text, already trimmed and known non-empty.
+   * @param endpoint - the address in the form when the key was typed.
+   * @param rawKey - the staged, still non-empty key text.
    * @returns whether the write landed, and the message when it did not.
    */
-  private async writeKey(value: string): Promise<{ ok: boolean; error: string }> {
+  private async writeKey(endpoint: string, rawKey: string): Promise<{ ok: boolean; error: string }> {
     const credentials = this.credentials;
-    if (credentials === null) return { ok: false, error: this.translate('key.unavailable') };
     this.state = { ...this.state, key: { ...this.state.key, writing: true, failed: false, error: '' } };
     this.notify();
     try {
-      const response = await credentials.set(JUDGE_API_KEY_REF, value);
+      if (credentials === null) throw new Error(this.translate('key.unavailable'));
+      const ref = await judgeKeyRef(endpoint);
+      if (ref === undefined) throw new Error(this.translate('key.endpointRequired'));
+      const response = await credentials.set(ref, rawKey.trim());
       if (!response.ok) {
         const error = response.error.message || this.translate('key.writeFailed');
         this.state = { ...this.state, key: { ...this.state.key, writing: false, failed: true, error } };
@@ -985,7 +1009,10 @@ export class DispatchCardStore {
       }
       this.state = {
         ...this.state,
-        key: { ...this.state.key, writing: false, failed: false, error: '', text: '', configured: true },
+        key: {
+          ...this.state.key, writing: false, failed: false, error: '',
+          text: this.state.key.text === rawKey && this.keyEndpoint === endpoint ? '' : this.state.key.text,
+        },
       };
       await this.refreshKeyStatus();
       return { ok: true, error: '' };
@@ -1032,24 +1059,25 @@ export class DispatchCardStore {
     }
   }
 
-  async sample(task: string): Promise<SampleResult> {
+  async sample(task: string, label = ''): Promise<SampleResult> {
     try {
-      return await this.remote?.sample?.(task) ?? { ok: false, reason: 'unreachable' };
+      return await this.remote?.sample?.(task, label) ?? { ok: false, reason: 'unreachable' };
     } catch {
       return { ok: false, reason: 'unreachable' };
     }
   }
 
-  /** The effort ids available for one row's currently selected model. */
-  effortsFor(row: TypeRowDraft): string[] {
-    return this.state.models.find(
+  /** The declared effort ids, or undefined when this model's metadata is unavailable. */
+  effortsFor(row: TypeRowDraft): string[] | undefined {
+    const option = this.state.models.find(
       (candidate) => candidate.provider === row.provider && candidate.model === row.model,
-    )?.efforts ?? [];
+    );
+    return option?.catalogued === true ? option.efforts : undefined;
   }
 
   /** Whether one row will be offered to the judge (the server's own rule). */
   rowUsable(row: TypeRowDraft): boolean {
-    return isSelectableRow(row);
+    return isOfferedRow(row);
   }
 
   private notify(): void {

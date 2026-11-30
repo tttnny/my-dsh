@@ -25,6 +25,8 @@ export interface TypeRow {
   model: string;
   /** Reasoning effort id this type runs at. */
   effort: string;
+  /** Let the Host choose the model's configured effort when explicitly requested. */
+  useDefaultEffort?: true;
 }
 
 /** Why a judgement did not produce a rewrite. */
@@ -35,6 +37,8 @@ export type FallbackReason =
   | 'timeout'
   /** The answer named no option this list offers. */
   | 'unmatched'
+  /** The judge explicitly chose to keep the original route. */
+  | 'no-match'
   /** The answer selected a row whose model or effort is not filled in. */
   | 'incomplete'
   /** The Host disallowed the route or could not resolve the exact model and effort. */
@@ -78,6 +82,12 @@ export type ProbeOutcome =
     reason: 'unconfigured' | 'unreachable' | 'timeout' | 'unmatched';
   };
 
+export type DispatchLogStatus = 'skipped' | 'kept' | 'applied';
+export type DispatchLogStage = 'eligibility' | 'task' | 'judge' | 'preflight' | 'apply';
+export type DispatchLogReason = FallbackReason | 'unconfigured' | 'no-authorized-route'
+  | 'unidentified-task' | 'explicit-route' | 'recorded-route' | 'settings-changed' | 'credentials-unavailable';
+export type PhaseTimings = Partial<Record<DispatchLogStage, number>>;
+
 /**
  * One row of the plugin's own log.
  *
@@ -85,6 +95,12 @@ export type ProbeOutcome =
  * Host's native subagent list has no model column and plugins cannot add one.
  */
 export interface LogEntry {
+  id?: string;
+  status?: DispatchLogStatus;
+  stage?: DispatchLogStage;
+  matchedTypeId?: number;
+  matchedTypeKey?: string;
+  phaseTimingsMs?: PhaseTimings;
   /** Opaque identifier of the selected configured row, absent in older records. */
   typeKey?: string;
   /** Type number the judgement returned, or null when none matched. */
@@ -100,7 +116,7 @@ export interface LogEntry {
   /** Effort the child was given, or the effort it kept on a fallback. */
   effort: string;
   /** Why it fell back; absent on a matched judgement. */
-  reason?: FallbackReason;
+  reason?: DispatchLogReason;
   /** When the delegation was judged, as an epoch millisecond. */
   at: number;
   /** How long the judgement took, in milliseconds. */

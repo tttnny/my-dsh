@@ -31,7 +31,7 @@ import {
   SETTINGS_NAMESPACE,
   ALLOWED_MODELS_NAMESPACE,
 } from '../src/client/settings/store.ts';
-import { JUDGE_API_KEY_REF } from '../src/server/credentials.ts';
+import { judgeKeyRef, JUDGE_API_KEY_REF } from '../src/server/credentials.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -107,7 +107,7 @@ function makeCredentials(options = {}) {
   return {
     set,
     credentials: {
-      describe: async () => ({ ok: true, value: { [JUDGE_API_KEY_REF]: { configured, writable: true } } }),
+      describe: async (refs) => ({ ok: true, value: Object.fromEntries(refs.map((ref) => [ref, { configured, writable: true }])) }),
       set: async (ref, value) => {
         set.push([ref, value]);
         if (!accept) return { ok: false, error: { message: '凭据被环境变量遮住了' } };
@@ -324,13 +324,13 @@ await test('宿主抛错时把宿主自己的话显示出来', async () => {
   assert.equal(store.getState().writeError, 'revision conflict');
 });
 
-await test('密钥在提交时写入，且写的是固定引用名', async () => {
+await test('密钥在提交时按服务地址写入', async () => {
   const { store, keys, host } = makeStore();
   store.key('magpie');
   assert.equal(keys.set.length, 0, '打字期间不写');
 
   await store.commit('judge');
-  assert.deepEqual(keys.set, [[JUDGE_API_KEY_REF, 'magpie']]);
+  assert.deepEqual(keys.set, [[await judgeKeyRef('http://judge.invalid'), 'magpie']]);
   assert.equal(host.writes.length, 0, '只填密钥不改设置时没有文档写入');
   assert.equal(store.getState().key.text, '', '落地之后输入框清空');
 });
@@ -358,8 +358,21 @@ await test('密钥值从不进页面状态，只在写入那一刻交给凭据�
 
 await test('已经存了密钥时状态栏说已存', async () => {
   const { store } = makeStore({ keyOptions: { configured: true } });
-  await new Promise((tick) => setTimeout(tick, 0));
+  await store.refreshKeyStatus();
   assert.equal(store.getState().key.configured, true);
+});
+
+await test('等待保存时改服务地址，已输入的密钥仍只绑定原站点', async () => {
+  const { store, keys } = makeStore();
+  store.key('previous-origin-key');
+  store.field('endpointUrl', 'https://second-judge.invalid');
+  await store.commit('judge');
+  store.key('new-origin-key');
+  await store.commit('judge');
+  assert.deepEqual(keys.set, [
+    [await judgeKeyRef('http://judge.invalid'), 'previous-origin-key'],
+    [await judgeKeyRef('https://second-judge.invalid'), 'new-origin-key'],
+  ]);
 });
 
 await test('判断服务设置：导出就是那两项，不带密钥', () => {
@@ -537,11 +550,14 @@ await test('换成声明同样强度的模型时，强度保留', async () => {
   assert.equal(store.getState().rows[0].effort, 'low');
 });
 
-await test('行残缺的判据就是宿主那条：三项都要有', () => {
+await test('行参与判断要有描述、模型路线和强度选择', () => {
   const { store } = makeStore();
   assert.equal(store.rowUsable({ description: 'a', provider: 'p', model: 'm', effort: 'low' }), true);
   assert.equal(store.rowUsable({ description: 'a', provider: 'p', model: 'm', effort: '' }), false);
+  assert.equal(store.rowUsable({ description: 'a', provider: 'p', model: 'm', effort: '', useDefaultEffort: true }), true);
+  assert.equal(store.rowUsable({ description: ' \n ', provider: 'p', model: 'm', effort: 'low' }), false);
   assert.equal(store.rowUsable({ description: 'a', provider: '', model: 'm', effort: 'low' }), false);
+  assert.equal(store.rowUsable({ description: 'a', provider: 'p', model: 'm', effort: 'low', enabled: false }), false);
 });
 
 await test('行提示：不生效、没描述、描述重复，各一句', () => {
@@ -576,6 +592,7 @@ await test('模型选项只列宿主允许的路由，并带上它声明的强�
   assert.equal(options[0].label, 'DeepSeek V4.1 Flash');
   assert.deepEqual(options[0].efforts, ['low']);
   assert.deepEqual(options[1].efforts, [], '目录里已经没有了也照样能选，只是没有强度可选');
+  assert.deepEqual(options.map((option) => option.catalogued), [true, false]);
 });
 
 await test('存下来的行读得回来，缺字段当空串', () => {
@@ -637,11 +654,37 @@ await test('导出的文本读回来还是那几条', () => {
   assert.deepEqual(parseRowsJson(exportRowsJson(rows)), { ok: true, rows });
 });
 
+await test('模型默认、旧 default 强度和空强度各自保存并可导入导出', async () => {
+  const rows = [
+    { description: '已填类型', provider: 'p', model: 'm', effort: 'default', enabled: true },
+    { description: '未填强度', provider: 'p', model: 'm', effort: '', enabled: true },
+    { description: '  ', provider: 'p', model: 'm', effort: '', enabled: true, useDefaultEffort: true },
+  ];
+  const { store, host } = makeStore({ config: { rows } });
+  assert.deepEqual(store.getState().rows, rows);
+  assert.deepEqual(parseRowsJson(exportRowsJson(rows)), { ok: true, rows });
+
+  store.chooseEffort(0, undefined);
+  await store.commit('rows');
+  const [defaultRow] = host.form.getSnapshot().value.rows;
+  assert.equal(defaultRow.useDefaultEffort, true);
+  assert.equal(defaultRow.effort, '');
+  assert.equal(store.rowUsable(defaultRow), true);
+
+  store.chooseEffort(0, 'default');
+  await store.commit('rows');
+  const [explicitRow] = host.form.getSnapshot().value.rows;
+  assert.equal(Object.hasOwn(explicitRow, 'useDefaultEffort'), false);
+  assert.equal(explicitRow.effort, 'default');
+  assert.equal(store.rowUsable(explicitRow), true);
+});
+
 await test('导入认不出 JSON、不是数组、字段不是文字，各报各的', () => {
   assert.deepEqual(parseRowsJson('{不是 JSON'), { ok: false, error: 'json' });
   assert.deepEqual(parseRowsJson('{"description":"a"}'), { ok: false, error: 'shape' });
   assert.deepEqual(parseRowsJson('["a"]'), { ok: false, error: 'shape' });
   assert.deepEqual(parseRowsJson('[{"description":1}]'), { ok: false, error: 'shape' });
+  assert.deepEqual(parseRowsJson('[{"description":"x","useDefaultEffort":"true"}]'), { ok: false, error: 'shape' });
   assert.deepEqual(parseRowsJson('[{}]'), { ok: false, error: 'empty' });
   assert.deepEqual(parseRowsJson('[]'), { ok: false, error: 'empty' });
 });

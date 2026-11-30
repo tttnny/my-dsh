@@ -26,7 +26,6 @@ import {
   dispatchCardStore,
   exportJudgeJson,
   exportRowsJson,
-  JUDGE_API_KEY_REF,
   parseJudgeJson,
   parseRowsJson,
   rowHints,
@@ -38,6 +37,7 @@ import {
   type PageState,
   type TypeRowDraft,
 } from './store.ts';
+import { judgeOrigin } from '../../server/credentials.ts';
 import { NS } from '../locales.ts';
 
 /** 导入被拒时那句话的键：两节的三种坏输入各说各的，不在调用处拼键名。 */
@@ -56,18 +56,6 @@ const IMPORT_ERROR_KEYS = {
 
 /** 导入弹窗服务的两节：判断服务设置，与任务类型清单。 */
 type ImportSection = 'judge' | 'rows';
-
-/** Path shown in the key hint; the value itself never reaches the page. */
-const CREDENTIALS_PATH = '~/.dsh/.credentials.yaml';
-
-/** One localized template with technical samples rendered inline. */
-function withSamples(text: string, samples: Record<string, string>): React.ReactNode {
-  return text.split(/(\{\w+\})/g).map((part, index) => {
-    const name = /^\{\w+\}$/.test(part) ? part.slice(1, -1) : '';
-    const sample = name === '' ? undefined : samples[name];
-    return sample === undefined ? part : <code key={index}>{sample}</code>;
-  });
-}
 
 /**
  * One log cell: the text clips to its column, and the whole value is one hover
@@ -264,6 +252,7 @@ export function JudgeDispatchPanel(
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<{ ok: boolean; latencyMs: number; reason?: string } | null>(null);
   const [sampleTask, setSampleTask] = useState('');
+  const [sampleLabel, setSampleLabel] = useState('');
   const [sampling, setSampling] = useState(false);
   const [sampleResult, setSampleResult] = useState<Awaited<ReturnType<typeof dispatchCardStore.sample>> | null>(null);
   const [detail, setDetail] = useState<LogRow | null>(null);
@@ -296,6 +285,9 @@ export function JudgeDispatchPanel(
   /** Localized reason text for one fallback. */
   const reasonText = (reason: string | undefined): string =>
     t(`reason.${reason ?? 'other'}` as never) || t('reason.unknown');
+
+  const keyHasAddress = judgeOrigin(state.endpointUrl) !== undefined;
+  const keyForShownAddress = judgeOrigin(state.endpointUrl) === judgeOrigin(state.committed.endpointUrl) && state.key.configured;
 
   const runProbe = async (): Promise<void> => {
     setProbing(true);
@@ -377,10 +369,11 @@ export function JudgeDispatchPanel(
   const row = (draft: TypeRowDraft, index: number): React.ReactElement => {
     const efforts = dispatchCardStore.effortsFor(draft);
     const usable = dispatchCardStore.rowUsable(draft);
-    // 只有「目录读到了、且这个路由确实声明了档位」时才给下拉；否则自由填写。
-    const catalogOffersEffort = state.catalogRead && efforts.length > 0;
+    const effortMenuOpen = openMenu?.index === index && openMenu.kind === 'effort';
+    const openEffortMenu = (): void => setOpenMenu({ index, kind: 'effort' });
+    const effortText = draft.useDefaultEffort ? t('rows.effortDefault') : draft.effort;
     return (
-      <tr key={index} className={usable && draft.enabled ? undefined : 'dsh-judge-row-off'}
+      <tr key={index} className={usable ? undefined : 'dsh-judge-row-off'}
         onDragOver={(event) => { if (dragIndex.current !== null) event.preventDefault(); }}
         onDrop={(event) => {
           event.preventDefault();
@@ -455,50 +448,67 @@ export function JudgeDispatchPanel(
             portal
           />
         </td>
-        {/* 目录读得到时，强度是这份可选档位里的一个；读不到（或这个路由没声明档位）
-            时退回自由填写——把格子禁掉会让整张表永远填不全，也就永远不再判断任何东西。 */}
         <td>
-          {catalogOffersEffort ? (
-            <Menu
-              open={openMenu?.index === index && openMenu.kind === 'effort'}
-              anchor={<Input
+          <Menu
+            open={effortMenuOpen}
+            anchor={efforts === undefined ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
+                <Input
+                  type="text"
+                  className="dsh-judge-field"
+                  value={effortText}
+                  readOnly={!state.writable || draft.useDefaultEffort === true}
+                  placeholder={t('rows.effortPlaceholder')}
+                  aria-label={`${t('rows.colEffort')} ${index + 1}`}
+                  onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                    dispatchCardStore.chooseEffort(index, event.target.value)}
+                  onBlur={commitRows}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!state.writable}
+                  aria-label={`${t('rows.effortChoices')} ${index + 1}`}
+                  aria-haspopup="menu"
+                  aria-expanded={effortMenuOpen}
+                  onClick={openEffortMenu}
+                >▾</Button>
+              </span>
+            ) : (
+              <Input
                 type="text"
                 className="dsh-judge-field"
                 readOnly
-                value={draft.effort}
+                disabled={!state.writable}
+                value={effortText}
                 placeholder={t('rows.effortPlaceholder')}
                 aria-label={`${t('rows.colEffort')} ${index + 1}`}
-                aria-haspopup="listbox"
-                aria-expanded={openMenu?.index === index && openMenu.kind === 'effort'}
-                onClick={() => setOpenMenu({ index, kind: 'effort' })}
-                onFocus={() => setOpenMenu({ index, kind: 'effort' })}
-              />}
-              items={[
-                { type: 'label', id: 'effort', text: t('rows.colEffort') },
-                ...efforts.map((effort) => ({ id: effort, label: effort })),
-              ]}
-              selectedId={draft.effort === '' ? undefined : draft.effort}
-              onSelect={(id) => {
-                dispatchCardStore.cell(index, 'effort', id);
-                setOpenMenu(null);
-                commitRows();
-              }}
-              onClose={() => setOpenMenu(null)}
-              className="dsh-judge-field-wrap"
-              portal
-            />
-          ) : (
-            <Input
-              type="text"
-              className="dsh-judge-field"
-              value={draft.effort}
-              placeholder={t('rows.effortPlaceholder')}
-              aria-label={`${t('rows.colEffort')} ${index + 1}`}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                dispatchCardStore.cell(index, 'effort', event.target.value)}
-              onBlur={commitRows}
-            />
-          )}
+                aria-haspopup="menu"
+                aria-expanded={effortMenuOpen}
+                onClick={openEffortMenu}
+                onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
+                  if (!effortMenuOpen && ['Enter', ' ', 'ArrowDown'].includes(event.key)) {
+                    event.preventDefault();
+                    openEffortMenu();
+                  }
+                }}
+              />
+            )}
+            items={[
+              { id: 'default', label: t('rows.useDefaultEffort') },
+              ...(efforts ?? []).map((effort) => ({ id: `effort:${effort}`, label: effort })),
+              { id: 'unset', label: t('rows.effortPlaceholder') },
+            ]}
+            selectedId={draft.useDefaultEffort ? 'default' : draft.effort === '' ? 'unset' : `effort:${draft.effort}`}
+            onSelect={(id) => {
+              dispatchCardStore.chooseEffort(index, id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
+              setOpenMenu(null);
+              commitRows();
+            }}
+            onClose={() => setOpenMenu(null)}
+            className="dsh-judge-field-wrap"
+            portal
+          />
         </td>
         <td className="dsh-judge-col-actions">
           <div className="dsh-judge-cell-actions">
@@ -574,6 +584,19 @@ export function JudgeDispatchPanel(
 
         <div className="dsh-judge-row">
           <div className="dsh-judge-row-info">
+            <div className="dsh-judge-row-title">{t('switch.logDetails.title')}</div>
+            <div className="dsh-judge-row-hint">{t('switch.logDetails.desc')}</div>
+          </div>
+          <Switch
+            checked={state.logEnabled && state.logDetails}
+            onChange={(next: boolean) => dispatchCardStore.toggle('logDetails', next)}
+            label={t('switch.logDetails.title')}
+            disabled={!state.writable || !state.logEnabled}
+          />
+        </div>
+
+        <div className="dsh-judge-row">
+          <div className="dsh-judge-row-info">
             <div className="dsh-judge-row-title">{t('judge.endpoint')}</div>
             <div className="dsh-judge-row-hint">{t('judge.endpointDesc')}</div>
           </div>
@@ -615,9 +638,7 @@ export function JudgeDispatchPanel(
         <div className="dsh-judge-row">
           <div className="dsh-judge-row-info">
             <div className="dsh-judge-row-title">{t('judge.key')}</div>
-            <div className="dsh-judge-row-hint">
-              {withSamples(t('judge.keyDesc'), { ref: JUDGE_API_KEY_REF, path: CREDENTIALS_PATH })}
-            </div>
+            <div className="dsh-judge-row-hint">{t('judge.keyDesc')}</div>
           </div>
           <div className="dsh-judge-row-field">
             {/* 密钥格与上面几格同宽：状态放在输入框下面那一行，左右边缘才对得齐。 */}
@@ -626,9 +647,9 @@ export function JudgeDispatchPanel(
               autoComplete="new-password"
               className="dsh-judge-field"
               value={state.key.text}
-              placeholder={state.key.configured ? t('judge.keyPlaceholderSet') : t('judge.keyPlaceholder')}
+              placeholder={keyForShownAddress ? t('judge.keyPlaceholderSet') : t('judge.keyPlaceholder')}
               aria-label={t('judge.key')}
-              disabled={state.key.unavailable || !state.writable}
+              disabled={state.key.unavailable || !state.writable || !keyHasAddress}
               onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
                 dispatchCardStore.key(event.target.value)}
               onBlur={commitJudge}
@@ -639,9 +660,10 @@ export function JudgeDispatchPanel(
               }}
             />
             <div className="dsh-judge-key-line">
-              <Tag tone={state.key.configured ? 'success' : 'warning'}>
-                {t(state.key.configured ? 'judge.keySet' : 'judge.keyUnset')}
+              <Tag tone={keyForShownAddress ? 'success' : 'warning'}>
+                {t(keyForShownAddress ? 'judge.keySet' : 'judge.keyUnset')}
               </Tag>
+              {!keyHasAddress && !state.key.unavailable && <span className="dsh-judge-hint">{t('key.endpointRequired')}</span>}
               {state.key.unavailable && <span className="dsh-judge-hint">{t('judge.keyUnavailable')}</span>}
               {state.key.failed && (
                 <span className="dsh-judge-note-bad" role="alert">
@@ -721,6 +743,8 @@ export function JudgeDispatchPanel(
       <div className="dsh-judge-section">
         <div className="dsh-judge-title">{t('sample.title')}</div>
         <div className="dsh-judge-desc">{t('sample.desc')}</div>
+        <Input aria-label={t('sample.label')} placeholder={t('sample.label')} value={sampleLabel} maxLength={500}
+          onChange={(event: React.ChangeEvent<HTMLInputElement>) => setSampleLabel(event.target.value)} />
         <textarea aria-label={t('sample.title')} value={sampleTask} maxLength={10000} onChange={(event) => setSampleTask(event.target.value)} />
         <Button variant="outline" size="sm" disabled={sampling || !sampleTask.trim() || state.writing !== ''} onClick={() => void (async () => {
           setSampling(true);
@@ -728,13 +752,14 @@ export function JudgeDispatchPanel(
           const current = dispatchCardStore.getState();
           if (current.writeFailed || current.key.failed || current.endpointUrl !== current.committed.endpointUrl
             || current.judgeModel !== current.committed.judgeModel || JSON.stringify(current.rows) !== JSON.stringify(current.committed.rows)) setSampleResult({ ok: false, reason: 'write' });
-          else setSampleResult(await dispatchCardStore.sample(sampleTask));
+          else setSampleResult(await dispatchCardStore.sample(sampleTask, sampleLabel));
           setSampling(false);
         })()}>{sampling ? t('sample.running') : t('sample.send')}</Button>
         {sampleResult && <div role="status">
           {sampleResult.typeId != null && <div>{t('log.resultJudged').replace('{id}', String(sampleResult.typeId))}</div>}
-          {sampleResult.route && <div>{[sampleResult.route.provider, sampleResult.route.model, sampleResult.route.reasoningEffort].join(' · ')}</div>}
-          <div>{sampleResult.ok ? t('sample.valid') : `${t('sample.failed')} ${sampleResult.reason === 'write' ? t('write.invalid') : reasonText(sampleResult.reason)}`}</div>
+          {sampleResult.route && <div>{[sampleResult.route.provider, sampleResult.route.model, sampleResult.route.reasoningEffort].filter(Boolean).join(' · ')}</div>}
+          <div>{sampleResult.ok ? t('sample.valid') : sampleResult.reason === 'no-match' ? t('sample.noMatch')
+            : `${t('sample.failed')} ${sampleResult.reason === 'write' ? t('write.invalid') : reasonText(sampleResult.reason)}`}</div>
         </div>}
       </div>
     </div>
@@ -777,13 +802,14 @@ export function JudgeDispatchPanel(
               // 是给编号留的，塞一段原因会把六列的宽度全挤歪。
               const result = entry.typeId === null
                 ? {
-                  text: t('log.resultInherited'),
+                    text: entry.status === 'skipped' ? t('log.resultSkipped')
+                      : entry.status === 'kept' ? t('log.resultKept') : t('log.resultInherited'),
                   hint: entry.reason === undefined ? '' : reasonText(entry.reason),
                 }
                 : { text: t('log.resultHistorical').replace('{id}', String(entry.typeId)), hint: entry.typeKey ? t('log.typeKey').replace('{key}', entry.typeKey) : t('log.legacyType') };
               return (
                 <button
-                  key={index}
+                  key={entry.id ?? index}
                   type="button"
                   className="dsh-judge-log-row"
                   onClick={() => setDetail(entry)}
@@ -877,9 +903,15 @@ export function JudgeDispatchPanel(
             <dt>{t('log.detailModel')}</dt>
             <dd>{detail.metrics?.judgeModel || t('log.detailMissing')}</dd>
             <dt>{t('log.detailType')}</dt>
-            <dd>{detail.typeDescription === undefined
-              ? t(detail.typeId === null ? 'log.detailUnmatched' : 'log.detailMissing')
-              : detail.typeDescription.trim() || t('log.detailBlankType')}</dd>
+            <dd>{detail.typeDescription !== undefined ? detail.typeDescription.trim() || t('log.detailBlankType')
+              : detail.matchedTypeId !== undefined ? t('log.resultHistorical').replace('{id}', String(detail.matchedTypeId))
+                : t(detail.typeId === null ? 'log.detailUnmatched' : 'log.detailMissing')}</dd>
+            {detail.reason && <><dt>{t('log.detailReason')}</dt><dd>{reasonText(detail.reason)}</dd></>}
+            {detail.phaseTimingsMs && <>
+              <dt>{t('log.detailTimings')}</dt>
+              <dd>{Object.entries(detail.phaseTimingsMs).map(([phase, ms]) =>
+                `${t(`log.phase.${phase}` as never)} ${t('ms').replace('{value}', String(ms))}`).join(' · ')}</dd>
+            </>}
             <dt>{t('log.detailTask')}</dt>
             <dd>{detail.taskText ?? t('log.detailMissing')}</dd>
           </dl>
