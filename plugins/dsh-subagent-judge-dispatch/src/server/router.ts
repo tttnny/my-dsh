@@ -30,10 +30,19 @@ function sendJson(status: number, body: unknown): Response {
 /** The Host-side face the routes read. */
 export interface DispatchRouteFace {
   log(): LogEntry[] | Promise<LogEntry[]>;
-  preview(): string;
+  preview(subject?: JudgeSubject): string;
   probe(signal: AbortSignal): Promise<ProbeResult>;
   keyConfigured(): Promise<boolean>;
-  sample(subject: JudgeSubject, signal: AbortSignal): Promise<SampleResult>;
+  sample(subject: JudgeSubject, signal: AbortSignal, expectedOrigin?: string): Promise<SampleResult>;
+}
+
+async function readSubject(request: Request): Promise<{ subject: JudgeSubject; expectedOrigin?: string } | undefined> {
+  const body: unknown = await request.json().catch(() => null);
+  const data = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+  const { task, label = '', expectedOrigin } = data;
+  if (typeof task !== 'string' || task.length > 10000 || typeof label !== 'string' || label.length > 500
+    || (expectedOrigin !== undefined && (typeof expectedOrigin !== 'string' || expectedOrigin.length > 2048))) return undefined;
+  return { subject: { label, text: task }, expectedOrigin };
 }
 
 /**
@@ -58,11 +67,13 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
 
   const preview: ConnectionFetchRoute = {
     path: PREVIEW_ROUTE_PATH,
-    methods: ['GET'],
+    methods: ['GET', 'POST'],
     requestBody: 'buffered',
-    fetch: async () => {
+    fetch: async (request) => {
       try {
-        return sendJson(200, { ok: true, preview: face.preview() });
+        const input = request.method === 'POST' ? await readSubject(request) : undefined;
+        if (request.method === 'POST' && input === undefined) return sendJson(400, { ok: false });
+        return sendJson(200, { ok: true, preview: face.preview(input?.subject) });
       } catch (err) {
         return sendJson(500, { ok: false, error: describe(err) });
       }
@@ -101,12 +112,9 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
     requestBody: 'buffered',
     fetch: async (request) => {
       try {
-        const body: unknown = await request.json().catch(() => null);
-        const data = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-        const { task, label = '' } = data;
-        if (typeof task !== 'string' || task.trim() === '' || task.length > 10000
-          || typeof label !== 'string' || label.length > 500) return sendJson(400, { ok: false });
-        return sendJson(200, await face.sample({ label, text: task }, request.signal));
+        const input = await readSubject(request);
+        if (input === undefined || input.subject.text.trim() === '') return sendJson(400, { ok: false });
+        return sendJson(200, await face.sample(input.subject, request.signal, input.expectedOrigin));
       } catch {
         return sendJson(500, { ok: false });
       }

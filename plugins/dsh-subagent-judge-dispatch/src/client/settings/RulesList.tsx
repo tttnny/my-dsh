@@ -1,0 +1,331 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { Button, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import type { JudgeDispatchLocaleKey } from '../locales.ts';
+import { numberTypeRows } from '../../server/judge-prompt.ts';
+import { dispatchCardStore, routeKey, rowHints, splitRouteKey, type PageState, type TypeRowDraft } from './store.ts';
+
+export const RULES_LIST_CSS = `
+.dsh-judge-rules { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.dsh-judge-rule {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 0 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+.dsh-judge-rule-heading { display: flex; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
+.dsh-judge-rule-summary { display: grid; gap: 2px; flex: 1 1 15rem; min-width: 0; }
+.dsh-judge-rule-number { font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-secondary); }
+.dsh-judge-rule-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0;
+  font: var(--dsw-font-xs-strong-13);
+}
+.dsh-judge-rule-description[data-missing] { color: var(--dsw-alias-state-warn-label); }
+.dsh-judge-rule-actions, .dsh-judge-rule-order { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.dsh-judge-rule-actions { gap: 8px; max-width: 100%; box-sizing: border-box; }
+.dsh-judge-rule-issues { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.dsh-judge-rule-issue { color: var(--dsw-alias-state-warn-label); font: var(--dsw-font-xxs-12); }
+.dsh-judge-rule-issue-disabled { color: var(--dsw-alias-label-secondary); }
+.dsh-judge-rule-editor {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 6rem;
+  max-height: 40vh;
+  field-sizing: content;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 0;
+  box-shadow: var(--dsw-elevation-soft);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: inherit;
+  font: var(--dsw-font-xs-13);
+}
+.dsh-judge-rule-editor:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+.dsh-judge-rule-id { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
+.dsh-judge-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
+.dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.dsh-judge-rule-field-label { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
+.dsh-judge-rule-menu { display: block; min-width: 0; }
+.dsh-judge-rule-field .dsh-judge-rule-choice {
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  height: auto;
+  text-align: start;
+  white-space: normal;
+}
+.dsh-judge-rule-choice-value { min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
+.dsh-judge-rule-effort-input { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.dsh-judge-rule-effort-input > span { flex: 1; min-width: 0; }
+@media (pointer: coarse) { .dsh-judge-rule-editor { font: var(--dsw-font-m-16); } }
+`;
+
+type Translate = (key: JudgeDispatchLocaleKey) => string;
+type Direction = 'up' | 'down';
+type RuleModelProblem = 'model-not-allowed' | 'effort-not-supported';
+
+function readRuleModel(state: PageState, row: TypeRowDraft) {
+  const provider = row.provider.trim();
+  const model = row.model.trim();
+  const effort = row.effort.trim();
+  const modelChosen = provider !== '' && model !== '';
+  const effortChosen = row.useDefaultEffort === true || effort !== '';
+  const option = state.models.find((item) => item.provider === provider && item.model === model);
+  const efforts = option?.catalogued === true ? option.efforts : undefined;
+  let problem: RuleModelProblem | undefined;
+  if (modelChosen && state.modelAuthorization === 'enabled' && option === undefined) {
+    problem = 'model-not-allowed';
+  } else if (row.useDefaultEffort !== true && effort !== '' && efforts !== undefined && !efforts.includes(effort)) {
+    problem = 'effort-not-supported';
+  }
+  return { provider, model, effort, modelChosen, effortChosen, option, efforts, problem };
+}
+
+export function ruleModelProblem(state: PageState, row: TypeRowDraft): RuleModelProblem | undefined {
+  return readRuleModel(state, row).problem;
+}
+
+function commitRows(): void {
+  void dispatchCardStore.commit('rows');
+}
+
+function RuleRow({ draft, index, number, state, t, onMove }: {
+  draft: TypeRowDraft;
+  index: number;
+  number: number;
+  state: PageState;
+  t: Translate;
+  onMove: (direction: Direction, button: HTMLButtonElement) => void;
+}) {
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
+  const editorId = useId();
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const description = draft.description.trim();
+  const { provider, model, effort, modelChosen, effortChosen, option, efforts, problem } = readRuleModel(state, draft);
+  const modelText = model === '' ? t('rows.modelPlaceholder')
+    : [option?.label || model, provider].filter(Boolean).join(' · ');
+  const effortText = draft.useDefaultEffort === true ? t('rows.effortDefault') : draft.effort;
+  const hints = rowHints(state.rows, index, (key) => key === 'rows.hintDuplicateDescription' ? t(key) : '').filter(Boolean);
+  if (!modelChosen) hints.push(t('rows.hintNoModel'));
+  if (!effortChosen) hints.push(t('rows.hintNoEffort'));
+  if (problem === 'model-not-allowed') hints.push(t('rows.hintModelNotAllowed'));
+  if (problem === 'effort-not-supported') hints.push(t('rows.hintEffortUnavailable'));
+
+  useLayoutEffect(() => {
+    if (editingDescription) editor.current?.focus();
+  }, [editingDescription]);
+
+  const position = index + 1;
+  const editLabel = t(editingDescription ? 'rows.closeDescription' : 'rows.editDescription');
+  const effortMenuOpen = state.writable && openMenu === 'effort';
+  const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
+  const closeMenu = () => setOpenMenu(null);
+
+  return (
+    <li className="dsh-judge-rule">
+      <div className="dsh-judge-rule-heading">
+        <div className="dsh-judge-rule-summary">
+          {number > 0 && <span className="dsh-judge-rule-number">{t('rows.typeNumber').replace('{id}', String(number))}</span>}
+          <p className="dsh-judge-rule-description" data-missing={description === '' ? '' : undefined}>
+            {description || t('rows.hintNoDescription')}
+          </p>
+          {(hints.length > 0 || !draft.enabled) && (
+            <div className="dsh-judge-rule-issues">
+              {!draft.enabled && <span className="dsh-judge-rule-issue dsh-judge-rule-issue-disabled">{t('rows.disabled')}</span>}
+              {hints.map((hint) => <span key={hint} className="dsh-judge-rule-issue">{hint}</span>)}
+            </div>
+          )}
+        </div>
+        <div className="dsh-judge-rule-actions">
+          <Button
+            size="sm"
+            aria-label={`${editLabel} ${position}`}
+            aria-expanded={editingDescription}
+            aria-controls={editingDescription ? editorId : undefined}
+            onClick={() => {
+              if (editingDescription) commitRows();
+              setEditingDescription(!editingDescription);
+            }}
+          >{editLabel}</Button>
+          <Switch checked={draft.enabled} onChange={(next) => dispatchCardStore.toggleRow(index, next)}
+            label={`${t('rows.enabled')} ${position}`} disabled={!state.writable} />
+          <div className="dsh-judge-rule-order">
+            <Button size="sm" data-direction="up" disabled={!state.writable || index === 0}
+              aria-label={`${t('rows.moveUp')} ${position}`} onClick={(event) => onMove('up', event.currentTarget)}>
+              {t('rows.moveUp')}
+            </Button>
+            <Button size="sm" data-direction="down" disabled={!state.writable || index === state.rows.length - 1}
+              aria-label={`${t('rows.moveDown')} ${position}`} onClick={(event) => onMove('down', event.currentTarget)}>
+              {t('rows.moveDown')}
+            </Button>
+          </div>
+          <Button size="sm" disabled={!state.writable} aria-label={`${t('rows.remove')} ${position}`}
+            onClick={() => dispatchCardStore.removeRow(index)}>{t('rows.remove')}</Button>
+        </div>
+      </div>
+
+      {editingDescription && (
+        <>
+          <textarea
+            id={editorId}
+            ref={editor}
+            className="dsh-judge-rule-editor"
+            rows={4}
+            readOnly={!state.writable}
+            value={draft.description}
+            placeholder={t('rows.descriptionPlaceholder')}
+            aria-label={`${t('rows.colDescription')} ${position}`}
+            onChange={(event) => dispatchCardStore.cell(index, 'description', event.target.value)}
+            onBlur={commitRows}
+          />
+          {draft.stableId && <span className="dsh-judge-rule-id">{t('rows.stableId').replace('{id}', () => draft.stableId ?? '')}</span>}
+        </>
+      )}
+
+      <div className="dsh-judge-rule-fields">
+        <div className="dsh-judge-rule-field">
+          <span className="dsh-judge-rule-field-label">{t('rows.colModel')}</span>
+          <Menu
+            className="dsh-judge-rule-menu"
+            open={modelMenuOpen}
+            anchor={(
+              <Button className="dsh-judge-rule-choice dsh-judge-rule-model" variant="outline" size="sm"
+                disabled={!state.writable || state.models.length === 0}
+                aria-label={`${t('rows.colModel')} ${position} · ${modelText}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
+                onClick={() => setOpenMenu(modelMenuOpen ? null : 'model')}>
+                <span className="dsh-judge-rule-choice-value">{modelText}</span><span aria-hidden="true">▾</span>
+              </Button>
+            )}
+            items={state.models.map(({ provider, model }) => ({ id: routeKey(provider, model), label: `${provider}/${model}` }))}
+            selectedId={modelChosen ? routeKey(provider, model) : undefined}
+            onSelect={(id) => {
+              const picked = splitRouteKey(id);
+              dispatchCardStore.cell(index, 'provider', picked.provider);
+              dispatchCardStore.cell(index, 'model', picked.model);
+              closeMenu();
+              commitRows();
+            }}
+            onClose={closeMenu}
+            autoFocus
+            portal
+          />
+        </div>
+        <div className="dsh-judge-rule-field">
+          <span className="dsh-judge-rule-field-label">{t('rows.colEffort')}</span>
+          <Menu
+            className="dsh-judge-rule-menu"
+            open={effortMenuOpen}
+            anchor={efforts === undefined ? (
+              <span className="dsh-judge-rule-effort-input">
+                <Input
+                  type="text"
+                  className="dsh-judge-rule-effort"
+                  value={effortText}
+                  readOnly={!state.writable || draft.useDefaultEffort === true}
+                  placeholder={t('rows.effortPlaceholder')}
+                  aria-label={`${t('rows.colEffort')} ${position}`}
+                  onChange={(event) => dispatchCardStore.chooseEffort(index, event.target.value)}
+                  onBlur={commitRows}
+                />
+                <Button variant="outline" size="sm" disabled={!state.writable}
+                  aria-label={`${t('rows.effortChoices')} ${position}`} aria-haspopup="menu" aria-expanded={effortMenuOpen}
+                  onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>▾</Button>
+              </span>
+            ) : (
+              <Button className="dsh-judge-rule-choice dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
+                aria-label={`${t('rows.colEffort')} ${position} · ${effortText || t('rows.effortPlaceholder')}`}
+                aria-haspopup="menu" aria-expanded={effortMenuOpen}
+                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
+                <span className="dsh-judge-rule-choice-value">{effortText || t('rows.effortPlaceholder')}</span><span aria-hidden="true">▾</span>
+              </Button>
+            )}
+            items={[
+              { id: 'default', label: t('rows.useDefaultEffort') },
+              ...(efforts ?? []).map((value) => ({ id: `effort:${value}`, label: value })),
+              { id: 'unset', label: t('rows.effortPlaceholder') },
+            ]}
+            selectedId={draft.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`}
+            onSelect={(id) => {
+              dispatchCardStore.chooseEffort(index, id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
+              closeMenu();
+              commitRows();
+            }}
+            onClose={closeMenu}
+            autoFocus
+            portal
+          />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function RulesList({ state, t }: { state: PageState; t: Translate }) {
+  const [rowKeys, setRowKeys] = useState(() => ({
+    rows: state.rows,
+    keys: state.rows.map((row, index) => row.stableId ? `saved-${row.stableId}` : `draft-0-${index}`),
+    generation: 0,
+  }));
+  let keys = rowKeys.keys;
+  if (rowKeys.rows !== state.rows) {
+    // The first write assigns IDs to older rows. Keep their editors and focused
+    // controls mounted while the store attaches those IDs.
+    const previousById = new Map(rowKeys.rows.flatMap((row, index) => row.stableId ? [[row.stableId, keys[index]] as const] : []));
+    const generation = rowKeys.generation + Number(rowKeys.rows.some((row) => !row.stableId) && state.rows.every((row) => row.stableId));
+    keys = state.rows.map((row, index) => {
+      if (!row.stableId) return `draft-${generation}-${index}`;
+      const previousKey = previousById.get(row.stableId);
+      if (previousKey !== undefined) return previousKey;
+      const prior = rowKeys.rows[index];
+      if (prior && !prior.stableId && prior.description === row.description && prior.provider === row.provider
+        && prior.model === row.model && prior.effort === row.effort && prior.useDefaultEffort === row.useDefaultEffort
+        && prior.enabled === row.enabled) return rowKeys.keys[index];
+      return `saved-${row.stableId}`;
+    });
+    setRowKeys({ rows: state.rows, keys, generation });
+  }
+
+  const list = useRef<HTMLOListElement>(null);
+  const pendingFocus = useRef<{ index: number; direction: Direction } | null>(null);
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    const row = list.current?.children.item(target.index);
+    const button = row?.querySelector<HTMLButtonElement>(`[data-direction="${target.direction}"]:enabled`)
+      ?? row?.querySelector<HTMLButtonElement>('[data-direction]:enabled');
+    button?.focus();
+  }, [state.rows]);
+
+  if (state.rows.length === 0) return null;
+
+  return (
+    <ol ref={list} className="dsh-judge-rules" role="list" aria-label={t('rows.title')}>
+      {numberTypeRows(state.rows).map((draft, index) => (
+        <RuleRow
+          key={keys[index]}
+          draft={draft}
+          index={index}
+          number={draft.id}
+          state={state}
+          t={t}
+          onMove={(direction, button) => {
+            const to = index + (direction === 'up' ? -1 : 1);
+            if (button === button.ownerDocument.activeElement) pendingFocus.current = { index: to, direction };
+            dispatchCardStore.moveRow(index, to);
+          }}
+        />
+      ))}
+    </ol>
+  );
+}

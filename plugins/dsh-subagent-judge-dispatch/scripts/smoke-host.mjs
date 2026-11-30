@@ -390,6 +390,17 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     assert.equal(result.typeId, 2);
     assert.equal(result.valid, true);
     assert.equal(result.route.model, 'kimi-k3');
+    const previewRoute = mounted.routes.find(item => item.path.endsWith('/preview'));
+    const preview = await (await previewRoute.fetch(new Request('http://localhost/preview', {
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码', label: '评审' }),
+    }))).json();
+    assert.deepEqual(JSON.parse(preview.preview), request.body);
+    assert.equal(requests, 1, '带样例的预览不联系判断服务');
+    const outdated = await (await route.fetch(new Request('http://localhost/sample', {
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin: 'https://different.invalid' }),
+    }))).json();
+    assert.deepEqual(outdated, { ok: false, reason: 'settings-changed' });
+    assert.equal(requests, 1, '页面显示的服务站点改变后不能发样例');
     const refused = mount({}, { allowedRoutes: () => [] });
     await new Promise(resolveTick => setTimeout(resolveTick, 0));
     const refusedRoute = refused.routes.find(item => item.path.endsWith('/sample'));

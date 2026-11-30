@@ -191,9 +191,39 @@ await test('文字格只在提交时写，且只写改过的那一项', async ()
 await test('开关拨了就写', async () => {
   const { store, host } = makeStore();
   store.toggle('logEnabled', false);
-  await store.commit('judge');
+  await store.commit('logEnabled');
   assert.equal(host.writes.length, 1);
   assert.deepEqual(host.writes[0], [{ op: 'set', path: ['logEnabled'], value: false }]);
+});
+
+await test('密钥写入失败后仍可独立关闭日志正文', async () => {
+  const { store, keys, host } = makeStore({ config: { logDetails: true }, keyOptions: { accept: false } });
+  store.key('refused-key');
+  await store.commit('judge');
+  assert.equal(store.getState().key.failed, true);
+  store.toggle('logDetails', false);
+  await store.commit('logDetails');
+  assert.equal(keys.set.length, 1, '日志设置不重试密钥');
+  assert.deepEqual(host.writes, [[{ op: 'set', path: ['logDetails'], value: false }]]);
+  assert.equal(store.getState().committed.logDetails, false);
+  assert.equal(store.getState().key.text, 'refused-key', '密钥输入还可在本区重试');
+});
+
+await test('离开页面或改日志总开关都不会重试之前失败的正文开启', async () => {
+  const { store, host } = makeStore({ accept: false });
+  store.toggle('logDetails', true);
+  await store.flush();
+  assert.deepEqual(store.getState().writeErrors, { logDetails: 'write.refused' });
+  host.setAccept(true);
+  await store.flush();
+  assert.equal(host.writes.length, 1);
+  store.toggle('logEnabled', false);
+  await store.commit('logEnabled');
+  assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['logEnabled'], value: false }]);
+  assert.equal(store.getState().committed.logDetails, false);
+  assert.equal(store.getState().writeErrors.logDetails, 'write.refused');
+  await store.commit('logDetails');
+  assert.equal(store.getState().committed.logDetails, true, '只有就地重试才提交失败的改动');
 });
 
 await test('较晚返回的旧模型目录不会覆盖当前允许的模型', async () => {
@@ -309,8 +339,7 @@ await test('宿主回 false 是拒绝，不是成功：页面必须报没写进�
   await store.commit('judge');
   const state = store.getState();
   assert.equal(host.writes.length, 1, '写确实发出去了');
-  assert.equal(state.writeFailed, 'judge', '宿主没接受就该报失败，并归到发起提交的那一节');
-  assert.notEqual(state.writeError, '');
+  assert.equal(state.writeErrors.judge, 'write.refused', '宿主拒绝应归到发起提交的那一节');
   assert.equal(state.endpointUrl, 'http://refused.invalid/v1/systemone', '没落地就把草稿留着');
 });
 
@@ -321,7 +350,7 @@ await test('宿主抛错时把宿主自己的话显示出来', async () => {
   };
   store.field('endpointUrl', 'http://boom.invalid/v1/systemone');
   await store.commit('judge');
-  assert.equal(store.getState().writeError, 'revision conflict');
+  assert.equal(store.getState().writeErrors.judge, 'revision conflict');
 });
 
 await test('密钥在提交时按服务地址写入', async () => {
@@ -343,7 +372,7 @@ await test('密钥写入被拒时，设置一个字节都不写', async () => {
   assert.equal(keys.set.length, 1);
   assert.equal(host.writes.length, 0, '密钥没写进去就不该再动设置');
   assert.equal(store.getState().key.failed, true, '密钥行自己报这句话');
-  assert.equal(store.getState().writeFailed, '', '同一句话不在节尾再说一遍');
+  assert.deepEqual(store.getState().writeErrors, {}, '同一句话不在节尾再说一遍');
   assert.equal(store.getState().key.text, 'magpie', '没存上就把输入留着，别让读者重打');
 });
 
@@ -488,25 +517,37 @@ await test('失败按节报，留到下一次写入真的落地才消失', async
   const { store, host } = makeStore({ accept: false });
   store.field('endpointUrl', 'http://refused.invalid/v1/systemone');
   await store.commit('judge');
-  assert.equal(store.getState().writeFailed, 'judge', '失败归属发起提交的那一节');
+  assert.equal(store.getState().writeErrors.judge, 'write.refused', '失败归属发起提交的那一节');
 
   store.field('endpointUrl', 'http://refused.invalid/v1/systemone2');
-  assert.equal(store.getState().writeFailed, 'judge', '打字期间错误不该消失：值还没写进去');
+  assert.equal(store.getState().writeErrors.judge, 'write.refused', '打字期间错误不该消失：值还没写进去');
 
   host.setAccept(true);
   await store.commit('judge');
-  assert.equal(store.getState().writeFailed, '', '写入落地之后才清掉');
+  assert.deepEqual(store.getState().writeErrors, {}, '写入落地之后才清掉');
+});
+
+await test('规则写入成功不会清掉连接设置的失败信息', async () => {
+  const { store, host } = makeStore({ accept: false });
+  store.field('judgeModel', 'judge-next');
+  await store.commit('judge');
+  host.setAccept(true);
+  store.addRow();
+  await store.commit('rows');
+  assert.deepEqual(store.getState().writeErrors, { judge: 'write.refused' });
+  await store.commit('judge');
+  assert.deepEqual(store.getState().writeErrors, {});
 });
 
 await test('把值改回已提交的那一份，失败提示跟着消失', async () => {
   const { store } = makeStore({ accept: false });
   store.field('endpointUrl', 'http://refused.invalid/v1/systemone');
   await store.commit('judge');
-  assert.equal(store.getState().writeFailed, 'judge');
+  assert.equal(store.getState().writeErrors.judge, 'write.refused');
 
   store.field('endpointUrl', 'http://judge.invalid');
   await store.commit('judge');
-  assert.equal(store.getState().writeFailed, '', '没有东西可写，错误就不再是当前事实');
+  assert.deepEqual(store.getState().writeErrors, {}, '没有东西可写，错误就不再是当前事实');
 });
 
 await test('页面没有凭据通道时，密钥格标成不可用', async () => {
@@ -733,6 +774,30 @@ await test('类型标识在排序后保持不变', async () => {
   store.moveRow(0, 1);
   await store.commit('rows');
   assert.deepEqual(store.getState().rows.map(row => row.stableId), ids.reverse());
+});
+
+await test('导入相同规则的新顺序时保留已有的标识', async () => {
+  const { store } = makeStore();
+  store.addRow();
+  store.cell(1, 'description', '自定义兜底');
+  await store.commit('rows');
+  const originals = store.getState().rows;
+  const parsed = parseRowsJson(exportRowsJson([...originals].reverse()));
+  assert.equal(parsed.ok, true);
+  store.replaceRows(parsed.rows);
+  await store.commit('rows');
+  assert.deepEqual(store.getState().rows.map(row => row.stableId), originals.map(row => row.stableId).reverse());
+});
+
+await test('按保留模式导入后，自定义兜底规则留在末尾且标识不变', async () => {
+  const fallback = { description: '以上都不适用的任务', provider: 'a6api', model: 'kimi-k3', effort: 'low', stableId: crypto.randomUUID() };
+  const { store } = makeStore({ config: { rows: [fallback] } });
+  const pasted = readRow({ description: '评审代码', provider: 'a6api', model: 'kimi-k3', effort: 'low' });
+  store.replaceRows([pasted], true);
+  await store.commit('rows');
+  const rows = store.getState().committed.rows;
+  assert.deepEqual(rows.map(row => row.description), ['评审代码', fallback.description]);
+  assert.equal(rows[1].stableId, fallback.stableId);
 });
 
 console.log(`${passed}/${total} passed`);

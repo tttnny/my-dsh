@@ -2,7 +2,7 @@ import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection';
 import type { ProbeResult, SampleResult } from './contract.ts';
 import { enabledFor, SETTINGS_NAMESPACE } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
-import type { CredentialsServiceLike } from './server/credentials.ts';
+import { judgeOrigin, type CredentialsServiceLike } from './server/credentials.ts';
 import {
   hasRecordedRoute,
   isSubagent,
@@ -15,7 +15,7 @@ import { JudgeBudget } from './server/judge-budget.ts';
 import { probeJudge } from './server/judge-client.ts';
 import { createJudgeCredentials } from './server/judge-credentials.ts';
 import { createJudgePolicy } from './server/judge-policy.ts';
-import { buildPreview } from './server/judge-prompt.ts';
+import { buildJudgeRequest, buildPreview, composeJudgeSubject, formatJudgeRequest } from './server/judge-prompt.ts';
 import { LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
 import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings, TypeRow } from './server/types.ts';
@@ -264,7 +264,12 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
       log: () => log.readLatest(),
-      preview: () => buildPreview(policy.previewRows(), policy.settings().judgeModel),
+      preview: (subject) => {
+        const rows = policy.previewRows();
+        const model = policy.settings().judgeModel;
+        return subject === undefined ? buildPreview(rows, model)
+          : formatJudgeRequest(buildJudgeRequest(rows, model, composeJudgeSubject(subject.label, subject.text)));
+      },
       keyConfigured: () => credentials.configured(policy.settings().endpointUrl),
       probe: async (signal): Promise<ProbeResult> => {
         const snapshot = policy.settings();
@@ -283,8 +288,11 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
           budget.dispose();
         }
       },
-      sample: async (task, signal): Promise<SampleResult> => {
+      sample: async (task, signal, expectedOrigin): Promise<SampleResult> => {
         const snapshot = policy.settings();
+        if (expectedOrigin !== undefined && expectedOrigin !== judgeOrigin(snapshot.endpointUrl)) {
+          return { ok: false, reason: 'settings-changed' };
+        }
         const plan = policy.prepare(snapshot);
         if (typeof plan === 'string') return { ok: false, reason: plan };
         const budget = new JudgeBudget(cancelWith(signal));

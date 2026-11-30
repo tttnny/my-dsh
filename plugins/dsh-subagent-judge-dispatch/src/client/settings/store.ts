@@ -60,8 +60,9 @@ export interface ModelOption {
 /** One log row as the Host serves it. */
 export type { LogEntry as LogRow } from '../../server/types.ts';
 
-/** Which of the two sections a commit writes. */
-export type Section = 'judge' | 'rows';
+/** Which settings a commit writes. Each logging switch keeps its own retry. */
+export type Section = 'judge' | 'rows' | 'logEnabled' | 'logDetails';
+export type ModelAuthorization = 'unknown' | 'disabled' | 'invalid' | 'enabled';
 
 /** What the page shows about the judgement key; never its value. */
 export interface KeyState {
@@ -92,9 +93,11 @@ export interface PageState {
   logDetails: boolean;
   endpointUrl: string;
   judgeModel: string;
+  connectionRevision: number;
   rows: TypeRowDraft[];
   /** Model options read from the Host's allowlist plus the adapter catalogue. */
   models: ModelOption[];
+  modelAuthorization: ModelAuthorization;
   /** Whether the Host returned its adapter catalogue. */
   catalogRead: boolean;
   /** Persisted values, for computing dirtiness and reverting. */
@@ -108,16 +111,14 @@ export interface PageState {
   };
   /** Which section a commit is crossing the wire for, or '' when none is. */
   writing: Section | '';
-  /** Which section's last commit did not land, or '' when none failed. */
-  writeFailed: Section | '';
-  /** The Host's own message for the last refused write, or ''. */
-  writeError: string;
+  writeErrors: Partial<Record<Section, string>>;
   /** The judgement key's write-only state. */
   key: KeyState;
   /** Runtime log rows, newest first. */
   log: LogRow[];
   logLoaded: boolean;
   logFailed: boolean;
+  logLoading: boolean;
 }
 
 export { SETTINGS_NAMESPACE } from '../../enablement.ts';
@@ -158,10 +159,10 @@ export interface SessionRemoteLike {
  */
 export interface DispatchRemoteLike {
   log(): Promise<LogRow[]>;
-  preview(): Promise<string | null>;
+  preview?(task?: string, label?: string): Promise<string | null>;
   probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string }>;
   keyConfigured?(): Promise<boolean>;
-  sample?(task: string, label?: string): Promise<SampleResult>;
+  sample?(task: string, label?: string, expectedOrigin?: string): Promise<SampleResult>;
 }
 
 /** Decode a response body, treating an unreadable one as absent. */
@@ -183,9 +184,11 @@ export function createDispatchRemote(): DispatchRemoteLike {
       if (body?.ok !== true || !Array.isArray(body.entries)) throw new Error('Invalid log response');
       return body.entries as LogRow[];
     },
-    async preview(): Promise<string | null> {
+    async preview(task = '', label = ''): Promise<string | null> {
       try {
-        const response = await fetch(PREVIEW_ROUTE_PATH);
+        const response = await fetch(PREVIEW_ROUTE_PATH, task || label ? {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, label }),
+        } : undefined);
         if (!response.ok) return null;
         const body = await readJson(response);
         return typeof body?.preview === 'string' ? body.preview : null;
@@ -213,9 +216,9 @@ export function createDispatchRemote(): DispatchRemoteLike {
       if (!response.ok) throw new Error('Credential status request failed');
       return (await readJson(response))?.configured === true;
     },
-    async sample(task: string, label = ''): Promise<SampleResult> {
+    async sample(task: string, label = '', expectedOrigin?: string): Promise<SampleResult> {
       const response = await fetch(SAMPLE_ROUTE_PATH, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, label }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, label, expectedOrigin }),
       });
       if (!response.ok) throw new Error('Sample request failed');
       return await readJson(response) ?? { ok: false, reason: 'unreachable' };
@@ -240,6 +243,38 @@ export function readRow(value: unknown): TypeRowDraft {
     enabled: record.enabled !== false,
     ...(record.useDefaultEffort === true ? { useDefaultEffort: true as const } : {}),
   };
+}
+
+/** Compare rule content independently of the ID this installation assigned. */
+function ruleContents(value: TypeRowDraft): string {
+  const { stableId: _id, ...row } = readRow(value);
+  return JSON.stringify(row);
+}
+
+/** Match imported rows one by one so unchanged rules retain their stored IDs. */
+export function planRowsImport(current: readonly TypeRowDraft[], incoming: readonly TypeRowDraft[], preserveUnlisted: boolean) {
+  const byContents = new Map<string, number[]>();
+  current.forEach((row, index) => {
+    const key = ruleContents(row);
+    const positions = byContents.get(key) ?? [];
+    positions.push(index);
+    byContents.set(key, positions);
+  });
+  const matched = new Set<number>();
+  const added: TypeRowDraft[] = [];
+  const rows = incoming.map(row => {
+    const index = byContents.get(ruleContents(row))?.shift();
+    if (index !== undefined) {
+      matched.add(index);
+      return current[index];
+    }
+    const draft = readRow(row);
+    added.push(draft);
+    return draft;
+  });
+  const unlisted = current.filter((_, index) => !matched.has(index));
+  if (preserveUnlisted) rows.push(...unlisted);
+  return { rows, added, unlisted };
 }
 
 /**
@@ -344,8 +379,8 @@ export function buildModelOptions(
   const options: ModelOption[] = [];
   const seen = new Set<string>();
   for (const entry of allowed) {
-    const provider = typeof entry.provider === 'string' ? entry.provider : '';
-    const model = typeof entry.model === 'string' ? entry.model : '';
+    const provider = typeof entry?.provider === 'string' ? entry.provider : '';
+    const model = typeof entry?.model === 'string' ? entry.model : '';
     if (provider === '' || model === '') continue;
     const key = routeKey(provider, model);
     if (seen.has(key)) continue;
@@ -570,8 +605,10 @@ export class DispatchCardStore {
     logDetails: false,
     endpointUrl: '',
     judgeModel: '',
+    connectionRevision: 0,
     rows: [],
     models: [],
+    modelAuthorization: 'unknown',
     catalogRead: false,
     committed: {
       enabled: DEFAULT_ENABLED,
@@ -582,12 +619,12 @@ export class DispatchCardStore {
       rows: [],
     },
     writing: '',
-    writeFailed: '',
-    writeError: '',
+    writeErrors: {},
     key: emptyKey(),
     log: [],
     logLoaded: false,
     logFailed: false,
+    logLoading: false,
   };
 
   private listeners = new Set<() => void>();
@@ -597,6 +634,7 @@ export class DispatchCardStore {
   private form: ConfigFormLike | null = null;
   private allowedForm: ConfigFormLike | null = null;
   private modelLoadRevision = 0;
+  private logLoadRevision = 0;
   private session: SessionRemoteLike | null = null;
   private remote: DispatchRemoteLike | null = null;
   private credentials: CredentialsRemoteLike | null = null;
@@ -621,10 +659,12 @@ export class DispatchCardStore {
     this.allowedForm = options.allowedForm;
     this.session = options.session;
     this.remote = options.remote;
+    this.logLoadRevision++;
     this.credentials = options.credentials;
     this.translate = options.t;
     this.state = {
       ...this.state,
+      logLoading: false,
       key: { ...this.state.key, unavailable: options.credentials === null },
     };
     if (this.form !== null) {
@@ -652,10 +692,17 @@ export class DispatchCardStore {
   /** Read the Host's allowlist and the adapter catalogue into the model options. */
   async loadModels(): Promise<void> {
     const revision = ++this.modelLoadRevision;
-    const allowedValue = this.allowedForm?.getSnapshot().value;
+    const snapshot = this.allowedForm?.getSnapshot();
+    const allowedValue = snapshot?.value;
     const allowed = Array.isArray(allowedValue?.allowedModels)
       ? (allowedValue.allowedModels as { provider?: unknown; model?: unknown }[])
       : [];
+    const options = buildModelOptions(allowed, []);
+    const modelAuthorization = snapshot?.status !== 'ready' || allowedValue === undefined ? 'unknown'
+      : allowedValue.enabled !== true ? 'disabled'
+        : options.length === 0 || options.length !== allowed.length ? 'invalid' : 'enabled';
+    this.state = { ...this.state, models: options, catalogRead: false, modelAuthorization };
+    this.notify();
     let groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[] }[] = [];
     let catalogRead = false;
     if (this.allowedForm !== null && this.session !== null) {
@@ -721,6 +768,8 @@ export class DispatchCardStore {
       rows,
     };
     const keyOriginChanged = judgeOrigin(committed.endpointUrl) !== judgeOrigin(this.state.committed.endpointUrl);
+    const endpointChanged = committed.endpointUrl !== this.state.committed.endpointUrl
+      || committed.judgeModel !== this.state.committed.judgeModel;
     // A reader can switch back to the committed value while its replacement is
     // in flight. Keep that edit through the acknowledgement of the older write.
     const staged = (key: keyof PageState['committed']): boolean => {
@@ -737,6 +786,7 @@ export class DispatchCardStore {
       available: snapshot?.status === 'ready',
       writable: snapshot?.writable ?? false,
       committed,
+      connectionRevision: this.state.connectionRevision + Number(endpointChanged),
       enabled: staged('enabled') ? this.state.enabled : committed.enabled,
       logEnabled: staged('logEnabled') ? this.state.logEnabled : committed.logEnabled,
       logDetails: staged('logDetails') ? this.state.logDetails : committed.logDetails,
@@ -771,7 +821,7 @@ export class DispatchCardStore {
   /** Flip one switch and write it: a switch is one complete decision. */
   toggle(key: 'enabled' | 'logEnabled' | 'logDetails', value: boolean): void {
     this.stage({ [key]: value });
-    void this.commit('judge');
+    void this.commit(key === 'enabled' ? 'judge' : key);
   }
 
   /** Stage the judgement key; its control commits when focus leaves it or on Enter. */
@@ -825,9 +875,10 @@ export class DispatchCardStore {
    * second time.
    *
    * @param rows - the rows read from the pasted JSON.
+   * @param preserveUnlisted - keep existing rules omitted from the import.
    */
-  replaceRows(rows: readonly TypeRowDraft[]): void {
-    this.stage({ rows: rows.map(readRow) });
+  replaceRows(rows: readonly TypeRowDraft[], preserveUnlisted = false): void {
+    this.stage({ rows: planRowsImport(this.state.rows, rows, preserveUnlisted).rows });
     void this.commit('rows');
   }
 
@@ -885,13 +936,20 @@ export class DispatchCardStore {
    * @returns settlement after the write, whether it landed or not.
    */
   commit(section: Section): Promise<void> {
-    this.queue = this.queue.then(() => this.write(section)).catch(() => {});
+    this.queue = this.queue.then(() => this.write(section)).catch(() => {
+      this.pendingOps = [];
+      this.state = { ...this.state, writing: '', writeErrors: {
+        ...this.state.writeErrors, [section]: this.translate('write.invalid'),
+      } };
+      this.notify();
+    });
     return this.queue;
   }
 
-  /** Write whatever both sections still hold; used when the page is left. */
+  /** Queue text drafts before leaving. Logging switches already queue their own writes. */
   flush(): Promise<void> {
-    return this.commit('judge').then(() => this.commit('rows'));
+    void this.commit('judge');
+    return this.commit('rows');
   }
 
   /**
@@ -913,16 +971,14 @@ export class DispatchCardStore {
       if (this.state.enabled !== this.state.committed.enabled) {
         ops.push({ op: 'set', path: ['enabled'], value: this.state.enabled });
       }
-      if (this.state.logEnabled !== this.state.committed.logEnabled) {
-        ops.push({ op: 'set', path: ['logEnabled'], value: this.state.logEnabled });
+    } else if (section === 'rows') {
+      if (JSON.stringify(this.state.rows) !== JSON.stringify(this.state.committed.rows)) {
+        const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
+        this.state = { ...this.state, rows };
+        ops.push({ op: 'set', path: ['rows'], value: rows });
       }
-      if (this.state.logDetails !== this.state.committed.logDetails) {
-        ops.push({ op: 'set', path: ['logDetails'], value: this.state.logDetails });
-      }
-    } else if (JSON.stringify(this.state.rows) !== JSON.stringify(this.state.committed.rows)) {
-      const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
-      this.state = { ...this.state, rows };
-      ops.push({ op: 'set', path: ['rows'], value: rows });
+    } else if (this.state[section] !== this.state.committed[section]) {
+      ops.push({ op: 'set', path: [section], value: this.state[section] });
     }
 
     const rawKey = section === 'judge' ? this.state.key.text : '';
@@ -931,15 +987,17 @@ export class DispatchCardStore {
     if (ops.length === 0 && typedKey === '') {
       // Nothing is left to write: the drafts match the document again, so a
       // failure about this section is no longer the current fact.
-      if (this.state.writeFailed === section) {
-        this.state = { ...this.state, writeFailed: '', writeError: '' };
+      if (this.state.writeErrors[section] !== undefined) {
+        const errors = { ...this.state.writeErrors };
+        delete errors[section];
+        this.state = { ...this.state, writeErrors: errors };
         this.notify();
       }
       return;
     }
 
     this.pendingOps = ops;
-    this.state = { ...this.state, writing: section, writeFailed: '', writeError: '' };
+    this.state = { ...this.state, writing: section };
     this.notify();
 
     // The key goes first: a document write the Host refuses leaves the key in
@@ -973,12 +1031,10 @@ export class DispatchCardStore {
     this.pendingOps = [];
     // A key failure is already on the key row; repeating it at the section's foot
     // would say the same sentence twice.
-    this.state = {
-      ...this.state,
-      writing: '',
-      writeFailed: failure === '' || keyFailed ? '' : section,
-      writeError: keyFailed ? '' : failure,
-    };
+    const writeErrors = { ...this.state.writeErrors };
+    if (failure === '') delete writeErrors[section];
+    else if (!keyFailed) writeErrors[section] = failure;
+    this.state = { ...this.state, writing: '', writeErrors };
     this.notify();
   }
 
@@ -995,7 +1051,7 @@ export class DispatchCardStore {
    */
   private async writeKey(endpoint: string, rawKey: string): Promise<{ ok: boolean; error: string }> {
     const credentials = this.credentials;
-    this.state = { ...this.state, key: { ...this.state.key, writing: true, failed: false, error: '' } };
+    this.state = { ...this.state, key: { ...this.state.key, writing: true } };
     this.notify();
     try {
       if (credentials === null) throw new Error(this.translate('key.unavailable'));
@@ -1009,6 +1065,7 @@ export class DispatchCardStore {
       }
       this.state = {
         ...this.state,
+        connectionRevision: this.state.connectionRevision + 1,
         key: {
           ...this.state.key, writing: false, failed: false, error: '',
           text: this.state.key.text === rawKey && this.keyEndpoint === endpoint ? '' : this.state.key.text,
@@ -1025,25 +1082,31 @@ export class DispatchCardStore {
 
   /** Read the runtime log from the Host. */
   async refreshLog(): Promise<void> {
-    if (this.remote === null) {
+    if (this.state.logLoading) return;
+    const remote = this.remote;
+    if (remote === null) {
       this.state = { ...this.state, logLoaded: true, logFailed: true };
       this.notify();
       return;
     }
+    const revision = ++this.logLoadRevision;
+    this.state = { ...this.state, logLoading: true };
+    this.notify();
     try {
-      const entries = await this.remote.log();
-      this.state = { ...this.state, log: entries, logLoaded: true, logFailed: false };
+      const entries = await remote.log();
+      if (revision !== this.logLoadRevision) return;
+      this.state = { ...this.state, log: entries, logLoaded: true, logFailed: false, logLoading: false };
     } catch {
-      this.state = { ...this.state, logLoaded: true, logFailed: true };
+      if (revision !== this.logLoadRevision) return;
+      this.state = { ...this.state, logLoaded: true, logFailed: true, logLoading: false };
     }
     this.notify();
   }
 
   /** Read the exact prompt a judgement would send. */
-  async preview(): Promise<string | null> {
-    if (this.remote === null) return null;
+  async preview(task = '', label = ''): Promise<string | null> {
     try {
-      return await this.remote.preview();
+      return await this.remote?.preview?.(task, label) ?? null;
     } catch {
       return null;
     }
@@ -1059,9 +1122,9 @@ export class DispatchCardStore {
     }
   }
 
-  async sample(task: string, label = ''): Promise<SampleResult> {
+  async sample(task: string, label = '', expectedOrigin?: string): Promise<SampleResult> {
     try {
-      return await this.remote?.sample?.(task, label) ?? { ok: false, reason: 'unreachable' };
+      return await this.remote?.sample?.(task, label, expectedOrigin) ?? { ok: false, reason: 'unreachable' };
     } catch {
       return { ok: false, reason: 'unreachable' };
     }
