@@ -816,8 +816,8 @@ await test('配置读取：编号按清单顺序给，永远从 1 连着', () =>
   assert.deepEqual(config.rows.map((r) => r.enabled), [true, true], '存储里没写 enabled 的行当作打开');
   assert.equal(config.rows[1].description, 'b');
   assert.equal(config.endpointUrl, 'http://judge.invalid/v1/systemone', '读出来的是拼好的完整地址');
-  assert.equal(config.logDetails, false);
-  assert.equal(readPluginConfig({ ...refs, logDetails: { get: () => true } }).logDetails, true);
+  assert.equal(config.logDetails, true);
+  assert.equal(readPluginConfig({ ...refs, logDetails: { get: () => false } }).logDetails, false);
 });
 
 await test('配置读取：关掉的行留在清单里但不占编号', () => {

@@ -10,7 +10,7 @@
 | 声明客户端服务依赖、挂载客户端组件、排查页面上缺失的插件 | [客户端接线](./client-wiring.md) |
 | 注册插件配置卡、确定 key、排查入口缺失或标题回退 | [配置页](./plugin-config-page.md) |
 | 选宿主控件、改样式、验浏览器交互 | [插件界面](./plugin-ui.md) |
-| 做插件详情配图 | [详情配图](./plugin-preview.md) |
+| 做插件详情配图、参考宿主示意图 | [详情配图](./plugin-preview.md) |
 | 自建 LLM 适配器的 usage 映射 | [Usage 映射](./llm-adapter.md) |
 | 核对宿主契约或处理内核升版 | [内核升版](./kernel-upgrade.md) |
 | 发布、检查打包清单、查已发布版本或处理退役 | [发版与退役](./release.md) |
@@ -30,7 +30,7 @@
 
 正文固定七节（范例 `plugins/dsh-notify-user/README.md`），顺序与名称都不改：一级标题 `# @lynn123411/dsh-<name>` 下面先用一段话概括这个插件是什么，然后依次是 `## 概述`、`## 安装与开关`、`## 配置`、`## 实现`、`## 模型体验`、`## 限制`、`## 验证`。随包带第三方内容的包（vendored 技能、上游产物）在 `## 验证` 之后另加一节 `## 上游`，写清来源地址、取的是哪一份产物、许可与本地改动；没有第三方内容的包不写这一节。README 是包的唯一长文档：装配形态、配置项、实现细节、验证清单都写在这里，不再另设 `DETAILS.md`。
 
-插件页的详情文档是另一份：`docs/DETAIL.md` 与 `docs/DETAIL.zh.md` 各一行图，配图放同目录的 `docs/preview.svg` 与 `docs/preview.zh.svg`；`locale/<语言>.json` 的 `meta.detail` 指向它，`files` 带 `docs`。文件成对与图片形态由 `node tools/assert-detail.mjs` 检查；配图怎么选材（画效果，不画页面下方已有的配置卡）、怎么取真实界面、怎么量数值、怎么比对，见 [plugin-preview.md](./plugin-preview.md)。
+插件页的详情文档由 `docs/DETAIL.md` 和 `docs/DETAIL.zh.md` 各引用一张同目录的图。`locale/<语言>.json` 的 `meta.detail` 指向对应文档，`files` 带 `docs`。用 `node tools/assert-detail.mjs` 检查文件和配图。选材、宿主风格示意图和复刻界面的做法见[详情配图](./plugin-preview.md)。
 
 正文写当前行为，包版本读 `package.json`。上游来源和版本集中放在 `## 上游`，验证一节只写运行方法和对应断言。
 

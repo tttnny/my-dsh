@@ -210,7 +210,7 @@ await test('密钥写入失败后仍可独立关闭日志正文', async () => {
 });
 
 await test('离开页面或改日志总开关都不会重试之前失败的正文开启', async () => {
-  const { store, host } = makeStore({ accept: false });
+  const { store, host } = makeStore({ accept: false, config: { logDetails: false } });
   store.toggle('logDetails', true);
   await store.flush();
   assert.deepEqual(store.getState().writeErrors, { logDetails: 'write.refused' });

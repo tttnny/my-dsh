@@ -602,7 +602,7 @@ export class DispatchCardStore {
     writable: false,
     enabled: DEFAULT_ENABLED,
     logEnabled: true,
-    logDetails: false,
+    logDetails: true,
     endpointUrl: '',
     judgeModel: '',
     connectionRevision: 0,
@@ -613,7 +613,7 @@ export class DispatchCardStore {
     committed: {
       enabled: DEFAULT_ENABLED,
       logEnabled: true,
-      logDetails: false,
+      logDetails: true,
       endpointUrl: '',
       judgeModel: '',
       rows: [],
@@ -762,7 +762,7 @@ export class DispatchCardStore {
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
       logEnabled: typeof value.logEnabled === 'boolean' ? value.logEnabled : true,
-      logDetails: value.logDetails === true,
+      logDetails: value.logDetails !== false,
       endpointUrl: typeof value.endpointUrl === 'string' ? value.endpointUrl : '',
       judgeModel: typeof value.judgeModel === 'string' ? value.judgeModel : '',
       rows,

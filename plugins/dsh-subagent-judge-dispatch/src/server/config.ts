@@ -47,7 +47,7 @@ export const Config: Schema = z.object({
   /** Whether judgements are written to the plugin's own log. */
   logEnabled: z.boolean().default(true).volatile(),
   /** Whether new log entries may retain bounded copies of task text and type descriptions. */
-  logDetails: z.boolean().default(false).volatile(),
+  logDetails: z.boolean().default(true).volatile(),
   /** Judge service address, as the reader typed it; the path is appended when a call is made. */
   endpointUrl: z.string().default('').volatile(),
   /** Judge model id. */
@@ -122,7 +122,7 @@ export function readConfigState(refs: PluginConfigRefs): Omit<ResolvedConfig, 'r
     enabled: refs.enabled.get() ?? DEFAULT_ENABLED,
     sessionOverrides: refs.sessionOverrides.get(),
     logEnabled: refs.logEnabled.get() !== false,
-    logDetails: refs.logDetails?.get() === true,
+    logDetails: refs.logDetails?.get() !== false,
     endpointUrl: resolveEndpointUrl(refs.endpointUrl.get()),
     judgeModel: typeof judgeModel === 'string' ? judgeModel.trim() : '',
   };
