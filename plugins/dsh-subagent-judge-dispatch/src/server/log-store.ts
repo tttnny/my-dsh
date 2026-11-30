@@ -34,7 +34,7 @@ function readMetrics(value: unknown): JudgeMetrics | undefined {
   };
 }
 
-/** Allow-list the fields written and served so stored request text cannot be replayed. */
+/** Keep only the fields displayed or used by the log. */
 function readEntry(value: unknown): LogEntry | undefined {
   const item = record(value);
   if (item === undefined) return undefined;
@@ -42,6 +42,8 @@ function readEntry(value: unknown): LogEntry | undefined {
   const metrics = readMetrics(item.metrics);
   return {
     typeId: count(item.typeId) || null,
+    ...typeof item.typeDescription === 'string' ? { typeDescription: item.typeDescription } : {},
+    ...typeof item.taskText === 'string' ? { taskText: item.taskText } : {},
     ...typeof item.typeKey === 'string' && /^[0-9a-f-]{36}$/i.test(item.typeKey) ? { typeKey: item.typeKey } : {},
     provider: text(item.provider),
     model: text(item.model),

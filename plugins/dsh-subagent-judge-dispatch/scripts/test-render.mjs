@@ -36,6 +36,8 @@ const { createPortal } = await import('react-dom');
 const ENTRIES = [
   {
     typeId: 3,
+    typeDescription: '执行任务并验证结果',
+    taskText: '运行测试。\n记录输出。',
     provider: 'magpie',
     model: 'deepseek/deepseek-flash',
     effort: 'high',
@@ -603,35 +605,29 @@ await test('放不下的那几格要能截断，不写出格', () => {
   assert.ok(rows[0].children[1].classList.contains('dsh-judge-cell-clip'), '这一格要能截断');
 });
 
-await test('点一行显示请求统计', async () => {
+await test('点一行显示判断模型、类型描述和任务正文', async () => {
   const rows = [...container.querySelectorAll('.dsh-judge-log-row:not(.dsh-judge-log-head)')];
   await click(rows[0]);
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog !== null, '弹窗应当打开');
-  assert.equal(dialog.getAttribute('data-title'), zh['log.promptTitle']);
-  assert.equal(dialog.querySelector('pre')?.getAttribute('data-code'), JSON.stringify(ENTRIES[0].metrics, null, 2), '弹窗显示结构化指标');
-  // 请求体外面这一层负责两件事：正文自己换行，高了在框里滚动。
-  assert.ok(dialog.querySelector('pre')?.closest('.dsh-judge-prompt') !== null, '请求体应当套在会滚动的框里');
-  const labels = [...dialog.querySelectorAll('*')]
-    .filter((node) => node.children.length === 0 && node !== dialog.querySelector('p'))
-    .map((node) => node.textContent?.trim());
-  for (const label of [zh['log.colResult'], zh['log.colChoice'], zh['log.colTime'], zh['log.colLatency']]) {
-    assert.equal(labels.includes(label), false, `弹窗不该再有一行「${label}」`);
-  }
-  const paragraphs = [...dialog.querySelectorAll('p')].map((node) => node.textContent);
-  for (const value of ['类型 3', 'magpie · deepseek/deepseek-flash · high', '251 毫秒']) {
-    assert.equal(paragraphs.includes(value), false, `弹窗不该把「${value}」再列一遍`);
-  }
+  assert.equal(dialog.getAttribute('data-title'), zh['log.detailTitle']);
+  assert.deepEqual([...dialog.querySelectorAll('dt')].map((node) => node.textContent), [
+    zh['log.detailModel'], zh['log.detailType'], zh['log.detailTask'],
+  ]);
+  assert.deepEqual([...dialog.querySelectorAll('dd')].map((node) => node.textContent), [
+    ENTRIES[0].metrics.judgeModel, ENTRIES[0].typeDescription, ENTRIES[0].taskText,
+  ]);
 });
 
-await test('这次没发出请求时，弹窗说清楚，而不是给一个空框', async () => {
+await test('旧日志中缺少的详情有提示，未判成时明确显示未选中类型', async () => {
   await click(document.querySelector('[role="dialog"] button'));
   const rows = [...container.querySelectorAll('.dsh-judge-log-row:not(.dsh-judge-log-head)')];
   await click(rows[1]);
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog !== null);
-  assert.equal(dialog.querySelector('pre'), null, '没有内容就不该画一个空代码块');
-  assert.equal(dialog.textContent?.includes(zh['log.promptEmpty']), true);
+  assert.deepEqual([...dialog.querySelectorAll('dd')].map((node) => node.textContent), [
+    zh['log.detailMissing'], zh['log.detailUnmatched'], zh['log.detailMissing'],
+  ]);
 });
 
 const { options: menuSeat, component: MenuToggle } = registrations.find(entry => entry.options.name === 'conversation.input.model.options');

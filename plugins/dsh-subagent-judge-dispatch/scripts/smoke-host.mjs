@@ -222,6 +222,7 @@ function freshChildAgent(id = 'child-fresh', label = '跑一下测试') {
       header: { id, parentSession: 'session-main', delegationDepth: 1 },
       snapshotEvents: () => [
         { type: 'subagent/descriptor', data: { version: 3, mode: 'one-shot', provider: 'in-process', label } },
+        { type: 'model/selection', data: INHERITED },
       ],
     },
   };
@@ -487,7 +488,7 @@ await test('答复对不上清单时同样一个字都不写', async () => {
   assert.equal(result, undefined);
 });
 
-await test('日志只保存路线和请求统计', async () => {
+await test('日志保存判断模型、所选类型描述及未截断的任务正文', async () => {
   const mounted = mount();
   // connection 是通过 ctx.inject 取的可选服务：那条 fiber 在自己的回合里才装载。
   await new Promise((resolveTick) => setTimeout(resolveTick, 0));
@@ -495,7 +496,8 @@ await test('日志只保存路线和请求统计', async () => {
   assert.ok(logRoute, '日志路由注册上了');
 
   let sent;
-  await judgeOnce(mounted.handlers, childAgent('child-prompt', '只读地盯着这个活', '正文开头' + '中间细节'.repeat(60) + '完整正文末尾'), async (_url, init) => {
+  const taskText = '正文开头' + '中间细节'.repeat(600) + '完整正文末尾';
+  await judgeOnce(mounted.handlers, childAgent('child-prompt', '只读地盯着这个活', taskText), async (_url, init) => {
     sent = init.body;
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
@@ -505,11 +507,14 @@ await test('日志只保存路线和请求统计', async () => {
   const entry = body.entries[0];
   const request = JSON.parse(sent);
   assert.match(request.state.message, /完整正文末尾/);
+  assert.ok(request.state.message.length < taskText.length);
   assert.equal(entry.typeId, 2);
+  assert.equal(entry.typeDescription, request.questions.task_type.criteria['2']);
+  assert.equal(entry.taskText, taskText);
   assert.deepEqual(entry.metrics, {
     judgeModel: 'jev-latest', optionCount: 2, subjectLength: request.state.message.length,
   });
-  assert.doesNotMatch(JSON.stringify(entry), /正文开头|完整正文末尾|只读地盯着这个活|评审代码/);
+  assert.doesNotMatch(JSON.stringify(entry), /只读地盯着这个活/);
   for (const field of ['requestSummary', 'parentTitle', 'childLabel']) assert.equal(Object.hasOwn(entry, field), false);
 });
 
@@ -805,11 +810,13 @@ await test('新建子代理时任务还没入队，从父会话刚记录的派�
     parentSession: parentWithCalls([{ description: '跑一下测试', prompt: '把测试跑一遍' }]),
   });
   let body;
-  await judgeOnce(mounted.handlers, freshChildAgent(), async (_url, init) => {
+  const agent = freshChildAgent();
+  await judgeOnce(mounted.handlers, agent, async (_url, init) => {
     body = JSON.parse(init.body);
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
-  assert.equal(body.state.message, 'Delegation label: 跑一下测试\n\n把测试跑一遍');
+  assert.equal(body?.state.message, 'Delegation label: 跑一下测试\n\n把测试跑一遍');
+  assert.ok(agent.model.selected, '宿主记录初始路线后，判断仍应当能改写路线');
 });
 
 await test('同一批里派了多个子代理时按标签对上自己那次调用', async () => {
@@ -1018,13 +1025,15 @@ await test('真实 Cordis 插件作用域能读取宿主的可选模型服务', 
 });
 
 await test('判断期间记录的模型选择优先于自动改写', async () => {
-  const agent = childAgent('child-manual-selection');
+  const agent = freshChildAgent('child-manual-selection');
   const own = agent.session.snapshotEvents();
   agent.session.snapshotEvents = () => own;
   const { handlers } = mount({}, {
+    parentSession: parentWithCalls([{ description: '跑一下测试', prompt: '把测试跑一遍' }]),
     preflight: async () => { own.push({ type: 'model/selection', data: INHERITED }); },
   });
   assert.equal(await judgeOnce(handlers, agent, answer('2')), undefined);
+  assert.equal(own.filter((event) => event.type === 'model/selection').length, 2);
 });
 
 await test('已经落盘成 user/message 的那份也认，两次读到同一段正文', async () => {

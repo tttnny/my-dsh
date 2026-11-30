@@ -196,6 +196,33 @@ await test('开关拨了就写', async () => {
   assert.deepEqual(host.writes[0], [{ op: 'set', path: ['logEnabled'], value: false }]);
 });
 
+await test('较晚返回的旧模型目录不会覆盖当前允许的模型', async () => {
+  const allowed = makeForm({ allowedModels: [{ provider: 'p', model: 'old' }] });
+  const requests = [];
+  const store = new DispatchCardStore();
+  store.attach({
+    form: null,
+    allowedForm: allowed.form,
+    session: { modelCatalog: () => {
+      const request = Promise.withResolvers();
+      requests.push(request);
+      return request.promise;
+    } },
+    remote: null,
+    credentials: null,
+    t: (key) => key,
+  });
+  allowed.push({ allowedModels: [{ provider: 'p', model: 'new' }] });
+  assert.equal(requests.length, 2);
+  requests[1].resolve({ ok: true, value: { groups: [{ id: 'p', models: [{ id: 'new', name: 'New model' }] }] } });
+  await requests[1].promise;
+  requests[0].resolve({ ok: false });
+  await requests[0].promise;
+  const { models, catalogRead } = store.getState();
+  assert.deepEqual(models.map(({ model, label }) => [model, label]), [['new', 'New model']]);
+  assert.equal(catalogRead, true);
+});
+
 await test('连续两次提交合并成一次写，写的是最新值', async () => {
   const { store, host } = makeStore();
   store.field('endpointUrl', 'http://a.invalid/v1/systemone');
@@ -205,6 +232,48 @@ await test('连续两次提交合并成一次写，写的是最新值', async ()
   await Promise.all([first, second]);
   assert.equal(host.writes.length, 1, '排队的那一次读到的是最新草稿，不必再写一遍');
   assert.deepEqual(host.writes[0].map((op) => op.path[0]).sort(), ['endpointUrl', 'judgeModel']);
+});
+
+await test('第一次保存未完成时切回原值，仍保存最后一次选择', async () => {
+  const { store, host } = makeStore();
+  const mutate = host.form.mutate;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  host.form.mutate = async (ops) => {
+    started.resolve();
+    await release.promise;
+    return mutate(ops);
+  };
+  store.toggle('enabled', false);
+  await started.promise;
+  store.toggle('enabled', true);
+  host.push({ judgeModel: '另一个页面改的模型' });
+  release.resolve();
+  await store.commit('judge');
+  assert.deepEqual(host.writes.flat().map((op) => op.value), [false, true]);
+  assert.equal(host.form.getSnapshot().value.enabled, true);
+  assert.equal(store.getState().enabled, true);
+  assert.equal(store.getState().judgeModel, '另一个页面改的模型');
+});
+
+await test('保存新增行期间删除该行，最后的空清单也能保存', async () => {
+  const { store, host } = makeStore({ config: { rows: [] } });
+  const mutate = host.form.mutate;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  host.form.mutate = async (ops) => {
+    started.resolve();
+    await release.promise;
+    return mutate(ops);
+  };
+  store.addRow();
+  await started.promise;
+  store.removeRow(0);
+  release.resolve();
+  await store.commit('rows');
+  assert.deepEqual(host.writes.map(([op]) => op.value.length), [1, 0]);
+  assert.deepEqual(host.form.getSnapshot().value.rows, []);
+  assert.deepEqual(store.getState().rows, []);
 });
 
 await test('没填完的行照常写入，页面只在行上提示', async () => {

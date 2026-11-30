@@ -24,9 +24,11 @@ const ENDPOINT_PATHS = ['/v1/systemone', '/systemone'] as const;
  */
 export function resolveEndpointUrl(input: unknown): string {
   const trimmed = typeof input === 'string' ? input.trim() : '';
-  if (trimmed === '') return '';
-  const address = trimmed.replace(/\/+$/, '');
-  if (ENDPOINT_PATHS.some((path) => address.endsWith(path))) return address;
-  if (address.endsWith('/v1')) return `${address}/systemone`;
-  return `${address}/v1/systemone`;
+  const url = URL.parse(trimmed);
+  if (url === null) return trimmed;
+  const pathname = url.pathname.replace(/\/+$/, '');
+  url.pathname = ENDPOINT_PATHS.some((path) => pathname.endsWith(path))
+    ? pathname
+    : pathname + (pathname.endsWith('/v1') ? '/systemone' : ENDPOINT_PATHS[0]);
+  return url.href;
 }

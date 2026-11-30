@@ -179,6 +179,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     const cancellation = signal === undefined ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]);
     if (agent === undefined || !isSubagent(agent) || judged.has(agent.id) || cancellation.aborted) return;
     if (source !== 'startup' && source !== 'resume') return;
+    const resumed = source === 'resume';
 
     const budget = new JudgeBudget(cancellation);
     try {
@@ -190,7 +191,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       })) : undefined;
       const cfg = resolvedConfig();
       if (cancellation.aborted || !isJudgeUsable(cfg, rootId) || judged.has(agent.id)) return;
-      const task = readDelegatedTask(agent, lookup, source === 'resume');
+      const task = readDelegatedTask(agent, lookup, resumed);
       if (task === undefined || task.explicitRoute) return;
       judged.add(agent.id);
 
@@ -215,7 +216,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
           if (llm === undefined || !allowed()) throw new Error('Unavailable child route');
           await budget.run((preflightSignal) => llm.resolveCallConfig(route, preflightSignal));
           if (!allowed()) throw new Error('Child route no longer allowed');
-          if (cancellation.aborted || !isJudgeUsable(resolvedConfig(), rootId) || hasRecordedRoute(agent.session)) return;
+          if (cancellation.aborted || !isJudgeUsable(resolvedConfig(), rootId) || hasRecordedRoute(agent.session, resumed)) return;
           budget.check();
           agent.model.select(route);
         } catch {
@@ -225,7 +226,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       }
 
       if (resolvedConfig().logEnabled && !cancellation.aborted) {
-        log.append(buildEntry(inherited, decision, outcome, budget.elapsed(), routeFailure));
+        log.append(buildEntry(inherited, decision, outcome, taskText, budget.elapsed(), routeFailure));
       }
     } catch {
       // A judge outage, an unreadable parent log or a Host rejection of the
@@ -302,6 +303,7 @@ function buildEntry(
   resolved: RouteSelection,
   decision: ReturnType<typeof decideRewrite>,
   outcome: Awaited<ReturnType<typeof judgeTaskType>>,
+  taskText: string,
   latencyMs: number,
   routeFailure: FallbackReason | undefined,
 ): LogEntry {
@@ -309,6 +311,8 @@ function buildEntry(
   const reason = routeFailure ?? outcomeReason(outcome, decision);
   return {
     typeId: matched && outcome.kind === 'matched' ? outcome.row.id : null,
+    ...outcome.kind === 'matched' ? { typeDescription: outcome.row.description } : {},
+    taskText,
     ...matched && outcome.kind === 'matched' && outcome.row.stableId ? { typeKey: outcome.row.stableId } : {},
     provider: matched ? decision.rewrite.provider : resolved.provider,
     model: matched ? decision.rewrite.model : resolved.model,

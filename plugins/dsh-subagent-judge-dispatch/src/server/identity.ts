@@ -136,8 +136,14 @@ function outstandingDelegation(
 }
 
 /** Keep a route already selected or used by this child. */
-export function hasRecordedRoute(session: SessionLike, events = ownEventsOf(session)): boolean {
-  return events.some((event) => event.type === 'model/selection' || event.type === 'request/header');
+export function hasRecordedRoute(session: SessionLike, resumed: boolean, events = ownEventsOf(session)): boolean {
+  // The Host writes the initial route immediately after the first descriptor,
+  // before agent/created. A fresh delegation's tool arguments tell us whether
+  // that initial choice was explicit. Any other selection still takes priority.
+  const descriptor = events.findIndex((event) => event.type === 'subagent/descriptor');
+  const initialSelection = !resumed && descriptor !== -1 ? descriptor + 1 : -1;
+  return events.some((event, index) => event.type === 'request/header' ||
+    (event.type === 'model/selection' && index !== initialSelection));
 }
 
 /** Read a uniquely identified task and the route choice made by its caller. */
@@ -151,7 +157,7 @@ export function readDelegatedTask(
   const parent = parentSessionOf(parentId);
   if (parent?.header.id !== parentId) return undefined;
   const own = ownEventsOf(agent.session);
-  if (hasRecordedRoute(agent.session, own)) return undefined;
+  if (hasRecordedRoute(agent.session, resumed, own)) return undefined;
   const descriptor = [...own].reverse().find((event) => event.type === 'subagent/descriptor');
   const label = asRecord(descriptor?.data)?.label;
   if (typeof label !== 'string' || label.trim() === '') return undefined;

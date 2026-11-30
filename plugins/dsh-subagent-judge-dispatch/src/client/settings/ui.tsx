@@ -204,6 +204,9 @@ const CARD_CSS = `
 .dsh-judge-modal { width: min(760px, 100%); max-height: min(85vh, 100%); --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2); }
 .dsh-judge-prompt { max-height: 58vh; overflow: auto; }
 .dsh-judge-prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.dsh-judge-log-details { display: grid; gap: 8px; margin: 0; }
+.dsh-judge-log-details dt { font-weight: 600; }
+.dsh-judge-log-details dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 粘贴框：等宽显示，好让读者看出 JSON 的层级；自己撑高到一屏的一半再滚动。 */
 .dsh-judge-paste { box-sizing: border-box; width: 100%; min-height: 220px; max-height: 45vh; resize: vertical; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: var(--dsw-font-markdown-code-block); }
 .dsh-judge-paste:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-alias-state-business-primary); }
@@ -865,20 +868,22 @@ export function JudgeDispatchPanel(
       <Modal
         open={detail !== null}
         onClose={() => setDetail(null)}
-        title={t('log.promptTitle')}
-        closeLabel={t('log.promptClose')}
-        description={t('log.promptDesc')}
+        title={t('log.detailTitle')}
+        closeLabel={t('log.detailClose')}
         className="dsh-judge-modal"
       >
-        {detail !== null && (detail.metrics === undefined
-          ? <div className="dsh-judge-desc">{t('log.promptEmpty')}</div>
-          : <div className="dsh-judge-prompt">
-            <CodeBlock
-              code={JSON.stringify(detail.metrics, null, 2)}
-              copyLabel={t('preview.copy')}
-              copiedLabel={t('preview.copied')}
-            />
-          </div>)}
+        {detail !== null && (
+          <dl className="dsh-judge-prompt dsh-judge-log-details">
+            <dt>{t('log.detailModel')}</dt>
+            <dd>{detail.metrics?.judgeModel || t('log.detailMissing')}</dd>
+            <dt>{t('log.detailType')}</dt>
+            <dd>{detail.typeDescription === undefined
+              ? t(detail.typeId === null ? 'log.detailUnmatched' : 'log.detailMissing')
+              : detail.typeDescription.trim() || t('log.detailBlankType')}</dd>
+            <dt>{t('log.detailTask')}</dt>
+            <dd>{detail.taskText ?? t('log.detailMissing')}</dd>
+          </dl>
+        )}
       </Modal>
     </div>
   );

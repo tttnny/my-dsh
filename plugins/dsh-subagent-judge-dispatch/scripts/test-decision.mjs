@@ -545,7 +545,7 @@ await test('日志：多个进程从同一个初始快照追加时写入只保�
   }
 });
 
-await test('日志：旧记录或调用者携带的自由文本不会落盘或返回', async () => {
+await test('日志：新详情可跨进程读取，旧记录继续兼容，无关字段被丢弃', async () => {
   const file = join(tmpHome, 'private.json');
   const withText = (id) => ({
     ...entryAt(id),
@@ -555,9 +555,12 @@ await test('日志：旧记录或调用者携带的自由文本不会落盘或�
   await fs.writeFile(file, JSON.stringify([withText(1)]), 'utf8');
   const store = new LogStore(file);
   assert.deepEqual(await store.readLatest(), [entryAt(1)]);
-  store.append(withText(2));
+  const details = { taskText: '运行测试\n记录结果', typeDescription: '执行任务' };
+  store.append({ ...withText(2), ...details });
   await store.flush();
-  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), [entryAt(2), entryAt(1)]);
+  const expected = [{ ...entryAt(2), ...details }, entryAt(1)];
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), expected);
+  assert.deepEqual(await new LogStore(file).readLatest(), expected);
 });
 
 await test('日志：先追加后读盘时，刚记下的一条不会被旧记录盖掉', async () => {
@@ -614,6 +617,13 @@ await test('端点地址：没带路径时自动补上，已经带了就不再�
   assert.equal(resolveEndpointUrl('http://judge.invalid/api'), 'http://judge.invalid/api/v1/systemone');
   assert.equal(resolveEndpointUrl(''), '', '没有地址就没有请求地址');
   assert.equal(resolveEndpointUrl(undefined), '');
+});
+
+await test('端点地址：只补路径，保留查询参数和片段', () => {
+  assert.equal(resolveEndpointUrl('https://judge.invalid/v1?region=cn'), 'https://judge.invalid/v1/systemone?region=cn');
+  assert.equal(resolveEndpointUrl('https://judge.invalid?path=/v1'), 'https://judge.invalid/v1/systemone?path=/v1');
+  assert.equal(resolveEndpointUrl('https://judge.invalid/systemone?region=cn#note'), 'https://judge.invalid/systemone?region=cn#note');
+  assert.equal(resolveEndpointUrl('http://v1'), 'http://v1/v1/systemone');
 });
 
 await test('配置读取：编号按清单顺序给，永远从 1 连着', () => {

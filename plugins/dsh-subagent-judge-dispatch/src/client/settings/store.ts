@@ -595,8 +595,10 @@ export class DispatchCardStore {
   private listeners = new Set<() => void>();
   /** One commit at a time: a queued write reads the drafts as they stand when it runs. */
   private queue: Promise<void> = Promise.resolve();
+  private pendingOps: readonly SettingsPathOpLike[] = [];
   private form: ConfigFormLike | null = null;
   private allowedForm: ConfigFormLike | null = null;
+  private modelLoadRevision = 0;
   private session: SessionRemoteLike | null = null;
   private remote: DispatchRemoteLike | null = null;
   private credentials: CredentialsRemoteLike | null = null;
@@ -631,8 +633,8 @@ export class DispatchCardStore {
     }
     if (this.allowedForm !== null) {
       this.offAllowed = this.allowedForm.subscribe(() => void this.loadModels());
-      void this.loadModels();
     }
+    void this.loadModels();
     void this.refreshKeyStatus();
   }
 
@@ -649,13 +651,14 @@ export class DispatchCardStore {
 
   /** Read the Host's allowlist and the adapter catalogue into the model options. */
   async loadModels(): Promise<void> {
+    const revision = ++this.modelLoadRevision;
     const allowedValue = this.allowedForm?.getSnapshot().value;
     const allowed = Array.isArray(allowedValue?.allowedModels)
       ? (allowedValue.allowedModels as { provider?: unknown; model?: unknown }[])
       : [];
     let groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[] }[] = [];
     let catalogRead = false;
-    if (this.session !== null) {
+    if (this.allowedForm !== null && this.session !== null) {
       try {
         const response = await this.session.modelCatalog();
         if (response.ok) {
@@ -666,6 +669,7 @@ export class DispatchCardStore {
         // Handled by the flag below.
       }
     }
+    if (revision !== this.modelLoadRevision) return;
     // Whether the effort column may offer a fixed list. When the catalogue could
     // not be read the column falls back to free text rather than going
     // unavailable: an empty list would otherwise disable the effort cell on
@@ -702,7 +706,7 @@ export class DispatchCardStore {
    * while holding nothing would discard input mid-typing every time the Host
    * publishes.
    */
-  private deriveCommitted(): void {
+  private deriveCommitted(notify = true): void {
     const snapshot = this.form?.getSnapshot();
     const value = snapshot?.value;
     if (value === undefined) return;
@@ -714,21 +718,29 @@ export class DispatchCardStore {
       judgeModel: typeof value.judgeModel === 'string' ? value.judgeModel : '',
       rows,
     };
-    /** Whether the reader's staged value still differs from what this page last saw committed. */
-    const staged = <T>(current: T, previously: T): boolean => current !== previously;
-    const before = this.state.committed;
+    // A reader can switch back to the committed value while its replacement is
+    // in flight. Keep that edit through the acknowledgement of the older write.
+    const staged = (key: keyof PageState['committed']): boolean => {
+      const equal = key === 'rows'
+        ? (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+        : Object.is;
+      const current = this.state[key];
+      const pending = this.pendingOps.find((op) => op.path[0] === key);
+      return !equal(current, this.state.committed[key]) ||
+        (pending?.op === 'set' && !equal(current, pending.value));
+    };
     this.state = {
       ...this.state,
       available: snapshot?.status === 'ready',
       writable: snapshot?.writable ?? false,
       committed,
-      enabled: staged(this.state.enabled, before.enabled) ? this.state.enabled : committed.enabled,
-      logEnabled: staged(this.state.logEnabled, before.logEnabled) ? this.state.logEnabled : committed.logEnabled,
-      endpointUrl: staged(this.state.endpointUrl, before.endpointUrl) ? this.state.endpointUrl : committed.endpointUrl,
-      judgeModel: staged(this.state.judgeModel, before.judgeModel) ? this.state.judgeModel : committed.judgeModel,
-      rows: JSON.stringify(this.state.rows) !== JSON.stringify(before.rows) ? this.state.rows : committed.rows,
+      enabled: staged('enabled') ? this.state.enabled : committed.enabled,
+      logEnabled: staged('logEnabled') ? this.state.logEnabled : committed.logEnabled,
+      endpointUrl: staged('endpointUrl') ? this.state.endpointUrl : committed.endpointUrl,
+      judgeModel: staged('judgeModel') ? this.state.judgeModel : committed.judgeModel,
+      rows: staged('rows') ? this.state.rows : committed.rows,
     };
-    this.notify();
+    if (notify) this.notify();
   }
 
   /**
@@ -905,6 +917,7 @@ export class DispatchCardStore {
       return;
     }
 
+    this.pendingOps = ops;
     this.state = { ...this.state, writing: section, writeFailed: '', writeError: '' };
     this.notify();
 
@@ -933,6 +946,10 @@ export class DispatchCardStore {
         failure = error instanceof Error && error.message !== '' ? error.message : this.translate('write.invalid');
       }
     }
+    // A form can publish its acknowledgement only through getSnapshot(). Read
+    // it once with the pending values in place before clearing the write.
+    if (failure === '') this.deriveCommitted(false);
+    this.pendingOps = [];
     // A key failure is already on the key row; repeating it at the section's foot
     // would say the same sentence twice.
     this.state = {
@@ -941,8 +958,7 @@ export class DispatchCardStore {
       writeFailed: failure === '' || keyFailed ? '' : section,
       writeError: keyFailed ? '' : failure,
     };
-    if (failure === '') this.deriveCommitted();
-    else this.notify();
+    this.notify();
   }
 
   /**

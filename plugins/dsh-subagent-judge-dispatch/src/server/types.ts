@@ -89,6 +89,10 @@ export interface LogEntry {
   typeKey?: string;
   /** Type number the judgement returned, or null when none matched. */
   typeId: number | null;
+  /** The selected criterion as it was when the judge answered. */
+  typeDescription?: string;
+  /** Original delegated task, without the label or judge-request truncation. */
+  taskText?: string;
   /** Provider route the child was given, or the one it kept on a fallback. */
   provider: string;
   /** Model the child was given, or the model it kept on a fallback. */
