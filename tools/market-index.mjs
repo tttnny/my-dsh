@@ -34,8 +34,9 @@ const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
 const RANGE = /^[0-9A-Za-z.+<>=^~|* -]+$/u;
 const PACKAGE_NAME_MAX_LENGTH = 214;
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org';
-const REGISTRY_WAIT_MS = 180_000;
-const REGISTRY_RETRY_MS = 5_000;
+// npm accepted 0.6.11 over ten minutes before the public packument caught up.
+const REGISTRY_WAIT_MS = 15 * 60_000;
+const REGISTRY_RETRY_MS = 15_000;
 
 /** 逐个解析 --k v 与 --flag。 */
 function parseArgs(argv) {
@@ -208,7 +209,7 @@ async function loadPackument(name, targets) {
     if (delay > 0) await sleep(delay);
   }
   const details = pending.map(({ version, tag }) => version + '（' + tag + '）').join('、');
-  throw new Error(name + ' 等待 npm 元数据超时：' + details, { cause: lastError });
+  throw new Error(name + ' 等待公开 npm 元数据超时：' + details + '。待版本和标签可读后，仅重跑失败的索引任务。', { cause: lastError });
 }
 
 /**

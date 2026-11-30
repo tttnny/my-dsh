@@ -2,7 +2,7 @@
 
 ## 发完即止
 
-用户下令发布到 npm 后，按「在 GitHub Actions 里发」触发 `publish` 工作流，把该发的包（插件、preset 一视同仁）发完就结束：**不跑发布后验证**——不装一遍、不解包 tarball、不 boot 加载、不查 registry 传播；也不回头确认、不追问别的包要不要一起发。答复里报包名、版本、`dist-tags.latest` 就够；发布成功的凭据是 `npm publish` 打出的 `+ pkg@ver`。
+用户下令发布到 npm 后，按「在 GitHub Actions 里发」触发 `publish` 工作流。`npm publish` 打出 `+ pkg@ver` 表示 npm 已接受上传。等工作流的索引生成和部署任务也成功后，再报告新版本已可用、索引已部署。任务结束后无需另跑安装、解包或启动验证。若仅上传成功，答复注明索引的实际状态。
 
 发布前的门禁照跑，按顺序：
 
@@ -25,14 +25,14 @@ gh run view <运行 ID> --json jobs
 - 整仓升版发布前，按 [内核升版](./kernel-upgrade.md) 确认全量基线通过，再按升版范围和各包 `package.json` 列出预期发布的包名、版本。用 `node tools/publish-plan.mjs --json` 核对 `publish` 列表与预期一致。预期包出现在跳过或拦下列表时先弄清原因，再用核对过的包名单触发正式发布。
 - `dry_run` 可在任意分支运行，执行安装、检查和打包。显式指定包时可演练已发布的版本，无需 `NPM_TOKEN`。
 - 正式发布选择 `main`。`publish` 任务按发布计划选包，在同一 runner 安装、检查、打包并上传归档。上传需要仓库 Actions secret `NPM_TOKEN`。查看 `Publish verified archives` 步骤和任务摘要确认 npm 结果，索引重建有自己的任务结果。
-- 批量发布中途失败时，从任务摘要取剩余包名，只触发这些包。如果上传结果不明，先核对报错的包是否已发。
+- 批量发布中途失败时，从任务摘要取尚未成功上传的包名，只触发这些包。如果上传结果不明，先核对发布日志和任务摘要。公开 registry 暂时返回旧标签或 404 时，仍可能已接受上传。
 - 推送事件要几分钟才进 Actions 队列：`gh run list` 立刻看不到运行不等于没触发，过几分钟再查；要立刻跑就用 `gh workflow run <工作流>` 手动触发。
 
 发布前改好各包 `package.json` 的 `version` 并提交。工作流摘要记录本次使用的提交 SHA。
 
 ## 发布后索引重建
 
-`plugins/` 与 `presets/` 同时发布成一份 DSH 插件索引（`https://tttnny.github.io/my-dsh/index.json`，见根 [README](../../README.md)「插件索引」）。索引是生成物。推进 `main` 后，相关改动触发 `market` 重建并部署。普通重建会报告并跳过 npm 返回 404 的包。`publish` 把已成功发布的包名、版本和标签传给 `market`，等 registry 的完整 packument 能列出这些版本才部署。等待上限为 3 分钟。超时时，按日志中的包名、版本和标签单独重跑 `market`，可用其 `expected` 输入指定这批目标。
+`plugins/` 与 `presets/` 同时发布成一份 DSH 插件索引（`https://tttnny.github.io/my-dsh/index.json`，见根 [README](../../README.md)「插件索引」）。索引是生成物。推进 `main` 后，相关改动触发 `market` 重建并部署。普通重建会报告并跳过 npm 返回 404 的包。`publish` 把已上传的包名、版本和标签传给 `market`，等公开 registry 的完整 packument 能读到版本和目标标签才部署。等待上限为 15 分钟。若上传已成功、索引因等待传播而超时，待公开元数据可读后用 `gh run rerun <运行 ID> --failed` 重跑失败的索引任务，或手动触发 `market` 并传入同一批 `expected`。原版本继续沿用。
 
 ## 发布不回装
 
