@@ -83,7 +83,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 | 代码块底与标题条 | `--dsw-alias-markdown-code-block` / `-banner` |
 | 语法高亮 | 宿主的 `--shiki-token-*`，插件一个字都不写 |
 
-深色模式不需要第二份表：`color-mix` 里的令牌自己会翻，蓝阶的端点只在 `body[data-ds-dark-theme]` 下换一组。浅色两端分别是 8.72:1 与 5.17:1，深色两端是 10.11:1 与 4.96:1，都在 WCAG AA 之上；中间的档按等距插值，明度落在两端之间。
+蓝阶端点随深浅模式切换，中间的四档在各自主题的两端色值之间等距插值。对比度自检读取目标宿主的标题蓝阶与正文背景，逐个主题核对两端是否达到 WCAG AA 的 4.5:1。
 
 蓝阶取饱和的 `--dsw-static-blue-*`，不取 `--dsw-static-deepseek-*`：后者最深的一档停在藏青（#283142），饱和度过低，浅色下看上去接近黑色。
 
@@ -124,7 +124,7 @@ cd plugins/dsh-native-plus && pnpm check
 - `smoke-host.mjs`：真 cordis `Context` + 真 settings 服务的登记面，断言宿主半边只声明配置形状并登记 `auto: false`，且字段集与 `src/client/schema.ts` 的 `FIELDS` 一一对上。
 - `test-projection.mjs`：脏输入的收拢（越界夹回、脏类型丢掉、缺字段补默认）、投影写了什么、卸载后不留痕迹、投影不产生颜色。
 - `smoke-client.mjs`：按 Web shell 的方式装载 `lib/client.js`，验样式表归属键、投影落点、卡片注册进 `plugins.bundle.config` 且 key 是包名、主题通道一次都没被碰、运行标记按实时状态和完整归属落到正确的行上（同组并发、子代理、未分组、侧边栏挂载与重建、卸载），并带一条「未声明服务读取必须抛」的反例断言。
-- `test-tokens.mjs`：样式表里没有写死的色值、标题六档都取变量、蓝阶两端在两套纸面上都过 WCAG AA。
+- `test-tokens.mjs` 读取包依赖提供的宿主题令牌，核对标题六档使用变量、两套主题的蓝阶端点均达到 4.5:1。验证另一份宿主源码时，把 `DSH_THEME_CSS` 指向它的 `packages/client/ui-theme/src/styles/design-platform.css`。
 - `test-anchors.mjs`：宿主锚点仍存在、没有哈希类名、文档里写死的数字与实际一致。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，不入 git。
 

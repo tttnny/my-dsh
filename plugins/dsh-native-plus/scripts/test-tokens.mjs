@@ -1,13 +1,19 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const tokensCss = readFileSync(join(root, 'src/client/styles/tokens.css'), 'utf8');
 const markdownCss = readFileSync(join(root, 'src/client/styles/markdown.css'), 'utf8');
 const sidebarCss = readFileSync(join(root, 'src/client/styles/sidebar.css'), 'utf8');
+const require = createRequire(import.meta.url);
+const themeCss = readFileSync(process.env.DSH_THEME_CSS ?? require.resolve(
+  '@deepseek-ai/dsh-client-ui-theme/src/styles/design-platform.css',
+), 'utf8');
 
 let passed = 0;
 let total = 0;
@@ -19,22 +25,59 @@ function test(label, fn) {
     console.log('  ok   ' + label);
   } catch (error) {
     console.error('  FAIL ' + label + ': ' + error.message);
-    throw error;
+    process.exitCode = 1;
   }
 }
 
-const HOST = {
-  light: { paper: '#ffffff', strong: '#1e40af', soft: '#2563eb' },
-  dark: { paper: '#151517', strong: '#93c5fd', soft: '#3b82f6' },
-};
+const { document } = new JSDOM().window;
 
-function luminance(hex) {
+function themeRules(css) {
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.append(style);
+  const rules = Array.from(style.sheet.cssRules);
+  style.remove();
+  return rules;
+}
+
+function themeValues(rules, selectors) {
+  const values = new Map();
+  for (const selector of selectors) {
+    for (const rule of rules.filter((rule) => rule.selectorText === selector)) {
+      for (const name of Array.from(rule.style)) {
+        if (name.startsWith('--')) values.set(name, rule.style.getPropertyValue(name).trim());
+      }
+    }
+  }
+  return values;
+}
+
+function colorOf(values, name) {
+  const seen = new Set();
+  let token = name;
+  while (!seen.has(token)) {
+    seen.add(token);
+    const value = values.get(token);
+    assert.ok(value, '缺少颜色令牌 ' + token);
+    const alias = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value);
+    if (alias === null) {
+      const probe = document.createElement('span');
+      probe.style.color = value;
+      const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(probe.style.color);
+      assert.ok(rgb, `${token} 需要不透明的 sRGB 颜色，实际为 ${value}`);
+      return rgb.slice(1).map(Number);
+    }
+    token = alias[1];
+  }
+  assert.fail('颜色令牌循环引用：' + [...seen, token].join(' → '));
+}
+
+function luminance([red, green, blue]) {
   const channel = (value) => {
     const v = value / 255;
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   };
-  const n = Number.parseInt(hex.slice(1), 16);
-  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+  return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue);
 }
 
 function contrast(a, b) {
@@ -76,23 +119,23 @@ test('两套模式的蓝阶端点都是宿主的蓝阶令牌', () => {
   assert.match(tokensCss, /body\[data-ds-dark-theme\][\s\S]*--np-heading-soft: var\(--dsw-static-blue-500\)/);
 });
 
-test('浅色下最深与最浅两档标题都过 4.5:1', () => {
-  const { paper, strong, soft } = HOST.light;
-  const deep = contrast(strong, paper);
-  const shallow = contrast(soft, paper);
-  assert.ok(deep >= 4.5, 'h1 只有 ' + deep.toFixed(2) + ':1');
-  assert.ok(shallow >= 4.5, 'h6 只有 ' + shallow.toFixed(2) + ':1');
-  console.log('        浅色 h1 ' + deep.toFixed(2) + ':1 · h6 ' + shallow.toFixed(2) + ':1');
-});
-
-test('深色下最深与最浅两档标题都过 4.5:1', () => {
-  const { paper, strong, soft } = HOST.dark;
-  const bright = contrast(strong, paper);
-  const dimmest = contrast(soft, paper);
-  assert.ok(bright >= 4.5, 'h1 只有 ' + bright.toFixed(2) + ':1');
-  assert.ok(dimmest >= 4.5, 'h6 只有 ' + dimmest.toFixed(2) + ':1');
-  console.log('        深色 h1 ' + bright.toFixed(2) + ':1 · h6 ' + dimmest.toFixed(2) + ':1');
-});
+const hostRules = themeRules(themeCss);
+const headingRules = themeRules(tokensCss);
+const darkBody = 'body[data-ds-dark-theme]';
+const plugin = "html[data-native-plus='on'] ";
+for (const [label, selectors] of [['浅色', ['body']], ['深色', ['body', darkBody]]]) {
+  test(label + '下 h1 与 h6 均达到 4.5:1', () => {
+    const host = themeValues(hostRules, selectors);
+    const headings = themeValues(headingRules, selectors.map((selector) => plugin + selector));
+    const paper = colorOf(host, '--dsw-alias-bg-base');
+    const values = new Map([...host, ...headings]);
+    for (const level of [1, 6]) {
+      const ratio = contrast(colorOf(values, '--np-h' + level), paper);
+      assert.ok(ratio >= 4.5, `h${level} 只有 ${ratio.toFixed(2)}:1`);
+      console.log(`        ${label} h${level} ${ratio.toFixed(2)}:1`);
+    }
+  });
+}
 
 test('六档的插值步长均匀，逐级之间拉得开', () => {
   const steps = [
