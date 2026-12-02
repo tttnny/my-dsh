@@ -7,14 +7,16 @@ import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const dom = installDom(JSDOM, { storage: true, raf: true })
-const { createElement, act } = await import('react')
+const { createElement, act, useEffect, useRef, useState } = await import('react')
 const { createRoot } = await import('react-dom/client')
 
 const primitives = primitivesStub({
-  Modal: ({ open, onClose, closeLabel, children }) => open
+  Modal: ({ open, onClose, closeLabel, contentClassName, children }) => open
     ? createElement('div', { role: 'dialog' },
-      createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, '×'),
-      children)
+      createElement('div', { className: contentClassName },
+        createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, '×'),
+        createElement('div', { 'data-modal-body': '' }, createElement('div', { 'data-added-wrapper': '' }, children)),
+        createElement('div', { 'data-added-sibling': '' })))
     : null,
   Button: ({ variant, size, ...props }) => createElement('button', { type: 'button', ...props }),
   Input: ({ icon, className, ...rest }) => createElement('input', { ...rest, className }),
@@ -43,6 +45,7 @@ const ctx = {
     return () => dispose?.()
   },
   get: () => undefined,
+  on: () => () => {},
   inject: (_names, fn) => { fn(ctx); return () => {} },
   slots: {
     inject: (_key, register) => { register(); return () => {} },
@@ -56,6 +59,7 @@ const ctx = {
     }),
   },
   remote: {
+    $on: () => () => {},
     llm: { listConfigurableProviders: async () => ({ ok: true, value: [] }) },
   },
   locale: { register: () => () => {}, bind: () => (key) => key },
@@ -66,16 +70,13 @@ const pluginStyle = 'style[data-plugin-css="@lynn123411/dsh-model-submenu/ModelO
 assert.equal(document.querySelector(pluginStyle), null, '加载模块时不写入样式')
 exported.apply(ctx)
 const bridgeEntry = registrations.find((entry) => entry.options.name === 'conversation.input.model.options')
-const quickEntry = registrations.find((entry) => entry.options.name === 'conversation.input.model.pane')
+const quickEntry = registrations.find((entry) => entry.options.key === 'lynn-quick-models')
 const hostEntry = registrations.find((entry) => entry.options.id === 'model-picker')
 const fallbackEntry = registrations.find((entry) => entry.options.name === 'conversation.input.right')
-const tintEntry = registrations.find((entry) => entry.options.id === 'model-effort-tint')
 assert.ok(bridgeEntry !== undefined, '菜单桥没有注册')
 assert.ok(quickEntry !== undefined, '快捷选择详情页没有注册')
 assert.ok(hostEntry !== undefined, '浮层弹窗没有注册')
 assert.ok(fallbackEntry !== undefined, '工具栏兜底入口没有注册')
-assert.ok(tintEntry !== undefined, '触发器着色没有注册')
-
 
 const reasoning = {
   efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }],
@@ -124,7 +125,6 @@ const selections = []
 const outcomes = []
 const dismissals = []
 const panes = []
-const failures = []
 const picker = exported.createPickerStore()
 const openPicker = () => { act(() => { picker.open('session-1') }) }
 const closePicker = () => { act(() => { picker.close() }) }
@@ -151,9 +151,6 @@ const table = {
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'meta.effort': '思考',
   'meta.images': '图片输入',
-  'effort.label': '推理等级',
-  'effort.providerDefault': 'Default',
-  'effort.useDefault': '切换为默认档位',
 }
 const t = (key, values) => {
   const text = table[key] ?? key
@@ -220,26 +217,6 @@ function mountBridge(element) {
   act(() => { viewRoot.render(element) })
 }
 
-function mountTint(element) {
-  unmount()
-  surface = document.createElement('div')
-  surface.setAttribute('data-composer-card', '')
-  const seat = document.createElement('div')
-  seat.setAttribute('data-slot', 'conversation.input.model')
-  const trigger = document.createElement('button')
-  trigger.type = 'button'
-  trigger.setAttribute('aria-haspopup', 'menu')
-  trigger.innerHTML = '<span class="_host_triggerLabel">Model A</span>'
-    + '<span class="_host_triggerEffort">High</span>'
-  seat.append(trigger)
-  surface.append(seat)
-  document.body.append(surface)
-  container = document.createElement('div')
-  surface.append(container)
-  viewRoot = createRoot(container)
-  act(() => { viewRoot.render(element) })
-}
-
 function mountFreshBridge(props) {
   unmount()
   setState(snapshot())
@@ -257,28 +234,15 @@ function unmount() {
 
 const cell = (name) => surface.querySelector(`[data-cell="${name}"]`)
 const cellValue = (name) => cell(name).querySelector("span[class*='cellValue']")
-const cellChevron = (name) => cell(name).querySelector("svg[class*='cellChevron']")
-const slider = () => cell('effort').querySelector('[role="slider"]')
-const ticks = () => slider() === null ? [] : [...slider().querySelectorAll('[class*="sliderTick"]')]
 
 const click = (element) => {
-  act(() => { element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })) })
-}
-const pointerEvent = (type, clientX, pointerId = 1, button = 0) => {
-  const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX, button })
-  return Object.assign(event, { pointerId })
-}
-const pointer = (type, element, clientX, pointerId, button) => {
-  act(() => { element.dispatchEvent(pointerEvent(type, clientX, pointerId, button)) })
+  const event = new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })
+  act(() => { element.dispatchEvent(event) })
+  return event
 }
 const key = (element, name) => {
   act(() => {
     element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
-  })
-}
-const withTrack = () => {
-  slider().getBoundingClientRect = () => ({
-    left: 0, width: 100, top: 0, height: 20, right: 100, bottom: 20, x: 0, y: 0, toJSON: () => ({}),
   })
 }
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) }) }
@@ -312,10 +276,57 @@ const bridgeProps = {
   locked: false,
   dismiss: () => { dismissals.push('dismiss') },
   openPane: (pane) => { panes.push(pane) },
-  reportFailure: (message) => { failures.push(message) },
+  reportFailure: () => {},
 }
 
 const browseAll = () => surface.querySelector('button[aria-haspopup="dialog"]')
+
+await test('点击推理等级行交由宿主打开原生面板', () => {
+  panes.length = 0
+  hostCellClicks.length = 0
+  mountFreshBridge()
+  const event = click(cellValue('effort'))
+  assert.deepEqual(hostCellClicks, ['effort'])
+  assert.equal(event.defaultPrevented, false)
+  assert.deepEqual(panes, [])
+})
+
+await test('原生推理面板聚焦所选档位，返回时焦点回到宿主推理行', () => {
+  unmount()
+  function HostMenu() {
+    const [effortOpen, setEffortOpen] = useState(false)
+    const effortRow = useRef(null)
+    const selectedLevel = useRef(null)
+    useEffect(() => {
+      (effortOpen ? selectedLevel : effortRow).current?.focus()
+    }, [effortOpen])
+    const row = (label, value, props) => createElement('button', { type: 'button', role: 'menuitem', ...props },
+      createElement('span', { className: '_host_cellLabel' }, label),
+      createElement('span', { className: '_host_cellValue' }, value),
+      createElement('svg', { className: '_host_cellChevron' }))
+    return createElement('div', {
+      role: 'menu',
+      'data-model-menu': '',
+      onKeyDown: (event) => { if (event.key === 'Escape') setEffortOpen(false) },
+    }, effortOpen
+      ? createElement('button', { type: 'button', role: 'menuitemradio', 'aria-checked': 'true', ref: selectedLevel }, 'High')
+      : [
+        row('模型', 'Model A', { key: 'model' }),
+        row('推理等级', 'High', { key: 'effort', ref: effortRow, onClick: () => setEffortOpen(true) }),
+        createElement(bridgeEntry.component, { ...bridgeProps, key: 'bridge' }),
+      ])
+  }
+  mount(createElement(HostMenu))
+  const nativeRow = () => container.querySelectorAll('[role="menu"] > button[role="menuitem"]')[1]
+  assert.equal(nativeRow().hasAttribute('data-model-menu-pane'), false)
+  click(nativeRow())
+  const selectedLevel = container.querySelector('[role="menuitemradio"][aria-checked="true"]')
+  assert.ok(selectedLevel)
+  assert.equal(document.activeElement, selectedLevel)
+  key(selectedLevel, 'Escape')
+  assert.equal(document.activeElement, nativeRow())
+  assert.equal(nativeRow().hasAttribute('data-model-menu-pane'), false)
+})
 
 await test('根菜单模型行主体打开快捷选择，右侧按钮打开完整弹窗', () => {
   closePicker()
@@ -335,7 +346,7 @@ await test('根菜单模型行主体打开快捷选择，右侧按钮打开完�
   assert.deepEqual(hostCellClicks, [], '宿主那格的下钻必须被拦下')
 })
 
-await test('宿主锁定时模型行和推理等级都不能提交', () => {
+await test('宿主锁定时插件暂停模型选择，推理行仍交给宿主处理', () => {
   closePicker()
   dismissals.length = 0
   panes.length = 0
@@ -345,221 +356,11 @@ await test('宿主锁定时模型行和推理等级都不能提交', () => {
   click(cell('model'))
   browseAll().click()
   click(cell('effort').querySelector("span[class*='cellLabel']"))
-  key(slider(), 'ArrowRight')
-  assert.equal(slider().getAttribute('aria-disabled'), 'true')
   assert.equal(picker.getSnapshot().sessionId, null)
   assert.deepEqual(dismissals, [])
   assert.deepEqual(panes, [])
-  assert.deepEqual(hostCellClicks, [])
+  assert.deepEqual(hostCellClicks, ['effort'])
   assert.deepEqual(selections, [])
-})
-
-await test('点「推理等级」四个字切回 provider default', async () => {
-  mountFreshBridge()
-  hostCellClicks.length = 0
-  selections.length = 0
-  click(cell('effort').querySelector("span[class*='cellLabel']"))
-  await flush()
-  assert.deepEqual(hostCellClicks, [], '推理等级那一行不该再弹档位列表')
-  assert.deepEqual(selections, [{ provider: 'magpie', model: 'a' }], '默认档位不带 reasoningEffort')
-})
-
-await test('点第二行滑块以外的位置：不下钻，焦点交给滑块', () => {
-  mountFreshBridge()
-  hostCellClicks.length = 0
-  click(cell('effort'))
-  assert.deepEqual(hostCellClicks, [], '推理等级那一行不该再弹档位列表')
-  assert.equal(document.activeElement, slider(), '焦点必须落在滑块上，否则键盘够不到')
-})
-
-await test('滑块按档位画刻度，旋钮停在当前档', () => {
-  assert.notEqual(slider(), null)
-  assert.equal(ticks().length, 3)
-  assert.equal(slider().getAttribute('aria-valuenow'), '1')
-  assert.equal(slider().getAttribute('aria-valuetext'), 'High')
-  assert.equal(slider().getAttribute('aria-label'), '推理等级')
-})
-
-await test('数值与箭头都隐藏，滑块占住整条空档', () => {
-  assert.equal(cellValue('effort').style.display, 'none')
-  assert.equal(cellChevron('effort').style.display, 'none')
-})
-
-await test('标签在可切回默认时是可点的', () => {
-  const label = cell('effort').querySelector("span[class*='cellLabel']")
-  assert.equal(label.style.cursor, 'pointer')
-  assert.equal(label.getAttribute('title'), '切换为默认档位')
-})
-
-await test('Off 档灰色、中间档纯色、Max 档渐变', () => {
-  mountFreshBridge()
-  const fill = () => slider().querySelector('[class*="sliderFill"]').getAttribute('style') ?? ''
-  assert.match(fill(), /background: rgb\(77, 147, 248\)/, '第一档是纯蓝')
-  setState(snapshot({ current: { provider: 'magpie', model: 'a', reasoningEffort: 'max' } }))
-  assert.match(fill(), /linear-gradient/, '最高档才是渐变')
-  setState(snapshot({ current: { provider: 'magpie', model: 'a', reasoningEffort: 'low' } }))
-  assert.match(fill(), /var\(--dsw-alias-label-dimmed\)/, 'Off 不着色')
-})
-
-await test('provider default 不是档位：轨道空、旋钮空心、读作默认', () => {
-  mountFreshBridge()
-  setState(snapshot({ current: { provider: 'magpie', model: 'a' } }))
-  assert.equal(slider().hasAttribute('data-default'), true)
-  assert.equal(slider().getAttribute('aria-valuetext'), 'Default', '与宿主自己写的档位文字一致')
-  assert.equal(ticks().length, 3, '默认不该多出一个档位')
-  assert.equal(cellValue('effort').style.display, 'none', '默认态数值同样隐藏')
-  const label = cell('effort').querySelector("span[class*='cellLabel']")
-  assert.equal(label.style.cursor, '', '已经在默认态时标签不再是可点的')
-})
-
-await test('从默认态拖到同一个刻度也算离开默认', async () => {
-  mountFreshBridge()
-  setState(snapshot({ current: { provider: 'magpie', model: 'a' } }))
-  selections.length = 0
-  withTrack()
-  pointer('pointerdown', slider(), 50)
-  pointer('pointerup', slider(), 50)
-  await flush()
-  assert.deepEqual(selections, [{ provider: 'magpie', model: 'a', reasoningEffort: 'high' }])
-})
-
-await test('拖到另一档松手才提交一次', async () => {
-  selections.length = 0
-  withTrack()
-  pointer('pointerdown', slider(), 75)
-  pointer('pointerup', slider(), 75)
-  await flush()
-  assert.deepEqual(selections, [{ provider: 'magpie', model: 'a', reasoningEffort: 'max' }])
-})
-
-await test('按下与松手落在同一个任务里也不丢提交', async () => {
-  mountFreshBridge()
-  selections.length = 0
-  withTrack()
-  act(() => {
-    slider().dispatchEvent(pointerEvent('pointerdown', 75))
-    slider().dispatchEvent(pointerEvent('pointerup', 75))
-  })
-  await flush()
-  assert.deepEqual(selections, [{ provider: 'magpie', model: 'a', reasoningEffort: 'max' }])
-})
-
-await test('副键、其他指针和取消捕获都不会提交档位', () => {
-  mountFreshBridge()
-  selections.length = 0
-  withTrack()
-  pointer('pointerdown', slider(), 75, 1, 2)
-  assert.equal(slider().hasAttribute('data-dragging'), false)
-  pointer('pointerdown', slider(), 75, 1)
-  pointer('pointerup', slider(), 75, 2)
-  assert.equal(slider().hasAttribute('data-dragging'), true)
-  pointer('lostpointercapture', slider(), 75, 1)
-  pointer('pointerup', slider(), 75, 1)
-  assert.equal(slider().hasAttribute('data-dragging'), false)
-  assert.deepEqual(selections, [])
-})
-
-await test('拖动时旋钮跟着指针走，不停在刻度上', () => {
-  mountFreshBridge()
-  withTrack()
-  pointer('pointerdown', slider(), 42)
-  const knob = slider().querySelector('[class*="sliderKnob"]')
-  assert.equal(knob.style.left, 'calc(10px + 0.4 * (100% - 20px))', '旋钮必须停在指针处，而不是吸到刻度')
-  assert.equal(slider().getAttribute('aria-valuenow'), '1', '档位报最近的那个')
-})
-
-await test('拖动中旋钮连续跟手，不被档位吸住', () => {
-  withTrack()
-  const knob = slider().querySelector('[class*="sliderKnob"]')
-  const seen = new Set()
-  for (const x of [20, 26, 32, 38, 44]) {
-    pointer('pointermove', slider(), x)
-    seen.add(knob.style.left)
-  }
-  assert.equal(seen.size, 5, '每 6px 的移动都必须让旋钮动一次')
-  pointer('pointerup', slider(), 44)
-})
-
-await test('松手停在原档不提交', async () => {
-  mountFreshBridge()
-  selections.length = 0
-  withTrack()
-  pointer('pointerdown', slider(), 50)
-  pointer('pointerup', slider(), 50)
-  await flush()
-  assert.deepEqual(selections, [])
-})
-
-await test('键盘右移一档立即提交', async () => {
-  mountFreshBridge()
-  selections.length = 0
-  key(slider(), 'ArrowRight')
-  await flush()
-  assert.deepEqual(selections, [{ provider: 'magpie', model: 'a', reasoningEffort: 'max' }])
-})
-
-await test('末档再按右键不提交', async () => {
-  setState(snapshot({ current: { provider: 'magpie', model: 'a', reasoningEffort: 'max' } }))
-  selections.length = 0
-  key(slider(), 'ArrowRight')
-  await flush()
-  assert.deepEqual(selections, [])
-})
-
-await test('提交进行中时拖动与按键都不提交', async () => {
-  mountFreshBridge()
-  setState(snapshot({ pending: { provider: 'magpie', model: 'a', reasoningEffort: 'max' } }))
-  selections.length = 0
-  withTrack()
-  pointer('pointerdown', slider(), 75)
-  pointer('pointerup', slider(), 75)
-  key(slider(), 'ArrowRight')
-  await flush()
-  assert.deepEqual(selections, [])
-})
-
-await test('提交被拒时走宿主的提示气泡', async () => {
-  mountFreshBridge()
-  outcomes.push({ ok: false, error: { code: 'session/writer-held', message: 'held' } })
-  failures.length = 0
-  withTrack()
-  pointer('pointerdown', slider(), 75)
-  pointer('pointerup', slider(), 75)
-  await flush()
-  assert.deepEqual(failures, ['会话被占用'])
-})
-
-await test('模型只声明一档时不挂滑块，宿主那一行原样保留', () => {
-  unmount()
-  const singleState = snapshot({
-    groups: [{
-      id: 'magpie',
-      name: 'Magpie',
-      models: [{ id: 'a', name: 'Model A', reasoning: { efforts: [{ id: 'only', name: 'Only' }], defaultEffort: 'only' } }],
-    }],
-  })
-  const single = { getSnapshot: () => singleState, subscribe: () => () => {} }
-  mountBridge(createElement(bridgeEntry.component, { ...bridgeProps, directory: single }))
-  assert.equal(slider(), null)
-  assert.equal(cellChevron('effort').style.display, '')
-  assert.equal(cellValue('effort').style.flex, '')
-})
-
-await test('模型不声明推理等级时同样不挂滑块', () => {
-  mountFreshBridge()
-  setState(snapshot({ current: { provider: 'magpie', model: 'c' } }))
-  assert.equal(slider(), null)
-  assert.equal(cellChevron('effort').style.display, '')
-})
-
-await test('卸载后把宿主那一行的样式写回去', () => {
-  mountFreshBridge()
-  const chevron = cellChevron('effort')
-  const value = cellValue('effort')
-  assert.equal(chevron.style.display, 'none')
-  unmount()
-  assert.equal(chevron.style.display, '')
-  assert.equal(value.style.display, '')
 })
 
 await test('点菜单里的非菜单项：一概不动', () => {
@@ -638,16 +439,6 @@ await test('快捷菜单底部按 Tab 打开同一个完整弹窗，提交期间
   unmount()
 })
 
-await test('触发器上的档位文字染成档位色，默认态交还宿主的颜色', () => {
-  mountTint(createElement(tintEntry.component, { available: true, directory: store }))
-  const caption = surface.querySelector("span[class*='triggerEffort']")
-  assert.equal(caption.style.color, 'rgb(77, 147, 248)')
-  setState(snapshot({ current: { provider: 'magpie', model: 'a', reasoningEffort: 'max' } }))
-  assert.equal(caption.style.color, 'rgb(147, 51, 234)')
-  setState(snapshot({ current: { provider: 'magpie', model: 'a' } }))
-  assert.equal(caption.style.color, '', '默认态不着色')
-})
-
 await test('store 没指向本会话时弹窗不渲染', () => {
   closePicker()
   unmount()
@@ -661,6 +452,23 @@ await test('store 指向本会话时弹窗出现，且读了一次目录', async
   await flush()
   assert.notEqual(dialog(), null)
   assert.ok(loads.includes('load'), '打开弹窗应当重新读一次目录')
+})
+
+await test('Modal 正文后有兄弟元素时，搜索、标签、列表和页脚仍由选择器布局', () => {
+  const body = dialog().querySelector('[data-modal-body]')
+  const layout = body.querySelector('[class*="pickerBody"]')
+  assert.ok(body.nextElementSibling.hasAttribute('data-added-sibling'))
+  assert.ok(layout?.parentElement.hasAttribute('data-added-wrapper'))
+  assert.ok(layout?.contains(search()))
+  assert.ok(layout.contains(dialog().querySelector('[role="tablist"]')))
+  const list = dialog().querySelector('[class*="pickerList"]')
+  assert.ok(layout.contains(list))
+  assert.ok(layout.contains(dialog().querySelector('[class*="pickerFooter"]')))
+  const rules = Array.from(document.querySelector(pluginStyle).sheet.cssRules)
+  const bodyRule = rules.find((rule) => /pickerContent\s*:has\([^)]*pickerBody/.test(rule.selectorText ?? ''))
+  const listRule = rules.find((rule) => rule.selectorText?.endsWith('pickerList'))
+  assert.equal(bodyRule?.style.getPropertyValue('flex'), '1')
+  assert.equal(listRule?.style.getPropertyValue('overflow-y'), 'auto')
 })
 
 await test('弹窗列出全部供应商的模型', () => {
@@ -868,7 +676,7 @@ await test('当前模型缺失时工具栏入口打开同一个弹窗', async ()
 await test('样式随客户端启用和停用，清理仅移除该次启用的样式', () => {
   assert.equal(document.querySelectorAll(pluginStyle).length, 1)
   const first = document.querySelector(pluginStyle)
-  assert.ok(first?.textContent.includes('sliderCell'))
+  assert.ok(first?.textContent.includes('pickerContent'))
   const disposeFirst = disposers.get('dsh-model-submenu: styles')
   exported.apply(ctx)
   const next = document.querySelectorAll(pluginStyle)[1]

@@ -23,6 +23,9 @@ importers:
       '@deepseek-ai/dsh-api-session-controller':
         specifier: '>=0.2.3-alpha.3'
         version: 0.2.3-alpha.3(bd7b9522da01b3b3d2cf05dcd7c13b4a)
+      '@deepseek-ai/dsh-client-connection':
+        specifier: '>=0.2.3-alpha.3'
+        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
       '@deepseek-ai/dsh-client-locale':
         specifier: '>=0.2.3-alpha.3'
         version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)
@@ -44,6 +47,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-slots':
         specifier: '>=0.2.3-alpha.3'
         version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)
+      '@deepseek-ai/dsh-llm':
+        specifier: '>=0.2.3-alpha.3'
+        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
       '@deepseek-ai/dsh-util-text-search':
         specifier: '>=0.2.3-alpha.3'
         version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)

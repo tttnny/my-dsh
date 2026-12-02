@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { mock } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { Context } from '@deepseek-ai/cordis'
+import { apply as applyConnection } from '@deepseek-ai/dsh-client-connection'
 
+import { ACCOUNT_FACTS_PATH } from '../src/account-model-facts.ts'
+import { apply as applyHost } from '../src/index.ts'
+import { createFactsSource, readAccountModels } from '../src/client/facts-source.ts'
 import {
   buildModelFacts,
   formatContextWindow,
   metaSegments,
 } from '../src/client/model-facts.ts'
-
-const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'))
 
 let passed = 0
 let total = 0
@@ -74,7 +77,12 @@ const namespaces = [
   { ns: 'llm-deepseek-account', value: { modelOverrides: {} } },
 ]
 
-const facts = buildModelFacts(providers, namespaces)
+const accountModels = [
+  { id: 'deepseek-flash', contextWindow: 786432, inputModalities: ['text', 'image'] },
+  { id: 'deepseek-v4-pro', contextWindow: 524288, inputModalities: ['text'] },
+  { id: 'future-model', contextWindow: 262144 },
+]
+const facts = buildModelFacts(providers, namespaces, accountModels)
 
 await test('a model that declares a context window reports it', () => {
   assert.deepEqual(facts('magpie', 'deepseek/deepseek-flash'), { contextWindow: 1000000, images: 'yes' })
@@ -109,24 +117,226 @@ await test('a provider the settings document never lists answers unknown on both
   assert.deepEqual(facts('kimi-coding', 'kimi-k3'), { contextWindow: undefined, images: 'unknown' })
 })
 
-await test('an account provider falls back to the DeepSeek family defaults', () => {
-  assert.deepEqual(facts('deepseek-account', 'deepseek-flash'), { contextWindow: 1000000, images: 'yes' })
-  assert.deepEqual(facts('deepseek-account', 'deepseek-v4-pro'), { contextWindow: 1000000, images: 'no' })
+await test('an account provider uses host facts and leaves missing fields unknown', () => {
+  assert.deepEqual(facts('deepseek-account', 'deepseek-flash'), { contextWindow: 786432, images: 'yes' })
+  assert.deepEqual(facts('deepseek-account', 'deepseek-v4-pro'), { contextWindow: 524288, images: 'no' })
+  assert.deepEqual(facts('deepseek-account', 'future-model'), { contextWindow: 262144, images: 'unknown' })
+  assert.deepEqual(buildModelFacts(providers, namespaces)('deepseek-account', 'deepseek-flash'), {
+    contextWindow: undefined, images: 'unknown',
+  })
 })
 
-await test('a model the family defaults do not name still answers unknown', () => {
+await test('a model absent from the host metadata answers unknown', () => {
   assert.deepEqual(facts('deepseek-account', 'some-future-model'), { contextWindow: undefined, images: 'unknown' })
 })
 
-await test('an account model override wins over the family default', () => {
+await test('each account model override preserves the untouched host field', () => {
   const withOverride = buildModelFacts(providers, [
     ...namespaces,
     {
       ns: 'llm-deepseek-account',
-      value: { modelOverrides: { 'deepseek-v4-pro': { contextWindow: 2000000, inputModalities: ['text', 'image'] } } },
+      value: {
+        modelOverrides: {
+          'deepseek-flash': { contextWindow: 2000000 },
+          'deepseek-v4-pro': { inputModalities: ['text', 'image'] },
+        },
+      },
     },
-  ])
-  assert.deepEqual(withOverride('deepseek-account', 'deepseek-v4-pro'), { contextWindow: 2000000, images: 'yes' })
+  ], accountModels)
+  assert.deepEqual(withOverride('deepseek-account', 'deepseek-flash'), { contextWindow: 2000000, images: 'yes' })
+  assert.deepEqual(withOverride('deepseek-account', 'deepseek-v4-pro'), { contextWindow: 524288, images: 'yes' })
+})
+
+function describeMirror(initialNamespaces) {
+  let view = { namespaces: initialNamespaces }
+  const listeners = new Set()
+  return {
+    getSnapshot: () => ({ view }),
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    ensure: async () => {},
+    replace(namespaces = view.namespaces) {
+      view = { namespaces }
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+for (const firstFailure of ['rejection', 'non-ok']) {
+  await test(`provider metadata resumes after a directory ${firstFailure}`, async () => {
+    const describe = describeMirror(namespaces)
+    let reads = 0
+    const facts = createFactsSource({
+      describe,
+      async listProviders() {
+        if (++reads === 1) {
+          if (firstFailure === 'rejection') throw new Error('temporarily disconnected')
+          return { ok: false }
+        }
+        return { ok: true, value: providers }
+      },
+    })
+    const stop = facts.start()
+    try {
+      await setImmediate()
+      assert.equal(reads, 1)
+      assert.equal(facts.source.getSnapshot()('magpie', 'codex/gpt-6-luna').contextWindow, undefined)
+      describe.replace()
+      await setImmediate()
+      assert.equal(reads, 2)
+      assert.equal(facts.source.getSnapshot()('magpie', 'codex/gpt-6-luna').contextWindow, 272000)
+    } finally { stop() }
+  })
+}
+
+await test('settings refresh rereads the provider address', async () => {
+  let directory = providers
+  const describe = describeMirror(namespaces)
+  const facts = createFactsSource({ describe, listProviders: async () => ({ ok: true, value: directory }) })
+  const stop = facts.start()
+  try {
+    await setImmediate()
+    assert.equal(facts.source.getSnapshot()('magpie', 'codex/gpt-6-luna').contextWindow, 272000)
+    directory = [{ provider: 'magpie', settingsNs: 'new-magpie', settingsPath: ['profile'] }]
+    describe.replace([{ ns: 'new-magpie', value: { profile: { models: [{ id: 'codex/gpt-6-luna', contextWindow: 700000 }] } } }])
+    await setImmediate()
+    assert.equal(facts.source.getSnapshot()('magpie', 'codex/gpt-6-luna').contextWindow, 700000)
+  } finally { stop() }
+})
+
+await test('reconnect and concurrent settings changes refresh once after the stale directory read', async () => {
+  const describe = describeMirror(namespaces)
+  const first = Promise.withResolvers()
+  const next = Promise.withResolvers()
+  let reconnect
+  let directoryReads = 0
+  const facts = createFactsSource({
+    describe,
+    listProviders: () => (++directoryReads === 1 ? first.promise : next.promise),
+    subscribeInvalidation(listener) {
+      reconnect = listener
+      return () => { reconnect = undefined }
+    },
+  })
+  const stop = facts.start()
+  try {
+    describe.replace()
+    reconnect()
+    describe.replace()
+    assert.equal(directoryReads, 1)
+    first.resolve({ ok: true, value: providers })
+    await setImmediate()
+    assert.equal(directoryReads, 2)
+    assert.equal(facts.source.getSnapshot()('magpie', 'codex/gpt-6-luna').contextWindow, undefined)
+    next.resolve({ ok: true, value: providers })
+    await setImmediate()
+    assert.equal(directoryReads, 2)
+    assert.equal(facts.source.getSnapshot()('magpie', 'codex/gpt-6-luna').contextWindow, 272000)
+  } finally { stop() }
+  assert.equal(reconnect, undefined)
+})
+
+await test('disposal prevents a late directory response from publishing', async () => {
+  const describe = describeMirror(namespaces)
+  const pending = Promise.withResolvers()
+  const facts = createFactsSource({ describe, listProviders: () => pending.promise })
+  const stop = facts.start()
+  await setImmediate()
+  const before = facts.source.getSnapshot()
+  stop()
+  pending.resolve({ ok: true, value: providers })
+  await setImmediate()
+  assert.equal(facts.source.getSnapshot(), before)
+})
+
+await test('a later read publishes updated host account defaults without a settings mirror', async () => {
+  let defaults = accountModels
+  const describe = describeMirror([])
+  const facts = createFactsSource({
+    describe,
+    listProviders: async () => ({ ok: true, value: [] }),
+    loadAccountModels: async () => defaults,
+  })
+  const stop = facts.start()
+  try {
+    facts.refresh()
+    await setImmediate()
+    assert.deepEqual(facts.source.getSnapshot()('deepseek-account', 'deepseek-flash'), {
+      contextWindow: 786432, images: 'yes',
+    })
+    defaults = [{ id: 'deepseek-flash', contextWindow: 400000, inputModalities: ['text'] }]
+    facts.refresh()
+    await setImmediate()
+    assert.deepEqual(facts.source.getSnapshot()('deepseek-account', 'deepseek-flash'), {
+      contextWindow: 400000, images: 'no',
+    })
+  } finally { stop() }
+})
+
+await test('the authenticated host route serves current account facts and is withdrawn on unload', async () => {
+  const ctx = new Context()
+  const registered = []
+  ctx.provide('webServer', { register(route) { registered.push(route); return () => {} } })
+  const transport = ctx.plugin(applyConnection)
+  await setImmediate()
+  assert.equal(registered.find((route) => route.path === '/api')?.auth, 'required')
+  const connection = ctx.get('connection')
+  const authentication = ctx.get('connection.authentication')
+  const guestPeer = connection.createPeer({ principal: { kind: 'other' } })
+  const unregister = authentication.register({ authenticate: ({ headers }) => {
+    if (headers.authorization === 'owner') return connection.browserPeer
+    if (headers.authorization === 'guest') return guestPeer
+    return undefined
+  } })
+  let reads = 0
+  let models = accountModels
+  ctx.provide('llm', {
+    listProviders: () => [{ id: 'deepseek-account' }, { id: 'another-provider' }],
+    async listModels(provider) {
+      assert.equal(provider, 'deepseek-account')
+      reads += 1
+      return [...models, { id: 'unavailable' }]
+    },
+    async resolveModelInfo(provider, id, signal) {
+      assert.equal(provider, 'deepseek-account')
+      assert.ok(signal instanceof AbortSignal)
+      const model = models.find((entry) => entry.id === id)
+      if (model === undefined) throw new Error('model no longer available')
+      return {
+        context: model.contextWindow === undefined ? undefined : { contextWindow: model.contextWindow },
+        inputModalities: model.inputModalities,
+        other: 'ignored',
+      }
+    },
+  })
+  const host = ctx.plugin(applyHost)
+  await setImmediate()
+  const handler = connection.createSharedFetchHandler('/api')
+  const request = (path = ACCOUNT_FACTS_PATH, init) => new Request(`http://localhost${path}`, init)
+  const owner = authentication.authenticate({ headers: { authorization: 'owner' } }).peer
+  const guest = authentication.authenticate({ headers: { authorization: 'guest' } }).peer
+  const fetch = mock.method(globalThis, 'fetch', (path, init) => handler.fetch(request(path, init), owner))
+  try {
+    assert.equal(authentication.authenticate({ headers: {} }).rejection, 401)
+    assert.equal((await handler.fetch(request(), guest)).status, 403)
+    assert.equal(reads, 0)
+    const signal = new AbortController().signal
+    assert.deepEqual(await readAccountModels(signal), accountModels)
+    models = [{ id: 'deepseek-flash', contextWindow: 400000, inputModalities: ['text'] }]
+    assert.deepEqual(await readAccountModels(signal), models)
+    assert.equal(reads, 2)
+    await host.dispose()
+    assert.equal((await handler.fetch(request(), owner)).status, 404)
+    assert.equal(reads, 2)
+  } finally {
+    fetch.mock.restore()
+    await host.dispose()
+    await unregister()
+    await guestPeer.dispose()
+    await transport.dispose()
+  }
 })
 
 await test('a model missing from a configured provider answers unknown', () => {

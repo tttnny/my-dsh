@@ -624,6 +624,64 @@ await test('日志：先追加后读盘时，刚记下的一条不会被旧记�
   assert.deepEqual([withoutId(list[0]), ...list.slice(1)], [entryAt(2), entryAt(1)]);
 });
 
+for (const readBeforeWrite of [true, false]) {
+  const label = readBeforeWrite
+    ? '日志：读到旧文件时保留本地已提交记录，不恢复被本地写入淘汰的旧记录'
+    : '日志：本地提交期间读到另一实例的新文件，保留新记录，不恢复已淘汰的旧记录';
+  await test(label, async () => {
+    const file = join(tmpHome, `read-overlap-${readBeforeWrite}.json`);
+    const local = entryAt(2);
+    const remote = entryAt(3);
+    const legacy = { ...entryAt(1), taskText: '' };
+    const sizedLocal = { ...local, id: '177b4a7e-0d45-4592-8417-038f92a9adb1' };
+    const bytesWithLocal = Buffer.byteLength(JSON.stringify([sizedLocal, legacy]));
+    legacy.taskText = 'x'.repeat(LOG_FILE_MAX_BYTES - bytesWithLocal + Number(readBeforeWrite));
+    await fs.writeFile(file, JSON.stringify([legacy]), 'utf8');
+
+    const store = new LogStore(file);
+    const other = new LogStore(file);
+    const readFile = fs.readFile;
+    const paused = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    let intercept = true;
+    fsPromises.readFile = async (source, ...args) => {
+      if (source !== file || !intercept) return readFile(source, ...args);
+      intercept = false;
+      const oldBytes = readBeforeWrite ? await readFile(source, ...args) : undefined;
+      paused.resolve();
+      await resume.promise;
+      return oldBytes ?? readFile(source, ...args);
+    };
+    syncBuiltinESMExports();
+
+    const reading = store.readLatest();
+    try {
+      await Promise.race([paused.promise, reading.then(() => assert.fail('读盘必须先暂停'))]);
+      store.append(local);
+      await store.flush();
+      const [savedLocal, ...retained] = store.list();
+      assert.deepEqual(withoutId(savedLocal), local);
+      assert.deepEqual(retained.map(({ at }) => at), readBeforeWrite ? [] : [1]);
+      let expected = [savedLocal];
+      if (!readBeforeWrite) {
+        other.append(remote);
+        await other.flush();
+        const [savedRemote] = other.list();
+        assert.deepEqual(withoutId(savedRemote), remote);
+        expected = [savedRemote, savedLocal];
+      }
+      resume.resolve();
+      assert.deepEqual((await reading).map(({ id, at }) => [id, at]), expected.map(({ id, at }) => [id, at]));
+      assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), expected);
+    } finally {
+      resume.resolve();
+      await Promise.allSettled([reading, store.flush(), other.flush()]);
+      fsPromises.readFile = readFile;
+      syncBuiltinESMExports();
+    }
+  });
+}
+
 await test('日志：原子替换后仍在等待的记录只展示一次，期间新追加的记录也会写盘', async () => {
   const file = join(tmpHome, 'rename-race.json');
   const store = new LogStore(file);

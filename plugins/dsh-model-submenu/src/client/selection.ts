@@ -8,30 +8,6 @@ export interface Selection {
   readonly reasoningEffort?: string
 }
 
-export interface EffortChoice {
-  readonly key: string
-  readonly effort: string | undefined
-  readonly label: string
-}
-
-export function effortChoices(reasoning: ModelReasoning | undefined): readonly EffortChoice[] {
-  if (reasoning === undefined) return []
-  return reasoning.efforts.map((level) => ({
-    key: level.id,
-    effort: level.id as string | undefined,
-    label: level.name,
-  }))
-}
-
-export function planEffortCommit(live: Selection, effort: string | undefined): Selection | null {
-  if (sameEffort(live.reasoningEffort, effort)) return null
-  return {
-    provider: live.provider,
-    model: live.model,
-    ...effort === undefined ? {} : { reasoningEffort: effort },
-  }
-}
-
 export function planModelCommit(
   live: Selection | null,
   provider: string,
@@ -49,10 +25,6 @@ export function planModelCommit(
     model,
     ...carried ? { reasoningEffort: remembered } : {},
   }
-}
-
-export function liveReasoning(state: ModelDirectoryState): ModelReasoning | undefined {
-  return currentCatalogModel(state)?.reasoning
 }
 
 export function currentCatalogModel(state: ModelDirectoryState) {
@@ -76,8 +48,4 @@ export function selectionOf(state: ModelDirectoryState): Selection | null {
 
 export function sameModel(live: Selection, provider: string, model: string): boolean {
   return live.provider === provider && live.model === model
-}
-
-export function sameEffort(liveEffort: string | undefined, effort: string | undefined): boolean {
-  return liveEffort === effort
 }

@@ -1,16 +1,6 @@
+import { ACCOUNT_PROVIDER, type AccountModelFacts } from '../account-model-facts.ts'
 
 export type ImageAnswer = 'yes' | 'no' | 'unknown'
-
-const FAMILY_DEFAULTS: Readonly<Record<string, readonly {
-  readonly id: string
-  readonly contextWindow: number
-  readonly images: boolean
-}[]>> = {
-  'deepseek-account': [
-    { id: 'deepseek-flash', contextWindow: 1_000_000, images: true },
-    { id: 'deepseek-v4-pro', contextWindow: 1_000_000, images: false },
-  ],
-}
 
 export interface ModelFacts {
   readonly contextWindow: number | undefined
@@ -39,8 +29,10 @@ type Record_ = Record<string, unknown>
 export function buildModelFacts(
   providers: readonly ConfigurableProviderRow[],
   namespaces: readonly NamespaceRow[],
+  accountModels: readonly AccountModelFacts[] = [],
 ): (provider: string, model: string) => ModelFacts {
   const byName = new Map(namespaces.map((row) => [row.ns, row.value]))
+  const accountById = new Map(accountModels.map((model) => [model.id, model]))
   const profiles = new Map<string, ProfileView>()
   for (const row of providers) {
     const section = byName.get(row.settingsNs)
@@ -49,30 +41,22 @@ export function buildModelFacts(
   }
   return (provider, model) => {
     const profile = profiles.get(provider)
-    const entry = profile?.models === undefined
-      ? undefined
-      : profile.models.find((candidate) => candidate.id === model)
-    if (profile !== undefined && entry !== undefined) {
-      const window = typeof entry.contextWindow === 'number' && entry.contextWindow > 0
-        ? entry.contextWindow
-        : undefined
-      return { contextWindow: window, images: imageAnswer(entry, profile) }
+    if (profile !== undefined && Array.isArray(profile.models)) {
+      const entry = profile.models.find((candidate) => isRecord(candidate) && candidate.id === model)
+      if (entry !== undefined) return { contextWindow: contextWindow(entry.contextWindow), images: imageAnswer(entry, profile) }
     }
     const override = readOverride(profile, model)
-    if (override !== undefined) {
-      const window = typeof override.contextWindow === 'number' && override.contextWindow > 0
-        ? override.contextWindow
-        : undefined
-      return {
-        contextWindow: window,
-        images: Array.isArray(override.inputModalities) ? containsImage(override.inputModalities) : 'unknown',
-      }
+    const account = provider === ACCOUNT_PROVIDER ? accountById.get(model) : undefined
+    const modalities = Array.isArray(override?.inputModalities) ? override.inputModalities : account?.inputModalities
+    return {
+      contextWindow: contextWindow(override?.contextWindow) ?? contextWindow(account?.contextWindow),
+      images: modalities === undefined ? 'unknown' : containsImage(modalities),
     }
-    const family = FAMILY_DEFAULTS[provider]?.find((candidate) => candidate.id === model)
-    return family === undefined
-      ? { contextWindow: undefined, images: 'unknown' }
-      : { contextWindow: family.contextWindow, images: family.images ? 'yes' : 'no' }
   }
+}
+
+function contextWindow(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
 function imageAnswer(entry: Record_, profile: ProfileView): ImageAnswer {

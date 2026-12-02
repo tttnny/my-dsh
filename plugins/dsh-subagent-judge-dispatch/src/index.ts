@@ -138,6 +138,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       let settings = policy.settings();
       const hasOverrides = Object.keys(settings.sessionOverrides ?? {}).length > 0;
       if (!hasOverrides && !settings.enabled) return;
+      if (resumed && hasRecordedRoute(agent.session, resumed)) return;
       const lookup = (id: string) => ctx.sessions.get(id) as SessionLike | undefined;
       const parentId = agent.session.header.parentSession;
       if (hasOverrides && parentId) {

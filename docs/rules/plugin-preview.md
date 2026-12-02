@@ -22,7 +22,7 @@
 
 ## 二、复刻界面时在只装本插件的 profile 里取图
 
-插件之间会互相改界面：`dsh-model-submenu` 把「推理等级」换成滑块，`dsh-native-plus` 改正文行高与段距，`dsh-chat-translate` 改助手正文。在开发 profile 里截的图是**那套组合**的样子，不是读者单独装这一个插件时看到的样子。
+插件之间会互相改界面。`dsh-model-submenu` 在模型行加入快捷选择和完整目录入口，`dsh-native-plus` 改正文行高与段距，`dsh-chat-translate` 改助手正文。用只启用目标插件的 profile 截图，才能展示单独安装时的效果。
 
 ```sh
 dsh --profile prev-<name> --from-default-profile web web --help   # 建一份干净的 web profile

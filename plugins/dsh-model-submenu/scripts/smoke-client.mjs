@@ -76,6 +76,7 @@ const services = () => ({
       registrations.push({
         name: options.name,
         id: options.id,
+        key: options.key,
         order: options.order,
         priority: options.priority,
         registrant: options.registrant,
@@ -99,6 +100,7 @@ const services = () => ({
     },
   },
   remote: {
+    $on: () => () => {},
     llm: {
       listConfigurableProviders: async () => {
         providerDirectoryCalls.push('listConfigurableProviders')
@@ -152,8 +154,6 @@ check('the bundle uses the bundled text search library instead of the removed ra
 check('the bridge recognizes the Host model menu surface', clientBundle.includes('data-model-menu'))
 check('the bridge matches the Host root menu\'s cells', clientBundle.includes(':scope > button[role='))
 check('the bridge finds the Host value span by class substring', clientBundle.includes('cellValue'))
-check('the slider is a slider to assistive technology', clientBundle.includes('role: "slider"'))
-check('the tint finds the Host trigger caption by class substring', clientBundle.includes('span[class*=\\"triggerEffort\\"]'))
 
 try {
   makeCtx('teeth').modelDirectories
@@ -186,18 +186,16 @@ check('overlay dialog carries a list id', host?.id === 'model-picker')
 check('overlay dialog renders through its own dictionary namespace', host?.locale === 'modelSubmenu')
 check('overlay dialog exports a component', typeof host?.component === 'function')
 
-const tint = registrations.find((entry) => entry.id === 'model-effort-tint')
-check('trigger tint registered', tint !== undefined)
-check('trigger tint names its registrant', tint?.registrant === '@lynn123411/dsh-model-submenu')
-check('trigger tint exports a component', typeof tint?.component === 'function')
-
 const fallback = registrations.find((entry) => entry.name === 'conversation.input.right')
-const quick = registrations.find((entry) => entry.name === 'conversation.input.model.pane')
+const quick = registrations.find((entry) => entry.key === 'lynn-quick-models')
 check('the fallback is registered in the composer toolbar', fallback?.id === 'model-picker-fallback')
+const panes = registrations.filter((entry) => entry.name === 'conversation.input.model.pane')
+check('quick selection is the only plugin-owned model menu pane', panes.length === 1 && panes[0] === quick)
+const overlays = registrations.filter((entry) => entry.name === 'conversation.input.overlay')
+check('the model picker is the only plugin-owned composer overlay', overlays.length === 1 && overlays[0] === host)
 check('all picker entries share one store', bridge?.inject?.('s').picker === host?.inject?.('s').picker
   && bridge?.inject?.('s').picker === fallback?.inject?.('s').picker
   && bridge?.inject?.('s').picker === quick?.inject?.('s').picker)
-check('the tint reads the same catalog store', tint?.inject?.('s').directory === bridge?.inject?.('s').directory)
 
 const dictionaries = locales.find((entry) => entry.ns === 'modelSubmenu')?.dictionaries
 check('dictionaries registered on the plugin namespace', dictionaries !== undefined)
@@ -205,9 +203,6 @@ const zhKeys = Object.keys(dictionaries?.zh ?? {}).sort()
 const enKeys = Object.keys(dictionaries?.en ?? {}).sort()
 check('zh/en key sets match', zhKeys.length > 0 && JSON.stringify(zhKeys) === JSON.stringify(enKeys))
 check('every string is non-empty', enKeys.every((key) => typeof dictionaries.en[key] === 'string' && dictionaries.en[key].length > 0))
-check('the dictionaries carry the slider copy', typeof dictionaries?.zh['effort.label'] === 'string' && typeof dictionaries?.en['effort.label'] === 'string')
-check('the dictionaries carry the provider-default label', typeof dictionaries?.zh['effort.providerDefault'] === 'string' && typeof dictionaries?.en['effort.providerDefault'] === 'string')
-check('the dictionaries carry the use-default hint', typeof dictionaries?.zh['effort.useDefault'] === 'string' && typeof dictionaries?.en['effort.useDefault'] === 'string')
 
 const face = typeof bridge?.inject === 'function' ? bridge.inject('session-1') : undefined
 check('inject face carries the shared directory store', face?.directory === directoryStore)

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Model picker",
-    "description": "Open the quick list from the model row, or use its right arrow to browse all models. Adjust reasoning effort with a colored slider.",
+    "description": "Click the model row for the current model and favorites, or use its right arrow to search and star models across providers. Set the level in DSH’s Reasoning effort menu. The picker restores each model’s last-used level when you switch.",
     "detail": "docs/DETAIL.md"
   }
 }

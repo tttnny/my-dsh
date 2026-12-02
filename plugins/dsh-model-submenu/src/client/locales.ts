@@ -23,9 +23,6 @@ export type ModelSubmenuLocaleKey =
   | 'picker.hintFavorites'
   | 'meta.effort'
   | 'meta.images'
-  | 'effort.label'
-  | 'effort.providerDefault'
-  | 'effort.useDefault'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -55,9 +52,6 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'meta.effort': '思考',
   'meta.images': '图片输入',
-  'effort.label': '推理等级',
-  'effort.providerDefault': 'Default',
-  'effort.useDefault': '切换为默认档位',
 }
 
 export const en: Record<ModelSubmenuLocaleKey, string> = {
@@ -82,7 +76,4 @@ export const en: Record<ModelSubmenuLocaleKey, string> = {
   'picker.hintFavorites': 'Favorites first, also in the quick menu',
   'meta.effort': 'Effort',
   'meta.images': 'Images',
-  'effort.label': 'Reasoning effort',
-  'effort.providerDefault': 'Default',
-  'effort.useDefault': 'Switch to the provider default',
 }

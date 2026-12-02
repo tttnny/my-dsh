@@ -5,16 +5,14 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { EffortTint } from './EffortTint.tsx'
 import { ModelMenuBridge } from './ModelMenuBridge.tsx'
 import { ModelPickerFallback, ModelPickerHost } from './ModelPickerHost.tsx'
 import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
 import { createPickerStore } from './picker-state.ts'
-import { createFactsSource, type DescribeFace } from './facts-source.ts'
+import { createFactsSource, readAccountModels, type DescribeFace } from './facts-source.ts'
 import { NS, en, zh } from './locales.ts'
 import { stylesheet } from './ModelOptions.module.css'
 
-export { EffortTint } from './EffortTint.tsx'
 export { ModelMenuBridge } from './ModelMenuBridge.tsx'
 export { ModelPickerHost } from './ModelPickerHost.tsx'
 export { createPickerStore } from './picker-state.ts'
@@ -49,6 +47,15 @@ export function apply(ctx: ClientContext): void {
     const facts = createFactsSource({
       describe: scope.configForms.describe() as DescribeFace,
       listProviders: () => scope.remote.llm.listConfigurableProviders(),
+      loadAccountModels: readAccountModels,
+      subscribeInvalidation: (listener) => {
+        const off = [
+          scope.on('connection/reset', listener),
+          scope.remote.$on('llm/adapters-updated', listener),
+          scope.remote.$on('llm/models-updated', listener),
+        ]
+        return () => { for (const dispose of off) dispose() }
+      },
     })
     scope.effect(() => facts.start(), 'dsh-model-submenu: model metadata')
     const faceOf = (sessionId: string) => {
@@ -62,7 +69,9 @@ export function apply(ctx: ClientContext): void {
         directory: directory.store,
         factsSource: facts.source,
         load: () => {
-          if (available) directory.load().catch(() => {})
+          if (!available) return
+          facts.refresh()
+          directory.load().catch(() => {})
         },
         resolveText: (text: Parameters<typeof ctx.locale.resolveText>[0]) => ctx.locale.resolveText(text),
         select: (selection: Parameters<typeof directory.select>[0]) => available
@@ -98,11 +107,5 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: faceOf,
     }, ModelPickerFallback))
-    scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
-      name: 'conversation.input.overlay',
-      id: 'model-effort-tint',
-      registrant: '@lynn123411/dsh-model-submenu',
-      inject: faceOf,
-    }, EffortTint))
   })
 }

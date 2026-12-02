@@ -91,88 +91,90 @@ export function ModelPicker({
       className={css.pickerDialog ?? ''}
       contentClassName={css.pickerContent ?? ''}
     >
-      <div className={css.pickerSearch}>
-        <Input
-          className={css.pickerSearchInput ?? ''}
-          type="text"
-          role="searchbox"
-          aria-label={t('picker.search')}
-          aria-controls={`${id}-list`}
-          placeholder={t('picker.search')}
-          icon={<IconSearchOutlineRegular size={14} />}
-          value={query}
-          readOnly={busy}
-          onChange={(event) => { setQuery(event.target.value) }}
-          data-modal-autofocus={isMobileDevice() ? undefined : ''}
-        />
-      </div>
-      <div className={css.pickerTabs} role="tablist" aria-label={t('picker.title')}>
-        {tabs.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="tab"
-            id={`${id}-tab-${entry.id}`}
-            aria-selected={entry.id === tab}
+      <div className={css.pickerBody}>
+        <div className={css.pickerSearch}>
+          <Input
+            className={css.pickerSearchInput ?? ''}
+            type="text"
+            role="searchbox"
+            aria-label={t('picker.search')}
             aria-controls={`${id}-list`}
-            tabIndex={0}
-            className={css.pickerTab}
-            onClick={() => { setTab(entry.id) }}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
-      <div ref={listRef} id={`${id}-list`} className={css.pickerList}>
-        {loading && <div className={css.notice}>{t('status.loading')}</div>}
-        {failed && (
-          <div className={css.notice}>
-            <span>{t('status.failed', { message: state.error ?? '' })}</span>
-            <button type="button" className={css.retry} onClick={onReload}>{t('action.reload')}</button>
-          </div>
-        )}
-        {failures.map((failure) => (
-          <div className={css.notice} key={failure.id}>
-            <span>{t('status.providerFailed', { name: failure.name, message: failure.message })}</span>
-            <button type="button" className={css.retry} onClick={onReload}>{t('action.reload')}</button>
-          </div>
-        ))}
-        {visible.length === 0 && !loading && !failed && (
-          <div className={css.notice}>{state.groups.length === 0 ? t('status.empty') : t('picker.searchEmpty')}</div>
-        )}
-        {visible.map((row) => (
-          <div key={`${row.provider}/${row.model}`}>
-            <ModelRow
-              name={row.entry.name}
-              badge={row.entry.badge === undefined
-                ? undefined
-                : <Tag tone={row.entry.badge.tone} className={css.rowBadge}>{resolveText(row.entry.badge.text)}</Tag>}
-              selected={live?.provider === row.provider && live.model === row.model}
-              busy={busy}
-              favorited={isFavorite(favorites, row.provider, row.model)}
-              meta={metaLine({
-                row,
-                facts: facts(row.provider, row.model),
-                providerName: tab === ALL_TAB ? row.providerName : undefined,
-                thinks: row.entry.reasoning !== undefined,
-                effortLabel: t('meta.effort'),
-                imageLabel: t('meta.images'),
-              })}
-              starLabel={isFavorite(favorites, row.provider, row.model)
-                ? t('picker.unfavorite', { model: row.entry.name })
-                : t('picker.favorite', { model: row.entry.name })}
-              onPick={() => { pick(row) }}
-              onToggleFavorite={() => { onToggleFavorite(row.provider, row.model) }}
-            />
-          </div>
-        ))}
-      </div>
-      <div className={css.pickerFooter}>
-        <span className={css.footerHint}>
-          <ShortcutKeys keys={['Esc']} />
-          <span>{t('picker.hintClose')}</span>
-        </span>
-        <span className={css.footerFavorites}>{t('picker.hintFavorites')}</span>
+            placeholder={t('picker.search')}
+            icon={<IconSearchOutlineRegular size={14} />}
+            value={query}
+            readOnly={busy}
+            onChange={(event) => { setQuery(event.target.value) }}
+            data-modal-autofocus={isMobileDevice() ? undefined : ''}
+          />
+        </div>
+        <div className={css.pickerTabs} role="tablist" aria-label={t('picker.title')}>
+          {tabs.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              id={`${id}-tab-${entry.id}`}
+              aria-selected={entry.id === tab}
+              aria-controls={`${id}-list`}
+              tabIndex={0}
+              className={css.pickerTab}
+              onClick={() => { setTab(entry.id) }}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        <div ref={listRef} id={`${id}-list`} className={css.pickerList}>
+          {loading && <div className={css.notice}>{t('status.loading')}</div>}
+          {failed && (
+            <div className={css.notice}>
+              <span>{t('status.failed', { message: state.error ?? '' })}</span>
+              <button type="button" className={css.retry} onClick={onReload}>{t('action.reload')}</button>
+            </div>
+          )}
+          {failures.map((failure) => (
+            <div className={css.notice} key={failure.id}>
+              <span>{t('status.providerFailed', { name: failure.name, message: failure.message })}</span>
+              <button type="button" className={css.retry} onClick={onReload}>{t('action.reload')}</button>
+            </div>
+          ))}
+          {visible.length === 0 && !loading && !failed && (
+            <div className={css.notice}>{state.groups.length === 0 ? t('status.empty') : t('picker.searchEmpty')}</div>
+          )}
+          {visible.map((row) => (
+            <div key={`${row.provider}/${row.model}`}>
+              <ModelRow
+                name={row.entry.name}
+                badge={row.entry.badge === undefined
+                  ? undefined
+                  : <Tag tone={row.entry.badge.tone} className={css.rowBadge}>{resolveText(row.entry.badge.text)}</Tag>}
+                selected={live?.provider === row.provider && live.model === row.model}
+                busy={busy}
+                favorited={isFavorite(favorites, row.provider, row.model)}
+                meta={metaLine({
+                  row,
+                  facts: facts(row.provider, row.model),
+                  providerName: tab === ALL_TAB ? row.providerName : undefined,
+                  thinks: row.entry.reasoning !== undefined,
+                  effortLabel: t('meta.effort'),
+                  imageLabel: t('meta.images'),
+                })}
+                starLabel={isFavorite(favorites, row.provider, row.model)
+                  ? t('picker.unfavorite', { model: row.entry.name })
+                  : t('picker.favorite', { model: row.entry.name })}
+                onPick={() => { pick(row) }}
+                onToggleFavorite={() => { onToggleFavorite(row.provider, row.model) }}
+              />
+            </div>
+          ))}
+        </div>
+        <div className={css.pickerFooter}>
+          <span className={css.footerHint}>
+            <ShortcutKeys keys={['Esc']} />
+            <span>{t('picker.hintClose')}</span>
+          </span>
+          <span className={css.footerFavorites}>{t('picker.hintFavorites')}</span>
+        </div>
       </div>
     </Modal>
   )
@@ -194,4 +196,3 @@ function metaLine(input: {
     imageLabel: input.imageLabel,
   }).join(' · ')
 }
-
