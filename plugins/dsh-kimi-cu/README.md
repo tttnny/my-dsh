@@ -134,7 +134,7 @@ cd plugins/dsh-kimi-cu && pnpm check
 - `test-update.mjs`：更新链路（清单解析、版本比较、阶段映射、失败分类、单飞锁与超时），以及真实 Connection 对匿名、普通认证与 owner 请求的准入。
 - `test-card.mjs`：用真 react 把状态卡画进 jsdom（四种状态、安装块、检查项、更新按钮的四种文案、失败与原始输出）。
 - `assert:lib-untracked.mjs`：`lib/` 是构建产物镜像，不入 git。
-- `check-bundle.mjs`：清单面、文本面与契约面（内核真 `Config` schema、两平台分支、技能目录）。
+- `check-bundle.mjs`：用 Include 解析 YAML 与 `!!js`，核对装配的三条配置行、平台守卫和技能目录。本机已装内核时也调用真实的 `Config` schema。
 - `tools/probes/preset-skills.mjs` 各跑一次 `skills/macos` 与 `skills/windows`：随包技能能被内核的技能发现机制找到。
 
 浏览器里打开插件详情页，确认卡片与当前安装、权限和 MCP 状态一致，并验证「重新检测」能更新状态。宿主装载由 `node tools/host-smoke.mjs` 验证。

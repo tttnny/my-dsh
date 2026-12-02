@@ -276,6 +276,17 @@ await test('classifyFailure 跳过进度行，只看错误行', () => {
   );
 });
 
+await test('classifyFailure 只收到进度或成功行时归 unknown，超时优先', () => {
+  const progress = '==> 校验代码签名与 Apple 公证 …';
+  const success = '✓ 签名 + 公证校验通过。';
+  const signatureError = '✗ 代码签名校验失败。';
+  assert.equal(classifyFailure(progress, false), 'unknown');
+  assert.equal(classifyFailure(success, false), 'unknown');
+  assert.equal(classifyFailure(`${progress}\n${success}`, false), 'unknown');
+  assert.equal(classifyFailure(signatureError, false), 'verify');
+  assert.equal(classifyFailure(signatureError, true), 'timeout');
+});
+
 await test('run：超时后锁留到子进程真的退出', async () => {
   let exit;
   const whenExited = new Promise((done) => { exit = done; });

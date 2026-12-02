@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Context } from '@deepseek-ai/cordis';
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
@@ -85,17 +86,13 @@ await test('更新路由路径固定', () => {
 });
 
 await test('patch 有三行，根层行 id 与包名对得上', () => {
-  const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)#.*$/, ''))
-    .filter((line) => line.trim() !== '')
-    .join('\n');
-  const rows = [...patch.matchAll(/-\s*id:\s*(\S+)\s*\n\s*name:\s*'([^']+)'/g)].map((match) => [match[1], match[2]]);
-  assert.equal(rows.length, 3, 'patch 应当有三条装配行：本包自己与两份技能 provider');
-  assert.deepEqual(rows[0], ['dsh-kimi-cu', pkgName]);
-  assert.deepEqual(rows[1], ['skill-kimi-cu-macos', '@deepseek-ai/dsh-skill-filesystem']);
-  assert.deepEqual(rows[2], ['skill-kimi-cu-windows', '@deepseek-ai/dsh-skill-filesystem']);
-  assert.equal(patch.includes('dsh-mcp-client'), false, 'MCP 连接已交给 mcpManager，patch 里不该再出现静态行');
+  const patches = parseEntryYaml(readFileSync(join(root, 'cordis.patch.yml'), 'utf8'));
+  const rows = patches.flatMap((patch) => patch.insert ?? []);
+  assert.deepEqual(rows.map(({ id, name }) => [id, name]), [
+    [plugin.name, pkgName],
+    ['skill-kimi-cu-macos', '@deepseek-ai/dsh-skill-filesystem'],
+    ['skill-kimi-cu-windows', '@deepseek-ai/dsh-skill-filesystem'],
+  ]);
 });
 
 console.log('\nsmoke-host: ' + passed + '/' + total + ' 条断言通过');

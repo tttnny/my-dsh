@@ -113,9 +113,8 @@ export function classifyFailure(raw: string, timedOut: boolean): UpdateFailureKi
     .map((line) => line.trim())
     .filter((line) => line !== '' && !line.startsWith('==>') && !line.startsWith('✓'))
     .join('\n');
-  const text = errors === '' ? raw : errors;
   for (const [pattern, kind] of FAILURE_RULES) {
-    if (pattern.test(text)) return kind;
+    if (pattern.test(errors)) return kind;
   }
   return 'unknown';
 }

@@ -4,17 +4,20 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include';
+
 import { currentKernel } from '../../../tools/lib/repo.mjs';
 import { resolveInstall } from '../src/server/resolve.ts';
 
 const PACKAGE_NAME = '@lynn123411/dsh-kimi-cu';
-const MACOS_BINARY = '/Applications/KimiCU.app/Contents/MacOS/kimi-cu';
-const MACOS_GUARD = "process.platform !== 'darwin'";
-const WINDOWS_GUARD = "process.platform !== 'win32'";
-const ROW_IDS = ['dsh-kimi-cu', 'skill-kimi-cu-macos', 'skill-kimi-cu-windows'];
-const SKILL_DIRS = { 'skill-kimi-cu-macos': 'macos', 'skill-kimi-cu-windows': 'windows' };
+const SKILL_ROWS = {
+  'skill-kimi-cu-macos': { dir: 'macos', platform: 'darwin' },
+  'skill-kimi-cu-windows': { dir: 'windows', platform: 'win32' },
+};
+const ROW_IDS = ['dsh-kimi-cu', ...Object.keys(SKILL_ROWS)];
 
 const packageDir = resolve(import.meta.dirname, '..');
+const baseUrl = pathToFileURL(join(packageDir, 'index.js')).href;
 const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
 
 let passed = 0;
@@ -92,17 +95,71 @@ await test('两份技能都在，frontmatter 的 name 与目录名一致且带�
   }
 });
 
-await test('patch 只插三行，id 就是约定的那三个', () => {
-  const ids = [...patchText.matchAll(/^\s*-\s*id:\s*(\S+)\s*$/gm)].map((match) => match[1]);
-  assert.deepEqual([...ids].sort(), [...ROW_IDS].sort(), 'patch 里该有的行只有这三条，多一条就说明装配形状变了');
-  assert.equal(patchText.includes('dsh-mcp-client'), false, 'MCP 连接改由宿主半边注册，patch 里不该再有静态行');
-  assert.match(patchText, /name: '@deepseek-ai\/dsh-skill-filesystem'/, '技能行要挂内核的 skill-filesystem');
+function validatePatch(patches) {
+  assert.ok(Array.isArray(patches), 'bundle patch 要声明 YAML 列表');
+  const rows = patches.flatMap((patch) => {
+    assert.deepEqual(Object.keys(patch), ['insert'], 'bundle patch 只插入配置行');
+    assert.ok(Array.isArray(patch.insert), 'insert 要声明配置行列表');
+    return patch.insert;
+  });
+  assert.deepEqual(rows.map(({ id }) => id).sort(), [...ROW_IDS].sort(), 'patch 只插入约定的三条配置行');
+
+  const rootRow = rows.find(({ id }) => id === 'dsh-kimi-cu');
+  assert.equal(rootRow.name, PACKAGE_NAME, '根层行要挂本包');
+  assert.equal(rootRow.disabled, undefined, '根层行没有平台守卫');
+
+  for (const [id, { dir, platform }] of Object.entries(SKILL_ROWS)) {
+    const row = rows.find((entry) => entry.id === id);
+    assert.equal(row.name, '@deepseek-ai/dsh-skill-filesystem', id + ' 要挂内核的 skill-filesystem');
+    const guard = row.disabled?.__jsExpr;
+    assert.equal(typeof guard, 'string', id + ' 的平台守卫要用 !!js');
+    for (const platformUnderTest of ['darwin', 'win32', 'linux']) {
+      assert.equal(evaluateExpression(guard, baseUrl, { platform: platformUnderTest }), platformUnderTest !== platform,
+        id + ' 的平台守卫对 ' + platformUnderTest + ' 判定有误');
+    }
+
+    const config = row.config;
+    assert.equal(config?.providerName, 'kimi-cu', id + ' 要用独立的 providerName');
+    assert.equal(config.includeDefaultRoots, false, id + ' 不该重复扫项目与用户技能目录');
+    assert.ok(Array.isArray(config.customSkillDirs), id + ' 要声明技能目录列表');
+    assert.equal(config.customSkillDirs.length, 1, id + ' 只扫对应平台的技能目录');
+    const expression = config.customSkillDirs[0]?.__jsExpr;
+    assert.equal(typeof expression, 'string', id + ' 的技能目录要用 !!js');
+    assert.equal(evaluateExpression(expression, baseUrl), join(packageDir, 'skills', dir), id + ' 的表达式要落回 skills/' + dir);
+  }
+}
+
+const patchEntries = parseEntryYaml(patchText);
+
+await test('用 Include 方言检查 patch 的三条配置行、平台守卫与技能配置', () => {
+  validatePatch(patchEntries);
 });
 
-await test('两条平台行各带自己的守卫，根层行没有守卫', () => {
-  const guards = [...patchText.matchAll(/^\s*disabled:\s*(.+)$/gm)].map((match) => match[1].trim());
-  assert.equal(guards.length, 2, '只有两条平台行需要 disabled 守卫');
-  assert.deepEqual([...guards].sort(), ['!!js ' + MACOS_GUARD, '!!js ' + WINDOWS_GUARD].sort());
+await test('patch 可以改用引号和缩进表达同一份配置', () => {
+  const canonical = stringifyEntryYaml(patchEntries, { lineWidth: 0 });
+  const alternate = canonical
+    .replace(/^ +/gm, '  $&')
+    .replace(/^( +(?:- )?id: )([\w-]+)$/gm, '$1"$2"');
+  assert.match(alternate, /^ +(?:- )?id: "dsh-kimi-cu"$/m);
+  const reformatted = parseEntryYaml(alternate);
+  assert.deepEqual(reformatted, patchEntries);
+  validatePatch(reformatted);
+});
+
+await test('patch 会拒绝错误守卫、错误包名和额外配置行', () => {
+  const sourceRows = patchEntries.flatMap(({ insert }) => insert);
+  const incorrectGuard = structuredClone(sourceRows);
+  incorrectGuard.find(({ id }) => id === 'skill-kimi-cu-macos').disabled = { __jsExpr: "process.platform !== 'win32'" };
+  const incorrectName = structuredClone(sourceRows);
+  incorrectName.find(({ id }) => id === 'skill-kimi-cu-windows').name = '@deepseek-ai/dsh-mcp-client';
+  const cases = [
+    [incorrectGuard, /平台守卫对 darwin 判定有误/],
+    [incorrectName, /要挂内核的 skill-filesystem/],
+    [[...sourceRows, { id: 'extra', name: PACKAGE_NAME }], /只插入约定的三条配置行/],
+  ];
+  for (const [rows, expected] of cases) {
+    assert.throws(() => validatePatch(parseEntryYaml(stringifyEntryYaml([{ insert: rows }]))), expected);
+  }
 });
 
 await test('MCP 连接由宿主半边注册给 mcpManager，命令取自探测器', () => {
@@ -114,19 +171,6 @@ await test('MCP 连接由宿主半边注册给 mcpManager，命令取自探测�
   assert.match(source, /args: command\.args/, '参数同样取自探测器');
   const timeout = Number(/MCP_TOOL_TIMEOUT_MS = ([\d_]+)/.exec(source)?.[1].replaceAll('_', ''));
   assert.ok(timeout >= 120000, '工具调用上限要覆盖长任务，现为 ' + timeout);
-});
-
-function rowBlock(id) {
-  const start = patchText.indexOf('id: ' + id);
-  assert.ok(start !== -1, 'patch 里找不到 ' + id + ' 行');
-  const nextId = ROW_IDS.map((other) => patchText.indexOf('id: ' + other, start + 1)).filter((at) => at > start);
-  return patchText.slice(start, nextId.length === 0 ? undefined : Math.min(...nextId));
-}
-
-await test('根层行挂本包，不带平台守卫', () => {
-  const block = rowBlock('dsh-kimi-cu');
-  assert.ok(block.includes("name: '" + PACKAGE_NAME + "'"), '根层行要挂本包');
-  assert.doesNotMatch(block, /disabled:/, '根层行在别的平台上也要加载，卡片负责说明不支持');
 });
 
 await test('探测器给出的 MCP 命令就是各平台的真实路径', () => {
@@ -142,16 +186,6 @@ await test('探测器给出的 MCP 命令就是各平台的真实路径', () => 
   assert.deepEqual(win.mcp.args, ['mcp'], 'Windows 的 MCP 只传 mcp');
   const other = resolveInstall({ platform: 'linux', env: {}, exists: () => false });
   assert.equal(other.mcp, null, '不受支持的平台上探测器给 null，宿主半边就不注册');
-});
-
-await test('两条技能行另取 providerName、关掉默认目录，各扫自己的目录', () => {
-  for (const [id, dir] of Object.entries(SKILL_DIRS)) {
-    const block = rowBlock(id);
-    assert.ok(block.includes('providerName: kimi-cu'), id + ' 不另取名就会与内核那条默认技能行同名');
-    assert.ok(block.includes('includeDefaultRoots: false'), id + ' 不该重复扫项目与用户技能目录');
-    assert.ok(block.includes("'skills', '" + dir + "'"), id + ' 要扫 skills/' + dir);
-    assert.ok(block.includes("createRequire(baseUrl).resolve('" + PACKAGE_NAME + "/package.json')"), id + ' 的技能目录要按包名解析');
-  }
 });
 
 function kernelPackageDir(kernel, name) {
@@ -197,32 +231,21 @@ function contractDirs(kernel) {
   return dirs;
 }
 
-async function parseRows(includeDir) {
-  const { parseEntryYaml } = await import(pathToFileURL(join(includeDir, 'lib/index.js')).href);
-  const entries = parseEntryYaml(patchText);
-  const rows = new Map();
-  for (const patch of entries) for (const row of patch.insert ?? []) rows.set(row.id, row);
-  return rows;
-}
-
 const kernel = localKernel();
 const dirs = kernel === undefined ? undefined : contractDirs(kernel);
 
 if (kernel !== undefined && dirs !== undefined) {
-  const rows = await parseRows(dirs.include);
-
-  await test('patch 能被内核 ' + kernel.version + ' 装载时用的 YAML 方言读懂，三行都在', () => {
-    assert.deepEqual([...rows.keys()].sort(), [...ROW_IDS].sort(), '解析出来该只有这三行');
+  await test('开发依赖与本机内核 ' + kernel.version + ' 对 patch 的解析结果一致', async () => {
+    const { parseEntryYaml: parseInstalledYaml } = await import(pathToFileURL(join(dirs.include, 'lib/index.js')).href);
+    assert.deepEqual(parseInstalledYaml(patchText), patchEntries);
   });
 
   await test('两条技能行的 config 通过内核 skill-filesystem 的真 Config schema，表达式落回对应目录', async () => {
     const { Config } = await import(pathToFileURL(join(dirs.skills, 'lib/index.js')).href);
-    for (const [id, dir] of Object.entries(SKILL_DIRS)) {
-      const row = rows.get(id);
-      const expression = row.config.customSkillDirs?.[0]?.__jsExpr;
-      assert.equal(typeof expression, 'string', id + ' 的 customSkillDirs 要由 !!js 算成绝对路径');
-      const fromPackage = evaluateExpression(expression, pathToFileURL(join(packageDir, 'index.js')).href);
-      assert.equal(resolve(fromPackage), resolve(join(packageDir, 'skills', dir)), id + ' 的表达式要落回 skills/' + dir);
+    const rows = patchEntries.flatMap(({ insert }) => insert);
+    for (const [id, { dir }] of Object.entries(SKILL_ROWS)) {
+      const row = rows.find((entry) => entry.id === id);
+      const fromPackage = evaluateExpression(row.config.customSkillDirs[0].__jsExpr, baseUrl);
       const resolved = Config({ ...row.config, customSkillDirs: [fromPackage] });
       assert.equal(resolved.providerName, 'kimi-cu');
       assert.equal(resolved.includeDefaultRoots, false);
