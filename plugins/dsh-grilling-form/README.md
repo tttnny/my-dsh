@@ -24,7 +24,7 @@ grilling 轮的逐题拷问工具：把整轮问题作为一张可交互表单�
 
 **勾选与自填按会话保存**：按会话与 `callId` 存进 `localStorage`，刷新后恢复；用户把某题清空也算一条记录，不会被当成脏数据丢掉。
 
-**三个技能随包覆盖**：启用时把 `grilling`、`implement-spec`、`code-review` 三个技能换成随包发布的 DSH 适配版；停用插件就回到你安装的那份。
+**随包技能**：启用后，`grilling`、`implement-spec`、`code-review` 和手动调用的 `/retro` 都优先加载插件版本。停用后会恢复使用工作区里的同名技能。
 
 与原生 `ask_user_question` 是两件事：原生那条在输入框上方接管作答面板，默认阻塞等答案，留给一次简单确认；本插件只负责 grilling 轮的逐题拷问。
 
@@ -88,7 +88,9 @@ dsh plugin --profile web add @lynn123411/dsh-grilling-form
 
 ### 作答块协议
 
-起止行是 `【拷问作答 v2:<记号>】` / `【/拷问作答】`，记号是完整调用 id 经 URI 编码，PTC 子调用也保留完整父调用 id 与序号。历史四位记号按事件顺序识别：只在截至答复时的成功调用中唯一且属于当时待答的表时认领。界面订阅会话事件窗口，只在会话已打开且窗口完整时回认；窗口不完整时不认领，也不会自动加载全部历史。闸门投影版本变更后重新折叠事件。
+起止行是 `【拷问作答 #<记号>】` / `【/拷问作答】`。记号由完整调用编号计算，固定为 13 位，包含 PTC 父调用和子调用序号的区别。原生输入框通过文本草稿传递作答，标签用来把实发消息与对应的表单配对。旧版 `v2:` 完整编号仍可识别，草稿里的旧标签可点「更新输入框」原地换成短记号。
+
+历史四位记号按事件顺序识别，只在截至答复时的成功调用中唯一且属于当时待答的表时认领。界面只在会话已打开且事件窗口完整时回认。闸门投影版本变更后重新折叠事件。
 
 块里每题一段：第一行只有题号（`1.`），其后每项一行（行首 `- `）；不写题干。多行自填按行拆成多个项行，反解把相邻的项行用换行拼回同一段——于是块里只许有这两种行，多一句说明就算块坏了。空作答就是只有起止行的空块。
 
@@ -112,9 +114,11 @@ dsh plugin --profile web add @lynn123411/dsh-grilling-form
 
 ### 技能覆盖
 
-`skills/grilling/SKILL.md`、`skills/implement-spec/SKILL.md`、`skills/code-review/SKILL.md` 是三个技能的中文 DSH 适配版。插件读取各技能的 `SKILL.md`，许可随正文放在 `skills/LICENSE`。
+插件从各技能目录读取 `SKILL.md`，相对路径从该技能目录解析。`retro` 随包提供会话取证说明和索引脚本，也注册到全局技能目录，打开尚未启动代理的会话时就可看到 `/retro`。
 
-预设把 `skill-filesystem` 挂在 preset 层，注册表先合并全局层、再按 scope 链覆盖，近的层直接赢，rank 只在同一层里比；根层注册的 rank 0 也压不过 preset 层。所以 provider 在 `agent/created` 时通过 `agent.ctx` 挂进 agent 层（比 preset 更近），插件比 agent 晚挂上时用 `agents.list()` 补一遍。`skills` 服务缺席时跳过这个 agent，工具照常注册；每个 provider 的卸载句柄按 agent 记在插件里，`agent/disposed` 与插件卸下都调用它，预设层那份回来。
+预设把工作区技能挂在 preset 层，插件在 `agent/created` 时把四个技能都注册到优先级更高的 agent 层。插件比 agent 晚挂上时，会通过 `agents.list()` 补注册。发送 `/retro` 后，DSH 在 agent 启动后按名称重新查找技能。当工作区也有 `retro` 时，刚打开的会话菜单可先显示工作区的说明，实际调用会加载随包版。
+
+缺少 `skills` 服务时，表单工具仍可用。agent 退出或插件停用时会撤销相应的技能注册，工作区版本随即恢复。
 
 frontmatter 只认子集：首行 `---` 到下一个 `---`；`name`、`description`（带引号走 JSON、不带引号取整行）、`disable-model-invocation`、`user-invocable`（`true/false/yes/no/1/0`）；正文 `trim()`。缺 name/description、name 不是 kebab-case、name 与目录名不一致时直接抛，插件装载失败。
 
@@ -137,7 +141,7 @@ frontmatter 只认子集：首行 `---` 到下一个 `---`；`name`、`descripti
 - **表能露在过程折叠之外，靠的是 `conversation.chat.turnTail` 这个公开槽位**：核心包一改名单就可能失效。
 - **工具在全局层**：profile 里每个 preset 的 agent 都看得见它，收窄只能由 preset 自己 `restrict`。
 - **平台没有发送前的提交钩子**：导入与否不会被拦下或提示，发送权完全在原生输入框的发送键上。
-- **历史四位记号存在歧义**：撞号时无法确定归属；事件窗口不完整时历史块不会冻结表单。旧格式草稿不会自动替换，重新导入会生成新块。
+- **历史四位记号存在歧义**：撞号或事件窗口不完整时，四位记号的旧回复不会冻结表单。草稿中有四位记号的旧块时，重新导入会生成新块。
 - **块里只许有两种行**：多一句说明就算坏块，反解退回本地那份。
 - **技能覆盖依赖 `skills` 服务**：服务缺席时这一层不注册，工具照常注册。
 - **题面或结果形状认不出来时无法画表**：工具行提示查看调用详情。
@@ -154,10 +158,14 @@ cd plugins/dsh-grilling-form && pnpm check
 - `test-recommendation.mjs`：推荐标记的识别——末尾的「（推荐）」与几种等价写法都认、中英两段连着写时全部剥掉、剥掉标记后的文字就是选项身份、正常以「推荐」收尾的文字不误判。
 - `test-form-model.mjs`：共用纯模型（题面取数与题号生成、漏写题型的兜底、题型照画出来的控件报、推荐标记剥掉、入参校验留下的三条与不再拒收的那几条、导入正文与空作答的块、块的就地替换、反解的题号认法与坏块、冻结那份与退回本地那份、推荐默认与单选收敛、按轮次定位本轮那次调用、PTC 子调用的记号取号、取代时搬的两件、闸门折叠与投影单元的收口、按会话持久化与脏数据清理）。
 - `test-form-session.mjs`：表单作答过程内壳的组合规则——推荐默认只叠在显示层、不落进 storage；勾选写穿；单选覆盖上一个；取消默认后重建会话也不勾回来；拷问作答块的新增与原地替换；空作答照导成空块；草稿状态四种；冻结按实发消息重画；被取代的表一样不可填不可导。
-- `test-skill-provider.mjs`：随包技能的单测——frontmatter 子集的几种写法与三种坏输入各自抛错、三份正文的名字/来源/资源目录/路径、`implement-spec` 只给用户调、正文里必须出现的适配句与增强句、provider 的三个候选与 `get()` 取回。
+- `test-skill-provider.mjs` 检查四个技能的注册、各自的资源目录，以及 `implement-spec` 和 `retro` 的手动调用策略。
 - `smoke-host.mjs`：真 cordis `Context`、真 `ToolRuntime`、真会话投影、真技能注册表；假的只有执行上下文与会话。断言导出身份、工具名、字段面只剩八个、十一条描述里没有默认与兜底、执行立即返回 `ok: true` 并标记本轮结束、留下的三条违规各是一条 `ok: false` 且不标记结束、闸门三分支、PTC 模式的两条、转向消息与别的表的记号都不解闸、没挂投影服务时退化成不拦、包内 `cordis.patch.yml` 就是那条装配行且不带 `config`、技能覆盖的四条。
 - `test-render.mjs`：用真 react 静态渲染构建出来的两个注册项，检查已填题数、历史块不因截断快照误认、无法显示提示、表单与工具行的各态、导入及分叉动作。
 - `smoke-client.mjs`：按 Web shell 的方式加载构建出来的 `lib/client.js`，用带内核 inject 守卫的假上下文断言 `inject` 表、`conversation.chat.turnTail` 的列表注册、`tool.call.toolview` 的 keyed 注册与字典，并守住 `dsg-*` class 名在 JSX 与 CSS 之间不单边漂移、画出来的控件尺寸与对齐、原生勾选框只是被藏起来而不是被删掉、单选那条圈与 `corner-shape: round` 成对。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，`git ls-files lib` 必须为空。
 
 浏览器里验收：投出一张带三种题型的表单，它应出现在本轮尾部、不被「工作过程」折叠吞掉；推荐项默认勾上，取消后不会被勾回来；点「导入输入框」后原生输入框里出现带记号的作答块、按键变成「已导入」，按发送键后表单冻结、选项区压暗；再让模型带 `replace: true` 投一张新表，旧表应只剩一行「提问表单已被后面那张取代」。
+
+## 上游
+
+技能基于 [matt-skills-lynn](https://github.com/tttnny/matt-skills-lynn)，许可见 [skills/LICENSE](skills/LICENSE)。`grilling`、`implement-spec` 和 `code-review` 使用中文 DSH 适配版。`retro` 使用维护者提供的 DSH 版，索引脚本随包分发，从技能自己的目录加载。

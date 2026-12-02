@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 export const SKILL_PROVIDER_NAME = 'dsh-grilling-form';
 export const SKILL_RANK = 0;
 export const SKILL_SOURCE = 'plugin';
-export const SKILL_NAMES = ['grilling', 'implement-spec', 'code-review'];
+export const SKILL_NAMES = ['grilling', 'implement-spec', 'code-review', 'retro'];
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -102,12 +102,13 @@ export function parseSkillMarkdown(raw, filePath) {
  * @param {URL} [baseUrl] 技能目录，默认是包根下的 skills/。
  * @returns {Map<string, SkillDefinition>} 名字到定义的映射。
  */
-export function loadSkills(baseUrl = new URL('../skills/', import.meta.url)) {
+export function loadSkills(baseUrl = new URL('../skills/', import.meta.url), names = SKILL_NAMES) {
   const directory = resolve(fileURLToPath(baseUrl));
   /** @type {Map<string, SkillDefinition>} */
   const definitions = new Map();
-  for (const name of SKILL_NAMES) {
-    const path = join(directory, name, 'SKILL.md');
+  for (const name of names) {
+    const skillDirectory = join(directory, name);
+    const path = join(skillDirectory, 'SKILL.md');
     const parsed = parseSkillMarkdown(readFileSync(path, 'utf8'), path);
     if (parsed.name !== name) {
       throw new TypeError(path + ': frontmatter name "' + parsed.name + '" does not match its directory');
@@ -118,7 +119,7 @@ export function loadSkills(baseUrl = new URL('../skills/', import.meta.url)) {
       invocation: parsed.invocation,
       source: SKILL_SOURCE,
       provider: SKILL_PROVIDER_NAME,
-      resourceBase: { kind: 'directory', path: directory },
+      resourceBase: { kind: 'directory', path: skillDirectory },
       path,
       content: parsed.content,
     });
@@ -134,21 +135,11 @@ export function createSkillProvider(definitions) {
   return {
     name: SKILL_PROVIDER_NAME,
     async list() {
-      return SKILL_NAMES.map((name) => {
-        const definition = definitions.get(name);
-        if (definition === undefined) throw new TypeError('missing skill definition for "' + name + '"');
-        return {
-          name: definition.name,
-          description: definition.description,
-          invocation: definition.invocation,
-          source: definition.source,
-          provider: definition.provider,
-          resourceBase: definition.resourceBase,
-          path: definition.path,
-          rank: SKILL_RANK,
-          locator: definition.name,
-        };
-      });
+      return [...definitions.values()].map(({ content, ...summary }) => ({
+        ...summary,
+        rank: SKILL_RANK,
+        locator: summary.name,
+      }));
     },
     async get(candidate) {
       return typeof candidate.locator === 'string' ? definitions.get(candidate.locator) : undefined;

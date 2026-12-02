@@ -66,7 +66,7 @@ await test('解析：缺 frontmatter、缺 description、非法 name 各自抛�
 
 const definitions = loadSkills();
 
-await test('随包三份技能都在，名字、来源、资源目录与路径都对', () => {
+await test('随包技能都在，名字、来源、资源目录与路径都对', () => {
   assert.deepEqual([...definitions.keys()], SKILL_NAMES);
   for (const name of SKILL_NAMES) {
     const definition = definitions.get(name);
@@ -75,19 +75,25 @@ await test('随包三份技能都在，名字、来源、资源目录与路径�
     assert.equal(definition.provider, SKILL_PROVIDER_NAME);
     assert.equal(definition.source, SKILL_SOURCE);
     assert.equal(definition.resourceBase.kind, 'directory');
-    assert.ok(definition.resourceBase.path.endsWith('/skills'));
-    assert.ok(definition.path.endsWith(join(name, 'SKILL.md')));
+    assert.equal(definition.resourceBase.path, join(root, 'skills', name));
+    assert.equal(definition.path, join(definition.resourceBase.path, 'SKILL.md'));
     assert.ok(existsSync(definition.path));
     assert.equal(definition.content.includes('---\nname:'), false);
     assert.equal(definition.content, definition.content.trim());
   }
 });
 
-await test('调用策略照 frontmatter：implement-spec 只给用户调，另两个模型可调', () => {
+await test('调用策略照 frontmatter：implement-spec 与 retro 只给用户调', () => {
   assert.equal(definitions.get('implement-spec').invocation.modelInvocable, false);
   assert.equal(definitions.get('implement-spec').invocation.userInvocable, true);
   assert.equal(definitions.get('grilling').invocation.modelInvocable, true);
   assert.equal(definitions.get('code-review').invocation.modelInvocable, true);
+  const retro = definitions.get('retro');
+  assert.deepEqual(retro.invocation, { modelInvocable: false, userInvocable: true });
+  assert.match(retro.content, /\(SESSION-EVIDENCE\.md\)/);
+  for (const file of ['SESSION-EVIDENCE.md', 'session-index.mjs']) {
+    assert.ok(existsSync(join(retro.resourceBase.path, file)));
+  }
 });
 
 await test('正文带着适配与增强：grilling 的表单轮与收工条件', () => {
@@ -117,11 +123,11 @@ await test('正文带着适配与增强：code-review 的命名、等待回报�
   assert.equal(content.match(/只做审查，不修改工作树，不创建提交。/g)?.length, 2);
 });
 
-await test('provider：三个候选 rank 为 SKILL_RANK，get 取回同一份定义', async () => {
+await test('provider：每个候选的 rank 为 SKILL_RANK，get 取回同一份定义', async () => {
   const provider = createSkillProvider(definitions);
   assert.equal(provider.name, SKILL_PROVIDER_NAME);
   const candidates = await provider.list();
-  assert.equal(candidates.length, 3);
+  assert.equal(candidates.length, 4);
   for (const [index, candidate] of candidates.entries()) {
     assert.equal(candidate.name, SKILL_NAMES[index]);
     assert.equal(candidate.rank, SKILL_RANK);

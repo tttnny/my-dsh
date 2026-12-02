@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { importBlockStart } from '../src/form-model.js';
 import { carriedAnswers, createFormSession, initialFormAnswers } from '../src/form-session.js';
 
 let passed = 0;
@@ -25,7 +26,7 @@ function fakeStorage(seed = {}) {
 
 const SESSION = 'sess-1';
 const CALL = 'c001';
-const MARK = `v2:${CALL}`;
+const MARK = importBlockStart(CALL);
 const KEY = `dsh-grilling-form.${SESSION}`;
 const questions = [
   {
@@ -51,7 +52,7 @@ const singleQuestion = {
   ],
 };
 const blockWith = (callId, body) => (
-  body === '' ? `【拷问作答 v2:${callId}】\n【/拷问作答】` : `【拷问作答 v2:${callId}】\n${body}\n【/拷问作答】`
+  body === '' ? `${importBlockStart(callId)}\n【/拷问作答】` : `${importBlockStart(callId)}\n${body}\n【/拷问作答】`
 );
 const blockOf = (body) => blockWith(CALL, body);
 const sessionOf = (overrides = {}) => createFormSession({
@@ -107,17 +108,17 @@ test('导入：块带这张表的身份记号、题号一行、每项一行；�
   const session = sessionOf();
   assert.equal(
     session.importInto('我另外想说一句。'),
-    `【拷问作答 ${MARK}】\n1.\n- A：详情页\n【/拷问作答】\n\n我另外想说一句。`,
+    `${MARK}\n1.\n- A：详情页\n【/拷问作答】\n\n我另外想说一句。`,
   );
   const again = sessionOf();
-  const draft = `【拷问作答 ${MARK}】\n1.\n- 旧的一行\n【/拷问作答】\n\n后面的话`;
-  assert.equal(again.importInto(draft), `【拷问作答 ${MARK}】\n1.\n- A：详情页\n【/拷问作答】\n\n后面的话`);
+  const draft = `${MARK}\n1.\n- 旧的一行\n【/拷问作答】\n\n后面的话`;
+  assert.equal(again.importInto(draft), `${MARK}\n1.\n- A：详情页\n【/拷问作答】\n\n后面的话`);
 });
 
 test('导入：一项作答都没有时导出的是一块只有起止行的空块', () => {
   const empty = sessionOf({ storedAnswers: { 1: { selected: [], custom: '' }, 2: { selected: [], custom: '' } } });
-  assert.equal(empty.importInto(''), `【拷问作答 ${MARK}】\n【/拷问作答】`);
-  assert.equal(empty.importInto('我另外想说一句。'), `【拷问作答 ${MARK}】\n【/拷问作答】\n\n我另外想说一句。`);
+  assert.equal(empty.importInto(''), `${MARK}\n【/拷问作答】`);
+  assert.equal(empty.importInto('我另外想说一句。'), `${MARK}\n【/拷问作答】\n\n我另外想说一句。`);
 });
 
 test('导入：草稿里别的表的块一个不动', () => {
@@ -134,6 +135,16 @@ test('草稿状态：没块＝还没导入、块正是当前这份＝已导入�
   assert.equal(sessionOf({ storedAnswers: { 1: { selected: [], custom: '' } }, draft: '' }).draftState, 'none', '空作答的块也算块，只是没导入');
   assert.equal(sessionOf({ replyText: blockOf('2.\n- 只改插件'), draft: '' }).draftState, 'empty', '冻结之后没有导入这回事');
   assert.equal(sessionOf({ superseded: true, draft: '' }).draftState, 'empty');
+});
+
+test('旧编号的草稿提示更新，即使答案没有变化', () => {
+  const old = `【拷问作答 v2:${CALL}】\n1.\n- A：详情页\n【/拷问作答】`;
+  const session = sessionOf({ draft: old });
+  assert.equal(session.draftState, 'stale');
+  const updated = session.importInto(old);
+  assert.equal(updated, blockOf('1.\n- A：详情页'));
+  assert.equal(sessionOf({ draft: updated }).draftState, 'current');
+  assert.equal(sessionOf({ replyText: old }).fallback, false);
 });
 
 test('单选：再勾一个就换掉上一个，一题至多留一项；自填照旧留着', () => {

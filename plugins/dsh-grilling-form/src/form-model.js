@@ -88,6 +88,10 @@ export const GATE_KEY = 'grillingFormPending';
 
 export const IMPORT_BLOCK_END = '【/拷问作答】';
 
+const formIdEncoder = new TextEncoder();
+const FNV64_OFFSET_BASIS = 0xcbf29ce484222325n;
+const FNV64_PRIME = 0x100000001b3n;
+
 /** 三种题型的取值：工具 schema 的 enum 与页面分派共用这一份（schema 里写第二份字面量必然在加题型时漂）。
  * @type {readonly QuestionType[]} */
 export const QUESTION_TYPES = ['single', 'multi', 'free'];
@@ -107,7 +111,11 @@ export function shortFormId(callId) {
  * @returns {string} 起止行。
  */
 export function importBlockStart(callId) {
-  return `【拷问作答 v2:${encodeURIComponent(String(callId))}】`;
+  let hash = FNV64_OFFSET_BASIS;
+  for (const byte of formIdEncoder.encode(String(callId))) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * FNV64_PRIME);
+  }
+  return `【拷问作答 #${hash.toString(36).padStart(13, '0')}】`;
 }
 
 /**
@@ -461,14 +469,19 @@ export function importBody(questions, answers) {
  * @param {unknown} callId - 这张表那次调用的 id。
  * @returns {{start: number, end: number, headerLength: number}|undefined} 块的绝对区间；end 是收尾行之后的位置。
  */
-function findImportBlock(draft, callId, legacy = false) {
+function findImportBlock(draft, callId, format = 'compatible') {
   if (typeof draft !== 'string') return undefined;
-  const header = legacy ? `【拷问作答 ${shortFormId(callId)}】` : importBlockStart(callId);
-  const start = draft.indexOf(header);
-  if (start === -1) return undefined;
-  const stop = draft.indexOf(IMPORT_BLOCK_END, start + header.length);
-  if (stop === -1) return undefined;
-  return { start, end: stop + IMPORT_BLOCK_END.length, headerLength: header.length };
+  const firstHeader = format === 'legacy' ? `【拷问作答 ${shortFormId(callId)}】` : importBlockStart(callId);
+  const headers = format === 'compatible'
+    ? [firstHeader, `【拷问作答 v2:${encodeURIComponent(String(callId))}】`]
+    : [firstHeader];
+  for (const header of headers) {
+    const start = draft.indexOf(header);
+    if (start === -1) continue;
+    const stop = draft.indexOf(IMPORT_BLOCK_END, start + header.length);
+    if (stop !== -1) return { start, end: stop + IMPORT_BLOCK_END.length, headerLength: header.length };
+  }
+  return undefined;
 }
 
 /**
@@ -485,8 +498,8 @@ function blockTextOf(body, callId) {
  * @param {unknown} draft - 当前草稿。
  * @param {unknown} callId - 这张表那次调用的 id。
  * @returns {string|undefined} 块内正文。 */
-export function importBlockBody(draft, callId, legacy = false) {
-  const block = findImportBlock(draft, callId, legacy);
+export function importBlockBody(draft, callId, format = 'compatible') {
+  const block = findImportBlock(draft, callId, format);
   if (block === undefined) return undefined;
   const text = /** @type {string} */ (draft).slice(block.start + block.headerLength, block.end - IMPORT_BLOCK_END.length);
   return text.replace(/^\n/, '').replace(/\n$/, '');
@@ -513,7 +526,7 @@ export function applyImport(draft, body, callId) {
  * @returns {boolean} 草稿里正是这一份时为 true；空作答的块也算一份（块在、里面什么都没有）。
  */
 export function draftHasBody(draft, body, callId) {
-  return importBlockBody(draft, callId) === body;
+  return importBlockBody(draft, callId, 'short') === body;
 }
 
 const QUESTION_LINE = /^(\d+)\.$/;
@@ -594,7 +607,7 @@ function blankAnswers(questions) {
  * @returns {ParseHit|ParseMiss} 反解结果。
  */
 export function parseImportedAnswersResult(text, questions, callId, legacy = false) {
-  const body = importBlockBody(text, callId) ?? (legacy ? importBlockBody(text, callId, true) : undefined);
+  const body = importBlockBody(text, callId) ?? (legacy ? importBlockBody(text, callId, 'legacy') : undefined);
   if (body === undefined) return { kind: 'none', answers: undefined };
   if (isBlank(body)) return { kind: 'parsed', answers: blankAnswers(questions) };
   const entries = splitImportedBody(questions, body);
@@ -660,7 +673,7 @@ export function foldFormGate(state, event) {
     if (pending === null) return state;
     const legacyUnique = state.seen.filter((id) => shortFormId(id) === shortFormId(pending.callId)).length === 1;
     return importBlockBody(messageText(data), pending.callId) === undefined
-      && (!legacyUnique || importBlockBody(messageText(data), pending.callId, true) === undefined)
+      && (!legacyUnique || importBlockBody(messageText(data), pending.callId, 'legacy') === undefined)
       ? state
       : { ...state, pending: null };
   }
@@ -683,7 +696,7 @@ export function legacyRepliesFromWindow(window, open) {
     if (event.type === 'user/message' && pending !== null && next.pending === null) {
       const text = messageText(event.data);
       if (importBlockBody(text, pending.callId) === undefined
-        && importBlockBody(text, pending.callId, true) !== undefined && !replies.has(pending.callId)) {
+        && importBlockBody(text, pending.callId, 'legacy') !== undefined && !replies.has(pending.callId)) {
         replies.set(pending.callId, text);
       }
     }
@@ -1005,7 +1018,7 @@ export function pendingFormOf(state) {
  */
 export const FORM_GATE_UNIT = {
   key: GATE_KEY,
-  stateVersion: 3,
+  stateVersion: 4,
   stateSchema: { parse: (value) => normalizeGate(value) },
   init: () => initialFormGate(),
   apply: (state, event) => foldFormGate(state, event),

@@ -442,7 +442,7 @@ async function announceAgent(ctx, agent, agentKey) {
 }
 
 function fakeProvider(name, rank) {
-  const names = ['grilling', 'implement-spec', 'code-review'];
+  const names = ['grilling', 'implement-spec', 'code-review', 'retro'];
   const invocation = { modelInvocable: true, userInvocable: true };
   return {
     name,
@@ -466,12 +466,23 @@ function fakeProvider(name, rank) {
   };
 }
 
-await test('技能覆盖：agent 层注册后，三个技能以随包正文出现', async () => {
+await test('复盘：预设能在代理启动前列出随包的手动入口', async () => {
+  const { ctx } = await assemble();
+  const scope = {};
+  createScope(ctx, scope);
+  const list = await ctx.skills.list({ scope });
+  assert.deepEqual(list.filter((skill) => skill.provider === 'dsh-grilling-form').map((skill) => skill.name), ['retro']);
+  const retro = await ctx.skills.get('retro', { scope });
+  assert.deepEqual(retro.invocation, { modelInvocable: false, userInvocable: true });
+  assert.equal(retro.resourceBase.path, join(root, 'skills', 'retro'));
+});
+
+await test('技能覆盖：agent 层注册后，四个技能以随包正文出现', async () => {
   const { ctx } = await assemble();
   const { agent, agentKey } = makeAgentScope(ctx);
   await announceAgent(ctx, agent, agentKey);
   const list = await ctx.skills.list({ scope: agentKey });
-  for (const name of ['grilling', 'implement-spec', 'code-review']) {
+  for (const name of ['grilling', 'implement-spec', 'code-review', 'retro']) {
     const summary = list.find((skill) => skill.name === name);
     assert.ok(summary, name + ' 应当在目录里');
     assert.equal(summary.provider, 'dsh-grilling-form');
@@ -481,19 +492,22 @@ await test('技能覆盖：agent 层注册后，三个技能以随包正文出�
   assert.match(grilling.content, /grilling_form/);
   assert.equal((await ctx.skills.get('implement-spec', { scope: agentKey })).invocation.modelInvocable, false);
   assert.equal((await ctx.skills.get('code-review', { scope: agentKey })).invocation.modelInvocable, true);
+  const retro = await ctx.skills.get('retro', { scope: agentKey });
+  assert.deepEqual(retro.invocation, { modelInvocable: false, userInvocable: true });
+  assert.equal(retro.resourceBase.path, join(root, 'skills', 'retro'));
 });
 
-await test('技能覆盖：预设层里的同名技能（rank 200）也盖不过 agent 层', async () => {
+await test('技能覆盖：四个随包技能都优先于预设加载的工作区同名技能', async () => {
   const { ctx } = await assemble();
   const { agent, agentKey, presetScope } = makeAgentScope(ctx);
   presetScope.ctx.skills.registerProvider(() => fakeProvider('fake-preset', 200));
   await announceAgent(ctx, agent, agentKey);
   const list = await ctx.skills.list({ scope: agentKey });
-  for (const name of ['grilling', 'implement-spec', 'code-review']) {
+  for (const name of ['grilling', 'implement-spec', 'code-review', 'retro']) {
     const skill = list.find((entry) => entry.name === name);
-    assert.ok(skill, name + ' 应当在目录里');
-    assert.equal(skill.description, (await ctx.skills.get(name, { scope: agentKey })).description);
-    assert.notEqual(skill.description, 'fake-preset ' + name);
+    assert.equal(skill?.provider, 'dsh-grilling-form', name);
+    const loaded = await ctx.skills.get(name, { scope: agentKey });
+    assert.equal(loaded?.path, join(root, 'skills', name, 'SKILL.md'), name);
   }
 });
 
@@ -513,10 +527,14 @@ await test('技能覆盖：插件卸下时 provider 跟着退场，预设层那�
   presetScope.ctx.skills.registerProvider(() => fakeProvider('fake-preset', 200));
   await announceAgent(ctx, agent, agentKey);
   assert.equal((await ctx.skills.get('code-review', { scope: agentKey })).provider, 'dsh-grilling-form');
+  assert.equal((await ctx.skills.get('retro', { scope: agentKey })).provider, 'dsh-grilling-form');
   await fiber.dispose();
   const after = await ctx.skills.list({ scope: agentKey });
   assert.equal(after.some((skill) => skill.provider === 'dsh-grilling-form'), false);
   assert.equal(after.find((skill) => skill.name === 'code-review').provider, 'fake-preset');
+  const retro = await ctx.skills.get('retro', { scope: agentKey });
+  assert.equal(retro.provider, 'fake-preset');
+  assert.equal(retro.content, 'fake-preset body');
 });
 
 

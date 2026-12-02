@@ -58,6 +58,9 @@ async function apply(ctx, config) {
     gateHandle = await projections.register(FORM_GATE_UNIT);
     return () => { gateHandle = undefined; };
   });
+  ctx.inject(['skills'], (scoped) => scoped.skills.registerProvider(
+    () => createSkillProvider(loadSkills(undefined, ['retro'])),
+  ));
   /** @type {Map<object, () => void>} */
   const agentSkillDisposers = new Map();
   /** @param {{ ctx: import('@deepseek-ai/cordis').Context }} agent - 新挂上的 agent。 */
