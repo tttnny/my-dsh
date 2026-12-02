@@ -1,10 +1,6 @@
 import { describeError } from '../../describe-error.ts';
 import type { ReplyBlockResult } from '../../server/types.ts';
 
-/**
- * 请求翻译回答正文的块。宿主侧按输入上限打包、串行发送，客户端超时交给
- * 宿主（一个长回答可能要几分钟），这里不设自己的截止时间。
- */
 export async function requestTranslateReply(blocks: string[]): Promise<ReplyBlockResult[]> {
   const fallback = (): ReplyBlockResult[] =>
     blocks.map((block) => ({ translated: block, ok: false }));

@@ -1,11 +1,3 @@
-/**
- * notify_user 对话节点定义的自检：认领哪些事件、节点站在哪个位置、卡片数据从哪来。
- *
- * 定义在浏览器 bundle 里，本脚本按 Web shell 的方式装载 lib/client.js，用假服务
- * 抓住注册的定义，再按宿主装配器的顺序喂事件。跑之前先 pnpm build（pnpm test 会做）。
- *
- * 跑法：pnpm test / node scripts/test-notify-node.mjs
- */
 import assert from 'node:assert/strict';
 import { syncedConfig } from './lib/client-bundle.mjs';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +7,6 @@ import { loadClientBundle } from './lib/client-bundle.mjs';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const { exported } = await loadClientBundle(root);
 
-/** 假服务：只保留 apply 真的读的那几个成员。 */
 const services = {
   locale: { register: () => () => {} },
   slots: {
@@ -59,7 +50,6 @@ function test(label, fn) {
 
 const location = { kind: 'unresolved' };
 
-/** 一次原生工具调用事件。 */
 function callEvent(callId, args = { title: '标题', message: '正文' }, seq = 10, time = 1000) {
   return {
     type: 'tool/call',
@@ -69,7 +59,6 @@ function callEvent(callId, args = { title: '标题', message: '正文' }, seq = 
   };
 }
 
-/** 一次工具结果事件；surfaceOp 缺省是追加。 */
 function resultEvent(callId, meta, seq = 11, time = 1100, surfaceOp = 'append') {
   return {
     type: 'tool/result',
@@ -85,7 +74,6 @@ function resultEvent(callId, meta, seq = 11, time = 1100, surfaceOp = 'append') 
   };
 }
 
-/** 一次带工具名的流式块结束事件。 */
 function blockEndEvent(callId, seq = 9, time = 900) {
   return {
     type: 'assistant/live-chunk',
@@ -104,7 +92,6 @@ function blockEndEvent(callId, seq = 9, time = 900) {
   };
 }
 
-/** 一次带工具名的流式增量事件。 */
 function deltaEvent(callId, seq = 9, time = 900) {
   return {
     type: 'assistant/live-chunk',
@@ -119,7 +106,6 @@ function deltaEvent(callId, seq = 9, time = 900) {
   };
 }
 
-/** 一次 PTC 子调用开始事件。 */
 function ptcStartEvent(subCallId, seq = 20, time = 2000) {
   return {
     type: 'tool/ptc-dispatch-start',
@@ -135,7 +121,6 @@ function ptcStartEvent(subCallId, seq = 20, time = 2000) {
   };
 }
 
-/** 一次 PTC 子调用结果事件。 */
 function ptcResultEvent(subCallId, meta, seq = 21, time = 2100) {
   return {
     type: 'tool/ptc-dispatch',
@@ -153,12 +138,6 @@ function ptcResultEvent(subCallId, meta, seq = 21, time = 2100) {
   };
 }
 
-/**
- * 按装配器的顺序把事件喂给定义：先匹配，再决定 start 还是 update。
- * @param definition - 被测定义。
- * @param events - 按 seq 升序的事件。
- * @returns 每个 id 的上下文。
- */
 function feed(definition, events) {
   const contexts = new Map();
   for (const event of events) {
@@ -257,7 +236,6 @@ test('结果没有 meta 时保留调用参数里的内容', () => {
 });
 
 test('结果先到时按结果补出节点', () => {
-  // 前一个窗口见过这次调用，当前窗口只剩结果：认领得到，节点锚在结果事件上。
   registered.match(callEvent('call-late'));
   const contexts = feed(registered, [resultEvent('call-late', { title: '结果标题', message: '结果正文' }, 11, 1100)]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':call-late'));

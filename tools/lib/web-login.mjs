@@ -24,7 +24,6 @@ function readLoginFile(path) {
   return webUrl(value.replace(/^dsh web: /, ''));
 }
 
-/** 分别验证干净的应用根与启动入口，让凭据只进入一次节点进程内的交换请求。 */
 export function resolveWebLogin(target, loginFile) {
   const root = webUrl(target);
   if (!root || root.search || !root.pathname.endsWith('/')) {
@@ -61,7 +60,6 @@ export function resolveWebLogin(target, loginFile) {
   return { root, login };
 }
 
-/** 目标版 Token Provider 对根入口返回 303，并设置一个按 authority 签发的浏览器 Cookie。 */
 export async function exchangeWebLogin(login) {
   let response;
   try {

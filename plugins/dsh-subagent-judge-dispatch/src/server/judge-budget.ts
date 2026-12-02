@@ -1,4 +1,3 @@
-/** The total time available for the judge request and route preflight. */
 const JUDGE_TIMEOUT_MS = 5000;
 
 export class JudgeBudget {
@@ -27,7 +26,6 @@ export class JudgeBudget {
     this.signal.throwIfAborted();
   }
 
-  /** Stop waiting at the deadline even if the operation ignores its signal. */
   async run<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     this.check();
     let onAbort!: () => void;

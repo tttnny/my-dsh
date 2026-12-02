@@ -7,10 +7,10 @@
 发布前的门禁照跑，按顺序：
 
 1. **先把版本号加上去**：`npm publish` 同版本第二次必被 registry 拒绝，白跑一遍。改该包 `package.json` 的 `version`（`dsh-baseline --write --bump patch` 只在声明真改了时才加位——内核升版那一轮已顺带加过，日常发版要自己改）。完成判据：该包的 `version` 与 `npm view @lynn123411/dsh-<name> version` 答的不一样。
-2. **scoped 包带 `publishConfig.access: "public"`**：不带就发不出去或发成受限包。`node tools/new-plugin.mjs` 生成的骨架默认写这一项；手写新包漏了它，`node tools/assert-ledger.mjs` 判据 15 会在提交时拦下。
+2. **scoped 包带 `publishConfig.access: "public"`**：不带就发不出去或发成受限包。`node tools/new-plugin.mjs` 生成的骨架默认写这一项；手写新包漏了它，`node scripts/check/assert-ledger.mjs` 判据 15 会在提交时拦下。
 3. 跑仓库级检查，冻结安装并检查本次待发包，实际打包并核验归档清单。
 
-本机是否补跑 `node tools/ci-check.mjs`，按[仓库级 check 与 CI](./plugins.md#仓库级-check-与-ci)的适用条件判断。
+本机是否补跑 `npm run check:reproduce-ci`，按[仓库级 check 与 CI](./plugins.md#仓库级-check-与-ci)的适用条件判断。
 
 ## 在 GitHub Actions 里发
 
@@ -74,11 +74,11 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/vnd.npm.install
 按顺序做，每一步都有可以判定的完成状态：
 
 1. **搬目录**：`git mv plugins/dsh-<name> archive/plugins/dsh-<name>`。完成判据：`git status --short` 里全是 `R`（重命名），没有一个文件显示成删除加新增。
-2. **删根 README 的行**：插件表删该行并修正该功能域的 `rowspan` 合并数（该域只剩一行时连 `rowspan` 一起去掉）；preset 表删该行。完成判据：`node tools/assert-ledger.mjs` 判据 7 通过（它查根 README 与包目录互相覆盖）。
-3. **清引用**：`docs/rules/`、`tools/*.mjs` 头部示例、`tools/README.md`、根 `.gitignore`（该包的遗留配置文件名），以及邻居包的注释与断言里点到它的地方，全部改指仍在维护的包或改成不指名的写法。完成判据：`node tools/assert-ledger.mjs` 判据 13 通过——它扫全仓活文件，残留一处就报。preset 另有 [presets.md](./presets.md)「order 台账」删行、[tools/lib/preset-copies.json](./../../tools/lib/preset-copies.json) 删登记、`tools/probes/` 删该 preset 专用的探针与配套 `check`。
+2. **删根 README 的行**：插件表删该行并修正该功能域的 `rowspan` 合并数（该域只剩一行时连 `rowspan` 一起去掉）；preset 表删该行。完成判据：`node scripts/check/assert-ledger.mjs` 判据 7 通过（它查根 README 与包目录互相覆盖）。
+3. **清引用**：`docs/rules/`、仓库工具和检查脚本、`tools/README.md`、根 `.gitignore`（该包的遗留配置文件名），以及邻居包的注释与断言里点到它的地方，全部改指仍在维护的包或改成不指名的写法。完成判据：`node scripts/check/assert-ledger.mjs` 判据 13 通过——它扫全仓活文件，残留一处就报。preset 另有 [presets.md](./presets.md)「order 台账」删行、[tools/lib/preset-copies.json](./../../tools/lib/preset-copies.json) 删登记、`tools/probes/` 删该 preset 专用的探针与配套 `check`。
 4. **在每个装过它的 profile 里卸载**：`dsh plugin --profile <name> remove <包名>`（`--profile` 必填，就是那个装过它的 profile）。归档只搬仓库目录，profile 的 `dependencies` 与 `dsh.profile.bundles` 里仍留着这个包名，而 `dev-link` 只删软链、删不掉清单；清单留着，registry 装的那份下次同步还会被物化回来。完成判据：`grep -n '<包名>' ~/.dsh/profiles/<name>/package.json` 没有输出（`dependencies` 与 `dsh.profile.bundles` 两处都搜不到），且 `ls ~/.dsh/profiles/<name>/node_modules/<包名>` 不存在。
 5. **清开发副本**。用 `node tools/dev-link.mjs --all-profiles` 只读核对。`web` 中若有孤儿软链，用 `node tools/dev-link.mjs --write` 清理。其他 profile 若仍有该归档包的链接，核对目标后清掉该链接。复查时确认各 profile 均无该包的残留。
-6. **跑门禁**：`node tools/check.mjs`（台账 + 全部包的 `check`）。完成判据：`check: n/n 通过`，且 `git grep -n '<包名>'` 只回 `archive/` 下的结果。
+6. **跑门禁**：`npm run check`（台账 + 全部包的 `check`）。完成判据：`check: n/n 通过`，且 `git grep -n '<包名>'` 只回 `archive/` 下的结果。
 
 已发布过的包，用户下令后在同一轮把 registry 上**全部版本**标弃用——不传版本范围就是全量，消息指回归档路径与最后可用版本：
 

@@ -1,10 +1,3 @@
-/**
- * The composer overlay's picker view: the dialog, its catalog, and its verbs.
- *
- * It lives in `conversation.input.overlay` so it can open after the Host's menu
- * closes or from the toolbar when the current model is missing. Its data comes
- * from the slot entry's injected face.
- */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client';
@@ -27,23 +20,14 @@ import { currentCatalogModel, selectionOf, type Selection } from './selection.ts
 import type { PickerStore } from './picker-state.ts';
 import css from './ModelOptions.module.css';
 
-/** Props of the overlay view: the session, the store, and the seat's injected face. */
 export type ModelPickerHostProps = PropsLocale<'modelSubmenu'>
   & ModelSelectInjected
   & {
-    /** Session whose catalog this view renders. */
     readonly sessionId: string;
-    /** The request written by the menu row. */
     readonly picker: PickerStore;
-    /** The settings-derived metadata the picker's line reads. */
     readonly factsSource: FactsSource;
   }
 
-/**
- * Render the picker for this session.
- * @param props - session, store, catalog face, and localized copy.
- * @returns the dialog while the store names this session; otherwise nothing.
- */
 export function ModelPickerHost({
   sessionId, picker, available, directory, load, select, resolveText, factsSource, t,
 }: ModelPickerHostProps) {
@@ -68,22 +52,13 @@ export function ModelPickerHost({
       }
     };
   }, [open, picker, request]);
-  // The injected face is cached per entry and session, but the read goes through
-  // a ref anyway: a catalog load writes the store, so an unstable `load` in the
-  // dependency list would reload on every render it caused.
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  // Opening reads the catalog again: another client may have changed it, and a
-  // failed load has to be retryable from the same gesture.
   useEffect(() => {
     if (open) loadRef.current();
   }, [open]);
 
-  // The Host's own menu changes the reasoning level without passing through this
-  // plugin, so the memory is written from the directory snapshot too — a picker
-  // click alone would only ever record levels chosen in the dialog. The key guard
-  // keeps one write per distinct selection instead of one per snapshot.
   const current = state.current;
   const rememberedRef = useRef<string | null>(null);
   useEffect(() => {
@@ -147,7 +122,6 @@ export function ModelPickerHost({
   </div>;
 }
 
-/** The Host skips the root menu when the current model is absent from its catalog. */
 export function ModelPickerFallback({ sessionId, picker, available, directory, t }: Pick<
   ModelPickerHostProps, 'sessionId' | 'picker' | 'available' | 'directory' | 't'
 >) {

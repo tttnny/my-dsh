@@ -1,7 +1,6 @@
 const prefix = 'plugins/??';
 const entrySuffix = '/client.js';
 
-/** Map each exact client entry to its shortest bundle URL in the server-rendered page. */
 export function clientBundleUrls(html) {
   const addresses = [...new Set([...html.matchAll(/plugins\/\?\?[^"'\s]+/g)]
     .map(([address]) => address.replaceAll('&amp;', '&')))];
@@ -20,7 +19,6 @@ export function clientBundleUrls(html) {
   return byPackage;
 }
 
-/** JavaScript bundles can spell localized text with Unicode escapes. */
 export function countBundleMarker(source, marker) {
   const literalHits = source.split(marker).length - 1;
   if (literalHits > 0) return literalHits;

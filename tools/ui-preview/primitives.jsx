@@ -1,16 +1,3 @@
-/**
- * 预览用的 ui-primitives 替身。
- *
- * 真的那个包在自己 lib/index.js 里把整个组件库（模态、shiki 代码高亮、simple-icons、
- * katex……）塞成一个文件，那些重依赖本仓库没装，打不进预览页。所以这里替换成几个薄壳，
- * **样式仍然用宿主真实的 CSS 文件**（见 `tools/ui-preview.mjs` 里的 hostSheets），渲染
- * 出来的类名与真实组件一致，于是字距、行高、markdown 段落间距、Tag 的外观都是真的。
- *
- * 只服务 `tools/ui-preview.mjs`，不进任何包。
- *
- * **插件新引一个名字就要在这里补一个**：这里没有而插件引了的，那一处就是 `undefined`——
- * React 只打一行 warning，预览页上会静默少一整块。
- */
 import { createElement } from 'react';
 
 const classOf = {
@@ -18,12 +5,6 @@ const classOf = {
   compact: 'compact',
 };
 
-/**
- * 宿主 MarkdownText 的薄壳：把源文本按行摊成段落，套上它真实的 `markdown` / `compact` 类，
- * 并认三种模型最常用的行内记号：`code`、**粗体**、以及 http(s) 链接。
- * @param {{ text: string, variant?: string }} props - 源文本与版本（body / compact）。
- * @returns {import('react').ReactNode} 渲染结果。
- */
 export function MarkdownText({ text, variant = 'body' }) {
   const className = variant === 'compact' ? `${classOf.markdown} ${classOf.compact}` : classOf.markdown;
   const paragraphs = text.split(/\n{2,}/);
@@ -34,7 +15,6 @@ export function MarkdownText({ text, variant = 'body' }) {
   );
 }
 
-/** 把一段文字按行内记号码成 React 节点。 */
 function inline(text) {
   const nodes = [];
   const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|(https?:\/\/[^\s，。）]+)/g;
@@ -52,7 +32,6 @@ function inline(text) {
   return nodes;
 }
 
-/** 宿主的按钮薄壳：外观靠它真实的 `button` / `variant` / `size` 类。 */
 export function Button({ variant = 'ghost', size = 'md', icon, children, className, ...rest }) {
   return createElement(
     'button',
@@ -62,22 +41,16 @@ export function Button({ variant = 'ghost', size = 'md', icon, children, classNa
   );
 }
 
-/** 宿主的标签薄壳：靠它真实的 `Tag` 类。 */
 export function Tag(props) {
   return createElement('span', { className: `tag tag-${String(props.tone ?? 'outline')} ${String(props.className ?? '')}`.trim() }, props.children);
 }
 
-/**
- * 宿主的胶囊薄壳：真组件有 `onClick` 时是 button、否则是 span，类名落在 `pill` /
- * `interactive` / `active` 上。插件用它做位置切换的那两枚药丸。
- */
 export function Pill({ active = false, className, children, onClick, ...rest }) {
   const classes = `pill${onClick === undefined ? '' : ' interactive'}${active === true ? ' active' : ''} ${String(className ?? '')}`.trim();
   if (onClick === undefined) return createElement('span', { className: classes }, children);
   return createElement('button', { type: 'button', className: classes, onClick, ...rest }, children);
 }
 
-/** 宿主的输入框薄壳：真组件把 input 包在 `.wrap` 里，类名落在外面那层——插件的宽度规则就是照这个写的。 */
 export function Input({ className, icon, ...rest }) {
   return createElement(
     'span',
@@ -87,7 +60,6 @@ export function Input({ className, icon, ...rest }) {
   );
 }
 
-/** 宿主的开关薄壳：外观键在 `aria-checked` 上（真组件按它取色）。 */
 export function Switch({ checked, onChange, label, disabled }) {
   return createElement(
     'button',
@@ -104,14 +76,6 @@ export function Switch({ checked, onChange, label, disabled }) {
   );
 }
 
-/**
- * 宿主的分段控件薄壳：DOM 层数与真组件一致（轨道 + 一枚绝对定位的指示块 + 若干 tab），
- * 指示块的位置靠 `--dsh-segment-count` / `--dsh-segment-index` 两个变量算，
- * 所以「没选中任何一项时指示块会跑出轨道」这种毛病在预览里也能看见。
- * @param {{ id: string, value: string, options: readonly { value: string, label: string }[], onChange: (v: string) => void, label: string }} props
- *   - 与真组件同名的入参。
- * @returns {import('react').ReactNode} 渲染结果。
- */
 export function SegmentedControl({ id, value, options, onChange, label }) {
   const index = options.findIndex((option) => option.value === value);
   return createElement(
@@ -140,7 +104,6 @@ export function SegmentedControl({ id, value, options, onChange, label }) {
   );
 }
 
-/** 宿主的标签页薄壳：靠它真实的 `tabs` / `tab` 类。 */
 export function SegmentedTabs({ items, value, onChange, label }) {  return createElement(
     'div',
     { className: 'tabs', role: 'tablist', 'aria-label': label },
@@ -161,7 +124,6 @@ export function SegmentedTabs({ items, value, onChange, label }) {  return creat
   );
 }
 
-/** 宿主的弹窗薄壳：靠它真实的 `root` / `dialog` / `body` 类，预览里只画打开的那一种。 */
 export function Modal({ open, onClose, title, closeLabel, description, children, className }) {
   if (open !== true) return null;
   return createElement(
@@ -187,7 +149,6 @@ export function Modal({ open, onClose, title, closeLabel, description, children,
   );
 }
 
-/** 宿主的代码块薄壳：真组件的 shiki 高亮进不来，这里保住 `block` / `content` 的外框与等宽字。 */
 export function CodeBlock({ code, copyLabel }) {
   return createElement(
     'div',
@@ -197,11 +158,6 @@ export function CodeBlock({ code, copyLabel }) {
   );
 }
 
-/**
- * 宿主的菜单薄壳：真组件是带定位的浮层，预览里把锚点与选项原样摊开。
- * @param {object} props - `anchor` 与 `items`（`{ id, label }` 或 `{ type: 'label', text }`）。
- * @returns {import('react').ReactNode} 渲染结果。
- */
 export function Menu({ anchor, items = [], onSelect, open }) {
   return createElement(
     'span',
@@ -219,31 +175,18 @@ export function Menu({ anchor, items = [], onSelect, open }) {
   );
 }
 
-/** markdown 链接代理：真的那个只用 context 传 openFile，预览里不需要任何行为。 */
 export function MarkdownDelegateProvider({ children }) {
   return children;
 }
 
-/**
- * 宿主的气泡薄壳：真的那个把锚点原样留在流里、气泡是 fixed 定位的浮层。预览里只画锚点，
- * 免得一个本来浮着的框把版面撑开——要看气泡的文案，读锚点上的 `aria-describedby`。
- * @param {{ label: string, children: import('react').ReactNode }} props - 气泡文案（预览不画）与锚点。
- * @returns {import('react').ReactNode} 锚点本身。
- */
 export function Tooltip({ children }) {
   return children;
 }
 
-/**
- * 宿主的剪贴板写入：预览页里没有权限、也没有读者要复制，只答「写成功了」。
- * @param {string} _text - 会被写进剪贴板的文本。
- * @returns {Promise<boolean>} 总是成功。
- */
 export async function writeClipboard(_text) {
   return true;
 }
 
-/** 图标薄壳：真的图标是路径很长的 SVG；预览里只需要占位与尺寸，颜色跟 currentColor 走。 */
 function icon(name) {
   const Icon = ({ size = 16, className }) => createElement(
     'svg',
@@ -274,7 +217,6 @@ export const IconSearchOutlineRegular = ({ size = 14 }) => createElement(
   createElement('path', { d: 'M10.5 10.5 14 14', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }),
 );
 
-/** 宿主的快捷键提示薄壳：真组件把每个键画成一枚 kbd。 */
 export function ShortcutKeys({ keys = [] }) {
   return createElement(
     'span',
@@ -283,12 +225,10 @@ export function ShortcutKeys({ keys = [] }) {
   );
 }
 
-/** 宿主的搜索排序薄壳：预览里不排序，原样返回候选。 */
 export function rankByName(items) {
   return items;
 }
 
-/** 宿主的 shimmer 薄壳：预览里不跑动画，只把子节点原样放出来。 */
 export function TextShimmer({ children, className }) {
   return createElement('span', { className }, children);
 }

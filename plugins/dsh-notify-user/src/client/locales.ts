@@ -1,7 +1,5 @@
-/** 这个插件的字典命名空间：座位注册与 `locale.bind` 都用它。 */
 export const NS = 'notifyUser';
 
-/** 英文文案。 */
 export const en = {
   'row.preparing': 'Sending update…',
   'row.failed': 'Could not send update',
@@ -43,7 +41,6 @@ export const en = {
   'config.unavailable': 'This configuration is unavailable right now.',
 };
 
-/** 中文文案。键集与英文逐一对齐（smoke-client 会查这一条）。 */
 export const zh = {
   'row.preparing': '正在汇报…',
   'row.failed': '汇报失败',
@@ -85,12 +82,10 @@ export const zh = {
   'config.unavailable': '这份配置现在读不到。',
 };
 
-/** 字典的键集；座位注册的 `locale` 选项靠它给组件里的 `t` 定型。 */
 export type NotifyKey = keyof typeof en;
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** 本插件的文案命名空间。 */
     notifyUser: NotifyKey;
   }
 }

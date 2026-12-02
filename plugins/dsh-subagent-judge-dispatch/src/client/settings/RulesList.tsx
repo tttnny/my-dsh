@@ -278,8 +278,6 @@ export function RulesList({ state, t }: { state: PageState; t: Translate }) {
   }));
   let keys = rowKeys.keys;
   if (rowKeys.rows !== state.rows) {
-    // The first write assigns IDs to older rows. Keep their editors and focused
-    // controls mounted while the store attaches those IDs.
     const previousById = new Map(rowKeys.rows.flatMap((row, index) => row.stableId ? [[row.stableId, keys[index]] as const] : []));
     const generation = rowKeys.generation + Number(rowKeys.rows.some((row) => !row.stableId) && state.rows.every((row) => row.stableId));
     keys = state.rows.map((row, index) => {

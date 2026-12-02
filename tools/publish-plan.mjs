@@ -1,27 +1,9 @@
 #!/usr/bin/env node
-/**
- * 发布规划：挑出这次要发到 npm 的包，并把不能发的原因一次说清。
- *
- * 发布流程写在 docs/rules/release.md：先改 package.json 的 version，再跑各包的 check、台账与
- * `npm pack`，最后发布已核对的压缩包。这个脚本只做第一道判定——哪些包该发、哪些发不了——
- * 不改文件、不发布。GitHub Actions 的 publish 工作流用它挑包，本机也能直接跑。
- *
- * 判定依据是 registry 上已有的版本：本地版本已经在 registry 上，说明版本号没改，发出去必被拒绝
- * （同版本第二次 publish 是 409），在这里报出来比让 `npm publish` 在 CI 里红更有用。
- *
- * 用法：
- *   node tools/publish-plan.mjs                    # 自动：本地版本 registry 上还没有的包
- *   node tools/publish-plan.mjs --packages dsh-chat-translate,plugin-upgrade-cordis
- *   node tools/publish-plan.mjs --json             # 机器读；人读的摘要走 stderr
- *   node tools/publish-plan.mjs --packages <包> --dry-run  # 演练时允许指定已发布的版本
- * 退出码：0 有包可发且没有包被拦下，1 没有可发的包或有包被拦下，2 跑不起来（参数不对、查不到 registry）。
- */
 import { spawnSync } from 'node:child_process';
 import { basename } from 'node:path';
 
 import { listPackages, repoRoot } from './lib/repo.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -33,7 +15,6 @@ function parseArgs(argv) {
   return out;
 }
 
-/** 退出并说明原因。 */
 function stop(message, code = 2) {
   console.error(`publish-plan: ${message}`);
   process.exit(code);
@@ -51,13 +32,6 @@ const packagesArg = typeof args.packages === 'string' ? args.packages : '';
 const root = repoRoot(import.meta.dirname);
 const packages = listPackages(root);
 
-/**
- * registry 上已有的版本。
- * `--fetch-retries=0` 与 `--fetch-timeout=10000` 治两种不同的挂住（见 release.md「查已发布版本」）；
- * 没发过的包（E404）按空清单算。
- * @param {string} name - 包名。
- * @returns {string[]} 已发布的版本号。
- */
 function publishedVersions(name) {
   const result = spawnSync('npm', ['view', name, 'versions', '--json', '--fetch-retries=0', '--fetch-timeout=10000'], { encoding: 'utf8' });
   if (result.error !== undefined) stop(`跑不起来 npm：${result.error.message}`);
@@ -77,7 +51,6 @@ function publishedVersions(name) {
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
-/** 包名、目录名、`plugins/<目录>` 都指向同一个包。 */
 const index = new Map();
 for (const entry of packages) {
   for (const token of [entry.name, entry.name.split('/').pop(), entry.rel, basename(entry.dir)]) {

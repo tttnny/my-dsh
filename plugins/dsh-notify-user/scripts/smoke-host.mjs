@@ -1,9 +1,3 @@
-/**
- * 宿主半边自检：真 cordis `Context` + 真 `ToolRuntime`（内核包来自本包 devDependencies），
- * 断言工具注册得上、配置形状对、催办接线在真事件派发下按预期注入。
- *
- * 跑法：pnpm test / node scripts/smoke-host.mjs
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -33,7 +27,6 @@ async function test(label, fn) {
   }
 }
 
-/** 起一个真内核上下文：工具表 + 它写工具 schema 用的提示词服务。 */
 function host(existing = []) {
   const ctx = new Context();
   new SystemPrompt(ctx, {});
@@ -47,12 +40,6 @@ function host(existing = []) {
   return ctx;
 }
 
-/**
- * 起一份装好本插件的宿主，并给出驱动三条事件的入口。
- * @param {number} threshold - 催办阈值。
- * @param {object} [extra] - 配置里其余的字段（例如 `resetOnProse`）。
- * @param {object} [config] - 直接给一份配置替身，用来验「现读」；省略时按前两个参数造。
- */
 function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter: threshold, ...extra }), existing = []) {
   const ctx = host(existing);
   plugin.apply(ctx, config);
@@ -63,7 +50,6 @@ function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter:
     ctx,
     signal,
     tool: ctx.tools.get('notify_user'),
-    /** 已有或新创建的 agent 能从根注册表看到的工具。 */
     async admitted(agent) {
       if (!ctx.agents.list().includes(agent)) {
         ctx.agents.list().push(agent);
@@ -71,36 +57,23 @@ function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter:
       }
       return ctx.tools.getAll(agent).map(tool => tool.name);
     },
-    /** 一次模型直接发起的工具调用（根调用）。 */
     rootCall(agent, name = 'read', result = { isError: false, content: [] }) {
       calls += 1;
       return ctx.emit('tools/result', {
         callId: `call-${calls}`, rootCallId: `call-${calls}`, name, arguments: {}, signal, agent,
       }, result);
     },
-    /** 一次 PTC 程序内部的子调用（带 parent）。 */
     nestedCall(agent, name = 'read', result = { isError: false, content: [] }) {
       calls += 1;
       return ctx.emit('tools/result', {
         callId: `sub-${calls}`, rootCallId: 'call-parent', parent: Symbol('parent'), name, arguments: {}, signal, agent,
       }, result);
     },
-    /**
-     * 一步开始前；返回这一步真正会进入的决策。
-     * @param {object} agent - 这一步的 agent。
-     * @param {object[]} messages - 这一步收件箱里的消息。
-     * @param {number} stepNumber - 这一步在回合内的序号；1 表示新回合。
-     */
     step(agent, messages = [], stepNumber = 2) {
       return ctx.waterfall('agent/pre-step', {
         agent, messages, turn: 1, step: stepNumber, signal,
       }, async () => ({ kind: 'enter', messages }));
     },
-    /**
-     * 一条落定的助手消息（用户看得到的那条）。
-     * @param {object} session - 这条消息落在哪个会话。
-     * @param {object[]} content - 消息的内容块。
-     */
     assistantMessage(session, content) {
       seq += 1;
       return ctx.emit('session/event', session, {
@@ -110,10 +83,6 @@ function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter:
         data: { turn: 1, step: 2, message: { role: 'assistant', content }, stream: [] },
       });
     },
-    /**
-     * 一次没有落成用户可见消息的模型尝试（失败、重试、取消）。
-     * @param {object} session - 这次尝试属于哪个会话。
-     */
     assistantAttempt(session) {
       seq += 1;
       return ctx.emit('session/event', session, {
@@ -126,17 +95,14 @@ function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter:
   };
 }
 
-/** 一个顶层会话的假 agent。 */
 function mainAgent(id = 'session-main') {
   return { id: 'main', session: { header: { id } } };
 }
 
-/** 一个子代理会话的假 agent。 */
 function childAgent() {
   return { id: 'child', session: { header: { origin: 'subagent', id: 'session-child' } } };
 }
 
-/** 从一步的决策里取出催办消息。 */
 function noticeOf(decision) {
   return decision.kind === 'enter' ? decision.messages.find(message => message.source.kind === 'notify-user-nudge') : undefined;
 }

@@ -1,20 +1,3 @@
-/**
- * 渲染自检：用真 react 把助手行画进 jsdom，锁住这次改动的核心承诺。
- *
- * 正文左缘不再有任何线，可点的只有左缘之外的两样东西，它们各自是唯一的入口：
- *   1. 成功块：一条 10px 透明窄带（`.dsh-ct-hotspot`）承载译文/原文切换；鼠标停在
- *      它上面时，光标右边出一条气泡（`.dsh-ct-hint`，投在 body 下）跟着光标走；
- *      点正文（单击落字）不切换，拖选择字也不切换；
- *   2. 失败块：一个真 ↻ 按钮（`.dsh-ct-retry`）承载这一块的补跑，没有窄带；
- *      补跑在途时它原地转圈、不重挂载（键盘焦点不掉），再点是空操作。
- *
- * `@deepseek-ai/dsh-client-ui-primitives` 是替身：真组件是浏览器里的 ESM、带
- * .css 导入，Node 里跑不起来。替身只做「把 text / children 原样渲染出来」与
- * 「Tooltip 直接把锚点渲染出来」这两件事，所以这里验证的是本插件自己的视图
- * 结构与事件接线；真组件的外观与气泡定位要在浏览器里看。
- *
- * 运行：node scripts/test-render.mjs
- */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -28,7 +11,6 @@ const dom = installDom(JSDOM);
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
-/** ui-primitives 替身：只还原本测试关心的渲染结果与锚点关系。 */
 const primitives = primitivesStub({
   MarkdownText: ({ text, textInteractionSource }) =>
     createElement(
@@ -36,9 +18,6 @@ const primitives = primitivesStub({
       { className: 'md', ...(textInteractionSource ? { 'data-text-interaction-source': '' } : {}) },
       text
     ),
-  // 真 Tooltip 保留锚点本身、把 hover/focus 处理器注入那个锚点（不套外壳），
-  // 所以替身也原样返回 children——DOM 形状与生产一致，悬停文案由
-  // test-chat-translate.mjs 的 rowCopy 断言覆盖。
   Tooltip: ({ children }) => children,
   IconRefreshOutlineRegular: () => createElement('span', { className: 'icon-refresh' }),
   DisclosureRow: ({ title, collapsedContent, children }) =>
@@ -47,15 +26,12 @@ const primitives = primitivesStub({
 
 const exported = await loadClientBundle({ root, primitives });
 
-/** 捕获助手行渲染器的注册项——本测试直接拿它来画。 */
 const registrations = [];
 const ctx = {
   effect: (fn) => {
     fn();
     return () => {};
   },
-  // 这一页没有 ui-deliverables：可选的文件提及服务缺席，回调不运行，
-  // 正文里的提及链接因此停用（与宿主生命周期同形）。
   inject: () => ({}),
   get: () => undefined,
   slots: {
@@ -78,7 +54,6 @@ exported.apply(ctx);
 const row = registrations.find((entry) => entry.options.key === 'assistant-step');
 assert.ok(row !== undefined, '助手行渲染器没有注册进 conversation.chat.node');
 
-// --- 设置与翻译池：让 canTranslate 成立，并把两行正文喂成「成功」与「失败」 ---
 
 const { settingsStore, chatTranslate, createTranslateStore } = exported;
 
@@ -98,7 +73,6 @@ function attachSettings(model = 'test-model') {
   );
 }
 attachSettings();
-// refreshKeyStatus 是异步的：等它把 aiConfigured 折进来再渲染。
 await act(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
@@ -109,7 +83,6 @@ assert.equal(
 );
 
 let replyCalls = 0;
-/** 补跑那次请求挂住不返回：好在「在途」这个态上做断言（否则它瞬间就落定了）。 */
 let holdNextReply = false;
 let releaseHeldReply = null;
 globalThis.fetch = async (url, init) => {
@@ -153,7 +126,6 @@ await act(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
-// --- 渲染助手行 ---
 
 const translate = (key) => key;
 
@@ -198,7 +170,6 @@ async function test(name, fn) {
   }
 }
 
-/** 浏览器语义：click 派发给「按下处」与「松手处」的最近公共祖先。 */
 function clickAt(element) {
   act(() => {
     element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -212,7 +183,6 @@ const move = (target, clientX, clientY) =>
     );
   });
 
-/** React 的 onMouseLeave 由 mouseout 合成：相关目标落在带子之外才算离开。 */
 function leaveTo(element, related) {
   act(() => {
     element.dispatchEvent(
@@ -221,11 +191,6 @@ function leaveTo(element, related) {
   });
 }
 
-/**
- * jsdom 不做布局：offsetWidth / offsetHeight 恒为 0，气泡的贴合判断（右边放不下
- * 就翻到左边、上下贴边就收回视口）也就永远走不到。这里补上真实的尺寸语义，
- * 只影响气泡自己——渲染层只在这一处量元素尺寸。
- */
 let hintBox = { width: 0, height: 0 };
 Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', {
   configurable: true,
@@ -244,7 +209,6 @@ function dragFromTo(from, to) {
   act(() => {
     from.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
   });
-  // 拖过正文时浏览器已经有了非空选区。
   const selection = dom.window.getSelection();
   const range = dom.window.document.createRange();
   const proseBody = to.querySelector('.md') ?? to;
@@ -253,7 +217,6 @@ function dragFromTo(from, to) {
   selection.addRange(range);
   act(() => {
     to.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-    // 浏览器的 click 派发给「按下处」与「松手处」的最近公共祖先。
     const commonAncestor = to.contains(from) ? to : to.parentElement ?? to;
     commonAncestor.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
   });
@@ -320,7 +283,6 @@ await test('悬停气泡贴着光标右边，并跟着光标在带子上走', ()
   assert.equal(bubble.style.left, '312px', '气泡跟着光标走');
   assert.equal(bubble.style.top, '120px');
 
-  // 鼠标移进正文（离开这条带子）：气泡收起，位置也不再跟。
   leaveTo(strip, containerA.querySelector('.md'));
   assert.equal(bubble.getAttribute('data-visible'), null, '离开透明带就收起');
   const parked = [bubble.style.left, bubble.style.top];
@@ -333,12 +295,10 @@ await test('悬停气泡贴边时让开：右边放不下翻到左边，上下�
   const bubble = document.body.querySelector('.dsh-ct-hint');
   hintBox = { width: 70, height: 20 };
 
-  // 视口宽 1024，留白 12：光标 980 时右边只剩 32px，放不下 70px 的气泡。
   move(strip, 980, 400);
   assert.equal(bubble.style.left, '968px', '右边放不下：翻到光标左边（980 - 12）');
   assert.equal(bubble.getAttribute('data-side'), 'left', '样式层据此把气泡往左让开自身宽度');
 
-  // 视口高 768：气泡高 20，贴边时上下各留 12 + 半高 10。
   move(strip, 240, 4);
   assert.equal(bubble.style.top, '22px', '贴着上缘：气泡收回视口内');
   move(strip, 240, 766);
@@ -349,8 +309,6 @@ await test('悬停气泡贴边时让开：右边放不下翻到左边，上下�
 await test('点正文（单击落字）不切换译文/原文', () => {
   const proseBody = containerA.querySelector('.md');
   clickAt(proseBody);
-  // 断言渲染源本身：译文在渲染源里时原文并不出现（译文是「【译】原文」整体，
-  // 只断言「原文还在」会被子串关系蒙混过关）。
   assert.equal(proseBody.textContent, '【译】Hello world', '点正文后渲染源应仍是译文');
   assert.match(containerA.querySelector('.dsh-ct-prose').className, /dsh-ct-prose-translated/);
 });
@@ -364,8 +322,6 @@ await test('从窄带按下、往右拖进正文选字松手：不切换', () =>
 });
 
 await test('已有非空选区时点窄带：仍算选字，不切换', () => {
-  // 上一条只覆盖了「click 落在公共祖先」这条路（靠 target 判定）。
-  // 这一条让 click 真的落在窄带上、但页面上存在非空选区——守卫的第二个条件。
   const hotspot = containerA.querySelector('.dsh-ct-hotspot');
   const range = dom.window.document.createRange();
   range.selectNodeContents(containerA.querySelector('.md'));
@@ -400,7 +356,6 @@ await test('键盘 Enter 在窄带上等效于点击（且只动作一次）', (
     );
   });
   assert.equal(containerA.textContent.includes('【译】Hello world'), false, 'Enter 应切到原文');
-  // 再按一次切回，确认不是「按一次动作两次」抵消掉的假象。
   act(() => {
     hotspot.dispatchEvent(
       new dom.window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
@@ -433,8 +388,6 @@ await test('失败块：一个真 ↻ 按钮、没有窄带，正文不响应点
     '失败块里只有 ↻ 一个可点物：没有窄带、也没有别的浮层'
   );
   assert.equal(document.body.querySelector('.dsh-ct-hint'), null, '失败块里没有气泡（没有带子就没有提示）');
-  // 读屏用户不悬停：Tooltip 的气泡只在 openOnClick 时才挂 aria-describedby，
-  // 所以败因必须进按钮自己的标签，否则他们永远听不到「超时 / 断流 / 空返回」。
   assert.match(
     retry.getAttribute('aria-label'),
     /channel timed out after 20000ms/,
@@ -448,7 +401,6 @@ await test('失败块：一个真 ↻ 按钮、没有窄带，正文不响应点
 await test('设置没配好：↻ 换成「去配置页」的读屏文案，按钮本身不动', async () => {
   const containerE = document.createElement('div');
   document.body.appendChild(containerE);
-  // 一个只服务这一行的独立池：座次可注入，所以不必先让单例池产出这个结果。
   const store = createTranslateStore(async (blocks) =>
     blocks.map((block) => ({
       translated: block,
@@ -476,7 +428,7 @@ await test('设置没配好：↻ 换成「去配置页」的读屏文案，按�
 
 await test('点 ↻ = 只重发失败的那些块（真的又发了一次请求）', () => {
   const before = replyCalls;
-  holdNextReply = true; // 让补跑悬在「在途」，下一步才在转圈态上断言
+  holdNextReply = true;
   clickAt(containerB.querySelector('.dsh-ct-retry'));
   assert.equal(replyCalls, before + 1, '点 ↻ 应发起一次补跑请求');
 });
@@ -506,13 +458,8 @@ await test('补跑落定后回到可切换的成功态', async () => {
 });
 
 await test('失败→在途的迁移不重挂载 ↻：键盘焦点不掉回 body', async () => {
-  // 这条锁住一个真实踩过的坑：Tooltip 曾经按状态包/拆，失败块被补跑时树形变化
-  // 让 React 重挂载 button，焦点落回 body——「在途 ↻ 保留、焦点不掉」当场失效。
-  // 修法是 Tooltip 常挂、只用 disabled 收放（其契约保证 disabled 时锚点渲染一致），
-  // 且 ↻ 的在途态只换属性、不换元素。
   const containerD = document.createElement('div');
   document.body.appendChild(containerD);
-  // 一段全新的原文：池按内容寻址，复用过的文本到不了「失败」这一态。
   const rootD = renderRow('ax4', 'Broken block again', containerD);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -530,8 +477,6 @@ await test('失败→在途的迁移不重挂载 ↻：键盘焦点不掉回 bod
   });
 
   const after = containerD.querySelector('.dsh-ct-retry');
-  // 断言布尔而不是直接比 DOM 节点：assert 失败时要格式化两个 jsdom 元素（巨大的
-  // 循环图），进程会当场被 OOM 杀掉，失败就变成「被 KILL」而不是一条断言消息。
   assert.ok(after === before, '补跑期间不得重挂载 ↻（同一个 DOM 节点）');
   assert.ok(document.activeElement === after, '补跑期间键盘焦点必须还留在 ↻ 上');
   assert.equal(after.getAttribute('data-busy'), 'true', '此时应是转圈态');
@@ -545,12 +490,9 @@ await test('失败→在途的迁移不重挂载 ↻：键盘焦点不掉回 bod
 
 act(() => rootB.unmount());
 
-// 第三个行键：键盘补跑单独验一次（Enter 在 button 上会合成 click，最易双触发）。
 const containerC = document.createElement('div');
 document.body.appendChild(containerC);
-// 又一段全新的原文（池按内容寻址：复用过的文本到不了「失败」这一态）。
 const rootC = renderRow('ax3', 'Broken block once more', containerC);
-// 这一行没有预先登记，挂载后自己会首跑一次；等它落定成「失败」再验键盘补跑。
 await act(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
@@ -570,7 +512,6 @@ await test('失败块：键盘 Enter 在 ↻ 上补跑这一块，且只发一�
 
 act(() => rootC.unmount());
 
-// 一行两块都失败：↻ 只重发被点的那一块（README「点它只重发这一块」）。
 const containerJ = document.createElement('div');
 document.body.appendChild(containerJ);
 const sentBatchesJ = [];
@@ -603,7 +544,6 @@ await test('一行两块失败：点哪一块的 ↻ 就只重发那一块', asy
   clickAt(retries[1]);
   assert.equal(sentBatchesJ.length, 1, '点一次 ↻ 只发一次补跑请求');
   assert.deepEqual(sentBatchesJ[0], ['Two failed blocks: second'], '补跑只带被点的那一块，另一块原地不动');
-  // 补跑的结果落回池里会触发一次渲染：收进 act，别把测试输出刷成告警。
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -611,7 +551,6 @@ await test('一行两块失败：点哪一块的 ↻ 就只重发那一块', asy
 
 act(() => rootJ.unmount());
 
-// --- 0.2.2 契约：图片组走宿主 Factory、选区引用源随落定态、折叠回复影响思考行隐藏 ---
 
 const containerD = dom.window.document.createElement('div');
 document.body.appendChild(containerD);
@@ -684,7 +623,6 @@ await test('流式正文不带选区引用源标记', () => {
 });
 act(() => rootF.unmount());
 
-/** 一行思考行，交给 turnProcess 的折叠判据；foldedReplies 决定隐藏公式。 */
 function renderReasoningRow(rowKey, foldedReplies, container, overrides = {}) {
   return renderRow(rowKey, 'thinking...', container, undefined, {
     node: {

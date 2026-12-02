@@ -1,19 +1,3 @@
-/**
- * 用真实服务量一次默认提示词：已通顺中文被改了多少，病句有没有被改动。
- *
- * 这不是 `pnpm test` 的一部分（那条路不联网）。改完 `src/prompt.ts` 想确认
- * 新措辞真的比旧的好时手动跑：
- *
- *   node scripts/compare-prompt.mjs [--base-url <url>] [--model <name>] [--api-key <key>]
- *
- * 不给参数时用配置页上此刻的通道（读当前 profile 的 patch 与
- * `~/.dsh/.credentials.yaml`），平时跑哪一套就量哪一套。
- *
- * 输出汇总与逐条明细：改动率（编辑距离 / 两者中较长的字数）、完全一致率、
- * 病句被改动的次数、多段中文的丢段次数。判据是「已通顺中文平均改动率 ≤ 10%，
- * 两条病句都被动过，多段中文一段都不丢」——前两条防它偷懒，最后一条防它把
- * 后几段整段省掉。
- */
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -37,12 +21,10 @@ function arg(name) {
   return index === -1 ? undefined : process.argv[index + 1];
 }
 
-/** 空行分隔的段落数：模型少写几段，这个数就变小。 */
 function paragraphCount(text) {
   return text.split(/\n\s*\n/).filter((part) => part.trim() !== '').length;
 }
 
-/** 编辑距离除以两者中较长的字数：0 = 一个字没动。 */
 function changeRatio(original, translated) {
   const a = [...original];
   const b = [...translated];
@@ -61,7 +43,6 @@ function changeRatio(original, translated) {
   return b.length === 0 ? 1 : dp[a.length][b.length] / Math.max(a.length, b.length);
 }
 
-/** 从 credentials 文件里取 Key：只认这一条 ref，别的都不碰。 */
 async function readApiKey(home) {
   const file = path.join(home, '.credentials.yaml');
   const text = await fs.readFile(file, 'utf8');
@@ -69,10 +50,6 @@ async function readApiKey(home) {
   return match ? match[1] : undefined;
 }
 
-/**
- * 从 profile 的 patch 里读取本插件此刻的 Base URL 与模型：平时跑的那一套
- * 就是该拿来量的一套，不为量一次再抄一遍地址。
- */
 async function readChannelFromProfile(home) {
   const profiles = path.join(home, 'profiles');
   let entries;
@@ -126,7 +103,6 @@ assert.ok(
 );
 const call = (text) => translate({ baseUrl, apiKey, model, text });
 
-// 1. 已通顺中文：跑 ROUNDS 轮，看平均改动率与完全一致率。
 const ratios = [];
 let identical = 0;
 for (let round = 0; round < ROUNDS; round++) {
@@ -141,8 +117,6 @@ const average = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
 const median = ratios[Math.floor(ratios.length / 2)];
 const p90 = ratios[Math.floor(ratios.length * 0.9)];
 
-// 2. 病句：数「被改动了」几次。改得通不通要靠人看下面打出的原文与结果，
-//    这里只保证它没有对病句一言不发（那说明模型已经退化成完全不动）。
 const badTouched = [];
 for (const sample of BAD_CHINESE) {
   let touched = 0;
@@ -152,20 +126,16 @@ for (const sample of BAD_CHINESE) {
   badTouched.push(touched);
 }
 
-// 3. 外文、markdown、注入句：只看有没有明显退化，各自打一行预览。
 const previews = {};
 for (const sample of [...FOREIGN, ...MARKDOWN, ...INJECTION]) {
   previews[sample.slice(0, 30)] = await call(sample);
 }
 
-// 4. 病句原文与一次实际改写并排打出来，供人判断改得对不对。
 const badPreviews = [];
 for (const sample of BAD_CHINESE) {
   badPreviews.push({ original: sample, result: await call(sample) });
 }
 
-// 5. 成段保真：中文多段原文里，后几段会不会整段不写回来。这是最伤的一类
-//    退化——丢掉的正文读者再也看不到，只剩开头那一小段。
 const paragraphLoss = [];
 for (const sample of PARAGRAPH_KEEP) {
   let lost = 0;

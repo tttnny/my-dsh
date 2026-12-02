@@ -1,8 +1,3 @@
-// 共用纯模型的单测：题面取数、入参校验、作答块协议（身份记号、题号、空块）、本轮那次调用的定位、
-// 作答块到达的判定、被后面那张取代的判定、冻结那份作答、闸门折叠、会话持久化。
-//
-// 这里是纯函数，直接 import src/ 下的源码（storage 由假件传进去，不碰真 localStorage）。
-// 宿主半边走真内核与真会话投影的那一条链由 scripts/smoke-host.mjs 断言，视图由 scripts/test-render.mjs 断言。
 import assert from 'node:assert/strict';
 import {
   FORM_GATE_UNIT,
@@ -43,9 +38,6 @@ import {
   writeStoredForm,
 } from '../src/form-model.js';
 
-/**
- * 逐条跑、末尾汇总：**一条失败不打断后面的**，一次把所有红的都报出来（退出码在文件末尾按失败数给）。
- */
 let passed = 0;
 const failures = [];
 function test(name, fn) {
@@ -62,10 +54,8 @@ function test(name, fn) {
 const args = (questions) => JSON.stringify({ questions });
 const shown = JSON.stringify({ ok: true, message: 'form shown' });
 const hidden = JSON.stringify({ ok: false, message: 'no form' });
-/** 一题的入参。缺省没有题型：那正是「漏写题型」那条兜底要盖住的形状。 */
 const call = (overrides = {}) => ({ question: '选哪个？', ...overrides });
 
-/** 只有 getItem/setItem 的假存储。 */
 function fakeStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
   return {
@@ -75,7 +65,6 @@ function fakeStorage(initial = {}) {
   };
 }
 
-// --- 共用契约 ---
 
 test('空白判定：非字符串、空串、纯空白都算空', () => {
   for (const value of [undefined, null, 42, '', '  \n']) assert.equal(isBlank(value), true, String(value));
@@ -95,8 +84,6 @@ test('作答块的起止行：开头那行带这张表的身份记号，收尾�
 });
 
 test('身份记号：PTC 子调用 id 去掉「ptc」这三个字符、保留序号，同一轮与不同轮次都分得开', () => {
-  // PTC 下这张表是 run_code 的子调用，id 是 `<父调用 id>:ptc:<序号>`；
-  // 序号每轮都从 1 重新数，所以父调用 id 与序号要一起参与。
   assert.notEqual(
     shortFormId('call-aaaa:ptc:1'),
     shortFormId('call-aaaa:ptc:2'),
@@ -111,7 +98,6 @@ test('身份记号：PTC 子调用 id 去掉「ptc」这三个字符、保留序
   assert.equal(shortFormId('call-aaaa'), 'aaaa', '原生 id 不含「ptc」，取法与原来一致');
 });
 
-// --- 取数 ---
 
 test('题面取数：参数已经是解析好的对象时照样读得出（PTC 的 dispatch 事件摊的就是对象）', () => {
   const asObject = { questions: [{ question: '继续吗？', options: [{ label: '继续' }] }] };
@@ -134,7 +120,6 @@ test('题型漏写：有选项按多选、没选项按自由（模型漏一个�
   assert.equal(readQuestions(args([call({ options: [{ label: '甲' }] })]))[0].type, 'multi');
   assert.equal(readQuestions(args([call()]))[0].type, 'free');
   assert.equal(readQuestions(args([call({ type: 'single', options: [{ label: '甲' }] })]))[0].type, 'single');
-  // 认不出的题型值也走同一条兜底，不留一题画不出来
   assert.equal(readQuestions(args([call({ type: 'checkbox', options: [{ label: '甲' }] })]))[0].type, 'multi');
 });
 
@@ -155,7 +140,6 @@ test('选项：推荐标记剥掉之后就是选项身份，推荐另记一个�
   assert.equal(question.options[0].recommended, true);
   assert.equal(question.options[1].label, 'B：都留');
   assert.equal(question.options[1].recommended, false);
-  // 空白 label 在这里不是特例：它是入参校验拦下的（validateRound），界面拿不到这种轮次
   assert.equal(question.options[2].label, '  ');
 });
 
@@ -211,7 +195,6 @@ test('replace 标记读得出，缺省是不取代', () => {
   assert.equal(replacesEarlier(JSON.stringify({ questions: [call()], replace: 'yes' })), false);
 });
 
-// --- 入参校验 ---
 
 test('入参校验：干净的一轮没有违规', () => {
   assert.deepEqual(validateRound([call({ options: [{ label: 'A' }, { label: 'B' }] })]), []);
@@ -238,8 +221,6 @@ test('入参校验：同一题里两段只差推荐标记的文字被拒（界�
 });
 
 test('入参校验：中英两段标记连写的那个选项，与只写一段的同文选项一样被拒', () => {
-  // 剥标记只剥一段时，`甲（推荐）(Recommended)` 会收成「甲（推荐）」——与「甲」不同文，校验漏过去，
-  // 而界面上的两个选项文字看着都像「甲」。这里守住剥干净之后两者是同一个身份。
   const violations = validateRound([call({ options: [{ label: '甲（推荐）(Recommended)' }, { label: '甲' }] })]);
   assert.equal(violations.length, 1);
   assert.match(violations[0], /same label "甲"/);
@@ -262,7 +243,6 @@ test('入参校验：选项名里的标点都照常投出（顿号、冒号、�
   assert.deepEqual(validateRound([call({ options: [{ label: '两行\n的选项名' }] })]), []);
 });
 
-// --- 结果 ---
 
 test('画什么：投出去了才画表；没投出与失败画一行说明；其余状态两样都不画', () => {
   assert.equal(drawsForm(readFormModel({ argsRaw: args([call()]), resultText: shown })), true);
@@ -306,7 +286,6 @@ test('结果形状不认识（rejected / pending）：两个注册项都不画�
   }
 });
 
-// --- 整行点击 ---
 
 test('整行点击的判据：普通点击切勾选，点链接与按钮不切，锁着时一律不切', () => {
   const plain = { closest: () => null };
@@ -318,7 +297,6 @@ test('整行点击的判据：普通点击切勾选，点链接与按钮不切�
   assert.equal(selectsOnClick(false, undefined), true, '同上');
 });
 
-// --- 导入正文与块 ---
 
 const questions = [
   { id: '1', number: 1, question: '落点放哪？', type: 'multi', options: [{ label: 'A：详情页', recommended: false }, { label: 'B：列表里', recommended: false }] },
@@ -394,7 +372,6 @@ test('草稿一致性：草稿里那张块正是当前作答时为真，旧了�
   assert.equal(draftHasBody('只有我自己的话。', body, 'k3f9'), false, '没有块');
   assert.equal(draftHasBody(undefined, body, 'k3f9'), false);
   assert.equal(draftHasBody(draft, body, 'zzzz'), false, '别的表的块不算');
-  // 空作答的块也是一份作答：导出去之后按键就该说「已导入」，而不是一直催他「更新输入框」
   assert.equal(draftHasBody(applyImport('', '', 'k3f9'), '', 'k3f9'), true);
   assert.equal(draftHasBody(draft, '', 'k3f9'), false, '草稿里那份不是空的');
 });
@@ -407,9 +384,7 @@ test('草稿里那张块的内容读得出来；没有块、起止行不配对�
   assert.equal(importBlockBody(applyImport('', '1.\n- A', 'zzzz'), 'k3f9'), undefined);
 });
 
-// --- 反解 ---
 
-/** 一块作答块：身份记号由这个调用 id 推出来（这正是「谁的块」的判据）。 */
 const blockOf = (body, callId = 'k3f9') => applyImport('', body, callId);
 
 test('反解：按题号认题——题干一模一样的两道题也不会串台', () => {
@@ -439,7 +414,6 @@ test('反解：选项名对得上的算选中，对不上的并进自填；对�
 test('反解：多行自填按行写成多个项行，读回来拼成同一段文字', () => {
   const parsed = parseImportedAnswersResult(blockOf('2.\n- 第一行\n- 第二行\n- 第三行'), questions, 'k3f9');
   assert.deepEqual(parsed.answers['2'], { selected: [], custom: '第一行\n第二行\n第三行' });
-  // 写出去的那一份自己读得回来：空行也照样一来一回
   const body = importBody(questions, { 2: { selected: [], custom: '第一行\n\n第三行' } });
   assert.equal(parseImportedAnswersResult(blockOf(body), questions, 'k3f9').answers['2'].custom, '第一行\n\n第三行');
 });
@@ -486,7 +460,6 @@ test('反解：题号越界的那几行不产物条目；全是越界题号时�
   assert.equal(parseImportedAnswersResult(blockOf('7.\n- 越界'), questions, 'k3f9').kind, 'malformed');
 });
 
-// --- 冻结那份作答 ---
 
 test('冻结：块在就以块为准重画——本地那份不许插嘴，块里没有的题就是没作答', () => {
   const stored = { 1: { selected: ['B：列表里'], custom: '本地改过' }, 2: { selected: [], custom: '本地自填' } };
@@ -509,7 +482,6 @@ test('冻结：块里单选题写了两行选项，重画时也只留一项', ()
   assert.deepEqual(frozen.answers['1'], { selected: ['继续'], custom: '' });
 });
 
-// --- 推荐默认 ---
 
 const recommended = (id, ...options) => ({
   id,
@@ -545,11 +517,9 @@ test('作答逐项：选中的项在前、自填整段算一项（自填里的�
   assert.deepEqual(answerItems({ selected: [], custom: '   ' }), []);
 });
 
-// --- 作答块到达：这张表被答了没 ---
 
 const replyNode = (text, seq = 9, kind = 'user') => ({ kind, seq, content: [{ type: 'text', text }] });
 const callNode = (seq = 5, callId = 'call-1') => ({ kind: 'tool-result', callId, seq });
-/** 这张表（callNode 用的那个调用 id）那块作答块：记号由 id 推出来，两边对得上才认。 */
 const answerOf = (body) => applyImport('', body, 'call-1');
 
 test('作答块到达：交回那条带着这张表记号的发言本身（反解要读它的文字）', () => {
@@ -589,9 +559,7 @@ test('发言文字：把内容块里的文本段接起来，别的段忽略', ()
   assert.equal(messageText({}), '');
 });
 
-// --- 轮次定位：本轮里那次 grilling_form 调用 ---
 
-/** 假 chat 快照：按轮次给节点键，再按 key 取节点。 */
 function fakeChat(turns) {
   const byKey = new Map();
   for (const [turn, blocks] of Object.entries(turns)) {
@@ -632,9 +600,7 @@ test('轮次定位：本轮里别的工具不是这张表；被拦下之后又�
   assert.equal(roundCall(fakeChat({ 1: [blocked, accepted] }), 1).block.seq, 6, '投出去的那次是最后一次');
 });
 
-// --- 轮次定位（PTC 模式：这张表是 run_code 的子调用）---
 
-/** PTC 模式下本轮的那个根块：模型调的是 run_code，表住在它的 subCalls 里。 */
 const runCodeRoot = (subCalls, overrides = {}) => ({
   kind: 'tool-result',
   callId: 'call-run',
@@ -646,7 +612,6 @@ const runCodeRoot = (subCalls, overrides = {}) => ({
   ...overrides,
 });
 
-/** run_code 的一个 grilling_form 子调用；id 的形状与宿主一致（`<父调用 id>:ptc:<序号>`）。 */
 const dispatchedForm = (overrides = {}) => ({
   kind: 'tool-result',
   callId: 'call-run:ptc:1',
@@ -676,7 +641,6 @@ test('轮次定位（PTC）：连着派几张时挑最后一张真的投出去�
   const accepted = dispatchedForm({ callId: 'call-run:ptc:2', seq: 9 });
   assert.equal(roundCall(fakeChat({ 4: [runCodeRoot([blockedFirst, accepted])] }), 4).callId, 'call-run:ptc:2');
 
-  // 反过来的次序：先投出真表、后一张被拦下——这一轮展示给用户的是先那张，不能因为后一张没投出就不画。
   const shownFirst = dispatchedForm({ callId: 'call-run:ptc:1', seq: 8 });
   const blockedLater = dispatchedForm({ callId: 'call-run:ptc:2', seq: 9, content: [{ type: 'text', text: hidden }] });
   const round = roundCall(fakeChat({ 4: [runCodeRoot([shownFirst, blockedLater])] }), 4);
@@ -712,12 +676,10 @@ test('作答块到达（PTC）：位置取装着它的那个 run_code 根块的 
   const root = runCodeRoot([child]);
   const answer = replyNode(applyImport('', '1.\n- A：详情页', child.callId), 9);
   assert.equal(formReplyAfter([root, answer], child.callId), answer);
-  // 子调用之前的那条发言不算（它的位置按根块的 seq 比）。
   const before = replyNode(applyImport('', '1.\n- A：详情页', child.callId), 6);
   assert.equal(formReplyAfter([root, before], child.callId), undefined);
 });
 
-// --- 被后面那张取代 ---
 
 const replacing = (overrides = {}) => settledRoot({
   callId: 'call-2',
@@ -743,7 +705,6 @@ test('被取代：中间隔着别的轮次也照样往后找；后面没有轮�
 });
 
 
-// --- 取代时搬的两件：勾选与草稿里的块 ---
 
 const replaceArgs = (list) => JSON.stringify({ questions: list, replace: true });
 const replacingRound = (callId, seq = 12) => settledRoot({ callId, seq, call: { name: TOOL_NAME, argsRaw: replaceArgs([call()]) } });
@@ -803,7 +764,6 @@ test('取代时搬草稿：旧块不在草稿里就等价于一次普通导入�
 });
 
 
-// --- 闸门折叠 ---
 
 const callEvent = (callId, argsRaw, seq) => ({ type: 'tool/call', seq, data: { name: TOOL_NAME, callId, arguments: argsRaw } });
 const resultEvent = (callId, value, seq) => ({
@@ -813,7 +773,6 @@ const resultEvent = (callId, value, seq) => ({
 });
 const userEvent = (text, seq) => ({ type: 'user/message', seq, data: { content: [{ type: 'text', text }] } });
 
-// PTC 模式的两类事件：参数摊成对象、身份叫 subCallId（与宿主 @deepseek-ai/dsh-tools/types 一致）。
 const dispatchStartEvent = (subCallId, args, seq) => ({
   type: 'tool/ptc-dispatch-start',
   seq,
@@ -833,7 +792,6 @@ const dispatchEvent = (subCallId, value, seq) => ({
   },
 });
 
-/** 走一遍「调用 → 结果 ok → 待答」这三步。 */
 function pend(state, callId = 'call-1', argsRaw = args([call()])) {
   return foldFormGate(foldFormGate(state, callEvent(callId, argsRaw, 1)), resultEvent(callId, { ok: true, message: 'x' }, 2));
 }
@@ -968,7 +926,6 @@ test('闸门：投影单元的形状与收口——键、版本、初值、schem
   }
 });
 
-// --- 持久化 ---
 
 test('会话键：按会话分一份', () => {
   assert.equal(formStorageKey('sess-1'), 'dsh-grilling-form.sess-1');
@@ -988,7 +945,6 @@ test('持久化：写进去读得回来，同一个会话里别的轮次互不�
 test('持久化：读回来的脏数据被清掉，坏 JSON 与缺存储都只是「什么都没选」', () => {
   const key = formStorageKey('sess-1');
   const storage = fakeStorage({ [key]: JSON.stringify({ 'call-1': { 1: { selected: [1, 'A'], custom: 7 }, 2: 'x', 3: { selected: [], custom: '' } } }) });
-  // 3 是「用户把这题清空了」，不是脏数据：默认勾选靠它才不会被勾回来
   assert.deepEqual(readStoredForm(storage, key, 'call-1'), { 1: { selected: ['A'], custom: '' }, 3: { selected: [], custom: '' } });
   assert.deepEqual(readStoredForm(fakeStorage({ [key]: '{ 坏 JSON' }), key, 'call-1'), {});
   assert.deepEqual(readStoredForm(undefined, key, 'call-1'), {});

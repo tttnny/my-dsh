@@ -1,31 +1,10 @@
 #!/usr/bin/env node
-/**
- * preset 随包技能的**真装载**检查：用已装内核里的 `@deepseek-ai/dsh-skill-filesystem`，
- * 以 preset 那一行的参数（`customSkillDirs=[<preset>/skills]`、`includeDefaultRoots: false`、
- * `watch: false`）构造 `FileSystemSkillProvider`，走它自己的 `list()` / `get()`：
- *
- *   - 候选数与 `skills/` 下带 `SKILL.md` 的目录数一致，名字逐个对得上；
- *   - 每个候选的 `source` 都是 `custom`；
- *   - 解析过程零条 `logger.warn`（一条警告就是一个技能被静默丢掉）；
- *   - 逐个 `get()` 都能取到正文，`resourceBase` 指回该技能目录。
- *
- * 这不是第二实例：它只装载内核的 skill provider，不起 Web 服务。没有已装内核的机器（CI）
- * 明说跳过，不把「没跑」当成「通过」。
- *
- * 用法：
- *   node tools/probes/preset-skills.mjs --preset plugin-upgrade-cordis
- *   node tools/probes/preset-skills.mjs --skills presets/plugin-upgrade-cordis/skills
- *   node tools/probes/preset-skills.mjs --skills <目录> --kernel <内核安装树>
- *   node tools/probes/preset-skills.mjs --preset <id> --dsh <内核版本>
- * 退出码：0 通过（含明说跳过），1 不通过，2 跑不起来（缺 skills 目录、内核里没有这个包等）。
- */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { currentKernel, repoRoot } from '../lib/repo.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -37,13 +16,11 @@ function parseArgs(argv) {
   return out;
 }
 
-/** 退出并说明原因。 */
 function stop(message, code = 2) {
   console.error(`preset-skills: ${message}`);
   process.exit(code);
 }
 
-/** 读 SKILL.md 的 frontmatter 里的 name。 */
 function frontmatterName(text) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   if (block === null) return undefined;
@@ -58,7 +35,6 @@ if (skillsArg === undefined) stop('要一个 --preset <id> 或 --skills <目录>
 const skillsDir = resolve(skillsArg);
 if (!existsSync(skillsDir) || !statSync(skillsDir).isDirectory()) stop(`没有 skills 目录：${skillsDir}`);
 
-/** skills/ 下应当被发现的技能：目录看 SKILL.md，平铺的 .md 直接算一个。 */
 function expectedSkills() {
   const out = [];
   for (const entry of readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -81,7 +57,6 @@ if (expected.length === 0) stop(`${skillsDir} 下没有带 SKILL.md 的技能`, 
 
 let kernel;
 if (typeof args.kernel === 'string') {
-  // --kernel 直接给安装树时绕过启动器：只取这个目录。
   const dir = resolve(args.kernel);
   if (!existsSync(join(dir, 'node_modules/.pnpm'))) stop(`--kernel 不是内核安装树：${dir}`);
   kernel = { version: '（指定目录）', dir };
@@ -94,7 +69,6 @@ if (typeof args.kernel === 'string') {
   }
 }
 
-/** 在内核包仓里找 skill-filesystem 的真实目录。 */
 function skillFilesystemDir() {
   const store = join(kernel.dir, 'node_modules/.pnpm');
   for (const entry of readdirSync(store)) {

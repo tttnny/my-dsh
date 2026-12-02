@@ -1,22 +1,3 @@
-/**
- * 渲染自检：用真 react 把「菜单桥」与「常驻浮层里的弹窗」画进 jsdom。
- *
- * 锁住这几件事：
- *
- *   1. 宿主根菜单的第一格被拦下：先关菜单、再把开合请求交给常驻的 store，
- *      宿主自己那格的下钻不执行；第二格改成滑块，点标签只把焦点交给滑块；
- *   2. 弹窗只在 store 指向本会话时出现，会话不可选时整块不渲染；
- *   3. 弹窗列出全部供应商的模型，收藏的排前面，星标是独立控件、点它不换模型；
- *   4. 点模型立即提交并关闭；点当前这个模型不提交；被拒时留在弹窗并弹提示；
- *   5. 选模型时恢复该模型上次用的思考等级。
- *
- * `@deepseek-ai/dsh-client-ui-primitives` 是替身：真组件是浏览器里的 ESM、带
- * .css 导入，Node 里跑不起来。替身只做「把 children 与 aria 原样渲染出来」，
- * 所以这里验证的是本插件自己的视图结构与事件接线；真组件的外观与浮层定位
- * 要在浏览器里看（`tools/gui-shot.mjs`）。
- *
- * 运行：node scripts/test-render.mjs
- */
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +10,6 @@ const dom = installDom(JSDOM, { storage: true, raf: true })
 const { createElement, act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 
-/** ui-primitives 替身：只还原本测试关心的渲染结果。 */
 const primitives = primitivesStub({
   Modal: ({ open, onClose, closeLabel, children }) => open
     ? createElement('div', { role: 'dialog' },
@@ -53,7 +33,6 @@ const primitives = primitivesStub({
 
 const exported = await loadClientBundle({ root, primitives })
 
-/** 注册项：本测试直接拿两个组件来画。 */
 const registrations = []
 const disposers = new Map()
 const ctx = {
@@ -96,7 +75,6 @@ assert.ok(hostEntry !== undefined, '浮层弹窗没有注册')
 assert.ok(fallbackEntry !== undefined, '工具栏兜底入口没有注册')
 assert.ok(tintEntry !== undefined, '触发器着色没有注册')
 
-// ── 共享目录：两个供应商，magpie 三个模型，a6api 一个 ─────────────────────────
 
 const reasoning = {
   efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }],
@@ -138,7 +116,6 @@ const setState = (next) => {
   act(() => { for (const listener of [...listeners]) listener() })
 }
 
-/** One stable lookup: a settings document with no answer for any model. */
 const unknownFacts = () => ({ contextWindow: undefined, images: 'unknown' })
 
 const loads = []
@@ -148,7 +125,6 @@ const dismissals = []
 const panes = []
 const failures = []
 const picker = exported.createPickerStore()
-/** Open and close through act, so React flushes the store change inside the test. */
 const openPicker = () => { act(() => { picker.open('session-1') }) }
 const closePicker = () => { act(() => { picker.close() }) }
 
@@ -199,8 +175,6 @@ const face = {
     return next
   },
   factsSource: {
-    // The lookup identity must be stable: the host reads it through
-    // useSyncExternalStore, which re-renders forever on a fresh reference.
     getSnapshot: () => unknownFacts,
     subscribe: () => () => {},
   },
@@ -210,9 +184,7 @@ const face = {
 
 let container
 let viewRoot
-/** The Host menu surface a bridge test mounts into, when there is one. */
 let surface
-/** What the Host's own cells did — the bridge must keep these empty. */
 const hostCellClicks = []
 
 function mount(element) {
@@ -222,7 +194,6 @@ function mount(element) {
   act(() => { viewRoot.render(element) })
 }
 
-/** One Host cell: label, value, chevron, and the Host's own click handler. */
 function hostCell(name, label, value) {
   const cell = document.createElement('button')
   cell.type = 'button'
@@ -235,11 +206,6 @@ function hostCell(name, label, value) {
   return cell
 }
 
-/**
- * Mount the bridge inside a stand-in for the Host's root menu: one surface
- * holding the two cells the Host draws itself, with the effort cell carrying
- * the same three children the Host renders.
- */
 function mountBridge(element) {
   surface = document.createElement('div')
   surface.setAttribute('data-model-menu', '')
@@ -252,10 +218,6 @@ function mountBridge(element) {
   act(() => { viewRoot.render(element) })
 }
 
-/**
- * Mount the tint inside a stand-in composer card holding the Host's collapsed
- * trigger: the caption it colors lives outside the menu.
- */
 function mountTint(element) {
   unmount()
   surface = document.createElement('div')
@@ -276,7 +238,6 @@ function mountTint(element) {
   act(() => { viewRoot.render(element) })
 }
 
-/** Fresh bridge on a fresh stand-in menu, with the catalog reset to the default. */
 function mountFreshBridge(props) {
   unmount()
   setState(snapshot())
@@ -292,7 +253,6 @@ function unmount() {
   surface = undefined
 }
 
-/** One cell of the stand-in menu surface. */
 const cell = (name) => surface.querySelector(`[data-cell="${name}"]`)
 const cellValue = (name) => cell(name).querySelector("span[class*='cellValue']")
 const cellChevron = (name) => cell(name).querySelector("svg[class*='cellChevron']")
@@ -302,8 +262,6 @@ const ticks = () => slider() === null ? [] : [...slider().querySelectorAll('[cla
 const click = (element) => {
   act(() => { element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })) })
 }
-// jsdom has no PointerEvent; React dispatches by native event type, so a
-// MouseEvent carrying the pointer type drives the same handler.
 const pointerEvent = (type, clientX, pointerId = 1, button = 0) => {
   const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX, button })
   return Object.assign(event, { pointerId })
@@ -316,7 +274,6 @@ const key = (element, name) => {
     element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
   })
 }
-/** jsdom does no layout: give the slider the 100px track it would have on screen. */
 const withTrack = () => {
   slider().getBoundingClientRect = () => ({
     left: 0, width: 100, top: 0, height: 20, right: 100, bottom: 20, x: 0, y: 0, toJSON: () => ({}),
@@ -458,8 +415,6 @@ await test('从默认态拖到同一个刻度也算离开默认', async () => {
   setState(snapshot({ current: { provider: 'magpie', model: 'a' } }))
   selections.length = 0
   withTrack()
-  // 默认停在 'high'（第 2 档），圆心 50px；拖到同一处也必须提交，否则用户
-  // 会卡在默认态里出不来。
   pointer('pointerdown', slider(), 50)
   pointer('pointerup', slider(), 50)
   await flush()
@@ -479,8 +434,6 @@ await test('按下与松手落在同一个任务里也不丢提交', async () =>
   mountFreshBridge()
   selections.length = 0
   withTrack()
-  // No flush between the two: the release must read the drag it just started
-  // rather than a render that has not run yet.
   act(() => {
     slider().dispatchEvent(pointerEvent('pointerdown', 75))
     slider().dispatchEvent(pointerEvent('pointerup', 75))
@@ -507,7 +460,6 @@ await test('副键、其他指针和取消捕获都不会提交档位', () => {
 await test('拖动时旋钮跟着指针走，不停在刻度上', () => {
   mountFreshBridge()
   withTrack()
-  // 100px 轨道、20px 旋钮：行程 80px，指针 42px → 40% 行程，落在第 1、2 档之间。
   pointer('pointerdown', slider(), 42)
   const knob = slider().querySelector('[class*="sliderKnob"]')
   assert.equal(knob.style.left, 'calc(10px + 0.4 * (100% - 20px))', '旋钮必须停在指针处，而不是吸到刻度')
@@ -530,7 +482,6 @@ await test('松手停在原档不提交', async () => {
   mountFreshBridge()
   selections.length = 0
   withTrack()
-  // 第 2 档的圆心在 7 + 43 = 50px。
   pointer('pointerdown', slider(), 50)
   pointer('pointerup', slider(), 50)
   await flush()
@@ -578,8 +529,6 @@ await test('提交被拒时走宿主的提示气泡', async () => {
 
 await test('模型只声明一档时不挂滑块，宿主那一行原样保留', () => {
   unmount()
-  // The snapshot identity must be stable: useSyncExternalStore re-renders forever
-  // on a fresh object per read.
   const singleState = snapshot({
     groups: [{
       id: 'magpie',
@@ -665,7 +614,6 @@ await test('快捷列表仅显示当前模型与仍可用的收藏，选中项�
 await test('触发器上的档位文字染成档位色，默认态交还宿主的颜色', () => {
   mountTint(createElement(tintEntry.component, { available: true, directory: store }))
   const caption = surface.querySelector("span[class*='triggerEffort']")
-  // 三档模型的第一档（Off 之上）：蓝端。
   assert.equal(caption.style.color, 'rgb(77, 147, 248)')
   setState(snapshot({ current: { provider: 'magpie', model: 'a', reasoningEffort: 'max' } }))
   assert.equal(caption.style.color, 'rgb(147, 51, 234)')
@@ -810,7 +758,6 @@ await test('宿主菜单改的思考等级也记进记忆（写入链，不只�
   unmount()
   mount(createElement(hostEntry.component, face))
   await flush()
-  // 宿主自己的菜单把 A 调到 Max：这次点击本插件没有参与。
   setState(snapshot({ current: { provider: 'magpie', model: 'a', reasoningEffort: 'max' } }))
   await flush()
   const stored = JSON.parse(globalThis.localStorage.getItem('dsh-model-submenu.efforts'))

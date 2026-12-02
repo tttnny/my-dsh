@@ -1,8 +1,3 @@
-/**
- * 状态探测：把 resolveInstall、版本读取与 doctor 合成一份 KimiCuStatus。
- *
- * 结果缓存 10 秒，并发调用共用探测。升级后验收只使用更新完成后启动的探测。
- */
 
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -11,7 +6,6 @@ import type { DoctorReport, KimiCuPlatform, KimiCuStatus } from '../shared/statu
 import { runDoctor, type DoctorRun } from './doctor.ts';
 import { installPlan, resolveInstall, toPlatform } from './resolve.ts';
 
-/** 探测器依赖，测试里可以全部替身。 */
 export interface StatusDeps {
   platform: string;
   env: Record<string, string | undefined>;
@@ -37,11 +31,6 @@ function doctorUnavailable(error?: unknown): DoctorReport {
   };
 }
 
-/**
- * 从 Info.plist 文本里读 CFBundleShortVersionString。
- * @param plist - plist 文本。
- * @returns 版本号；读不出来是 null。
- */
 export function parseMacosVersion(plist: string): string | null {
   const key = plist.indexOf('CFBundleShortVersionString');
   if (key === -1) return null;
@@ -53,11 +42,6 @@ export function parseMacosVersion(plist: string): string | null {
   return value === '' ? null : value;
 }
 
-/**
- * 读 macOS app 的版本号。
- * @param binaryPath - app 内的二进制路径。
- * @returns 版本号；读不到是 null。
- */
 function readMacosVersion(binaryPath: string): string | null {
   try {
     return parseMacosVersion(readFileSync(join(dirname(dirname(binaryPath)), 'Info.plist'), 'utf8'));
@@ -66,18 +50,12 @@ function readMacosVersion(binaryPath: string): string | null {
   }
 }
 
-/**
- * 造一个带缓存与单飞的探测器。
- * @param deps - 平台、环境变量、文件存在性、版本读取与 doctor 执行。
- * @returns 探测函数；true 绕过缓存，after-upgrade 也跳过调用时已经开始的探测。
- */
 export function createStatusDetector(deps: StatusDeps): StatusDetector {
   const ttl = deps.ttlMs ?? 10_000;
   const now = deps.now ?? Date.now;
   let cached: { at: number; value: KimiCuStatus } | undefined;
   let inflight: Promise<KimiCuStatus> | undefined;
 
-  /** 探测整体失败时的兜底状态：不抛，让路由与工具都能如实报告。 */
   const failedStatus = (error: unknown): KimiCuStatus => {
     const platform = toPlatform(deps.platform);
     return {
@@ -151,10 +129,6 @@ export function createStatusDetector(deps: StatusDeps): StatusDetector {
   };
 }
 
-/**
- * 默认探测器：读当前进程的平台与环境，跑真 doctor。
- * @returns 探测函数。
- */
 export function defaultStatusDetector(): StatusDetector {
   return createStatusDetector({
     platform: process.platform,

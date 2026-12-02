@@ -1,17 +1,8 @@
-/*
- * The reasoning-level slider, the picker, and the composer overlay that hosts
- * the picker. The dialog renders through the primitives' Modal, so this file
- * paints no floating fill — it only places content on the surface that
- * component owns.
- */
 
-/* The overlay entry is only a mount point for the dialog and its toast; it must
- * not take space inside the composer card. */
 .pickerHost {
   display: contents;
 }
 
-/* Align the separate dialog button over the root model row's trailing edge. */
 .modelCell.modelCell {
   anchor-name: --dsh-quick-model-row;
   padding-inline-end: 14px;
@@ -97,11 +88,7 @@
   flex: 0 0 14px;
 }
 
-/* ── the reasoning-level slider ──────────────────────────────────────────── */
 
-/* The Host's effort cell is a flex row: label, value, chevron. The slider takes
- * the slack between the label and the value, so the cell keeps the Host's own
- * metrics and the menu does not grow. */
 .sliderCell {
   display: flex;
   flex: 1 1 auto;
@@ -127,9 +114,6 @@
   cursor: default;
 }
 
-/* The track is a capsule and the knob a larger circle riding on it: the knob
- * overhangs at both ends, so it reads as a knob rather than as the track's own
- * end cap. */
 .sliderTrack {
   position: relative;
   width: 100%;
@@ -139,10 +123,6 @@
   background: var(--dsw-alias-border-l3);
 }
 
-/* The fill is the track's own shape cut at the knob: its right cap carries the
- * track's radius and ends under the knob, so the color runs into the knob
- * instead of stopping at a straight edge, and the last detent reaches the
- * track's end. */
 .sliderFill {
   position: absolute;
   top: 0;
@@ -151,13 +131,9 @@
   border-radius: 999px;
   corner-shape: round;
   pointer-events: none;
-  /* A level change eases the color to its new width; the drag turns this off so
-   * the edge stays under the pointer. */
   transition: width 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* One detent per level: the dot is the only thing that says the levels are
- * discrete, so it stays visible on both sides of the knob. */
 .sliderTick {
   position: absolute;
   top: 50%;
@@ -170,8 +146,6 @@
   pointer-events: none;
 }
 
-/* On the filled part the detent goes dark: white would read as one more grain
- * of stardust, and the dot has to stay the thing that says "levels". */
 .sliderTick[data-on] {
   background: rgba(0, 0, 0, 0.28);
 }
@@ -179,8 +153,6 @@
 .sliderKnob {
   position: absolute;
   top: 50%;
-  /* The provider default draws a 1.5px ring; border-box keeps that ring inside
-   * the 20px circle the travel is computed for. */
   box-sizing: border-box;
   width: 20px;
   height: 20px;
@@ -190,8 +162,6 @@
   background: var(--dsw-alias-label-primary-foreground);
   box-shadow: var(--dsw-elevation-soft);
   pointer-events: none;
-  /* Letting go eases the knob onto the detent it settled on; the drag turns this
-   * off so the knob sits exactly under the pointer. */
   transition: left 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -207,8 +177,6 @@
   }
 }
 
-/* Provider default: nothing is filled and the knob is a hollow ring, so the
- * state never reads as the weakest level. */
 .slider[data-default] .sliderKnob {
   background: var(--dsw-alias-bg-layer-1);
   border: 1.5px solid var(--dsw-alias-label-tertiary);
@@ -224,7 +192,6 @@
   outline-offset: 3px;
 }
 
-/* ── the picker rows ─────────────────────────────────────────────────────── */
 
 .rowBadge {
   flex: none;
@@ -239,13 +206,7 @@
 
 .rowPick {
   box-sizing: border-box;
-  /* A slightly tighter side padding buys the name a few more characters, which
-   * is what keeps a long provider suffix readable inside a narrow card. */
   padding-inline: 6px;
-  /* The scroll list is a block container, so a flex item's `flex: 1` does
-   * nothing here: the row must claim the full width or a long model name pushes
-   * the favorite mark and the check past the card's edge, where overflow clips
-   * them. */
   width: 100%;
   flex: 1;
   min-width: 0;
@@ -306,8 +267,6 @@
   display: grid;
 }
 
-/* The picker's star is a real control: outline until hover or focus, solid and
- * gold once favorited, and visible without hover on touch screens. */
 .starButton {
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -347,7 +306,6 @@
   flex: none;
 }
 
-/* ── shared status lines ─────────────────────────────────────────────────── */
 
 .notice {
   color: var(--dsw-alias-label-tertiary);
@@ -372,9 +330,7 @@
   text-decoration: underline;
 }
 
-/* ── the picker dialog ───────────────────────────────────────────────────── */
 
-/* Keep the picker dimensions when the host Modal stylesheet loads later. */
 .pickerDialog.pickerDialog {
   width: min(680px, 100%);
   height: min(640px, 80vh);
@@ -389,9 +345,6 @@
   flex-direction: column;
 }
 
-/* Modal wraps children in a body row of its own; that row — the content
- * region's last child — is what has to carry the column and give the list its
- * remaining height, so the footer stays put while the list scrolls. */
 .pickerContent > :last-child {
   min-height: 0;
   flex: 1;
@@ -407,9 +360,6 @@
   width: 100%;
 }
 
-/* The tabs scroll sideways rather than wrap: the dialog keeps one row of
- * providers however many the catalog has, so the list below starts at the same
- * height every time. The bar keeps its hairline and hides its scrollbar. */
 .pickerTabs {
   border-bottom: .5px solid var(--dsw-alias-border-l2);
   gap: 2px;

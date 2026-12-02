@@ -1,15 +1,3 @@
-/**
- * 宿主半边自检：**依赖基线中的真实内核服务**，断言这个工具「投出表单就结束本轮」的每一步，
- * 以及闸门那三分支。承重点全在真货上：真 cordis Context、真 ctx.tools（ToolRuntime：工具经它
- * 注册、再经原生根注册表取回）、真会话投影（SessionProjectionRegistry：闸门就是挂在它上面的一个单元）。
- * 假的只有两处：**执行上下文**（真 DSH 里 exec.concludeTurn() 把本轮标记为结束，这里换成假件
- * 记录「喊没喊过」）与**会话**（只给投影读得到的那些成员：事件序列、按 seq 取事件、按序读全量）。
- *
- * 内核包是本插件的 devDependencies（与 engines.dsh 同版本）：自检不指向任何 DSH 安装副本，
- * pnpm install 后即可离线跑（见 docs/rules/dev-copy.md）。
- *
- * 跑法：pnpm test / node scripts/smoke-host.mjs
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -27,7 +15,6 @@ import * as plugin from '../lib/index.js';
 import { GATE_KEY, TOOL_NAME, importBlockStart } from '../src/form-model.js';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
-/** 包名：与包内 cordis.patch.yml 那条装配行的 name 比对，两边各自独立，不共用字面量。 */
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
 
 let passed = 0;
@@ -40,11 +27,6 @@ function test(name, fn) {
   );
 }
 
-/**
- * 起一个真内核 Context：装工具表与它写工具 schema 用的提示词服务，再挂真的会话投影服务。
- * @param {{ projections?: boolean }} [options] - projections 为 false 时故意不挂投影服务。
- * @returns {Context} 装配好的根上下文。
- */
 function host(options = {}) {
   const ctx = new Context();
   new SystemPrompt(ctx, {});
@@ -55,35 +37,16 @@ function host(options = {}) {
   return ctx;
 }
 
-/**
- * 装配一次插件并从真工具表取回工具。
- * @param {object} [config] - loader 交给插件行的 config（正常装配不写 config）。
- * @param {{ projections?: boolean }} [options] - 是否挂会话投影服务。
- * @returns {Promise<{ctx: Context, tool: object|undefined}>} 上下文与取回的工具。
- */
 async function assemble(config, options) {
   const ctx = host(options);
   await plugin.apply(ctx, config);
   return { ctx, tool: ctx.tools.get('grilling_form') };
 }
 
-/**
- * 闸门单元在真投影表里的当前状态。本单元是宿主半边专用的（没有 wire），`snapshot` 不服务它；
- * 宿主对它的公开读面就是 `checkpoint`——每个已注册单元一行，键不在表里说明单元没注册上。
- * @param {Context} ctx - 挂着真投影服务的上下文。
- * @param {object} session - 读哪条会话的单元状态。
- * @returns {object} 单元的当前状态（checkpoint 交出的是脱离活引用的那份）。
- */
 function gateState(ctx, session) {
   return ctx.sessionProjections.checkpoint(session)[GATE_KEY].val;
 }
 
-/**
- * 只给投影读的那几个成员的假会话：事件按 seq 排（seq 就是下标），全量读与按位置读各一个。
- * header / inheritedEventCount 是投影初始化单元时要的两件元数据。
- * @param {object[]} [events] - 初始事件。
- * @returns {{events: object[], append: (event: object) => void, session: object}} 假会话与追加事件的口。
- */
 function makeSession(events = []) {
   const log = [...events];
   const session = {
@@ -101,7 +64,6 @@ function makeSession(events = []) {
   };
 }
 
-/** 真 DSH 里这一步由 agent 循环做：调用事件与结果事件先后落进会话。 */
 function recordRound({ append }, { callId, argsRaw, result }) {
   append({ type: 'tool/call', data: { turn: 1, step: 1, callId, name: TOOL_NAME, arguments: argsRaw } });
   append({
@@ -110,15 +72,10 @@ function recordRound({ append }, { callId, argsRaw, result }) {
   });
 }
 
-/** 真 DSH 里用户那条发言也是一个事件。 */
 function recordUserMessage({ append }, text) {
   append({ type: 'user/message', data: { role: 'user', content: [{ type: 'text', text }] } });
 }
 
-/**
- * PTC 模式下的那一轮：模型只调 run_code，这张表是它的子调用，开始与结算分别落成
- * `tool/ptc-dispatch-start` / `tool/ptc-dispatch`（参数摊成对象、身份叫 subCallId）。
- */
 function recordDispatchRound({ append }, { subCallId, args, result }) {
   append({
     type: 'tool/ptc-dispatch-start',
@@ -138,7 +95,6 @@ function recordDispatchRound({ append }, { subCallId, args, result }) {
   });
 }
 
-/** 假执行上下文：真 DSH 的执行上下文带着 concludeTurn 与会话，这里只记录它被喊了几次。 */
 function makeExec(session) {
   const concluded = [];
   return {
@@ -153,7 +109,6 @@ function makeExec(session) {
 
 const args = (questions) => JSON.stringify({ questions });
 
-// --- 装配形状 ---
 const shape = await assemble();
 
 await test('导出的行身份与新名字一致，宿主半边只依赖工具表', async () => {
@@ -189,7 +144,6 @@ await test('工具面是八个字段：questions / question / detail / type / op
   );
   assert.deepEqual(question.properties.options.items.required, ['label']);
   assert.equal('required' in question.properties.options.items.properties.description, false, '选项说明不必填');
-  // 工具面上不该再有别的字段
   for (const gone of ['id', 'header', 'number', 'multi_select', 'recommended']) {
     assert.equal(gone in question.properties, false, gone);
     assert.equal(gone in question.properties.options.items.properties, false, gone);
@@ -217,7 +171,6 @@ await test('描述只写「填什么」：默认值、兜底、校验规则都�
     /"\(Recommended\)"/,
     '推荐约定挂在 options 上',
   );
-  // 两处补充说明的描述就是这两句：模型靠它们决定写不写、以及写什么。
   assert.equal(question.properties.detail.description, 'Explain the background of the question.');
   assert.equal(
     question.properties.options.items.properties.description.description,
@@ -232,7 +185,6 @@ await test('输出 schema 只有 ok 与 message', async () => {
   assert.deepEqual(Object.keys(shape.tool.output.schema.properties).sort(), ['message', 'ok']);
 });
 
-// --- 投出表单 ---
 
 await test('执行立即返回 ok: true 与那条说明，并标记本轮结束', async () => {
   const { tool } = await assemble();
@@ -271,7 +223,6 @@ await test('同一个执行上下文只标记一次；两次调用各自标记�
   assert.equal(second.concluded.length, 1);
 });
 
-// --- 入参校验：留下的三条 ---
 
 await test('漏写题型不再被拒：有选项按多选、没选项按自由，照常投出', async () => {
   const { tool } = await assemble();
@@ -290,11 +241,6 @@ await test('老开关 multi_select、题型与选项不搭都不再是拒收项'
   assert.equal(result.ok, true);
 });
 
-/**
- * 被本插件拒掉的一轮：抛带 INVALID_ARGS 的 ToolArgsError、不结束本轮。
- * @param {unknown} questions - 这次要投的表。
- * @returns {Promise<Error & { violations: string[] }>} 抛出来的那个错误。
- */
 async function notShown(questions) {
   const { tool } = await assemble();
   const { exec, concluded } = makeExec();
@@ -302,8 +248,6 @@ async function notShown(questions) {
     () => assert.fail('这一轮必须被拒'),
     (reason) => reason,
   );
-  // 参数不合规要带稳定 code：只把说明写进返回体的话，结果会被当成成功，
-  // 调用方与日志都没有可路由的失败身份。
   assert.equal(error.name, 'ToolArgsError');
   assert.equal(error.code, 'INVALID_ARGS');
   assert.ok(Array.isArray(error.violations) && error.violations.length > 0, '违规要逐条交回');
@@ -347,7 +291,6 @@ await test('缺题干、缺 label、questions 不是数组、题型越界都由 
   );
 });
 
-// --- 闸门 ---
 
 await test('投影单元真的注册在投影表里：键读得出状态', async () => {
   const { ctx, tool } = await assemble();
@@ -474,7 +417,6 @@ await test('闸门：投影服务比这个插件晚挂上也接得上（单元�
   const { ctx, tool } = await assemble(undefined, { projections: false });
   const world = makeSession();
   new SessionProjectionRegistry(ctx);
-  // 注册在服务出现的那一刻就装好了，句柄是异步交回的：等它交回，闸门才读得到状态。
   await new Promise((resolve) => setImmediate(resolve));
 
   await tool.execute({ questions: [{ question: '第一张问的？' }] }, makeExec(world.session).exec);
@@ -486,13 +428,7 @@ await test('闸门：投影服务比这个插件晚挂上也接得上（单元�
   assert.match(blocked.message, /It asked: 1. 第一张问的？/);
 });
 
-// --- 随包技能覆盖：注册进 agent 自己的层，盖过预设层里的同名技能 ---
 
-/**
- * 造一个带自己层的 agent：agent 的 ctx 是 scope 链上的一层，父层模拟 preset。
- * @param {Context} ctx - 根上下文。
- * @returns {{ agent: { ctx: Context }, agentKey: object, presetScope: object }} agent、它的 scope 键与父层。
- */
 function makeAgentScope(ctx) {
   const presetKey = {};
   const presetScope = createScope(ctx, presetKey);
@@ -501,23 +437,10 @@ function makeAgentScope(ctx) {
   return { agent: { ctx: agentScope.ctx }, agentKey, presetScope };
 }
 
-/**
- * 按 agent 的 scope 派发一次 agent/created；插件就是在这条事件上挂 provider。
- * @param {Context} ctx - 根上下文。
- * @param {{ ctx: Context }} agent - 假 agent。
- * @param {object} agentKey - agent 的 scope 键。
- * @returns {Promise<void>} 派发完成。
- */
 async function announceAgent(ctx, agent, agentKey) {
   await ctx.serial(scopeTarget(agent, agentKey), 'agent/created', { agent });
 }
 
-/**
- * 一个假 provider：三个同名技能，description 带自己的名字。
- * @param {string} name - provider 名。
- * @param {number} rank - 候选 rank。
- * @returns {object} provider。
- */
 function fakeProvider(name, rank) {
   const names = ['grilling', 'implement-spec', 'code-review'];
   const invocation = { modelInvocable: true, userInvocable: true };
@@ -596,7 +519,6 @@ await test('技能覆盖：插件卸下时 provider 跟着退场，预设层那�
   assert.equal(after.find((skill) => skill.name === 'code-review').provider, 'fake-preset');
 });
 
-// --- 一条行的形状：bundle 行既注册工具，又承载浏览器半边 ---
 
 await test('缺省 config：工具行照常注册工具', async () => {
   const omitted = await assemble(undefined);
@@ -612,23 +534,18 @@ await test('这一行不接受 config：写任何键当场抛，不静默接受�
 });
 
 await test('包内 cordis.patch.yml 就是那条装配行：id 与宿主导出名同名、且不带 config', async () => {
-  // 先剥掉注释：整行注释与行尾注释都算。注释里出现 config 字样是合法文档（本文件开头就写了它
-  // 不写 config），不该让这条断言误报红；断言只该盯配置本身。
   const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
     .split('\n')
     .map((line) => line.replace(/(^|\s)#.*$/, ''))
     .filter((line) => line.trim() !== '')
     .join('\n');
 
-  // 抽出那条 insert 行，而不是把期望值写成字面量：这样 id 与宿主导出名是**两个独立来源**的比对。
   const rows = [...patch.matchAll(/-\s*id:\s*(\S+)\s*\n\s*name:\s*'([^']+)'/g)];
   assert.equal(rows.length, 1, '包内 cordis.patch.yml 应当只有一条装配行');
   const [, rowId, packageName] = rows[0];
 
-  // 行 id 与宿主导出名一致：旧装配留下的同名手写行会被 loader 按 id 合成一条，不会把包挂两遍。
   assert.equal(rowId, plugin.name);
   assert.equal(packageName, pkgName);
-  // 不带 config：这一行既注册工具，又是浏览器半边的 root loader entry。
   assert.equal(/\bconfig\b/.test(patch), false, '装配行不该带 config');
 });
 

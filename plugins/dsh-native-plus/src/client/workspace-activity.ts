@@ -1,4 +1,3 @@
-/** 宿主快照源，只读本插件用到的两个方法。 */
 export interface SnapshotSource<T> {
   getSnapshot(): T
   subscribe(listener: () => void): () => void
@@ -30,7 +29,6 @@ const DESCRIPTION_ATTRIBUTE = 'data-np-activity-description'
 let nextDescriptionId = 0
 const descriptionIds = new WeakMap<Element, string>()
 
-/** 与宿主侧边栏会话行一致，优先读取原生状态表，未知时用会话摘要。 */
 export function runningWorkspaceKeys(
   workspaces: WorkspaceListLike,
   sessions: SessionListLike,
@@ -51,7 +49,6 @@ export function runningWorkspaceKeys(
   return keys
 }
 
-/** 折叠工作区不渲染会话行，所以用快照算状态，只往工作区行同步标记。 */
 export function applyActivity(list: ParentNode, keys: ReadonlySet<string>, description = ''): void {
   for (const row of list.querySelectorAll(ROW_SELECTOR)) {
     const key = row.getAttribute('data-row-key')?.slice(ROW_KEY_PREFIX.length)
@@ -95,7 +92,6 @@ function containsElement(node: Node, selector: string): boolean {
   return element.matches(selector) || element.querySelector(selector) !== null
 }
 
-/** 随宿主快照变化及工作区行重建更新标记，卸载时清理观察器、订阅与标记。 */
 export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, options: {
   enabled: SnapshotSource<boolean>
   description: SnapshotSource<string>
@@ -145,7 +141,6 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
       return
     }
     observer?.observe(list, { childList: true, subtree: true })
-    // 只盯祖先的直接子节点，以便侧边栏被整体替换时重新定位。
     for (let parent = list.parentElement; parent !== null; parent = parent.parentElement) {
       observer?.observe(parent, { childList: true })
     }

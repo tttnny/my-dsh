@@ -1,13 +1,3 @@
-/**
- * Favorites self-check: what one key holds, what a broken value degrades to,
- * and how favorites reorder a catalog.
- *
- * The load-bearing assertions are the degradation ones: a privacy-mode
- * browser throws on the property read, and a hand-edited or half-written value
- * must read as an empty table instead of breaking the menu.
- *
- * Run: node scripts/test-favorites.mjs
- */
 import assert from 'node:assert/strict'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,7 +26,6 @@ async function test(label, fn) {
   }
 }
 
-/** A storage that only answers the two methods the module may call. */
 function fakeStorage(seed) {
   const rows = new Map(seed === undefined ? [] : [[FAVORITES_KEY, seed]])
   return {

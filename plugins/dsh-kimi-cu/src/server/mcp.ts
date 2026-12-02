@@ -68,8 +68,6 @@ export function createMcpConnection(warn: (message: string) => void) {
     current = undefined;
     registration.observe.abort();
     registration.withdraw();
-    // register() exposes a void disposer. The manager's watch confirms that
-    // its old record and tools have been removed before the slot is released.
     if (registration.release === undefined) return;
     const signal = new AbortController();
     for await (const views of registration.manager.watch(signal.signal)) {
@@ -77,7 +75,6 @@ export function createMcpConnection(warn: (message: string) => void) {
       if (view === undefined || view.configured) break;
       if (view.status.reason === 'cleanup') {
         failure = statusOf(view);
-        // Cleanup was unconfirmed. The slot remains owned until the host stops.
         return;
       }
     }

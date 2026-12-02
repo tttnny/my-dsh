@@ -1,14 +1,3 @@
-/**
- * Row-building self-check: which providers a picker tab can name, how the
- * catalog flattens, and what a query matches.
- *
- * The load-bearing assertions are the ones that keep the picker honest: an
- * empty provider never gets a tab, the "all" tab keeps catalog order until
- * favourites reorder it, and a query matches the provider name as well as the
- * model name.
- *
- * Run: node scripts/test-rows.mjs
- */
 import assert from 'node:assert/strict'
 
 import {

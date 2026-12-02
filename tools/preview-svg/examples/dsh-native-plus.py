@@ -26,8 +26,6 @@ def scene(chinese):
         rows = [('Herb', 'Where to place it'), ('Basil', 'Sunny railing'), ('Mint', 'Sheltered corner')]
         second_column = 328.766
 
-    # Measured from host MarkdownText with the plugin's styles and default
-    # 1.75 line-height and 10px paragraph gap, in a 544px reply column.
     elements = [
         text(heading, 48, 43, 22.4, HEADING, weight=700, condense=1 if chinese else .95),
         text(body, 48, 78.125, 14, INK),

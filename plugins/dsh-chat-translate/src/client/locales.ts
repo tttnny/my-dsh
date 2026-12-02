@@ -1,14 +1,7 @@
-/** Locale bundles for the chat-translate card on the DSH Plugins page. */
 import type { BlockFailKind } from './chat/translate-store.ts';
 
-/** Dictionary namespace owned by this plugin's settings card. */
 export const NS = 'settings.chatTranslate';
 
-/**
- * Chinese copy — the single source of truth for the key set. `{name}` markers
- * are either template params filled through `t(key, params)` / `.replace()`, or
- * inline technical samples rendered by `withSamples` at the call site.
- */
 export const zh = {
   masterTitle: '翻译总开关',
   enableTranslation: '启用翻译',
@@ -63,10 +56,8 @@ export const zh = {
   hotspotShowTranslation: '查看译文',
 } as const;
 
-/** Locale keys this plugin renders. */
 export type ChatTranslateLocaleKey = keyof typeof zh;
 
-/** English copy; the same key set as {@link zh}. */
 export const en: Record<ChatTranslateLocaleKey, string> = {
   masterTitle: 'Translation master switch',
   enableTranslation: 'Enable translation',
@@ -129,13 +120,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 }
 
-/**
- * 助手行渲染器的自带文案通道：行的 `t` 座次是宿主 `chat` 词典（chrome 文案
- * 与宿主逐字一致），插件私有的「重试」词汇不在其中。客户端启动时把本命名
- * 空间的活翻译器绑进来（`locale.bind(NS)`，语言切换即随动），渲染层在渲染时
- * 经 {@link rowCopy} 取。未绑定（单测/无 locale 服务）回退 zh 字面量，与宿主
- * 默认语言一致。
- */
 let rowT: (key: ChatTranslateLocaleKey) => string = (key) => zh[key] ?? key;
 
 export function bindRowCopy(
@@ -148,26 +132,16 @@ export function bindRowCopy(
 }
 
 export function rowCopy(): {
-  /**
-   * 失败块 ↻ 的读屏标签。Tooltip 的气泡只在 `openOnClick` 时才挂
-   * `aria-describedby`，所以败因必须进标签本身——读屏用户不悬停，这是他们
-   * 唯一能听到「超时 / 断流 / 空返回」的通道。
-   */
   retryAria: (detail?: string | null, kind?: BlockFailKind | null) => string;
-  /** 补跑在途时 ↻ 的读屏标签：说清此刻按下去没有动作，同样带上败因。 */
   retryBusyAria: (detail?: string | null, kind?: BlockFailKind | null) => string;
-  /** 窄带的读屏标签：读译文时提示可切回原文，反之亦然。 */
   toggleToOriginalAria: string;
   toggleToTranslatedAria: string;
-  /** 左缘窄带悬停时气泡里的文案：当前能做的那个动作。 */
   hotspotShowOriginal: string;
   hotspotShowTranslation: string;
-  /** 失败块悬停文案：本地化标签（按失败类别）+ 服务端带来的技术一句。 */
   failTitle: (kind?: BlockFailKind | null, detail?: string | null) => string;
 } {
   const withDetail = (label: string, detail?: string | null): string =>
     detail === undefined || detail === '' || detail === null ? label : `${label} — ${detail}`;
-  /** 「设置还没配好」类失败的文案与通道伤不同：它要说清下一步去哪儿改。 */
   const unconfigured = (kind?: BlockFailKind | null): boolean => kind === 'not-configured';
   return {
     retryAria: (detail, kind) => withDetail(rowT(unconfigured(kind) ? 'retryAriaUnconfigured' : 'retryAria'), detail),

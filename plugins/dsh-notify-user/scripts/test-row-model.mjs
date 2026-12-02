@@ -1,9 +1,3 @@
-/**
- * 进度卡数据视图的自检：原生 result 的 `meta`、PTC 子调用的 `call.argsRaw`、
- * start 相位的 `argsRaw` 三条来路都要读得出同一份内容。
- *
- * 跑法：pnpm test / node scripts/test-row-model.mjs
- */
 import assert from 'node:assert/strict';
 
 import { formatClock, readUpdate, titleOf } from '../src/client/row-model.ts';

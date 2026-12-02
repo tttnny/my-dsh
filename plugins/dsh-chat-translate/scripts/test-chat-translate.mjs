@@ -1,16 +1,3 @@
-// 客户端重写的核心回归（无浏览器）：
-// 1. 行渲染计划与宿主 AssistantMarkdown 的分支等价（空行守卫、groupPart 过滤、
-//    tool-call 跳过、image 连组、未知块、停止标记、React 键唯一）；
-// 2. 翻译呈现判断：成功即挂载（「原样回」同样挂载），失败只留下一个可补跑的
-//    标记与悬停载荷（fail: 一句通道细节），未落定与在途一律不给任何标记；
-//    空白块不送译、不占位、永不标记；reasoning 分组不送译，texts 与 outcomes
-//    同域对齐；
-// 3. 翻译池：同键同文本幂等、文本换代重请求、逐批落定逐批可见、落定后无任何
-//    自动重走、manual ensure 只补跑点名的块且成功块结果保持、LRU 行数上限；
-// 4. 呈现策略：ui-chat 的 transcriptView 值（含 legacy 值）映射到策略表；
-// 5. 正文左缘没有任何线标：成功块的切换归一条 10px 透明窄带，悬停时在光标右边
-//    出一条气泡；失败块归一个真 ↻ 按钮（补跑在途原位转圈）；样式表里不存在任何
-//    border-left 与缩进。
 import assert from 'node:assert/strict';
 
 let passed = 0;
@@ -51,9 +38,6 @@ const flush = async () => {
   await new Promise((r) => setTimeout(r, 0));
 };
 
-// ---------------------------------------------------------------
-// 1+2. 行渲染计划
-// ---------------------------------------------------------------
 
 await test('全空行（只有 tool-call、非流式非中断）不渲染', () => {
   const plan = planAssistantRow({
@@ -132,16 +116,14 @@ await test('停止标记：interrupted 行尾追加，纯思考行在 response �
     channel: 'ready',
     groupPart: 'response',
   });
-  // response 分组把 reasoning 过滤掉后，剩余全是被过滤/工具块：宿主条件是
-  // 「不存在非 reasoning 非 tool-call 块」→ 停止标记仍然显示（挂在被过滤后的行尾）。
   assert.ok(onlyReasoning.entries.some((e) => e.type === 'stopped'));
 });
 
 await test('译文呈现：成功即挂载；原样回同样挂载；失败只留补跑标记与悬停载荷', () => {
   const blocks = [{ kind: 'text', text: '这是一段已经很自然的中文。' }, { kind: 'text', text: 'tail' }];
   const outcomes = [
-    { translated: '这是一段已经很自然的中文。', ok: true }, // 原样回
-    { translated: '尾巴译文', ok: false, detail: 'channel timed out after 600000ms' }, // 通道伤
+    { translated: '这是一段已经很自然的中文。', ok: true },
+    { translated: '尾巴译文', ok: false, detail: 'channel timed out after 600000ms' },
   ];
   const plan = planAssistantRow({ blocks, streaming: false, interrupted: false, channel: 'ready', outcomes });
   assert.equal(plan.entries[0].translated, '这是一段已经很自然的中文。');
@@ -170,7 +152,6 @@ await test('译文呈现：成功即挂载；原样回同样挂载；失败只�
   assert.equal(otherBusy.entries[1].retryBusy, false, '没点名的失败块 ↻ 静止可点');
   const firstRun = planAssistantRow({ blocks, streaming: false, interrupted: false, channel: 'ready', outcomes, retrying: [] });
   assert.equal(firstRun.entries[1].retryBusy, false, '首跑在途（还有批没回）不得让 ↻ 转圈——用户没点过它');
-  // 流式：已经写定的块（frozen=1）照常出译文，正在长的尾块保持原文、不挂任何标记。
   const streaming = planAssistantRow({ blocks, streaming: true, interrupted: false, channel: 'ready', outcomes, frozen: 1 });
   assert.equal(streaming.entries[0].translated, '这是一段已经很自然的中文。', '写定的块流式期间就出中文');
   assert.equal(streaming.entries[0].mark, 'translated', '写定的成功块带译文标记');
@@ -179,7 +160,6 @@ await test('译文呈现：成功即挂载；原样回同样挂载；失败只�
   const settledStreaming = planAssistantRow({ blocks, streaming: true, interrupted: false, channel: 'ready', outcomes, frozen: 2 });
   assert.equal(settledStreaming.entries[1].mark, 'failed', '全部写定后（例如中断的行）失败标记照常挂');
   assert.equal(settledStreaming.entries[1].failKind, 'channel', '类别进计划层，供悬停与读屏换文案');
-  // 设置没配好：不送请求，但同样如实标记——静默会让读者以为插件坏了。
   const unconfigured = planAssistantRow({
     blocks, streaming: false, interrupted: false, channel: 'unconfigured',
   });
@@ -245,7 +225,6 @@ await test('未落定的块不给任何标记；行未登记同样什么都不�
 });
 
 await test('React 键唯一：groupPart 过滤 + interrupted 追加项不撞键', () => {
-  // reasoning 被过滤后，行尾 stopped 的键不得与正文块的键重合。
   const plan = planAssistantRow({
     blocks: [
       { kind: 'reasoning', text: 'r' },
@@ -259,7 +238,6 @@ await test('React 键唯一：groupPart 过滤 + interrupted 追加项不撞键'
   const keys = plan.entries.map((e) => e.key);
   assert.equal(new Set(keys).size, keys.length, 'entries 键必须互不相同: ' + JSON.stringify(keys));
   assert.deepEqual(plan.entries.map((e) => e.type), ['prose', 'stopped']);
-  // 连图组 + 正文 + 未知块 + 停止的混合行同样不撞。
   const mixed = planAssistantRow({
     blocks: [
       { kind: 'image', attachment: { id: 'a' } },
@@ -309,7 +287,6 @@ await test('结论步骤的正文一律不译：整行不进送译清单，左�
   assert.equal(plan.entries[0].translated, null, '结论行按原文呈现');
   assert.equal(plan.entries[0].mark, null, '结论行不挂任何标记：没有窄带，也没有 ↻');
 
-  // 结论判据不吃「设置没配好」这一支：那不是失败，是这里不翻译。
   const unconfigured = planAssistantRow({
     blocks,
     streaming: false,
@@ -319,7 +296,6 @@ await test('结论步骤的正文一律不译：整行不进送译清单，左�
   });
   assert.equal(unconfigured.entries[0].mark, null, '结论行的正文不报「设置没配好」');
 
-  // 空白块照旧不占位，结论与否都不改变这条。
   const withBlank = planAssistantRow({
     blocks: [{ kind: 'text', text: '  ' }, { kind: 'text', text: '正文' }],
     streaming: false,
@@ -336,7 +312,6 @@ await test('结论判据：宿主给了 answerStep 就用它，流式期间靠 s
   const prose = [{ kind: 'text', text: 'x' }];
   const withTool = [{ kind: 'text', text: 'x' }, { kind: 'tool-call' }];
 
-  // 1. 宿主已判定：answerStep 是权威。
   assert.equal(
     isConclusionRow({ status: 'settled', step: 2, blocks: prose, answerStep: 2 }),
     true,
@@ -348,7 +323,6 @@ await test('结论判据：宿主给了 answerStep 就用它，流式期间靠 s
     'answerStep 指到别的 step：不是结论'
   );
 
-  // 2. answerStep 还是 null（本轮消息未落定）：后面还有 step 就肯定不是结论。
   assert.equal(
     isConclusionRow({ status: 'running', step: 1, blocks: withTool, answerStep: null, turnSteps: [1, 2] }),
     false,
@@ -360,15 +334,12 @@ await test('结论判据：宿主给了 answerStep 就用它，流式期间靠 s
     '已经排在最后一步、又是纯正文：先按结论对待'
   );
 
-  // 3. 带 tool-call 的 step 按宿主判据永远成不了结论，可以当场送译。
   assert.equal(
     isConclusionRow({ status: 'running', step: 2, blocks: withTool, answerStep: null }),
     false,
     '最后一步正在调工具：它不是结论行，照常送译'
   );
 
-  // 4. 落定但 answerStep 仍为 null（本轮消息未落定）：按宿主判据的镜像判断——
-  //    最后一步、有读者看得见的正文、不含工具调用，就是结论。
   assert.equal(
     isConclusionRow({ status: 'settled', step: 3, blocks: prose, answerStep: null }),
     true,
@@ -385,8 +356,6 @@ await test('结论判据：宿主给了 answerStep 就用它，流式期间靠 s
     '没有读者看得见的正文：谈不上结论行'
   );
 
-  // 5. 没有轮次投影：判不了就是判不了，照旧送译——不能因为拿不到投影就把整段
-  //    正文悄悄关掉。
   assert.equal(
     isConclusionRow({ status: 'settled', step: 3, blocks: prose, answerStep: undefined }),
     false,
@@ -406,9 +375,6 @@ await test('结论行与 reasoning 分组叠加：两组都不送译，texts 为
   assert.deepEqual(plan.texts, []);
 });
 
-// ---------------------------------------------------------------
-// 3. 翻译池
-// ---------------------------------------------------------------
 
 await test('左缘窄带点击守卫：落在窄带上的干净点击才触发，拖选与正文点击不触发', () => {
   const hotspot = { role: 'hotspot' };
@@ -474,13 +440,11 @@ await test('流式增量：新增写定的块立刻送译，已出的块不重�
     sent.push([...texts]);
     return texts.map((t) => ({ translated: '译:' + t, ok: true }));
   });
-  // 第一片：整行还在生成，只有第 0 块写完。
   store.ensure('a1', ['first'], { frozen: 1 });
   await flush();
   assert.deepEqual(store.getState('a1').outcomes[0], { translated: '译:first', ok: true });
   assert.equal(sent.length, 1, '写完的块当场发出去');
 
-  // 第二片：第 1 块也写完了；第 2 块还在长，不算写定。
   store.ensure('a1', ['first', 'second', 'growing'], { frozen: 2 });
   await flush();
   const state = store.getState('a1');
@@ -574,7 +538,7 @@ await test('行往后追加（新块写定）时，在途那一块的迟到结�
     return texts.map((t) => ({ translated: '新代:' + t, ok: true }));
   });
   store.ensure('a1', ['one']);
-  store.ensure('a1', ['one', 'two']); // 第 1 块写定，第 0 块还在飞
+  store.ensure('a1', ['one', 'two']);
   await flush();
   let state = store.getState('a1');
   assert.equal(state.outcomes.length, 2);
@@ -606,8 +570,8 @@ await test('配置换代保留行内译文，未完成的块改用新配置，�
   store.ensure('pending', ['done', 'waiting']);
 
   const originalGeneration = store.getGeneration();
-  store.dropTranslations(); // A → B
-  store.dropTranslations(); // B → A
+  store.dropTranslations();
+  store.dropTranslations();
   assert.equal(store.getGeneration(), originalGeneration + 2);
   assert.equal(store.getState('displayed').outcomes[0].translated, '译1:done');
   assert.equal(store.ensure('displayed', ['done']), false, '已显示的行不会重发');
@@ -827,7 +791,7 @@ await test('在途时再点（含 ↻）是空操作：↻ 转着圈就是「已
 });
 
 await test('逐批落定：先回的段先可见，不等最后一批', async () => {
-  const big = '汉'.repeat(6000); // 独自成批
+  const big = '汉'.repeat(6000);
   const gates = [deferred(), deferred()];
   let batch = 0;
   const store = createTranslateStore(async (texts) => {
@@ -853,7 +817,7 @@ await test('逐批落定：先回的段先可见，不等最后一批', async ()
 await test('chunkTexts：按 token 预算切批，单块超预算独立成批', () => {
   const short = ['one', 'two', 'three'];
   assert.deepEqual(chunkTexts(short), [['one', 'two', 'three']], '小行一批装下');
-  const big = '汉'.repeat(6000); // 每个汉字约 1 token，远超预算
+  const big = '汉'.repeat(6000);
   const texts = ['a', big, 'b'];
   const batches = chunkTexts(texts);
   assert.deepEqual(batches, [['a'], [big], ['b']], '超预算的块独自成批，前后各自切');
@@ -872,8 +836,6 @@ await test('批间隔离：一批失败只败这一批，其余批译文照常�
   await flush();
   const state = store.getState('a1');
   assert.equal(state.status, 'settled');
-  // 切批结果：[good1] / [big] / [bad, good2]（bad 与 good2 余量同批）。
-  // 死批整批败（含同批的 good2——失败面就是批），前后两批不受牵连。
   assert.deepEqual(state.outcomes.map((o) => [o.translated, o.ok, o.detail]), [
     ['译:good1', true, undefined],
     ['译:' + big, true, undefined],
@@ -891,9 +853,6 @@ await test('行数 LRU 上限：超出后淘汰最久未读的行', () => {
   assert.ok(store.getState('row259'), '最新行保留在池内');
 });
 
-// ---------------------------------------------------------------
-// 4. 呈现策略
-// ---------------------------------------------------------------
 
 await test('策略映射与宿主一致：compact 不预览，其余模式与 legacy 值都预览', () => {
   assert.equal(policyForMode('compact').settledReasoningPreview, false, 'compact 不预览首行');
@@ -937,10 +896,6 @@ await test('配置面可用时跟随 transcriptView；缺省时按 standard', as
   assert.equal(fallback.getSnapshot(), policyForMode('standard'));
 });
 
-// ---------------------------------------------------------------
-// 5. 正文左缘：没有任何线标。成功块的切换归一条 6px 透明窄带（正文位置不动），
-//    失败块归一个真 ↻ 按钮（补跑在途原位转圈）。
-// ---------------------------------------------------------------
 
 await test('标记名单点：只有成功/失败两种，正文里不存在任何线型与缩进规则', () => {
   assert.equal(proseClassNames(null), undefined, '没翻成的块没有任何标记类');
@@ -1007,8 +962,6 @@ await test('窄带的悬停文案单点：读译文报「查看原文」，读�
   const path = await import('node:path');
   const here = path.dirname(url.fileURLToPath(import.meta.url));
   const source = await fs.readFile(path.join(here, '..', 'src', 'client', 'chat', 'assistant-step.tsx'), 'utf-8');
-  // 悬停文案直接取自同一对本命名空间的文案键（与读屏标签同源），所以断言
-  // 「渲染器按显示源二选一」，并钉住这两个键在词典里的中文。
   assert.match(
     source,
     /createPortal\(\s*React\.createElement\(\s*'span',\s*\{[^}]*className: HINT_BUBBLE_CLASS[^}]*\},\s*showingOriginal \? copy\.hotspotShowTranslation : copy\.hotspotShowOriginal/,

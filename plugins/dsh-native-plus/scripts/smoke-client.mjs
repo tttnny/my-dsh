@@ -1,16 +1,3 @@
-/**
- * 浏览器半边自检：按 Web shell 的方式装载 lib/client.js（window.__ModuleLoader__.load 桩件），
- * 喂假 cordis 服务，断言四件事——样式表带归属键挂上去了、配置投影真的写到了 <html> 上、
- * 配置卡片注册进了 plugins.bundle.config 且 key 是包名、侧边栏工作区行的运行标记
- * 按会话状态落到正确的行上（回合在跑、子代理在跑、未分组桶、行重建、卸载）。
- *
- * **未声明的服务读取必须抛**（docs/rules/client-wiring.md）：漏声明不会报错，只会让插件在
- * 页面里消失。所以这个文件自己也带一条反例断言，证明那层守卫还在响。
- *
- * 另有一条「不碰主题通道」的断言：本插件不改配色，主题通道一旦被碰就是承诺破了的信号。
- *
- * 跑法：pnpm test / node scripts/smoke-client.mjs
- */
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -29,13 +16,11 @@ const check = (label, ok, detail) => {
   }
 };
 
-/** 浏览器 bundle 会碰 DOM（注入样式、写根元素），所以先装一个真 document。 */
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.HTMLElement = dom.window.HTMLElement;
 
-/** 只顶掉组件本身：这个包在真 bundle 里塞了图标，自检不需要它们。 */
 const primitivesStub = new Proxy({}, { get: (_target, key) => (key === '__esModule' ? true : () => null) });
 
 let exported;
@@ -53,11 +38,6 @@ window.__ModuleLoader__ = {
   },
 };
 
-/**
- * 一张假表单：快照可改、订阅可触发、写入被记下来。
- * 形状与 ConfigForm 的结构子集一致，所以自检走的是卡片真正会遇到的那几个方法。
- * @param initial - 初始配置值（空对象表示「宿主还没给值」）。
- */
 function fakeForm(initial) {
   let snapshot = { status: 'ready', value: { ...initial }, writable: true, revision: 1 };
   const listeners = new Set();
@@ -83,7 +63,6 @@ function fakeForm(initial) {
       for (const listener of listeners) listener();
       return true;
     },
-    /** 只给自检用：外部改动（模拟宿主回写）。 */
     push(next) {
       snapshot = { ...snapshot, value: { ...snapshot.value, ...next }, revision: snapshot.revision + 1 };
       for (const listener of listeners) listener();
@@ -91,10 +70,6 @@ function fakeForm(initial) {
   };
 }
 
-/**
- * 一张假快照源：形状与宿主 `getSnapshot` / `subscribe` 一致，测试自己推值。
- * @param initial - 初始快照。
- */
 function snapshotStore(initial) {
   let value = initial;
   const listeners = new Set();
@@ -108,18 +83,12 @@ function snapshotStore(initial) {
   };
 }
 
-/** 工作区归属、会话列表和原生实时状态。 */
 const workspaceStore = snapshotStore({
   items: [
     { workspaceId: 'ws-running', sessionIds: ['s-running', 's-second'] },
     { workspaceId: 'ws-idle', sessionIds: ['s-idle'] },
   ],
 });
-/**
- * 造一份会话列表快照：`running` 列出正在跑的会话 id。
- * `s-sub` 是 `s-running` 的子代理，只出现在父会话的 `subagentCatalog` 里。
- * @param running - 正在跑的会话 id。
- */
 function sessionsWith(running) {
   return {
     ids: ['s-running', 's-second', 's-idle', 's-loose'],
@@ -140,13 +109,11 @@ const form = fakeForm({});
 const localeRegistrations = [];
 const slotRegistrations = [];
 const injectCalls = [];
-/** 主题通道被碰过几次：本插件一次都不该碰。 */
 const paletteLayers = [];
 const errors = [];
 let activityText = '有会话正在运行';
 const localeListeners = new Set();
 
-/** 服务表：只有这里列出的服务存在；读别的就是「未声明」。 */
 function services() {
   return {
     configForms: {
@@ -186,14 +153,6 @@ function services() {
   };
 }
 
-/**
- * cordis 忠实的上下文：读未声明的服务抛 cannot get property "x" without inject。
- * `effects` 由父子共享：`ctx.inject` 的回调在子上下文里注册的副作用，
- * 卸载断言要能一起拆掉，否则那条断言是空转。
- * @param label - 调试用的上下文名。
- * @param declared - 已声明的服务名。
- * @param effects - 共享的副作用数组。
- */
 function makeCtx(label, declared = [], effects = []) {
   const table = services();
   const base = {
@@ -243,7 +202,6 @@ try {
   check('守卫拒绝未声明的服务读取', /cannot get property "locale" without inject/.test(error.message));
 }
 
-/* ---- 侧边栏：两行有归属的工作区行，一行归未分组桶 ---- */
 const sidebarMarkup = [
   '<aside><div data-sidebar-list-area>',
   '<div data-row-key="workspace:ws-running" aria-expanded="false" aria-label="项目" aria-describedby="host-description">项目</div>',
@@ -262,7 +220,6 @@ try {
 }
 check('apply 期间没有接线错误', errors.length === 0, errors.join('; '));
 
-/* ---- 样式表：四张都挂上、都带归属键 ---- */
 const styleKeys = [...document.head.querySelectorAll('style[data-plugin]')].map((tag) => tag.getAttribute('data-plugin-css'));
 check('四张样式表都注入了', styleKeys.length === 4, JSON.stringify(styleKeys));
 check(
@@ -273,20 +230,16 @@ check(
 const pluginTags = [...document.head.querySelectorAll('style')].map((tag) => tag.getAttribute('data-plugin'));
 check('每张标签都带 data-plugin（卸载时按它清理）', pluginTags.every((value) => value === PKG), JSON.stringify(pluginTags));
 
-/* ---- 投影：出厂的几个值真的落到 <html> 上 ---- */
 check('根元素带上了开启属性', rootElement.getAttribute('data-native-plus') === 'on', String(rootElement.getAttribute('data-native-plus')));
 check('行高写进了行内变量', rootElement.style.getPropertyValue('--np-line-height') === '1.75', rootElement.style.getPropertyValue('--np-line-height'));
 check('段距写进了行内变量', rootElement.style.getPropertyValue('--np-p-gap') === '10px', rootElement.style.getPropertyValue('--np-p-gap'));
 
-/* ---- 投影随配置变化：改值 → 属性跟着换 ---- */
 form.push({ lineHeight: 1.9, paragraphGap: 16 });
 check('行高改动传到了行内变量', rootElement.style.getPropertyValue('--np-line-height') === '1.9', rootElement.style.getPropertyValue('--np-line-height'));
 check('段距改动传到了行内变量', rootElement.style.getPropertyValue('--np-p-gap') === '16px', rootElement.style.getPropertyValue('--np-p-gap'));
 
-/* ---- 配色：一次都不许碰主题通道 ---- */
 check('主题通道一次都没被碰过', paletteLayers.length === 0, paletteLayers.length + ' 层');
 
-/* ---- 卡片：座位、key、词典 ---- */
 check('走插件的 plugins.bundle.config 座位', injectCalls.includes('plugins.bundle.config'), JSON.stringify(injectCalls));
 check('注册了一项配置卡片', slotRegistrations.length === 1, String(slotRegistrations.length));
 check('卡片的 key 是 bundle 的包名', slotRegistrations[0]?.key === PKG, String(slotRegistrations[0]?.key));
@@ -299,10 +252,7 @@ const enKeys = Object.keys(dictionary?.en ?? {}).sort();
 check('zh/en 键集一致且非空', zhKeys.length > 0 && JSON.stringify(zhKeys) === JSON.stringify(enKeys));
 check('每条文案都非空', enKeys.every((key) => typeof dictionary.en[key] === 'string' && dictionary.en[key].length > 0));
 
-/* ---- 侧边栏运行标记：判据与宿主会话行一致 ---- */
-/** 取一行工作区行；不存在时返回 null。 */
 const rowOf = (key) => document.querySelector('[data-sidebar-list-area] [data-row-key="' + key + '"]');
-/** 该行是否带着运行标记。 */
 const marked = (key) => rowOf(key)?.hasAttribute('data-np-running') === true;
 
 sessionStore.push(sessionsWith(['s-running']));
@@ -374,7 +324,6 @@ await Promise.resolve();
 check('侧边栏整体替换后标记补回来', marked('workspace:ws-running'));
 check('替换下来的侧边栏已清除标记', previousSidebar.querySelector('[data-np-running]') === null);
 
-/* ---- 卸载：痕迹撤干净 ---- */
 form.push({ lineHeight: 1.75, paragraphGap: 10 });
 const beforeUnload = ['data-native-plus']
   .filter((name) => rootElement.getAttribute(name) !== null);

@@ -3,10 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { test } from 'node:test';
-import { affectedPackages, selectPackages } from './lib/check-scope.mjs';
+import { affectedPackages, githubCheck, selectPackages } from './check-scope.mjs';
 
 test('CI checks the affected packages and falls back when scope is uncertain', (t) => {
-  const tmp = join(import.meta.dirname, '../tmp');
+  const tmp = join(import.meta.dirname, '../../tmp');
   mkdirSync(tmp, { recursive: true });
   const root = mkdtempSync(join(tmp, 'check-scope-'));
   t.after(() => rmSync(root, { recursive: true }));
@@ -43,6 +43,17 @@ test('CI checks the affected packages and falls back when scope is uncertain', (
   put(`${alpha.rel}/src/新 文件.mjs`);
   const source = commit();
   assert.deepEqual(affectedPackages(root, packages, detail), [alpha]);
+
+  const eventFile = join(root, '.git/event.json');
+  const githubEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_PATH: eventFile };
+  writeFileSync(eventFile, JSON.stringify({ pull_request: { base: { sha: detail } }, before: initial }));
+  assert.deepEqual(githubCheck(root, { ...githubEnv, GITHUB_EVENT_NAME: 'pull_request' }),
+    { base: detail, scoped: true });
+  assert.deepEqual(githubCheck(root, { ...githubEnv, GITHUB_EVENT_NAME: 'push' }),
+    { base: initial, scoped: false });
+  assert.equal(githubCheck(root, { CI: 'true' }), null);
+  writeFileSync(eventFile, JSON.stringify({ before: '0'.repeat(40) }));
+  assert.throws(() => githubCheck(root, { ...githubEnv, GITHUB_EVENT_NAME: 'push' }), /比较提交不可用/u);
 
   put(`${beta.rel}/package.json`, manifest('1.0.1'));
   const preset = commit();

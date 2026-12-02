@@ -1,25 +1,3 @@
-/**
- * 进度卡与配置卡的渲染自检：用真 react 把两种座位画进 jsdom。
- *
- * 锁住这几件事：
- *
- *   1. 只报摘要时卡片只有标题行，没有正文、没有折叠键；
- *   2. 折叠键长在圆点里，两个状态都只在悬停时出现；展开时箭头朝上；
- *   3. 正文默认收起时正文不出现，点圆点出现；默认展开时直接出现；
- *   4. 「始终展开」没有折叠键，正文始终展开；
- *   5. 配置卡的汇报形态是两选一、正文显示是三选一，写入各自的字段；
- *      只报摘要时正文显示整行不出现；
- *   6. 标题行时间默认不画，打开 `showTime` 才画；摘要按散文渲染时没有这一行。
- *
- * 断言只比布尔或文本，不比 DOM 节点：失败信息里 `util.inspect` 一个 jsdom 元素
- * 会顺着 ownerDocument 爬进整个窗口，慢到看起来像卡死。
- *
- * `@deepseek-ai/dsh-client-ui-primitives` 是替身：真组件是浏览器里的 ESM、带 .css
- * 导入，Node 里跑不起来。替身只把文本与 aria 原样渲染出来，所以这里验证的是本插件
- * 自己的视图结构与事件接线；真组件的外观要在浏览器里看。
- *
- * 运行：node scripts/test-card.mjs
- */
 import assert from 'node:assert/strict';
 import { syncedConfig } from './lib/client-bundle.mjs';
 import { dirname, join } from 'node:path';
@@ -29,7 +7,6 @@ import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// 失败时别让 jsdom 的窗口把事件循环挂住：直接以失败码退出。
 process.on('uncaughtException', (error) => { console.error(error); process.exit(1); });
 process.on('unhandledRejection', (error) => { console.error(error); process.exit(1); });
 
@@ -37,7 +14,6 @@ installDom(JSDOM);
 const { createElement, act, useSyncExternalStore } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
-/** ui-primitives 替身：开关画成带 aria 的按钮，markdown 只把文本画出来。 */
 const primitives = primitivesStub({
   Switch: ({ checked, onChange, label, disabled }) => createElement('button', {
     type: 'button',
@@ -63,10 +39,8 @@ const primitives = primitivesStub({
 
 const exported = await loadClientBundle({ root, primitives });
 
-/** 注册项：配置卡与工具行兜底渲染都从这里拿。 */
 const registrations = [];
 
-/** 可变的配置表单：改字段会通知订阅者。 */
 let configValue = {
   nudgeAfter: 10,
   collapsible: true,
@@ -80,9 +54,7 @@ let configValue = {
 };
 const writes = [];
 const listeners = new Set();
-/** 表单状态：`loading` 用来验配置晚到的顺序。 */
 let configStatus = 'ready';
-/** 每次写入的延时：用来验写入队列不并行。 */
 let setDelay = 0;
 let inFlight = 0;
 let maxInFlight = 0;
@@ -131,7 +103,6 @@ const configCard = registrations.find((entry) => entry.options?.name === 'plugin
 assert.ok(toolview !== undefined, '工具行兜底渲染没有注册');
 assert.ok(configCard !== undefined, '配置卡没有注册');
 
-/** 文案：只还原本测试用到的键。 */
 const table = {
   'row.fallbackTitle': '更新',
   'markdown.copy': '复制',
@@ -178,7 +149,6 @@ async function test(label, fn) {
 const container = document.createElement('div');
 document.body.appendChild(container);
 
-/** 每个用例都换一个新的根：卡片把「默认展开」记在挂载时的状态里。 */
 let viewRoot;
 function mount(element) {
   if (viewRoot !== undefined) act(() => { viewRoot.unmount(); });
@@ -187,7 +157,6 @@ function mount(element) {
   act(() => { viewRoot.render(element); });
 }
 
-/** 每个用例都从「结构化正文、可折叠、默认收起」开始。 */
 function reset(value = {}) {
   configValue = {
     nudgeAfter: 10,
@@ -207,7 +176,6 @@ function reset(value = {}) {
   maxInFlight = 0;
 }
 
-/** 画一张进度卡；默认是一张落定的、带标题与正文的卡。 */
 function renderCard({ meta = { title: '标题', message: '正文' }, ...props } = {}) {
   const hooks = Object.fromEntries(Object.entries(toolview.options.inject().hooks).map(([name, ref]) => [
     `use${name[0].toUpperCase()}${name.slice(1)}`,
@@ -223,37 +191,26 @@ function renderCard({ meta = { title: '标题', message: '正文' }, ...props } 
   }));
 }
 
-/** 画配置卡。 */
 function renderConfigCard() {
   mount(createElement(configCard.component, { form, t }));
 }
 
-/** 卡片正文的文本；没有正文时为 undefined。 */
 const bodyText = () => container.querySelector('.dsh-notify-body')?.textContent ?? undefined;
-/** 标题行右侧的时间文本；没有时为 undefined。 */
 const timeText = () => container.querySelector('.dsh-notify-time')?.textContent ?? undefined;
-/** 折叠键在不在（不管长在哪儿）。 */
 const hasChevron = () => container.querySelector('.dsh-notify-chevron') !== null;
-/** 折叠键在不在圆点里。 */
 const chevronInDot = () => container.querySelector('.dsh-notify-dot .dsh-notify-chevron') !== null;
-/** 折叠按钮在不在。 */
 const hasToggle = () => container.querySelector('.dsh-notify-toggle') !== null;
-/** 按 aria-label 找开关；没有时返回 undefined。 */
 const switchOf = (label) => container.querySelector(`[role="switch"][aria-label="${label}"]`) ?? undefined;
-/** 按 aria-label 找一组切换按钮。 */
 const groupOf = (label) => container.querySelector(`[role="group"][aria-label="${label}"]`) ?? undefined;
-/** 在某一组里按文字找一个切换按钮。 */
 const pillOf = (groupLabel, text) => {
   const group = groupOf(groupLabel);
   if (group === undefined) return undefined;
   return [...group.querySelectorAll('button')].find((button) => button.textContent === text) ?? undefined;
 };
-/** 点一个元素。 */
 const click = (element) => {
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 };
 
-/** 让排队中的写入落定。 */
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
 
 await test('只报摘要：只有标题行，没有正文也没有折叠键', () => {

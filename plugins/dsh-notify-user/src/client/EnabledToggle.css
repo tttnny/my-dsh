@@ -1,4 +1,3 @@
-/* 模型与推理等级菜单里的「主动汇报」开关。 */
 
 .dsh-notify-toggle-row {
   position: relative;
@@ -31,7 +30,6 @@
   color: var(--dsw-alias-label-caption);
 }
 
-/* 开关的点击区铺满整行，但不包住信息按钮。 */
 .dsh-notify-toggle-row .dsh-notify-toggle-switch {
   position: static;
 }

@@ -1,11 +1,3 @@
-/**
- * 更新链路自检：清单解析、版本比较、阶段映射、失败分类，以及更新器的行为。
- *
- * 纯函数部分用固定输入验；更新器用替身验「已是最新不执行」「清单读不到时 macOS 照跑、
- * Windows 报错」「单飞锁」「超时不 kill」「版本变了才重连」。
- *
- * 跑法：node scripts/test-update.mjs
- */
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,7 +95,6 @@ await test('classifyFailure 把已知失败分到五类', () => {
   assert.equal(classifyFailure('something else entirely', false), 'unknown');
 });
 
-/** 造一个更新器替身环境：记录每次读清单与每次 upgrade 的入参。 */
 function harness(overrides = {}) {
   const calls = { fetch: [], upgrade: [], reconnect: 0 };
   const base = {
@@ -133,7 +124,6 @@ function harness(overrides = {}) {
   return { updater: createUpdater(deps), calls };
 }
 
-/** 收集一次 run 的全部事件。 */
 async function collect(updater) {
   const events = [];
   await updater.run((event) => events.push(event));

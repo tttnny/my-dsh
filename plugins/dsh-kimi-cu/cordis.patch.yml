@@ -1,25 +1,7 @@
-# @lynn123411/dsh-kimi-cu bundle patch
-# 声明在 package.json 的 dsh.bundle.patch，`dsh plugin --profile web add` 后自动并入 profile 层栈。
-#
-# 三行都在根层：
-#   - dsh-kimi-cu：本包自己。宿主半边（kimi_cu_status 工具 + 状态路由）与浏览器半边
-#     （插件页状态卡）都挂在这一行；这一行不设平台守卫，别的平台上照常加载，卡片会说明
-#     当前平台不受支持。
-#   - MCP 连接不在这里：宿主半边探测到可执行文件后调用 `mcpManager.register('kimi-cu', …)`，
-#     命令与状态卡、`kimi_cu_status` 说的是同一份路径（见 src/index.ts）。
-#   - skill-kimi-cu-macos / skill-kimi-cu-windows：随包技能，各扫自己的目录。
-#
-# KimiCU 在 macOS 与 Windows 是两条产品线：macOS 只有 app 包，Windows 只有独立 runtime，
-# 所以路径、参数与技能内容都按平台分开。
 - insert:
-    # 本包自己的根层行：宿主半边 + 浏览器半边。
     - id: dsh-kimi-cu
       name: '@lynn123411/dsh-kimi-cu'
 
-    # 技能 provider 的第二份：providerName 另取一个名字，includeDefaultRoots 关掉默认目录，
-    # 只扫本包对应的那份技能。内核那条默认技能行照旧负责项目与用户技能目录。
-    #
-    # 路径必须写成包里解析出来的绝对路径：bundle patch 的 !!js 以 PROFILE 目录为 baseUrl。
     - id: skill-kimi-cu-macos
       name: '@deepseek-ai/dsh-skill-filesystem'
       disabled: !!js process.platform !== 'darwin'

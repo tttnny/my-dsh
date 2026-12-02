@@ -1,28 +1,10 @@
 #!/usr/bin/env node
-/**
- * 变异测试：替换文件里唯一一处文本，执行命令，默认在收尾还原并核对内容。
- * 何时运行与完成判据见 `docs/rules/plugins.md`「证明断言有牙齿」。
- *
- *   - `--from` 必须恰好命中一处（多了就把上下文写长一点）；
- *   - 干净且已跟踪的文件用 `git checkout -- <文件>` 还原；
- *   - 未提交或未跟踪的文件按运行前保存在内存里的原文写回；
- *   - 两个分支都核对还原后的内容；git 还原分支另报工作区的其他改动；
- *   - `--keep` 保留变异，不执行还原。
- *
- * 用法：
- *   node tools/mutate.mjs --file <路径> --from <旧文本> --to <新文本> -- <命令>
- *   node tools/mutate.mjs --file <路径> --from <旧文本> --to <新文本> --dry-run   # 只数命中
- *   node tools/mutate.mjs --file <路径> --from <旧文本> --to <新文本> --keep      # 留下变异（调试用）
- * 默认返回被执行命令的退出码；参数或命中数不对、命令无法启动、还原失败时退出码为 2。
- * 文本以 `--` 开头时用 `--from=...` / `--to=...` 的写法。
- */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { isAbsolute, relative, resolve } from 'node:path';
 
 import { repoRoot } from './lib/repo.mjs';
 
-/** 逐个解析 `--k v`、`--k=v` 与 `--flag`；`--` 之后是命令。 */
 function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -44,13 +26,11 @@ function parseArgs(argv) {
   return out;
 }
 
-/** 退出并说明原因。 */
 function stop(message, code = 2) {
   console.error(`mutate: ${message}`);
   process.exit(code);
 }
 
-/** 跑一条 git，回传退出码与输出。 */
 function git(args) {
   const result = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   return { status: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
@@ -91,9 +71,6 @@ if (dryRun) {
   process.exit(0);
 }
 
-// 不干净的文件（未提交、甚至未被 git 跟踪）也能变异：跑之前把原文留一份在内存里，
-// 还原时优先用 `git checkout`，它管不着（未跟踪）或不适用（本来就脏）就写回原文。
-// 这样「先做一个 wip 提交、跑完再 reset」那套弯弯绕就不必了。
 if (!clean) {
   console.log(`mutate: ${repoPath} 现在不干净，还原靠内存里的原文兜底`);
 }
@@ -112,7 +89,6 @@ try {
     console.log(`  跑 ${args.command.join(' ')}`);
     const result = spawnSync(executable, rest, { cwd: root, stdio: 'inherit' });
     if (result.error !== undefined) {
-      // 不在 try 里直接退出：命令跑不起来也必须先把文件还原。
       spawnError = result.error.message;
       commandStatus = 2;
     } else {
@@ -126,8 +102,6 @@ try {
   if (args.keep === true) {
     console.log(`mutate: --keep，${repoPath} 保持变异；还原：用编辑器改回原文（这份文件没有可用的 git 还原点）`);
   } else if (!clean) {
-    // 文件本来就脏（或根本没入库），git 那头没有「变异之前」的版本可退回，只能
-    // 按内存里那份原文写回去；写完再读一遍核对，写失败会在这里当场看见。
     writeFileSync(target, before);
     const after = readFileSync(target, 'utf8');
     if (after !== before) {

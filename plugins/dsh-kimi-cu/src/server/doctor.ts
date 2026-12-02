@@ -1,8 +1,3 @@
-/**
- * doctor 探测与解析：macOS 看辅助功能/屏幕录制等检查项，Windows 看 mcp=true。
- *
- * 解析是纯函数，spawn 只在 runDoctor 里发生；测试用固定输出验解析，真机验收验 spawn。
- */
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -11,7 +6,6 @@ import type { DoctorCheck, DoctorOutcome, DoctorReport, KimiCuPlatform } from '.
 
 const execFileAsync = promisify(execFile);
 
-/** macOS doctor 标签到机器可读 id 的映射。 */
 const MACOS_CHECK_IDS: Record<string, string> = {
   'accessibility (ax)': 'accessibility',
   'screen recording': 'screen-recording',
@@ -26,7 +20,6 @@ const MACOS_PERMISSIONS = [
 ];
 const MACOS_CONTROL_CHANNEL = { id: 'runtime-control', label: 'Runtime control channel' };
 
-/** 解析出来的 doctor 结果。 */
 export interface ParsedDoctor extends Pick<DoctorReport, 'ok' | 'outcome' | 'checks' | 'diagnosticChecks'> {
   version: string | null;
 }
@@ -48,12 +41,6 @@ function doctorOutcome(checks: DoctorCheck[]): DoctorOutcome {
   return checks.length > 0 && checks.every((check) => check.ok === true) ? 'passed' : 'unknown';
 }
 
-/**
- * 解析 doctor 的原始输出。
- * @param platform - 三分类平台。
- * @param raw - stdout 与 stderr 拼起来的文本。
- * @returns 检查项、是否全绿、版本号。
- */
 export function parseDoctor(platform: KimiCuPlatform, raw: string): ParsedDoctor {
   const lines = raw.split('\n').map((line) => line.trim());
 
@@ -95,17 +82,10 @@ export function parseDoctor(platform: KimiCuPlatform, raw: string): ParsedDoctor
   return { outcome: 'not-run', ok: false, checks: [], diagnosticChecks: [], version: null };
 }
 
-/** 一次真实 doctor 调用的结果。 */
 export interface DoctorRun extends DoctorReport {
   version: string | null;
 }
 
-/**
- * 跑一次 doctor。
- * @param platform - 三分类平台。
- * @param binaryPath - 要执行的 KimiCU 二进制。
- * @returns 解析后的结果；跑不起来时 error 有值，不抛。
- */
 export async function runDoctor(platform: KimiCuPlatform, binaryPath: string): Promise<DoctorRun> {
   if (platform === 'other' || binaryPath === '') {
     return { ...parseDoctor('other', ''), ran: false, raw: '' };
@@ -123,7 +103,6 @@ export async function runDoctor(platform: KimiCuPlatform, binaryPath: string): P
     const raw = [record.stdout, record.stderr].filter(Boolean).join('\n');
     const parsed = parseDoctor(platform, raw);
     const exited = typeof record.code === 'number' && !record.killed && record.signal == null;
-    // doctor 可以用非零退出报告明确的检查失败。异常中断或全绿后退出失败都无法确认整体状态。
     const outcome = exited && parsed.outcome === 'failed' ? 'failed' : 'unknown';
     return {
       ...parsed,

@@ -1,7 +1,3 @@
-// 随包技能的单测：frontmatter 子集、三份正文的必现句子、provider 的候选与取回。
-//
-// 直接打 src/ 的源码（不读构建产物）；宿主注册表里的 rank 覆盖由 scripts/smoke-host.mjs
-// 用真 SkillRegistry 断言，这里只守「文件读得出来、正文没漂、候选形状对」。
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,7 +28,6 @@ async function test(name, fn) {
   }
 }
 
-/** 拼一份最小 frontmatter，正文固定一行。 */
 function frontmatter(fields) {
   return '---\n' + fields + '\n---\n\nbody line\n';
 }

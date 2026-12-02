@@ -1,4 +1,3 @@
-/** Durable session facts used to identify a child and its initial task. */
 export interface SessionLike {
   readonly header: SessionHeaderLike;
   readonly inheritedEventCount?: number;
@@ -50,7 +49,6 @@ function readText(block: unknown): string | undefined {
 
 const RETURN_GUIDANCE = 'Your final answer is delivered automatically if your parent is still online.';
 
-/** Read the first accepted parent relay, excluding the sender line and result-delivery guidance. */
 function readInitialTask(events: readonly SessionEventLike[], parentId: string): string | undefined {
   for (const event of events) {
     const inserted = asRecord(event.data)?.inserted;
@@ -95,7 +93,6 @@ function matchingCall(data: Record<string, unknown>, label: string): DelegatedTa
   };
 }
 
-/** Find unfinished calls in the step that created the child. */
 function outstandingDelegation(
   events: readonly SessionEventLike[],
   label: string,
@@ -135,18 +132,13 @@ function outstandingDelegation(
   return task;
 }
 
-/** Keep a route already selected or used by this child. */
 export function hasRecordedRoute(session: SessionLike, resumed: boolean, events = ownEventsOf(session)): boolean {
-  // The Host writes the initial route immediately after the first descriptor,
-  // before agent/created. A fresh delegation's tool arguments tell us whether
-  // that initial choice was explicit. Any other selection still takes priority.
   const descriptor = events.findIndex((event) => event.type === 'subagent/descriptor');
   const initialSelection = !resumed && descriptor !== -1 ? descriptor + 1 : -1;
   return events.some((event, index) => event.type === 'request/header' ||
     (event.type === 'model/selection' && index !== initialSelection));
 }
 
-/** Read a uniquely identified task and the route choice made by its caller. */
 export function readDelegatedTask(
   agent: AgentLike,
   parentSessionOf: (id: string) => SessionLike | undefined,
@@ -167,19 +159,6 @@ export function readDelegatedTask(
   return task;
 }
 
-/**
- * Walk up a child's lineage to the top-level conversation that started it.
- *
- * A nested subagent's direct parent is another subagent, and the log's job is to
- * name the conversation the reader recognises — so the walk continues until a
- * session is a top-level conversation. A normal session fork is itself a
- * conversation, even when its header names a parent. The walk is bounded to
- * tolerate a damaged lineage.
- *
- * @param startId - the child's direct parent session id.
- * @param lookup - reads the header of a live or persisted session.
- * @returns the top-level session id, or the last id reached when the walk stops.
- */
 export async function resolveRootSessionId(
   startId: string,
   lookup: (id: string) => SessionHeaderLike | undefined | Promise<SessionHeaderLike | undefined>,

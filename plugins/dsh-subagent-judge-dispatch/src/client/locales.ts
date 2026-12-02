@@ -1,9 +1,6 @@
-// 类型只读：座位契约与它的 LocaleNamespaceMap 合并来自这个包。
 import type {} from '@deepseek-ai/dsh-client-ui-slots';
 
-/** 这个插件的字典命名空间：座位注册与卡片文案都用它。 */
 export const NS = 'subagentjudgedispatch';
-/** 英文文案。 */
 export const en = {
   'tab.design': 'Settings',
   'tab.log': 'Log',
@@ -229,7 +226,6 @@ export const en = {
   'ms': '{value} ms',
 };
 
-/** 中文文案。键集与英文逐一对齐（smoke-client 会查这一条）。 */
 export const zh: Record<keyof typeof en, string> = {
   'tab.design': '配置',
   'tab.log': '日志',
@@ -453,10 +449,6 @@ export const zh: Record<keyof typeof en, string> = {
   'ms': '{value} 毫秒',
 };
 
-/**
- * 把字典交给宿主。命名空间与键集在这里声明的类型同时是座位 `t` 的契约。
- * @param ctx - 客户端上下文（`locale` 由 inject 声明）。
- */
 export function apply(ctx: {
   effect(factory: () => () => void, label?: string): unknown;
   locale: { register(ns: string, dictionaries: unknown): () => void };
@@ -464,12 +456,10 @@ export function apply(ctx: {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-subagent-judge-dispatch: dictionaries');
 }
 
-/** 本命名空间全部键的类型，座位上的 `t` 按它做键检查。 */
 export type JudgeDispatchLocaleKey = keyof typeof en;
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** 本插件配置卡片的文案。 */
     subagentjudgedispatch: JudgeDispatchLocaleKey;
   }
 }

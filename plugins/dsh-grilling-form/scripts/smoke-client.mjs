@@ -1,18 +1,3 @@
-/**
- * 浏览器半边的装配自检（约定见 docs/rules/client-wiring.md）。
- *
- * 1. 按 Web shell 的方式加载构建出来的 `lib/client.js`（`window.__ModuleLoader__.load` 桩件，
- *    require 只解答平台模块表里的请求，其余当场抛）；
- * 2. 用带内核 inject 守卫的假上下文跑 `apply()`：少声明服务会抛
- *    `cannot get property "x" without inject`，插件会整条 entry 变 failed 从页面消失，
- *    而宿主日志无异常——所以守卫必须在这里现身，且自身要有反例断言证明它还会抛；
- * 3. 顺带守住 class 名：`dsg-*` 在 JSX 与 CSS 之间只能一一对应，单边漂移只是样式静默失效；
- * 4. 守住 ui-primitives 的导出名：源里引的名字若不在安装副本的导出表里，页面上那一处
- *    就是 undefined（React 对 undefined 组件只 warning），没有任何运行时断言会现形，
- *    所以按安装副本的真实导出表点名核对。
- *
- * 运行：node scripts/smoke-client.mjs [plugin-dir]
- */
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -31,10 +16,8 @@ const locales = [];
 const dictionaries = [];
 const forkCalls = [];
 const opened = [];
-/** 置 true 时假 sessions.fork 回一个会被拒的 Promise，用来验失败路径。 */
 let forkRejects = false;
 
-/** 模拟样式节点的挂载和移除。 */
 function makeStyleTag() {
   const tag = { dataset: {}, textContent: '', remove: () => {
     const index = styles.indexOf(tag);
@@ -48,7 +31,6 @@ globalThis.document = {
   head: { appendChild: (tag) => { styles.push(tag); } },
 };
 
-/** 平台模块表：值导入只允许这些；其余请求是构建期纯净度门禁的漏网之鱼，这里当场抛。 */
 const tolerant = new Proxy({}, {
   get: (_target, key) => (key === 'then' || typeof key === 'symbol' ? undefined : () => tolerant),
 });
@@ -79,7 +61,6 @@ globalThis.window = {
 
 await import(`${pathToFileURL(bundleEntry).href}?smoke=${String(Date.now())}`);
 
-/** 内核 inject 守卫的假上下文：声明过的服务可按属性读，其余抛，`get()` 不抛。 */
 function makeCtx(declared = [], effects = []) {
   const services = {
     slots: {
@@ -129,7 +110,6 @@ function test(name, fn) {
   }
 }
 
-/** 要等一个 promise 才算完的那几条。 */
 async function testAsync(name, fn) {
   try {
     await fn();
@@ -144,7 +124,6 @@ console.log(`${pkgName} 浏览器半边`);
 test('bundle 按包名自注册', () => assert.equal(loadedId, pkgName));
 test('导出 apply 与 inject', () => {
   assert.equal(typeof exported.apply, 'function');
-  // 服务注入是硬契约：少声明一个，插件整条 entry 变 failed、从页面上消失
   assert.deepEqual(exported.inject, ['locale', 'slots', 'sessions', 'uiWorkspace']);
 });
 
@@ -182,8 +161,6 @@ test('槽位条目声明的注入在守卫下拿得到会话与工作台服务',
 });
 await testAsync('注入的分叉动作：按本轮结束点分叉，然后把子会话打开', async () => {
   const tail = registrations.find((entry) => entry.name === 'conversation.chat.turnTail');
-  // 组件拿这个返回值当 Promise 用（`.catch` 画失败提示），所以这里必须断言它真是 thenable：
-  // 只断言「分叉被调到了」的话，返回 undefined 也能过，而页面上点一下就是 TypeError。
   const pending = tail.inject('sess-1').forkAt(8);
   assert.equal(typeof pending?.then, 'function', 'forkAt 必须把分叉的 Promise 交出来');
   assert.deepEqual(forkCalls, [{ sessionId: 'sess-1', atSeq: 8, increaseTitle: true }]);
@@ -220,11 +197,8 @@ test('样式带有包身份，随插件卸载和重新启用', () => {
   for (const dispose of effects.splice(0).reverse()) dispose();
 });
 
-// class 名在 JSX 与 CSS 之间单边漂移 = 样式静默失效，构建与运行都不报错
 const jsx = readFileSync(join(root, 'src', 'client', 'GrillingForm.jsx'), 'utf8');
 const css = readFileSync(join(root, 'src', 'client', 'GrillingForm.css'), 'utf8');
-// 一个 className 字符串里可能列多个类名（如 'dsg-option dsg-optionSingle'），逐个取出来；
-// 引号两种都认（三元表达式里为整洁用单引号）。
 const used = new Set(
   [...jsx.matchAll(/['"]((?:dsg-[A-Za-z0-9-]+\s*)+)['"]/g)]
     .flatMap((match) => match[1].trim().split(/\s+/)),
@@ -239,9 +213,6 @@ test('CSS 里的 class 名都在 JSX 里用到（没有死样式）', () => {
   assert.deepEqual(dead, []);
 });
 
-// 圈与方框都是本插件画的：原生勾选框视觉上藏起来（仍决定开关状态），画出来的那个是 .dsg-optionControl。
-// 这几条断言钉住两种画法的分派：单选是圆（含选中的实心点），多选是方框（选中填品牌色 + 画勾），
-// 且原生 input 只被藏起来、没有被删掉或改成别的控件。
 const controlRule = /\.dsg-optionControl\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 const inputRule = /\.dsg-optionInput\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 const singleRule = /\.dsg-optionSingle \.dsg-optionControl\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -259,9 +230,6 @@ test('原生勾选框只是藏起来，没有被删掉（开关状态与 label �
   assert.match(inputRule, /opacity:\s*0/);
   assert.doesNotMatch(inputRule, /display:\s*none|visibility:\s*hidden/, '藏法不能让它拿不到焦点');
 });
-// 题干那一行是「题号 + 题型 + 题干」三列，且三列的宽度由整张表定义一次（题目列表给列、
-// 每题用 subgrid 接上去）。少了 subgrid 或列数退回两列，各题题干的左缘就会随题型词长短左右跳
-// ——中文三个词一样宽看不出来，换成英文（Single choice / Freeform）当场露馅。
 const listRule = /\.dsg-list\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 const itemRule = /\.dsg-item\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 const questionRule = /\.dsg-question\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -272,12 +240,9 @@ test('题干那一行是题号、题型、题干三列，且三列由整张表�
 });
 
 test('题号与题型同一档：字号跟随题干继承，只有题号用等宽数字', () => {
-  // 两条规则共用一档颜色，题型不另外写 font-size（写了就比题号小一号，「同一档」当场不成立）
   const sharedRule = /\.dsg-number,\s*\n\.dsg-type\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
   assert.notEqual(sharedRule, '', '题号与题型没有共用那一条');
   assert.match(sharedRule, /--dsw-alias-label-caption/);
-  // 只认题型自己那一条：共用那条写成「.dsg-number,」换行再接「.dsg-type {」，直接找 /\.dsg-type\s*\{/
-  // 会先命中它（断言就成了空转）。先把注释与空白抹平，再按「选择器恰好是 .dsg-type」取。
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const typeRule = [...cssNoComments.matchAll(/([^{}]+)\{([^}]*)\}/g)]
     .filter((match) => match[1].trim() === '.dsg-type')
@@ -304,8 +269,6 @@ test('多选选中态：方框填品牌色，勾是图标画的（不是圆圈�
   assert.doesNotMatch(multiCheckedRule, /radial-gradient/, '方框里不画点');
 });
 
-// ui-primitives 的导出名核对：客户端产物的导出表就是浏览器模块表会给的键，
-// 源里引的名字不在表里 = 页面上那一处是 undefined（React 只 warning、测试全绿）。
 const require = createRequire(import.meta.url);
 const primitivesEntry = require.resolve('@deepseek-ai/dsh-client-ui-primitives/client');
 const primitiveExports = new Set(
@@ -330,9 +293,6 @@ test('引到的 ui-primitives 名字都在安装副本的导出表里（成对�
   assert.deepEqual(missing, []);
 });
 
-// 渲染自检（test-render.mjs）用一张替身表顶掉真 ui-primitives。替身漏一个名字，那一处就是
-// undefined：React 只打一行 warning、渲染自检全绿，而**依赖它的那条分支根本没被测到**
-// （本项目就漏过 IconCheckOutlineRegular——「已导入」那半边从没真渲染过）。
 const renderScript = readFileSync(join(root, 'scripts', 'test-render.mjs'), 'utf8');
 const stubBlock = /const primitives = \{(.*?)\n\};/s.exec(renderScript)?.[1] ?? '';
 const stubbedPrimitives = new Set(

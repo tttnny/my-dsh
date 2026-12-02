@@ -1,18 +1,3 @@
-/**
- * 宿主渲染一致性的自动检查。
- *
- * 本插件接管了助手行的渲染（keyed slot `conversation.chat.node` / key
- * `assistant-step`），于是宿主的 `AssistantMarkdown` 一旦多出一种块、或改了
- * 分组规则，我们这边就在无声地漂移——它不会报错，只会少画一行或把两行并成一行。
- * 这个脚本盯住三件会漂移的事实，其余（显示策略、停止标记条件、样式）由
- * `test-chat-translate.mjs` 的等价测试兜住。
- *
- * 三条判据里的每一条都要求宿主源码可达；找不到 checkout 时**跳过并明确报出**，
- * 不假装通过（本仓的插件不能假定 DSH 源码就在旁边）。DSH 源码位置可以经
- * `DSH_SOURCE_DIR` 指定，缺省是仓库外的常规检出目录。
- *
- * 运行：node scripts/test-host-parity.mjs
- */
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -39,7 +24,6 @@ async function test(name, fn) {
   }
 }
 
-/** 找到 DSH 源码里那份宿主渲染器；找不到就返回 null（调用方跳过）。 */
 async function findHostFile() {
   for (const root of CANDIDATES) {
     const file = path.join(root, HOST_FILE);
@@ -47,7 +31,6 @@ async function findHostFile() {
       const source = await fs.readFile(file, 'utf-8');
       return { file, source };
     } catch {
-      // 换下一个候选目录。
     }
   }
   return null;
@@ -70,7 +53,6 @@ const ourRenderer = await fs.readFile(
   'utf-8'
 );
 
-/** 宿主 switch 里认的每一个块种类字面量。 */
 function hostBlockKinds(source) {
   const kinds = new Set();
   for (const match of source.matchAll(/case '([a-z-]+)':/g)) kinds.add(match[1]);
@@ -144,11 +126,8 @@ await test('接管座次仍压过宿主默认渲染器（priority -1）', () => 
   );
 });
 
-// 结论步骤的判据：流式期间 answerStep 是 null，插件只能自己补那一段判断，
-// 补的就是宿主 latestAnswer() 的三条条件。宿主改这三条时这里要红。
 const HOST_ANSWER_FILE = 'packages/client/ui-chat/src/client/conversation-nodes/turn-process.ts';
 
-/** 取宿主源码里 latestAnswer() 那一整段函数体。 */
 async function findLatestAnswer() {
   for (const root of CANDIDATES) {
     try {
@@ -159,7 +138,6 @@ async function findLatestAnswer() {
       if (end < 0) return { source, body: null };
       return { source, body: source.slice(start, end + 2) };
     } catch {
-      // 换下一个候选目录。
     }
   }
   return { source: null, body: null };

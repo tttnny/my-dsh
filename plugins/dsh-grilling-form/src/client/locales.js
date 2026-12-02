@@ -1,9 +1,6 @@
-/** 本插件表单行自己的文案字典。名字空间归本插件，复用别人的名字空间会在对方改键时静默失效。 */
 
-/** 字典名字空间。 */
 export const NS = 'grillingForm';
 
-/** 简体中文（键集的事实来源）。 */
 export const zh = {
   'row.frozenSummary': '本轮已过 · {total} 题 · 已填 {answered}',
   'row.progress': '已填 {answered} / {total} 题',
@@ -27,7 +24,6 @@ export const zh = {
   'row.footnotes': '脚注',
 };
 
-/** 英文，键集与中文逐条对齐。 */
 export const en = {
   'row.frozenSummary': 'Round over · {total} question(s) · {answered} answered',
   'row.progress': '{answered} / {total} answered',

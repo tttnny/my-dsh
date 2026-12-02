@@ -1,9 +1,3 @@
-/**
- * Product mirror gate: lib/ is a build mirror of src/ and stays out of git.
- * Fails when the index still lists any file under it.
- *
- * Run with: node scripts/assert-lib-untracked.mjs [plugin-dir]
- */
 
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'

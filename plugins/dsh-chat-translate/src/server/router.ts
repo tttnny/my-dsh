@@ -2,21 +2,9 @@ import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import { describeError } from '../describe-error.ts';
 import type { TranslationDispatcher } from './dispatcher.ts';
 
-/**
- * Translation proxy surface, carried by Connection's exact Fetch routes below
- * the shared `/api` channel.
- *
- * Config and credentials have no HTTP endpoints: the settings panel reads and
- * writes through DSH's own channels — the shared configuration form
- * (`ctx.configForms`) over the profile entry, and the `credentials` Remote API
- * for the key — so the plugin owns exactly two routes: reply-body block
- * translation, and the channel probe.
- */
 
-/** Reply-body block translation route path. */
 export const REPLY_ROUTE_PATH = '/api/dsh-chat-translate/translate-reply';
 
-/** Single-channel probe route path. */
 export const TEST_CHANNEL_ROUTE_PATH = '/api/dsh-chat-translate/test-channel';
 
 function sendJson(status: number, body: unknown): Response {
@@ -26,10 +14,6 @@ function sendJson(status: number, body: unknown): Response {
   });
 }
 
-/**
- * Decode one buffered JSON request body.
- * @returns the parsed value, or the 400 response the caller must return.
- */
 async function readJson(request: Request): Promise<
   { ok: true; value: any } | { ok: false; response: Response }
 > {
@@ -40,12 +24,6 @@ async function readJson(request: Request): Promise<
   }
 }
 
-/**
- * Build the plugin's exact Fetch routes.
- * @param dispatcher - translation coordinator the routes proxy to.
- * @param ready - settles once host-side async resources are usable; every
- * request waits for it before touching the dispatcher.
- */
 export function createFetchRoutes(
   dispatcher: TranslationDispatcher,
   ready: Promise<unknown> = Promise.resolve()

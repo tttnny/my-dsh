@@ -32,7 +32,6 @@ async function requestJudge(
   });
 }
 
-/** Test the endpoint with one fixed option, independent of the configured task types. */
 export async function probeJudge(
   endpoint: JudgeEndpoint, fetchImpl: FetchLike = fetch, sharedBudget?: JudgeBudget,
 ): Promise<ProbeOutcome> {
@@ -52,7 +51,6 @@ export async function probeJudge(
   }
 }
 
-/** Classify one task using the caller’s deadline when it also needs to preflight a route. */
 export async function judgeTaskType(
   endpoint: JudgeEndpoint, rows: readonly TypeRow[], subject: string,
   fetchImpl: FetchLike = fetch, sharedBudget?: JudgeBudget,

@@ -18,7 +18,6 @@ LINE = '#E6E6E6'
 BLUE = '#4176E6'
 
 ARTWORK = {
-    # The regular close, search, and check shapes from the host icon sprite.
     'close': 'M2.5 2.5L13.5 13.5M13.5 2.5L2.5 13.5',
     'search': (
         'M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304'
@@ -28,7 +27,6 @@ ARTWORK = {
         'M10.2991 10.3933L14.7783 14.8725'
     ),
     'check': 'M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4',
-    # The plugin's filled StarIcon, on its own 24-unit viewBox.
     'star': 'M12 3.2l2.7 5.6 6.1.85-4.45 4.3 1.08 6.05L12 17.1l-5.43 2.9 1.08-6.05L3.2 9.65l6.1-.85z',
 }
 
@@ -49,8 +47,6 @@ def scene(chinese):
         else ('Switch model', 'Search models or providers…', 'All', 'close', 'Effort', 'Images')
     )
     all_width = 46 if chinese else 36.625
-    # Chrome measurements of ModelPicker and the host Modal/Input. The 704×330
-    # frame crops the blank area outside the dialog from a 704×379 viewport.
     elements = [
         rect(24, 13.406, 656, 303.188, r=22, fill='#FFFFFF', stroke='#AFAFAF', strokeWidth=.5,
              shadow={'dy': 3, 'blur': 6, 'color': '#000000', 'opacity': .11}),

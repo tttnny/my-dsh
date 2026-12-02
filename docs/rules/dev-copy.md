@@ -37,6 +37,8 @@
 
 `link:` 插件 `import` 的 `@deepseek-ai/*` 由 DSH 运行时的 profile 解析供给：安装自带的包与已选 bundle 携带的包进 Node 的 ESM / CJS 解析器，软链的真实路径会被 canonicalize 后归到同一份模块实例。仓库根因此不放 `node_modules`，进程按默认启动参数即可。
 
+Git 同时忽略依赖目录和 worktree 的依赖软链接。见 [ADR 0003](../adr/0003-ignore-dependency-symlinks.md)。
+
 ## 缺包时的报错长相
 
 | 插件如何被引用 | 何时挂 | 报错长相 |

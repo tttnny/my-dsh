@@ -1,12 +1,6 @@
-// 表单作答过程（内壳）的单测：一轮表单从投出到冻结的全部**组合规则**都收在这一个 interface 后面——
-// 用户自己那份作答、叠在上面的推荐默认、冻结判定、写穿顺序、导入门禁、被取代。
-// 这些规则只有这一个 owner：视图组件只持 state、照着渲染，不自己拼组合。
-//
-// 低层纯函数（form-model.js）照旧各自直接可测，这里测的是它们的组合方式。
 import assert from 'node:assert/strict';
 import { carriedAnswers, createFormSession, initialFormAnswers } from '../src/form-session.js';
 
-// 逐条跑、末尾汇总：一条失败不打断后面的，一次把所有红的都报出来（退出码在末尾给）。
 let passed = 0;
 const failures = [];
 function test(name, fn) {
@@ -20,7 +14,6 @@ function test(name, fn) {
   }
 }
 
-/** 只有 getItem/setItem 的假存储。 */
 function fakeStorage(seed = {}) {
   const map = new Map(Object.entries(seed));
   return {
@@ -31,7 +24,6 @@ function fakeStorage(seed = {}) {
 }
 
 const SESSION = 'sess-1';
-/** 这一轮的调用 id。**4 位字母数字**：作答块里的身份记号就是它自己（shortFormId 的产物）。 */
 const CALL = 'c001';
 const MARK = `v2:${CALL}`;
 const KEY = `dsh-grilling-form.${SESSION}`;
@@ -48,7 +40,6 @@ const questions = [
   },
   { id: '2', number: 2, question: '范围呢？', type: 'free', options: [] },
 ];
-/** 一道单选：一题至多留一项。 */
 const singleQuestion = {
   id: '1',
   number: 1,
@@ -59,11 +50,9 @@ const singleQuestion = {
     { label: '停一下', recommended: false },
   ],
 };
-/** 一张表的作答块。这里的调用 id 都写成「自己就是自己的记号」（4 位字母数字）。 */
 const blockWith = (callId, body) => (
   body === '' ? `【拷问作答 v2:${callId}】\n【/拷问作答】` : `【拷问作答 v2:${callId}】\n${body}\n【/拷问作答】`
 );
-/** 这一轮（CALL）那张作答块。 */
 const blockOf = (body) => blockWith(CALL, body);
 const sessionOf = (overrides = {}) => createFormSession({
   questions,

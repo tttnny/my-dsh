@@ -1,23 +1,3 @@
-// 表单作答过程（内壳）：一轮表单从投出到冻结的全部**组合规则**只有这一个 owner。
-//
-// 低层纯函数都在 form-model.js（取数、校验、作答块协议、持久化），它们各自直接可测；这个模块
-// 把它们的组合方式固定下来，视图组件只持 state 并照着渲染：
-//
-//   1. **两表不变量**：用户自己那份（storage 里读回来的、写操作交回去的）与页面显示那份不是
-//      同一把表：显示层叠了推荐默认（冻结时改成按实发消息重画），写操作只能落到用户自己那份上。
-//      把显示层整把存下来，默认就会变成「他的作答」，「取消过」与「没作答」也再分不开
-//      （见 form-model 的 sanitizeAnswers）。
-//   2. **写穿顺序**：每次改动先写 storage，再把新的用户表交回调用方去更新它那份 state。
-//   3. **冻结两种来历分得开**：自己的作答块到了就是「他答的那份」，块坏了才退回本地那份。
-//      没有块不算冻结——表还在等作答，调用方也不该把它按只读画。
-//   4. **导入门禁与草稿状态**：只要没冻结点下去就能导（空作答也导得出去），所以门禁只剩
-//      「冻结了没」一条；草稿里那段已经是当前作答时按键就没用了（没块 = 还没导入、
-//      块旧了 = 要更新），状态是算出来的，不是记出来的。
-//   5. **取代时的两件搬运**：勾选按题干原文一模一样从旧表搬过来（见 carryOverAnswers），
-//      用户点导入时草稿里旧表那块换成新表那块（见 carryImport）——草稿只在用户按键时动，
-//      插件不会在他没按的时候往里写。
-//
-// 纯函数：不碰 React、不读时钟、不读全局；storage 与 sessionId 由调用方传进来。
 
 import {
   applyImport,
@@ -53,7 +33,6 @@ function overwriteOne(existing, answers) {
 }
 
 /**
- * 从 storage 读回用户自己那份作答。挂载时调一次，作为组件 state 的初值。
  * @param {{
  *   sessionId: unknown, callId: unknown,
  *   storage: import('./form-model.js').StorageLike|undefined,
@@ -63,12 +42,10 @@ function overwriteOne(existing, answers) {
  */
 export function initialFormAnswers({ sessionId, callId, storage, carried }) {
   const own = readStoredForm(storage, formStorageKey(sessionId), callId);
-  // 这一轮自己那份优先：用户已经动过的地方，搬运过来的旧勾选不许盖回去。
   return carried === undefined ? own : { ...carried, ...own };
 }
 
 /**
- * 从被取代那张表上搬过来的作答：题干原文一模一样的题才有，勾选只留新表还认得的那些。
  * @param {{
  *   sessionId: unknown, storage: import('./form-model.js').StorageLike|undefined,
  *   replaced: { callId: unknown, questions: import('./form-model.js').Question[] }|undefined,
@@ -83,8 +60,6 @@ export function carriedAnswers({ sessionId, storage, replaced, questions }) {
 }
 
 /**
- * 组装这一轮的表单作答过程：显示那份作答、导入门禁与草稿状态，以及几个写操作。
- * 每次渲染重新组装一份即可（纯函数），state 仍由调用方持有。
  * @param {{
  *   questions: import('./form-model.js').Question[],
  *   sessionId: unknown, callId: unknown, replacedCallId: unknown,
@@ -106,10 +81,8 @@ export function carriedAnswers({ sessionId, storage, replaced, questions }) {
  * }} 表单作答过程。
  */
 export function createFormSession({ questions, sessionId, callId, replacedCallId, replyText, superseded, storedAnswers, storage, draft }) {
-  // 被取代的表只剩一行说明，跟冻结一样不可填、不可导。
   const readOnly = replyText !== undefined || superseded === true;
   const stored = asAnswerTable(storedAnswers);
-  // 显示那份：冻结按实发消息重画（块坏了才退回本地那份），可填时叠上推荐默认。
   const frozen = replyText === undefined ? undefined : frozenFormAnswers(questions, stored, replyText, callId);
   const answers = frozen === undefined ? applyRecommendedDefaults(questions, stored) : frozen.answers;
   const body = importBody(questions, answers);
@@ -130,8 +103,6 @@ export function createFormSession({ questions, sessionId, callId, replacedCallId
    * @returns {import('./form-model.js').Answer} 该题显示中的作答。 */
   const shownAnswer = (id) => answers[id] ?? { selected: [], custom: '' };
   /**
-   * 改一题：以显示那份为底改一个字段，再整条写进用户自己那份（两表不变量就靠这一条）。
-   * 单选（题面 type 为 single）的勾选是**替换**：至多留一项，再勾一个就换掉上一个。
    * @param {string} id - 题目 id。
    * @param {Partial<import('./form-model.js').Answer> & {selected?: string[]}} change - 这一题要改的字段。
    * @returns {import('./form-model.js').AnswerTable} 用户自己那份的新表。
@@ -188,8 +159,6 @@ export function createFormSession({ questions, sessionId, callId, replacedCallId
 }
 
 /**
- * 草稿里这张表的块相对当前作答的状态：`empty` 冻结了没得导、`none` 还没导入、`current` 已经是
- * 当前这份、`stale` 有这张表的块但已经旧了。按键文案由它决定。
  * @param {{readOnly: boolean, body: string, draft: unknown, callId: unknown}} input - 会话算出来的几件事。
  * @returns {'empty'|'none'|'current'|'stale'} 状态。
  */

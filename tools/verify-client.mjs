@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * 「页面真的换上新产物了吗」的判据（docs/rules/dev-copy.md「生效时机」里那四步手工，合成一条命令）：
- * 构建 → 从运行中实例的首页抄这个插件的 `rev` → 带 `rev` 取回 bundle → 断言新写的类名/文案在里面。
- *
- * 客户端半边的 bundle 按 `rev` 下发并带长期缓存，不带 `rev` 请求会 404；而首页里那段 JSON 把
- * `&rev=` 写成了 `&amp;rev=`，照抄进 curl 就白跑一次。这里把这些坑都封在工具里。
- *
- * 用法：
- *   node tools/verify-client.mjs dsh-model-submenu --needle '模型与思考等级'
- *   node tools/verify-client.mjs @lynn123411/dsh-chat-translate --build --needle '译'
- *   node tools/verify-client.mjs dsh-model-submenu --json
- * 退出码：0 断言通过（没给 --needle 时＝取到了 bundle），1 不通过，2 跑不起来。
- */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -20,7 +7,6 @@ import { clientBundleUrls, countBundleMarker } from './lib/client-bundles.mjs';
 import { listPackages, repoRoot } from './lib/repo.mjs';
 import { exchangeWebLogin, resolveWebLogin } from './lib/web-login.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
 function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -72,7 +58,6 @@ try {
   refuse(error.message);
 }
 
-// ── 1. 可选：先构建（改动在 src/ 时，不构建等于验的是旧产物） ─────────────────
 if (args.build === true) {
   const scripts = entry.pkg.scripts ?? {};
   if (scripts.build === undefined) {
@@ -88,7 +73,6 @@ if (args.build === true) {
   }
 }
 
-// ── 2. 登录换 cookie，取首页 ────────────────────────────────────────────────
 let cookie;
 try {
   cookie = await exchangeWebLogin(login);
@@ -115,7 +99,6 @@ if (index.status !== 200) {
 }
 const html = await index.text();
 
-// ── 3. 从首页抄这个插件的 bundle 地址（含 rev） ─────────────────────────────
 const target = clientBundleUrls(html).get(entry.name);
 if (target === undefined) {
   console.error(`verify-client: 首页清单里没有 ${entry.name}/client.js（见 docs/rules/client-wiring.md）`);
@@ -131,7 +114,6 @@ if (bundle.status !== 200) {
 const body = await bundle.text();
 const digest = createHash('sha256').update(body).digest('hex').slice(0, 12);
 
-// ── 4. 断言 ────────────────────────────────────────────────────────────────
 const needle = typeof args.needle === 'string' ? args.needle : undefined;
 const hits = needle === undefined ? undefined : countBundleMarker(body, needle);
 const report = {

@@ -1,10 +1,3 @@
-/**
- * 浏览器半边自检：按 Web shell 的方式装载 lib/client.js（`window.__ModuleLoader__.load` 桩件），
- * 喂假 cordis 服务，断言对话节点定义、三处座位注册与字典。**未声明的服务读取必须抛**——漏声明不会报错，
- * 只会让插件在页面里消失（docs/rules/client-wiring.md），守卫自身要有反例断言证明它还能抛。
- *
- * 跑法：pnpm test / node scripts/smoke-client.mjs
- */
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -32,7 +25,6 @@ const whileServedCalls = [];
 const errors = [];
 const effects = [];
 
-/** 可变的配置表单：改字段会通知订阅者，用来验「位置切换会重挂定义」。 */
 let configValue = {
   nudgeAfter: 10,
   collapsible: true,
@@ -107,7 +99,6 @@ const services = () => ({
   },
 });
 
-/** cordis 忠实的上下文：读未声明的服务抛 `cannot get property "x" without inject`。 */
 function makeCtx(label, declared = []) {
   const table = services();
   const base = {

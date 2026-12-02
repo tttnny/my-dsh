@@ -1,15 +1,3 @@
-/**
- * 宿主半边自检：真 cordis `Context`，把「子代理创建 → 判断 → 选定路线」这条链
- * 按宿主真实的 `agent/created` 钩子跑一遍。
- *
- * 这里守的是三件自检以外看不见的事：
- *   1. 判断失败（连不上、答复对不上清单）时**一个字段都不写**——不是「写回原值」，
- *      而是根本不调 `agent.model.select()`，子代理按宿主解析好的路线跑；
- *   2. 改写时模型、强度、提供方三项一起交给 `select()`；
- *   3. 同一个子代理只判一次，主代理与嵌套之外的东西一概不碰。
- *
- * 跑法：pnpm test / node scripts/smoke-host.mjs
- */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -26,8 +14,6 @@ import { NONE_CRITERION, NONE_OPTION_ID } from '../src/server/judge-prompt.ts';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
 
-// 判断日志落盘到家目录：每个 mount() 换一个仓库根 tmp/ 下的临时家目录，自检既
-// 不去读写真实的家目录，也不会把上一条用例剩下的记录读成这一条用例的。
 const tmpRoot = join(root, '..', '..', 'tmp');
 mkdirSync(tmpRoot, { recursive: true });
 const tmpHomes = [];
@@ -36,12 +22,10 @@ process.on('exit', () => {
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
-      // 临时目录删不掉不影响自检结论。
     }
   }
 });
 
-/** 换一份空的家目录，返回它。 */
 function freshHome() {
   const dir = mkdtempSync(join(tmpRoot, 'judge-host-'));
   tmpHomes.push(dir);
@@ -49,7 +33,6 @@ function freshHome() {
   return dir;
 }
 
-/** 当前家目录里落盘的日志。 */
 
 let passed = 0;
 let total = 0;
@@ -65,7 +48,6 @@ async function test(label, fn) {
   }
 }
 
-/** One Config ref set, the way DSH hands resolved Volatile refs to apply(). */
 function makeConfig(overrides = {}) {
   const value = {
     enabled: true,
@@ -94,7 +76,6 @@ function makeConfig(overrides = {}) {
 
 const RETURN_GUIDANCE = 'Your final answer is delivered automatically if your parent is still online. Include the result.';
 
-/** The delegation message itself, in the shape the Host builds it. */
 function delegationMessage(taskText, guidance = RETURN_GUIDANCE, senderSessionId = 'session-main') {
   return {
     source: { kind: 'agent-message', form: 'relay', senderSessionId },
@@ -106,25 +87,6 @@ function delegationMessage(taskText, guidance = RETURN_GUIDANCE, senderSessionId
   };
 }
 
-/**
- * The events a freshly delegated child's own log opens with, in one of the two
- * shapes its delegation takes.
- *
- * `pending` is what the first request sees: the delegation is spliced into the
- * inbox and claimed at the step boundary, and it becomes a `user/message` only
- * after the request this plugin hooks is answered. `committed` is the message
- * after that append. A log may carry either, so the task must be readable from
- * both.
- *
- * Alongside it sits a user-role message that is not the task: the
- * working-directory notice. Reading the task means telling these apart by
- * source, and dropping the appended guidance.
- *
- * @param taskText - the delegated task.
- * @param options - `committed` selects the committed shape; `guidance` picks the
- *   release's return-guidance wording.
- * @returns the child-owned events, in log order.
- */
 function delegatedMessages(taskText, { committed = false, guidance = RETURN_GUIDANCE } = {}) {
   const message = delegationMessage(taskText, guidance);
   const notice = {
@@ -142,15 +104,8 @@ function delegatedMessages(taskText, { committed = false, guidance = RETURN_GUID
   ];
 }
 
-/** The inherited route every fake child starts on. */
 const INHERITED = { provider: 'magpie', model: 'future/deepseek-v4.1-flash', reasoningEffort: 'high' };
 
-/**
- * One Agent's model face: the route it would run on, and what the plugin selected.
- *
- * `selected` stays undefined when the plugin wrote nothing, which is exactly the
- * negative the failure tests assert.
- */
 function modelFace(inherited = INHERITED) {
   const face = {
     selected: undefined,
@@ -160,7 +115,6 @@ function modelFace(inherited = INHERITED) {
   return face;
 }
 
-/** A child agent whose durable facts say "subagent, delegated by the main one". */
 function childAgent(
   id = 'child-1',
   label = '跑一下测试',
@@ -182,11 +136,6 @@ function childAgent(
   };
 }
 
-/**
- * A forked child: its log opens with the parent's finished turns, so the
- * inherited prefix carries an ANCESTOR's descriptor and the parent's own first
- * message. Only the child-owned tail describes this delegation.
- */
 function forkedChildAgent(id = 'child-fork') {
   const inherited = [
     { type: 'subagent/descriptor', data: { version: 3, mode: 'one-shot', provider: 'in-process', label: '祖先的活' } },
@@ -210,13 +159,6 @@ function forkedChildAgent(id = 'child-fork') {
   };
 }
 
-/**
- * A child exactly as the Host creates it: the descriptor is there, the task is not.
- *
- * A fresh delegation is submitted as queued inbox input only after the creation
- * listeners return, so the task text has to come from the delegating `tool/call`
- * the parent already recorded.
- */
 function freshChildAgent(id = 'child-fresh', label = '跑一下测试') {
   return {
     id,
@@ -232,7 +174,6 @@ function freshChildAgent(id = 'child-fresh', label = '跑一下测试') {
   };
 }
 
-/** The parent session as it looks while the delegating tool call is executing. */
 function nativeCall(args, { name = 'subagent', callId = 'native-1' } = {}) {
   return { type: 'tool/call', data: { name, callId, arguments: JSON.stringify(args) } };
 }
@@ -244,23 +185,15 @@ function parentWithCalls(calls) {
   };
 }
 
-/** The outer `run_code` call a programmatic delegation leaves in the parent log. */
 const RUN_CODE_CALL = {
   type: 'tool/call',
   data: { name: 'run_code', arguments: JSON.stringify({ code: 'await tools.subagent({ ... })' }) },
 };
 
-/** One nested call as the parent records it when it came from inside `run_code`. */
 function ptcCall(name, args, subCallId = 'ptc-1') {
   return { type: 'tool/ptc-dispatch-start', data: { name, arguments: args, subCallId } };
 }
 
-/**
- * The parent session as it looks while a delegation made from inside `run_code`
- * is executing: the nested call is a `tool/ptc-dispatch-start` whose arguments
- * are already the normalized object, and the outer `tool/call` names only
- * `run_code`.
- */
 function parentWithPtcCalls(calls) {
   return {
     header: { id: 'session-main' },
@@ -272,7 +205,6 @@ function parentWithPtcCalls(calls) {
   };
 }
 
-/** A top-level agent: no delegation depth at all. */
 function mainAgent() {
   return {
     id: 'session-main',
@@ -282,12 +214,7 @@ function mainAgent() {
   };
 }
 
-/**
- * Mount the plugin on a real cordis Context and capture the `agent/created`
- * listener it registers.
- */
 function mount(configOverrides = {}, options = {}) {
-  // 日志在 apply() 里按当时的 DSH_HOME 定下位置，所以要在这之前换好。
   freshHome();
   const ctx = new Context();
   const handlers = [];
@@ -326,8 +253,6 @@ function mount(configOverrides = {}, options = {}) {
       stat: async (id) => options.storedHeaders[id] && { header: options.storedHeaders[id] },
     });
   }
-  // 插件的三条读取挂在 connection 的 /api 通道上：给了这个服务，页面读日志那条路
-  // 才会被注册，下面的日志测试才有地方读。
   const routes = [];
   ctx.provide('connection', {
     fetch: { register: (route) => { routes.push(route); return () => {}; } },
@@ -350,13 +275,11 @@ function testCredentials(values = new Map([[plugin.JUDGE_API_KEY_REF, 'test-key'
   };
 }
 
-/** Create one child through the captured hook with a stubbed judge endpoint. */
 async function judgeOnce(handlers, agent, fetchStub, source = agent.testDelegation ? 'resume' : 'startup') {
   const saved = globalThis.fetch;
   globalThis.fetch = fetchStub;
   try {
     assert.equal(handlers.length, 1, 'agent/created 应当只挂一个监听器');
-    // 等可选的 Connection 接线完成。
     await new Promise((resolveTick) => setTimeout(resolveTick, 0));
     await handlers[0]({ agent, source });
     return agent.model.selected;
@@ -526,7 +449,6 @@ await test('答复对不上清单时同样一个字都不写', async () => {
 
 await test('开启日志详情后保存判断模型、所选类型描述及限长正文', async () => {
   const mounted = mount({ logDetails: true });
-  // connection 是通过 ctx.inject 取的可选服务：那条 fiber 在自己的回合里才装载。
   await new Promise((resolveTick) => setTimeout(resolveTick, 0));
   const logRoute = mounted.routes.find((route) => route.path === '/api/dsh-subagent-judge-dispatch/log');
   assert.ok(logRoute, '日志路由注册上了');
@@ -593,7 +515,6 @@ await test('同一个子代理只判一次，再次创建时不再问', async ()
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   };
   const first = await judgeOnce(handlers, childAgent('child-once'), stub);
-  // 同一个 id 再创建一次（恢复或重复宣告）：这次不该再问，也不该再写。
   const second = await judgeOnce(handlers, childAgent('child-once'), stub);
   assert.equal(calls, 1, '同一子代理只该问一次');
   assert.equal(first.model, 'kimi-k3');
@@ -837,7 +758,6 @@ await test('任务正文很长时只取开头与结尾，中间被省掉的字�
 });
 
 await test('第一次请求时派工消息还挂在收件箱里，也要读到正文', async () => {
-  // 判断就发生在这一步：派工消息是收件箱里的待办，宿主还没把它写成 user/message。
   let body;
   await judgeOnce(handlers, childAgent('child-pending'), async (_url, init) => {
     body = JSON.parse(init.body);
@@ -847,8 +767,6 @@ await test('第一次请求时派工消息还挂在收件箱里，也要读到�
 });
 
 await test('新建子代理时任务还没入队，从父会话刚记录的派工调用里读正文', async () => {
-  // 宿主在 agent/created 之后才把 prompt 投进子代理收件箱，所以这一刻只能从
-  // 父会话那条正在执行的 tool/call 里读。
   const mounted = mount({}, {
     parentSession: parentWithCalls([{ description: '跑一下测试', prompt: '把测试跑一遍' }]),
   });
@@ -880,8 +798,6 @@ await test('同一批里派了多个子代理时按标签对上自己那次调�
 });
 
 await test('经 run_code 派工时父会话记的是 ptc 事件，正文照样读得到', async () => {
-  // 程序化调用（run_code 里的 tools.subagent）不会留下 tool/call：外层那条是
-  // run_code，嵌套调用记成 tool/ptc-dispatch-start，arguments 已经是对象。
   const mounted = mount({}, {
     parentSession: parentWithPtcCalls([{ description: '跑一下测试', prompt: '把测试跑一遍' }]),
   });
@@ -1137,7 +1053,6 @@ await test('判断服务可保留原模型，也可以选用模型默认强度',
 });
 
 await test('已经落盘成 user/message 的那份也认，两次读到同一段正文', async () => {
-  // 第二步以后收件箱已清空，派工消息以 user/message 留在日志里。
   let body;
   await judgeOnce(handlers, childAgent('child-committed', '跑一下测试', '把测试跑一遍', { committed: true }), async (_url, init) => {
     body = JSON.parse(init.body);
@@ -1159,8 +1074,6 @@ await test('叉出来的子代理只读自己的事件，不把祖先的文字�
 });
 
 await test('判断过的子代理记忆有上限，不会随运行时间无限长大', async () => {
-  // 500 个孩子逐个判过之后，最早那个应当已被忘记（否则这份记忆会一直长）。
-  // 忘记的代价只是极老的孩子万一再发请求时会多判一次。
   const first = childAgent('child-many-0');
   await judgeOnce(handlers, first, answer('1'));
   for (let i = 1; i < 501; i += 1) {

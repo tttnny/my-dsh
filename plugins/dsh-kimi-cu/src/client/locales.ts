@@ -1,7 +1,5 @@
-/** 这个插件的字典命名空间：卡片注册与 locale.bind 都用它。 */
 export const NS = 'kimiCu';
 
-/** 英文文案。 */
 export const en = {
   'status.loading': 'Checking KimiCU…',
   'status.error': "Couldn't read the KimiCU status.",
@@ -96,7 +94,6 @@ export const en = {
   'update.failed.unknown': 'The update failed.',
 };
 
-/** 中文文案。键集与英文逐一对齐（smoke-client 会查这一条）。 */
 export const zh = {
   'status.loading': '正在检测 KimiCU…',
   'status.error': '读不到 KimiCU 的状态。',
@@ -191,12 +188,10 @@ export const zh = {
   'update.failed.unknown': '更新失败。',
 };
 
-/** 字典的键集；座位注册的 locale 选项靠它给组件里的 t 定型。 */
 export type KimiCuKey = keyof typeof en;
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** 本插件的文案命名空间。 */
     kimiCu: KimiCuKey;
   }
 }

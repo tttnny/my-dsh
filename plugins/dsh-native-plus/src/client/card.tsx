@@ -1,11 +1,3 @@
-/**
- * 宿主「插件」页上的配置卡片：本插件的全部旋钮。
- *
- * 卡片从 `schema.ts` 的字段表生成，所以加一个可调项不必改这里——只有「怎么画」是这里的事。
- *
- * 改动即时生效：控件的每一次变化都直接写进配置表单，表单回写快照，投影订阅把值
- * 写到 <html> 上，样式表不重建。没有「保存」按钮。
- */
 import { useEffect, useState } from 'react';
 import * as React from 'react';
 import { Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -14,23 +6,14 @@ import { readSettings, type ConfigForm } from './binding.ts';
 import { FIELDS, SWITCHES, defaultConfig, type Field } from './schema.ts';
 import { NS } from './locales.ts';
 
-/** 本地化函数。 */
 type Translate = (key: string) => string;
 
-/** 配置值。 */
 type Value = string | number | boolean;
 
-/** 取值，缺了就是空串。 */
 function valueOf(settings: Record<string, Value>, key: string): Value {
   return settings[key] ?? '';
 }
 
-/**
- * 一行「标题 + 说明 + 控件」。
- * @param props.title - 行标题。
- * @param props.hint - 行说明，可选。
- * @param props.children - 右侧控件。
- */
 function Row({ title, hint, children }: {
   title: string;
   hint?: string | undefined;
@@ -47,12 +30,6 @@ function Row({ title, hint, children }: {
   );
 }
 
-/**
- * 一个数值旋钮：滑块与数字框共用一份本地文本，失焦或回车时提交。
- * @param props.field - 字段定义。
- * @param props.value - 当前值。
- * @param props.onCommit - 提交一个合法值。
- */
 function NumberControl({ field, value, onCommit }: {
   field: Field;
   value: number;
@@ -99,11 +76,6 @@ function NumberControl({ field, value, onCommit }: {
   );
 }
 
-/**
- * 渲染配置卡片。
- * @param props - 座位给的 `t`，加上本插件在 `inject` 里投出去的那张表单。
- * @returns 卡片的元素树。
- */
 export function NativePlusCard(
   props: PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & { form: ConfigForm },
 ): React.ReactElement {

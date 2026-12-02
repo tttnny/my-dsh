@@ -72,7 +72,6 @@ function readTimings(value: unknown): PhaseTimings | undefined {
   return Object.keys(timings).length === 0 ? undefined : timings;
 }
 
-/** Keep only the fields displayed or used by the log. */
 function readEntry(value: unknown): LogEntry | undefined {
   const item = record(value);
   if (item === undefined) return undefined;
@@ -125,11 +124,10 @@ function newest<T extends LogEntry>(entries: T[]): T[] {
 function retainForWrite(entries: LogEntry[]): { file: string; entries: LogEntry[] } {
   const retained: LogEntry[] = [];
   const encoded: string[] = [];
-  let fileBytes = 2; // []
+  let fileBytes = 2;
   for (const entry of entries) {
     const item = JSON.stringify(entry);
     const itemBytes = Buffer.byteLength(item);
-    // A legacy record can be too big to fit in an otherwise empty file.
     if (itemBytes + 2 > LOG_FILE_MAX_BYTES) continue;
     const nextBytes = fileBytes + itemBytes + (encoded.length === 0 ? 0 : 1);
     if (nextBytes > LOG_FILE_MAX_BYTES) break;
@@ -140,7 +138,6 @@ function retainForWrite(entries: LogEntry[]): { file: string; entries: LogEntry[
   return { file: `[${encoded.join(',')}]`, entries: retained };
 }
 
-/** A bounded, newest-first log shared by the Host processes in one DSH home. */
 export class LogStore {
   private entries: LogEntry[] = [];
   private pending: PendingEntry[] = [];
@@ -189,7 +186,6 @@ export class LogStore {
   async readLatest(): Promise<LogEntry[]> {
     const previous = this.entries;
     const disk = await this.readDisk();
-    // A local commit can complete while the file read observes its old inode.
     return this.snapshot(this.entries === previous ? disk : this.entries);
   }
 

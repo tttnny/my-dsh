@@ -1,117 +1,58 @@
 import { describeError } from '../../describe-error.ts';
 import { DEFAULT_PROMPT, isDefaultPrompt, resolvePrompt } from '../../prompt.ts';
 
-/**
- * This plugin's configuration page state: what the Host serves, what the reader
- * has staged on the page, and what a commit would write.
- *
- * Every control stages its edit in a draft, and a draft is written as soon as
- * the reader leaves that control: there is no save button. Leaving a control
- * that holds an invalid value (an out-of-range timeout) writes nothing, so a
- * bad number never reaches the Host; the page shows why and keeps the draft for
- * correction.
- *
- * The API Key is staged the same way but written through the credentials
- * Remote on the same commit, so the key and the rest of the settings land as
- * one gesture.
- *
- * The prompt is staged like any text control, with one twist: the control shows
- * the *effective* instruction, so an untouched plugin displays the built-in
- * default in full. Committing that exact text clears the field again, which
- * keeps "empty means the built-in default" true in the stored document.
- */
 
-/** Resolved config as the Host serves it, plus the derived readiness flag. */
 export interface CommittedConfig {
   enabled: boolean;
   aiTimeoutMs: number;
   baseUrl: string;
   model: string;
-  /** The configured instruction; empty means the built-in default is in force. */
   prompt: string;
-  /** Derived: Key / Base URL / model all present, so prose would be translated. */
   aiConfigured: boolean;
 }
 
-/** One staged text control. */
 export interface DraftField {
-  /** What the control shows. */
   text: string;
-  /** Whether the draft differs from the committed value. */
   dirty: boolean;
-  /** Whether the draft is not a value this field accepts (blocks saving). */
   invalid: boolean;
 }
 
-/** Everything the page renders. */
 export interface SettingsPageState {
-  /** False while the Host does not serve this plugin's config entry. */
   available: boolean;
-  /** Whether the Host document accepts writes. */
   writable: boolean;
-  /** The committed configuration the translation path actually uses. */
   committed: CommittedConfig;
   baseUrl: DraftField;
   model: DraftField;
   aiTimeoutMs: DraftField;
-  /**
-   * The instruction draft. Holds the effective text (the reader's prompt, or the
-   * built-in default shown in full when they wrote none), so the control never
-   * looks empty on a fresh plugin.
-   */
   prompt: DraftField;
-  /**
-   * Write-only control. Blank until typed; `dirty` records that the reader has
-   * typed into it, because a secret is never echoed back — an untouched blank
-   * draft means "leave the key alone", while a blank draft the reader produced
-   * means "clear it".
-   */
   apiKey: { text: string; dirty: boolean };
-  /** Whether the drafts differ from what has been committed. */
   dirty: boolean;
-  /** Whether any draft is invalid, which blocks the save. */
   invalid: boolean;
   saving: boolean;
-  /** The last commit did not land: drafts stay for correction. */
   saveFailed: boolean;
 }
 
-/** Profile entry id (== settings namespace) + credentials ref. */
 export const SETTINGS_NAMESPACE = 'dsh-chat-translate';
 export const TRANSLATE_API_KEY_REF = 'TRANSLATE_API_KEY';
 
-/** 正文单次请求超时的取值范围，与宿主半边保持一致。 */
 export const AI_TIMEOUT_MIN = 500;
 export const AI_TIMEOUT_MAX = 900000;
 
-/** One path-addressed edit, matching the wire shape the form's `mutate` accepts. */
 export type SettingsPathOpLike =
   | { op: 'set'; path: string[]; value: unknown }
   | { op: 'unset'; path: string[] };
 
-/**
- * Minimal structural shape of the DSH shared configuration form this store
- * rides on — reached as `ctx.configForms.get(<profile entry id>)`. Keeping it
- * structural keeps this bundle testable with fakes; the real form is a
- * structural superset.
- */
 export interface ConfigFormLike {
   getSnapshot(): {
-    /** `unavailable` when the Host does not serve this entry to this client. */
     status: 'loading' | 'ready' | 'unavailable';
-    /** Resolved section: schema defaults, then composition base, then user layer. */
     value?: Record<string, unknown>;
-    /** Whether the Host document accepts writes; memory mode never does. */
     writable: boolean;
-    /** Namespace revision fencing the next write. */
     revision?: number;
   };
   subscribe(listener: () => void): () => void;
-  /** One revision-fenced batch of path writes; resolves to Host acceptance. */
   mutate(ops: readonly SettingsPathOpLike[], expectedRevision?: number): Promise<unknown>;
 }
 
-/** Shape of every DSH client Remote call: {ok, value} / {ok, error} wrapper. */
 export type RemoteResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code?: string; message: string; details?: unknown } };
@@ -133,16 +74,6 @@ const DEFAULT_CONFIG: CommittedConfig = {
   aiConfigured: false,
 };
 
-/**
- * Parse one timeout draft.
- *
- * @param text - the draft as typed.
- * @returns the committed value, `null` when the draft is empty (which clears the
- * field, so the resolved default takes over), or `undefined` when the draft is
- * not a number this field accepts. An out-of-range value is refused rather than
- * silently pulled into range: a save that quietly stores something other than
- * what the page shows is worse than one that asks the reader to fix it.
- */
 export function parseTimeout(text: string): number | null | undefined {
   const trimmed = text.trim();
   if (trimmed === '') return null;
@@ -152,14 +83,6 @@ export function parseTimeout(text: string): number | null | undefined {
   return rounded < AI_TIMEOUT_MIN || rounded > AI_TIMEOUT_MAX ? undefined : rounded;
 }
 
-/**
- * The configuration page's own store: committed reads for the whole client,
- * plus the drafts and the commit this page alone owns.
- *
- * `update` is the surface for controls outside the page — the composer dock
- * toggle writes the master switch straight through, which is the one place a
- * click takes effect without leaving a control.
- */
 class SettingsStore {
   private state: SettingsPageState = {
     available: false,
@@ -180,19 +103,9 @@ class SettingsStore {
   private credentials: CredentialsRemoteLike | null = null;
   private unsubscribeForm: (() => void) | null = null;
   private keyConfigured = false;
-  /**
-   * 上一次播种时的那份已保存值。每次宿主通知都重算已保存值，但**只有值真变了
-   * 的字段**才重新播种：读者正在改别的字段时，一次与草稿无关的提交（比如拨一下
-   * 输入框下方的「译」胶囊）不该把没保存的草稿冲掉。
-   */
   private seeded: CommittedConfig | null = null;
-  /** One in-flight commit shared by every control that leaves at once. */
   private inflight: Promise<void> | null = null;
 
-  /**
-   * Bind the DSH services. Called once from the settings UI setup; re-binding
-   * (e.g. after a reconnect) detaches the previous subscription first.
-   */
   attach(form: ConfigFormLike | null, credentials: CredentialsRemoteLike | null): void {
     if (this.unsubscribeForm) {
       this.unsubscribeForm();
@@ -200,8 +113,6 @@ class SettingsStore {
     }
     this.form = form;
     this.credentials = credentials;
-    // 换了一份配置面（重新连接、页面重挂载）就是另一份文档：上一份的已保存值
-    // 不能拿来判断「这个字段变没变」，否则新文档会沿用旧草稿。
     this.seeded = null;
     if (form) {
       this.unsubscribeForm = form.subscribe(() => this.deriveCommitted());
@@ -221,23 +132,15 @@ class SettingsStore {
     };
   }
 
-  /** Map the Host's resolved section into committed state and notify. */
   private deriveCommitted(): void {
     const form = this.form;
     if (!form) return;
     const snap = form.getSnapshot();
     const value = snap.value;
     if (!value || typeof value !== 'object') return;
-    // Rebuilt from the resolved section over the schema defaults on every read:
-    // a field the reader cleared comes back as its default, never as the value
-    // that used to be there.
     const committed: CommittedConfig = { ...DEFAULT_CONFIG };
     if (typeof value.enabled === 'boolean') committed.enabled = value.enabled;
     const timeout = value.aiTimeoutMs;
-    // The Host is the authority on what it accepted; a value outside the
-    // schema bounds is still clamped here so a rogue document cannot widen the
-    // timeout this client reports. A *draft* outside the bounds is refused
-    // instead (see {@link parseTimeout}) — the reader gets to fix it.
     if (typeof timeout === 'number' && Number.isFinite(timeout)) {
       committed.aiTimeoutMs = Math.min(Math.max(Math.round(timeout), AI_TIMEOUT_MIN), AI_TIMEOUT_MAX);
     }
@@ -254,13 +157,6 @@ class SettingsStore {
     this.seedDrafts();
   }
 
-  /**
-   * Seed the controls from what the Host serves, and mark the seeded ones clean.
-   *
-   * A field is reseeded only when its committed value moved since the last seed:
-   * an unrelated commit (the composer's translation pill writes `enabled`) must
-   * not throw away a draft the reader is in the middle of.
-   */
   private seedDrafts(): void {
     const committed = this.state.committed;
     const prev = this.seeded;
@@ -278,7 +174,6 @@ class SettingsStore {
       aiTimeoutMs: changed('aiTimeoutMs')
         ? { text: String(committed.aiTimeoutMs), dirty: false, invalid: false }
         : stages.aiTimeoutMs,
-      // 提示词输入框显示「生效的那份」：读者没写过就整段显示内置默认。
       prompt: changed('prompt')
         ? { text: resolvePrompt(committed.prompt), dirty: false, invalid: false }
         : stages.prompt,
@@ -287,7 +182,6 @@ class SettingsStore {
     this.recomputeGate();
   }
 
-  /** Rebuild every draft's dirty/invalid flags against the committed values. */
   private deriveDrafts(): void {
     const committed = this.state.committed;
     const stages = this.state;
@@ -311,7 +205,6 @@ class SettingsStore {
           String(committed.aiTimeoutMs),
         invalid: timeout === undefined,
       },
-      // 与「生效的那份」比：空着与一字不差地写着默认，在这一格上是同一件事。
       prompt: {
         text: stages.prompt.text,
         dirty: resolvePrompt(stages.prompt.text) !== resolvePrompt(committed.prompt),
@@ -321,7 +214,6 @@ class SettingsStore {
     this.recomputeGate();
   }
 
-  /** Fold dirty/invalid from every draft into the page-level flags. */
   private recomputeGate(): void {
     const s = this.state;
     const fields = [s.baseUrl, s.model, s.aiTimeoutMs, s.prompt];
@@ -333,11 +225,6 @@ class SettingsStore {
     this.notify();
   }
 
-  /**
-   * Stage one text control. The draft is local: nothing leaves this page while
-   * the reader types, so a half-typed Base URL never reaches the translation
-   * path. The control's blur commits it (see {@link save}).
-   */
   draft(field: 'baseUrl' | 'model' | 'aiTimeoutMs' | 'prompt' | 'apiKey', text: string): void {
     this.state = {
       ...this.state,
@@ -347,22 +234,10 @@ class SettingsStore {
     this.deriveDrafts();
   }
 
-  /**
-   * Put the built-in instruction back into the draft.
-   *
-   * Restoring is intentionally a draft edit like typing: it becomes committed
-   * when the reader leaves the field, so the button beside the field behaves
-   * exactly like the field itself.
-   */
   restoreDefaultPrompt(): void {
     this.draft('prompt', DEFAULT_PROMPT);
   }
 
-  /**
-   * The master switch, written straight through: the composer dock pill and the
-   * page's own switch are two entries into one state, and the pill has no field
-   * to leave.
-   */
   async setEnabled(enabled: boolean): Promise<void> {
     this.state = { ...this.state, committed: { ...this.state.committed, enabled } };
     this.notify();
@@ -371,15 +246,6 @@ class SettingsStore {
     await form.mutate([{ op: 'set', path: ['enabled'], value: enabled }]).catch(() => {});
   }
 
-  /**
-   * Put the prompt box back to rest: show the instruction actually in force.
-   *
-   * A reader who clears the box, or types the default back word for word, has
-   * staged no change — the effective prompt is still the default. Leaving the
-   * box blank in that state would contradict what the card promises (the box
-   * always shows what the model receives), so it is filled in again. Called when
-   * a commit lands and when the reader leaves the editing state.
-   */
   settlePromptDraft(): void {
     if (!isDefaultPrompt(this.state.prompt.text)) return;
     this.state = {
@@ -389,18 +255,6 @@ class SettingsStore {
     this.recomputeGate();
   }
 
-  /**
-   * Write every staged edit as one revision-fenced batch.
-   *
-   * Called when the reader leaves a control. An invalid draft writes nothing at
-   * all, so the page keeps it for correction instead of storing a value it never
-   * showed. A refused write keeps every draft for the same reason.
-   *
-   * Concurrent callers (a field blur racing the prompt's **完成** button) share
-   * one in-flight commit instead of starting a second one.
-   *
-   * @returns nothing; the outcome is published through {@link getState}.
-   */
   save(): Promise<void> {
     if (this.inflight) return this.inflight;
     this.inflight = this.runSave().finally(() => {
@@ -413,8 +267,6 @@ class SettingsStore {
     if (this.state.saving) return;
     if (this.state.invalid) return;
     const form = this.form;
-    // 读者碰过 Key 这一格才谈得上写它：密钥从不回显，所以「空草稿」有两种意思——
-    // 没碰过是「别动它」，碰过又清空是「清掉它」。
     const keyTouched = this.state.apiKey.dirty;
     if (!this.state.dirty) return;
     if (!form && !keyTouched) return;
@@ -431,16 +283,12 @@ class SettingsStore {
       ops.push(model === '' ? { op: 'unset', path: ['model'] } : { op: 'set', path: ['model'], value: model });
     }
     if (timeout === null) {
-      // 空着离开 = 清除该项：写 unset，让它回落到 schema 默认；值本来就等于默认
-      // 时不必写一条什么也不改变的记录。
       if (this.state.committed.aiTimeoutMs !== DEFAULT_CONFIG.aiTimeoutMs) {
         ops.push({ op: 'unset', path: ['aiTimeoutMs'] });
       }
     } else if (typeof timeout === 'number' && timeout !== this.state.committed.aiTimeoutMs) {
       ops.push({ op: 'set', path: ['aiTimeoutMs'], value: timeout });
     }
-    // 提示词：一字不差等于内置默认时写 unset，把「空着 = 用默认」这条规则留在
-    // 配置文档里；空着离开同样等于回到默认。与已保存值逐字比，不动它就不写记录。
     const prompt = this.state.prompt.text.trim();
     const committedPrompt = this.state.committed.prompt.trim();
     if (isDefaultPrompt(prompt)) {
@@ -468,7 +316,6 @@ class SettingsStore {
       return;
     }
 
-    // Committed now; keep the key draft blank (a secret is never echoed back).
     this.state = {
       ...this.state,
       saving: false,
@@ -480,7 +327,6 @@ class SettingsStore {
     this.deriveDrafts();
   }
 
-  /** Pull the key's status-only view and re-derive readiness. */
   async refreshKeyStatus(): Promise<void> {
     if (!this.credentials) return;
     try {
@@ -490,25 +336,15 @@ class SettingsStore {
       this.keyConfigured = Boolean(info?.configured);
       this.deriveCommitted();
     } catch {
-      // Credentials surface unavailable — keep the last known status.
     }
   }
 
-  /**
-   * Write (or clear) the API key through the credentials Remote API.
-   *
-   * @param apiKey - the staged key; a blank value clears the ref, because the
-   * save only reaches here for a draft the reader actually produced.
-   * @returns whether the credentials surface accepted the write.
-   */
   async saveApiKey(apiKey: string): Promise<{ ok: boolean; error?: string }> {
     if (!this.credentials) {
       return { ok: false, error: '凭据服务不可用（非回环页面）' };
     }
     try {
       const key = apiKey.trim();
-      // Remote calls resolve with {ok:false} instead of rejecting on refusal
-      // (e.g. env-shadowed refs), so the .ok check decides the outcome.
       const res = key
         ? await this.credentials.set(TRANSLATE_API_KEY_REF, key)
         : await this.credentials.unset(TRANSLATE_API_KEY_REF);

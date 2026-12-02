@@ -1,20 +1,3 @@
-/**
- * 渲染自检：用真 react 把菜单里的「主动汇报」开关画进 jsdom。
- *
- * 锁住这几件事：
- *
- *   1. 行显示的是当前会话的落定值：会话没有自己的选择就用配置里的默认值；
- *   2. 点开关写的是「按会话的字典」：与默认值不同才留一条，切回默认值就把那条删掉；
- *   3. 宿主拒收时行退回宿主上的值，并把失败交给菜单宿主报出来；
- *   4. 子代理会话里不画这一行（催办本来就不进子代理）；
- *   5. 宿主没服务这份配置时整行不出现。
- *
- * `@deepseek-ai/dsh-client-ui-primitives` 是替身：真组件是浏览器里的 ESM、带 .css
- * 导入，Node 里跑不起来。替身只做「把 children 与 aria 原样渲染出来」，所以这里
- * 验证的是本插件自己的视图结构与事件接线；真组件的外观要在浏览器里看。
- *
- * 运行：node scripts/test-render.mjs
- */
 import assert from 'node:assert/strict';
 import { syncedConfig } from './lib/client-bundle.mjs';
 import { dirname, join } from 'node:path';
@@ -28,7 +11,6 @@ installDom(JSDOM);
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
-/** ui-primitives 替身：开关画成带 aria 的按钮，信息按钮与提示只保留可访问名。 */
 const primitives = primitivesStub({
   Switch: ({ checked, onChange, label, disabled }) => createElement('button', {
     type: 'button',
@@ -45,7 +27,6 @@ const primitives = primitivesStub({
 
 const exported = await loadClientBundle({ root, primitives });
 
-/** 注册项：本测试直接拿菜单开关那一项来画。 */
 const registrations = [];
 const ctx = {
   effect: (fn) => { fn(); return () => {}; },
@@ -63,7 +44,6 @@ const ctx = {
   uiConversation: { events: { register: () => () => {} } },
 };
 
-/** 可变的配置表单：写入按顺序记下来，`accept` 决定宿主收不收。 */
 let configValue = { defaultEnabled: true, sessionOverrides: {} };
 let accept = true;
 const writes = [];
@@ -89,7 +69,6 @@ const entry = registrations.find((candidate) => candidate.options?.name === 'con
 assert.ok(entry !== undefined, '菜单开关没有注册到 conversation.input.model.options');
 assert.equal(typeof entry.component, 'function');
 
-/** 文案：只还原本测试用到的键。 */
 const table = {
   'toggle.label': '主动汇报',
   'toggle.infoLabel': '关于主动汇报',
@@ -103,10 +82,6 @@ const container = document.createElement('div');
 document.body.appendChild(container);
 const viewRoot = createRoot(container);
 
-/**
- * 画一行开关。
- * @param overrides - 覆盖默认属性：`sessionId`、`useSession`、`useSessions`、`locked` 等。
- */
 function render(overrides = {}) {
   const props = {
     sessionId: 'session-1',
@@ -122,19 +97,16 @@ function render(overrides = {}) {
   act(() => { viewRoot.render(createElement(entry.component, props)); });
 }
 
-/** 当前画出来的开关；没画这一行时返回 undefined。 */
 function switchOf() {
   return container.querySelector('[role="switch"]') ?? undefined;
 }
 
-/** 点一下开关。 */
 function click() {
   const element = switchOf();
   assert.ok(element !== undefined, '开关没画出来');
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 }
 
-/** 让排队中的写入落定。 */
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
 
 let passed = 0;
@@ -151,7 +123,6 @@ async function test(label, fn) {
   }
 }
 
-/** 每个用例都从「默认开启、没有按会话记录」开始。 */
 function reset(value = { defaultEnabled: true, sessionOverrides: {} }) {
   configValue = value;
   accept = true;

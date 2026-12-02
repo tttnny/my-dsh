@@ -1,4 +1,3 @@
-/** KimiCU 的宿主入口。探测、工具、配置卡与 MCP 注册共用本机状态。 */
 
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
@@ -14,23 +13,14 @@ import { createUpdater } from './server/update.ts';
 import { createUpdateRoute } from './server/update-router.ts';
 import { fetchManifestText, runUpgradeProcess } from './server/update-runtime.ts';
 
-/** 稳定 Cordis loader 名：与 cordis.patch.yml 里那条根层行的 id 同字面量。 */
 export const name = 'dsh-kimi-cu';
 
-/** 只需要 tools：注册工具；Connection 走可选注入，没有 Web 载体时插件照常加载。 */
 export const inject = ['tools'];
 
-/** 模型看到的工具名。 */
 const TOOL_NAME = 'kimi_cu_status';
 
-/** 探测器签名：状态卡、工具与 MCP 注册共用同一份。 */
 type Detector = (refresh?: boolean) => Promise<KimiCuStatus>;
 
-/**
- * 插件本体。
- * @param ctx - 宿主插件上下文（`tools` 由 inject 声明）。
- * @param options - 可选注入；只给测试换探测器用，宿主调用时不传。
- */
 export function apply(ctx: Context, options?: { detect?: StatusDetector }): void {
   const detectBase = options?.detect ?? defaultStatusDetector();
 
@@ -50,7 +40,6 @@ export function apply(ctx: Context, options?: { detect?: StatusDetector }): void
     fetchManifest: fetchManifestText,
     runUpgrade: (input) => runUpgradeProcess({
       binaryPath: input.binaryPath,
-      // Windows 的 upgrade 必须带目标版本；macOS 交给 KimiCU 自己判断。
       args: input.version === null ? ['upgrade'] : ['upgrade', input.version],
       onLine: input.onLine,
     }),
@@ -86,7 +75,6 @@ export function apply(ctx: Context, options?: { detect?: StatusDetector }): void
     },
   }));
 
-  // Connection 的 /api 通道由 Web 载体组合，没有它时插件照常加载。
   ctx.inject(['connection'], (connectionCtx) => {
     const connection = (connectionCtx as Context & { connection: HostConnectionHandle }).connection;
     const disposers = [
@@ -110,7 +98,6 @@ export function apply(ctx: Context, options?: { detect?: StatusDetector }): void
     return () => mcp.setManager(undefined).catch(logFailure);
   });
 
-  // 启动时探测一次，配置错误与确实没有安装分别提示。
   void detectBase()
     .then(async (status) => {
       await mcp.sync(status);

@@ -1,11 +1,3 @@
-/**
- * Effort-memory self-check: what is remembered per model, and what degrades.
- *
- * The load-bearing rule is per-model: switching away and back must restore the
- * level last chosen for that exact provider/model pair, never another model's.
- *
- * Run: node scripts/test-effort-memory.mjs
- */
 import assert from 'node:assert/strict'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,7 +25,6 @@ async function test(label, fn) {
   }
 }
 
-/** A storage that only answers the two methods the module may call. */
 function fakeStorage() {
   const rows = new Map()
   return {

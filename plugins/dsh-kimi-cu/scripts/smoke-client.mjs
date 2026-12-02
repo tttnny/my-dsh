@@ -1,10 +1,3 @@
-/**
- * 浏览器半边自检：按 Web shell 的方式装载 lib/client.js，喂假 cordis 服务，断言
- * 字典与插件页状态卡注册。**未声明的服务读取必须抛**——漏声明不会报错，只会让插件
- * 在页面里消失（docs/rules/client-wiring.md），守卫自身要有反例断言证明它还能抛。
- *
- * 跑法：pnpm test / node scripts/smoke-client.mjs
- */
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { dirname, join, resolve } from 'node:path';
@@ -30,7 +23,6 @@ const registrations = [];
 const errors = [];
 const effects = [];
 
-/** cordis 忠实的上下文：读未声明的服务抛 cannot get property "x" without inject。 */
 function makeCtx(label, declared = []) {
   const table = {
     locale: {

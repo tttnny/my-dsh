@@ -108,7 +108,7 @@ dsh plugin --profile web add ./presets/plugin-upgrade-cordis
 
 ## 验证
 
-`pnpm check` 一次跑四道门禁：随包技能的完整性与形态（离线）、提示词变量（`preset-copy --variables`）、本 patch 的组合解析、随包技能的真装载（`preset-skills`）。跨文件的**另一道**——**抄本与已装内核的官方 `cordis.patch.yml` 逐行一致**——由 `node tools/assert-ledger.mjs` 判据 11 查（登记表在 `tools/lib/preset-copies.json`，只放行顶部注释、行 id 与显示名、`order`、`skill-filesystem` 多一条自定义技能根这四处），官方动了它就红，不必再手工 `diff`。
+`pnpm check` 一次跑四道门禁：随包技能的完整性与形态（离线）、提示词变量（`preset-copy --variables`）、本 patch 的组合解析、随包技能的真装载（`preset-skills`）。跨文件的**另一道**——**抄本与已装内核的官方 `cordis.patch.yml` 逐行一致**——由 `node scripts/check/assert-ledger.mjs` 判据 11 查（登记表在 `tools/lib/preset-copies.json`，只放行顶部注释、行 id 与显示名、`order`、`skill-filesystem` 多一条自定义技能根这四处），官方动了它就红，不必再手工 `diff`。
 
 **组合解析**——把本目录的 patch 叠到 web profile 上：
 

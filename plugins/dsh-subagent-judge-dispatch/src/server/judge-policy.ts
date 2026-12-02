@@ -40,7 +40,6 @@ interface JudgePolicyOptions {
   resolveKey(endpoint: string): Promise<string>;
 }
 
-/** Keep all decision rules common to creation and sample judgement. */
 export function createJudgePolicy(options: JudgePolicyOptions) {
   let previousRows: readonly StoredRow[] | undefined;
   let previousSignature = '';
@@ -65,7 +64,6 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     try {
       return options.routeValidator() === undefined ? [] : options.allowedRoutes() ?? [];
     } catch {
-      // An enabled but invalid official settings document authorizes nothing.
       return [];
     }
   }
@@ -74,7 +72,6 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   const isAllowed = (route: ModelRoute) => allowedRoutes().some((pair) => matches(pair, route));
   const eligibleRows = (rows: readonly TypeRow[]) => {
     const allowed = allowedRoutes();
-    // Keep the numbers the settings page assigned. Revoking a model does not relabel the other types.
     return rows.filter((row) => allowed.some((pair) => pair.provider === row.provider.trim() && pair.model === row.model.trim()));
   };
 

@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * 包内自检：这个 bundle 装上之后，patch 里那三行真的各就各位，平台分流与技能目录都对。
- *
- * 三层断言，越往下越贴近真实装载：
- *   1. 清单面：files 点名的都在、bundle patch 指得到、exports 与 main 都在、dsh.client 声明了
- *      web 与四个契约包、两个语言的标题与说明齐备、两份技能的 frontmatter 合规。
- *   2. 文本面：patch 只插三行、id 与内核包名一致、两条技能行各带自己的平台守卫与目录。这一层不需要内核，CI 上照跑。
- *   3. 契约面（本机装了内核才有）：用内核 Include 的 parseEntryYaml 读 patch，再把两条技能行的 config
- *      交给 skill-filesystem 的 Config schema 校验。
- *
- * 随包技能能不能被真发现与真装载不在这里：那是 tools/probes/preset-skills.mjs 的事，check 里
- * 对两个技能根各跑一次。
- *
- * 跑法：pnpm check / node scripts/check-bundle.mjs
- * 退出码：0 通过（含明说跳过），1 不通过。
- */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -37,12 +21,6 @@ let passed = 0;
 let total = 0;
 const skipped = [];
 
-/**
- * 跑一条断言；同步与异步的断言共用一条路径（await 一个同步返回值是空操作）。
- * @param label - 这条断言在说什么。
- * @param fn - 断言本体，靠 node:assert 抛错。
- * @returns {Promise<void>}
- */
 async function test(label, fn) {
   total += 1;
   try {
@@ -55,18 +33,11 @@ async function test(label, fn) {
   console.log('  ok   ' + label);
 }
 
-/**
- * 明说跳过一条要内核才能跑的断言——「没跑」不能被读成「通过」。
- * @param label - 跳过的是哪条。
- * @param why - 为什么跑不了。
- * @returns {void}
- */
 function skip(label, why) {
   skipped.push({ label, why });
   console.log('  skip ' + label + '（' + why + '）');
 }
 
-// ── 1. 清单面 ─────────────────────────────────────────────────────────────────
 await test('bundle patch 指得到，files 点名的条目都在', () => {
   const declared = manifest.dsh?.bundle?.patch;
   assert.equal(typeof declared, 'string', 'package.json 缺 dsh.bundle.patch');
@@ -121,7 +92,6 @@ await test('两份技能都在，frontmatter 的 name 与目录名一致且带�
   }
 });
 
-// ── 2. 文本面 ─────────────────────────────────────────────────────────────────
 await test('patch 只插三行，id 就是约定的那三个', () => {
   const ids = [...patchText.matchAll(/^\s*-\s*id:\s*(\S+)\s*$/gm)].map((match) => match[1]);
   assert.deepEqual([...ids].sort(), [...ROW_IDS].sort(), 'patch 里该有的行只有这三条，多一条就说明装配形状变了');
@@ -146,11 +116,6 @@ await test('MCP 连接由宿主半边注册给 mcpManager，命令取自探测�
   assert.ok(timeout >= 120000, '工具调用上限要覆盖长任务，现为 ' + timeout);
 });
 
-/**
- * 取某一行在 patch 文本里的那一段（到下一行 id 或文件末尾）。
- * @param id - 行 id。
- * @returns 该行的文本。
- */
 function rowBlock(id) {
   const start = patchText.indexOf('id: ' + id);
   assert.ok(start !== -1, 'patch 里找不到 ' + id + ' 行');
@@ -189,13 +154,6 @@ await test('两条技能行另取 providerName、关掉默认目录，各扫自�
   }
 });
 
-// ── 3. 契约面（要本机已装内核） ────────────────────────────────────────────────
-/**
- * 在内核安装树的包仓里找某个包的真实目录。
- * @param kernel - 内核安装树。
- * @param name - 包名，例如 @deepseek-ai/dsh-mcp-client。
- * @returns 包目录；没装就是 undefined。
- */
 function kernelPackageDir(kernel, name) {
   const store = join(kernel.dir, 'node_modules/.pnpm');
   if (!existsSync(store)) return undefined;
@@ -207,13 +165,6 @@ function kernelPackageDir(kernel, name) {
   return undefined;
 }
 
-/**
- * 照 Loader 的方式求值一条 !!js 表达式：作用域里有 baseUrl 与 process。
- * @param expression - 表达式原文。
- * @param baseUrl - 装载该行的目录（file URL）。
- * @param processScope - process 替身；默认真 process。
- * @returns 求值结果。
- */
 function evaluateExpression(expression, baseUrl, processScope = process) {
   const evaluate = new Function('scope', 'expression', 'with (scope) { return eval(expression) }');
   return evaluate({ baseUrl, process: processScope }, expression);
@@ -224,10 +175,6 @@ const contractLabels = [
   '两条技能行的 config 通过内核 skill-filesystem 的真 Config schema，表达式落回对应目录',
 ];
 
-/**
- * 本机内核，取不到就 undefined。
- * @returns 内核安装树或 undefined。
- */
 function localKernel() {
   try {
     return currentKernel();
@@ -237,11 +184,6 @@ function localKernel() {
   }
 }
 
-/**
- * 内核里这两个包齐了才能验契约面；缺哪样就说哪样。
- * @param kernel - 内核安装树。
- * @returns 两个包目录或 undefined。
- */
 function contractDirs(kernel) {
   const dirs = {
     include: kernelPackageDir(kernel, '@deepseek-ai/cordis-plugin-include'),
@@ -255,11 +197,6 @@ function contractDirs(kernel) {
   return dirs;
 }
 
-/**
- * 用内核装载时那份 YAML 方言读 patch，并按 id 摊平成一张表。
- * @param includeDir - 内核 cordis-plugin-include 的目录。
- * @returns id 到行的映射。
- */
 async function parseRows(includeDir) {
   const { parseEntryYaml } = await import(pathToFileURL(join(includeDir, 'lib/index.js')).href);
   const entries = parseEntryYaml(patchText);

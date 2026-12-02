@@ -1,13 +1,3 @@
-/**
- * 配色自检：本插件不拥有任何颜色，所以这里查的不是「色值好不好看」，而是两件事——
- *
- *   1. 样式表里一个色值都没写死：所有颜色必须是 var(--dsw-*) 或由它们混出来的。
- *      写死一个 hsl(...)，宿主的深浅两套主题就会在那一条上失灵。
- *   2. 标题六档的蓝阶在宿主的两套纸面上都读得清。端点取自宿主的 --dsw-static-deepseek-*，
- *      中间的档由 color-mix 插值，插值后的明度落在两端之间，所以两端过 4.5:1 就够了。
- *
- * 跑法：pnpm test / node scripts/test-tokens.mjs
- */
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -33,13 +23,11 @@ function test(label, fn) {
   }
 }
 
-/** 宿主蓝阶与纸面的取值，抄自 dsh-client-ui-theme。只用来算对比度，不参与样式。 */
 const HOST = {
   light: { paper: '#ffffff', strong: '#1e40af', soft: '#2563eb' },
   dark: { paper: '#151517', strong: '#93c5fd', soft: '#3b82f6' },
 };
 
-/** 相对亮度（WCAG 2.1 的公式）。 */
 function luminance(hex) {
   const channel = (value) => {
     const v = value / 255;
@@ -49,13 +37,11 @@ function luminance(hex) {
   return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
 }
 
-/** 两色的对比度。 */
 function contrast(a, b) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** 把一份样式表的注释剥掉：说明文字里会出现颜色名，不能算进色值扫描。 */
 function strip(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }

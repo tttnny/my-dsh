@@ -1,9 +1,3 @@
-/**
- * 按会话开关的纯逻辑自检：默认值、显式选择优先，以及写入时「只留与默认值不同
- * 的会话」这条规则。
- *
- * 跑法：pnpm test / node scripts/test-config.mjs
- */
 import assert from 'node:assert/strict';
 
 import { DEFAULT_ENABLED, enabledFor, overridesAfterWrite } from '../src/shared/config.ts';

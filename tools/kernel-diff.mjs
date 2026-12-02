@@ -1,23 +1,4 @@
 #!/usr/bin/env node
-/**
- * 两版内核之间改了什么。默认比**已装内核**的安装产物；加 `--from-source` 比 DSH 源码
- * checkout 里的 `dsh-v<版本>` tag——升级后旧内核通常已经不在，源码 tag 才是常规来源。
- *
- * 源码模式按包列出变动的文件（默认不计 `package.json` 的版本号变动），并单独回答
- * 「四份官方 preset 这一版动没动」。`--declared` 只看本仓包声明过的 `@deepseek-ai/*`。
- *
- * 用法：
- *   node tools/kernel-diff.mjs <旧版本>                      # 与已装的最高版本比安装产物
- *   node tools/kernel-diff.mjs <旧版本> <新版本>
- *   node tools/kernel-diff.mjs <旧版本> --from-source        # 与当前已装内核比源码 tag
- *   node tools/kernel-diff.mjs <旧版本> --from-source <新版本>
- *   node tools/kernel-diff.mjs <旧版本> --from-source --declared   # 只看本仓声明过的包
- *   node tools/kernel-diff.mjs <旧版本> --from-source --presets    # 包差异之后附加一节官方 preset
- *   node tools/kernel-diff.mjs <旧版本> --only dsh-tool-fs --only dsh-persona
- *   node tools/kernel-diff.mjs <旧版本> --all               # 连 package.json 的差异一起列
- *   node tools/kernel-diff.mjs --list                        # 只列这台机器装了哪些内核
- * 退出码：0 有结果（含「无差异」），2 跑不起来（版本没装、tag 不存在、参数不对）。
- */
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,10 +6,8 @@ import { join } from 'node:path';
 import { dshSourceDir, git, sourceTag, sourceTags } from './lib/dsh-source.mjs';
 import { declaredRanges, installedKernels, listPackages, repoRoot } from './lib/repo.mjs';
 
-/** 只出现、不带值的开关。它们后面那个词是位置参数，不能被吃掉。 */
 const FLAGS = new Set(['--from-source', '--declared', '--presets', '--all', '--all-paths', '--list']);
 
-/** 逐个解析 `--k v` 与 `--flag`；`--only` 可重复。 */
 function parseArgs(argv) {
   const out = { _: [], only: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -38,8 +17,6 @@ function parseArgs(argv) {
       continue;
     }
     const next = argv[i + 1];
-    // 开关一律当 flag：只有取值参数才吃掉后一个词。否则「<旧版本> --from-source <新版本>」
-    // 会把新版本当成 --from-source 的值，命令静默退回「比已装内核」。
     const value = next === undefined || next.startsWith('--') || FLAGS.has(key) ? true : ((i += 1), next);
     if (key === '--only') out.only.push(value);
     else out[key.slice(2)] = value;
@@ -54,7 +31,6 @@ const fromSource = args['from-source'] === true;
 const declaredOnly = args.declared === true;
 const listPresets = args.presets === true;
 
-/** 本仓包声明过的 `@deepseek-ai/*`——「宿主这次动了什么」里跟我有关的那一部分。 */
 function declaredNames() {
   const names = new Set();
   for (const entry of listPackages(root)) {
@@ -66,7 +42,6 @@ function declaredNames() {
 const only = args.only.filter((name) => name !== true).map((name) => (name.startsWith('@deepseek-ai/') ? name : `@deepseek-ai/${name}`));
 const declared = declaredOnly ? declaredNames() : undefined;
 
-/** 一个包是否要报：默认只报宿主包；`--only` 与 `--declared` 同时给时取交集。 */
 function wanted(name) {
   if (only.length > 0 ? !only.includes(name) : !name.startsWith('@deepseek-ai/')) return false;
   if (declared !== undefined && !declared.has(name)) return false;
@@ -97,7 +72,6 @@ if (args._.length === 0) {
 }
 const olderVersion = args._[0];
 
-/** 是否存在且是目录。 */
 function isDirectory(path) {
   try {
     return lstatSync(path).isDirectory();
@@ -106,7 +80,6 @@ function isDirectory(path) {
   }
 }
 
-// ── 源码模式 ──────────────────────────────────────────────────────────────────
 if (fromSource) {
   const source = dshSourceDir(root);
   if (source === undefined) {
@@ -119,7 +92,6 @@ if (fromSource) {
       console.error('kernel-diff: 没给新版本，这台机器也没有已装内核');
       process.exit(2);
     }
-    // 比的是「装上的最新一版」，不是正在运行的那一版：升完还没启动时也要能看差异。
     newerVersion = kernels[0].version;
   }
   const olderTag = sourceTag(olderVersion);
@@ -131,7 +103,6 @@ if (fromSource) {
     process.exit(2);
   }
 
-  /** tag 里的包目录 → 包名（`packages/<区>/<包>/package.json`，一次 git grep 取全）。 */
   function packagesAt(tag) {
     const found = new Map();
     const result = git(source, ['grep', '-n', '"name"', tag, '--', 'packages/*/*/package.json']);
@@ -143,7 +114,6 @@ if (fromSource) {
     return found;
   }
 
-  /** 变动路径按最深的那层包目录归组；返回 包名 → [{status, file}]。 */
   function groupByPackage(statusLines, dirs) {
     const groups = new Map();
     for (const line of statusLines) {
@@ -225,7 +195,6 @@ if (fromSource) {
   process.exit(0);
 }
 
-// ── 已装内核模式 ──────────────────────────────────────────────────────────────
 const newerVersion = args._[1] ?? kernels[0]?.version;
 const find = (version) => kernels.find((kernel) => kernel.version === version);
 const older = find(olderVersion);
@@ -244,7 +213,6 @@ if (older.dir === newer.dir) {
   process.exit(2);
 }
 
-/** 一份内核里官方 preset 的目录。 */
 function presetsDirOf(kernel) {
   const store = join(kernel.dir, 'node_modules/.pnpm');
   if (!isDirectory(store)) return undefined;
@@ -276,7 +244,6 @@ if (listPresets) {
   process.exit(0);
 }
 
-/** 一份内核的包仓里，包名 → 真实目录（软链到别处的包不重复收）。 */
 function packagesOf(store) {
   const found = new Map();
   const walk = (dir, depth) => {
@@ -288,11 +255,9 @@ function packagesOf(store) {
       try {
         pkg = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
       } catch {
-        // 不是包目录：往下找。
         walk(path, depth + 1);
         continue;
       }
-      // 到了包目录就停下：再往下会顺着 node_modules 软链重复走别的包。
       if (typeof pkg.name === 'string' && !found.has(pkg.name)) found.set(pkg.name, path);
     }
   };
@@ -300,7 +265,6 @@ function packagesOf(store) {
   return found;
 }
 
-/** 一棵包目录里的全部文件：相对路径 → sha256（跳过软链与 `node_modules`）。 */
 function filesOf(dir, prefix = '') {
   const out = new Map();
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

@@ -56,7 +56,7 @@ function pack(planFile, outputDir) {
     return entry;
   });
   const checkStarted = Date.now();
-  const check = spawnSync(process.execPath, ['tools/check.mjs', '--install', '--packages', selected.map(({ rel }) => rel).join(',')], {
+  const check = spawnSync('npm', ['run', 'check', '--', '--install', '--packages', selected.map(({ rel }) => rel).join(',')], {
     cwd: root, stdio: 'inherit',
   });
   if (check.status !== 0) throw new Error('待发包检查失败：' + (check.error?.message ?? check.signal ?? check.status));
@@ -66,7 +66,6 @@ function pack(planFile, outputDir) {
     const { rel, pkg: { name, version, main, scripts = {} } } = entry;
     console.log('\n=== npm pack ' + name + '@' + version);
     const args = ['pack', '--json', '--pack-destination', outputDir];
-    // Omit the build-only hook when the package check actually regenerated the runtime entry.
     if (scripts.prepack === 'pnpm run build' && scripts.check && !scripts.prepare && !scripts.postpack
         && typeof main === 'string' && main.replace(/^\.\//, '').startsWith('lib/')
         && statSync(join(entry.dir, main), { throwIfNoEntry: false })?.mtimeMs >= checkStarted) {
@@ -114,7 +113,6 @@ function publish(dir) {
       published.push({ name, version, tag });
     }
   } finally {
-    // 其中一包失败时，也要把已发布的包交给索引构建。
     const lines = archives.map((archive, index) => {
       const status = index < published.length ? '已发布' : archive === failed ? '失败' : '未尝试';
       return '- ' + status + ' · ' + archive.name + '@' + archive.version;

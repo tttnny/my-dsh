@@ -56,7 +56,7 @@ preset 由**插件组合包（bundle）**声明：`package.json` 的 `dsh.bundle
 
 随包带**第三方内容**（vendored `skills/` 等）的 preset 另配一份 `upstream-lock.json`（钉住的 commit ＋ 逐目录树哈希）与检查脚本：离线查形态与完整性、在线查上游漂移，同步后 `--write` 重钉。范例与哈希配方见 `presets/plugin-upgrade-cordis/`。
 
-preset 自己的 `check` 应当是上面三条的**可执行子集**，别只挂上游那一条：`plugin-upgrade-cordis` 的 `check` 是「上游离线核对 + 组合解析 + 提示词变量 + 随包技能真装载」。整机真装载要起第二个实例（`tools/host-smoke.mjs`）；随包技能发现用 `tools/probes/preset-skills.mjs`，只装载内核的 skill provider，不需要第二实例。两者都要本机已装内核：本机验收要跑，CI（`node tools/check.mjs`）上明说跳过。
+preset 自己的 `check` 应当是上面三条的**可执行子集**，别只挂上游那一条：`plugin-upgrade-cordis` 的 `check` 是「上游离线核对 + 组合解析 + 提示词变量 + 随包技能真装载」。整机真装载要起第二个实例（`tools/host-smoke.mjs`）；随包技能发现用 `tools/probes/preset-skills.mjs`，只装载内核的 skill provider，不需要第二实例。两者都要本机已装内核：本机验收要跑，CI（`npm run check`）上明说跳过。
 
 **组合解析同样要本机已装内核**（`--dump-config` 走的是宿主二进制），所以它在 CI 上也跑不了：`tools/preset-compose.mjs` 找不到内核时打一行 `跳过` 并以 0 退出，与 `assert-ledger.mjs` 的抄本比对同一处置。这意味着 **preset 的 `check` 在 CI 上只覆盖上游那一条**——组合解析要在装了 DSH 的机器上跑，别把 CI 的绿读成「组合没问题」。
 

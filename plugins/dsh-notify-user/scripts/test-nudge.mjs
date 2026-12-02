@@ -1,8 +1,3 @@
-/**
- * 催办状态机的纯逻辑自检：不碰 cordis、不碰会话，只喂计数、阈值与三个开关。
- *
- * 跑法：pnpm test / node scripts/test-nudge.mjs
- */
 import assert from 'node:assert/strict';
 
 import { createNudgeController, hasProse, nudgeSummary, renderNudge } from '../src/nudge.ts';
@@ -21,15 +16,8 @@ function test(label, fn) {
   }
 }
 
-/** 一个会话的替身：状态机只用它的对象身份，`readEnabled` 由用例自己给。 */
 const session = () => ({ header: { id: 'main' } });
 
-/**
- * 造一个状态机：三个现读函数都给默认值，个别用例再覆盖。
- * @param {() => number} readThreshold - 阈值。
- * @param {() => boolean} [readProseResets] - 散文算不算汇报。
- * @param {(session: object) => boolean} [readEnabled] - 这个会话开没开主动汇报。
- */
 function controller(readThreshold, readProseResets = () => true, readEnabled = () => true, readSummaryOnly = () => false) {
   return createNudgeController({ readThreshold, readProseResets, readSummaryOnly, readEnabled });
 }

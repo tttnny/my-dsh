@@ -1,6 +1,3 @@
-// Reply channel contract (one channel) and the failure-reason ledger (shape checks).
-// Every row gets exactly its one first-run attempt; failures report their
-// reason (transport vs content) and only the user's click re-runs a row.
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
@@ -11,13 +8,10 @@ import { TranslationDispatcher } from '../src/server/dispatcher.ts';
 import { CredentialsReader } from '../src/server/credentials.ts';
 import { createFakeSettingsEntry, createFakeCredentials, echoMarkers } from './test-helpers.mjs';
 
-// Isolate file-backed state under the repo-root tmp/ (repo-local; system /tmp is off-limits).
 const TMP_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'tmp');
 await fs.mkdir(TMP_ROOT, { recursive: true });
 const TMP_HOME = await fs.mkdtemp(path.join(TMP_ROOT, 'chtest-'));
 process.env.DSH_HOME = TMP_HOME;
-// 缓存带有 5 秒防抖落盘：用例里最后一次写发生在收尾之前，定时器到点会把刚删掉的
-// 目录重新 mkdir 出来。退出时再删一次，删的是定时器之后那一份。
 process.on('exit', () => rmSync(TMP_HOME, { recursive: true, force: true }));
 
 let passed = 0;
@@ -45,12 +39,6 @@ async function testAsync(name, fn) {
   }
 }
 
-/**
- * The fake IS this plugin's settings entry: `get`/`watch` is the live config
- * source ConfigManager reads, and `update` simulates one accepted live edit.
- * @param translate - optional adapter body `(text, callNo, options)`;
- *   default echoes with an `[openai]` prefix.
- */
 async function setupDispatcher({ translate } = {}) {
   const source = createFakeSettingsEntry();
   const cfg = new ConfigManager(source, new CredentialsReader(createFakeCredentials()));
@@ -63,7 +51,6 @@ async function setupDispatcher({ translate } = {}) {
   dispatcher.adapters.set('openai', {
     id: 'openai',
     name: 'openai',
-    // Mirrors the real adapter's gate: base URL + model + key must all be set.
     isAvailable: (config) => Boolean(config.baseUrl?.trim() && config.model?.trim()),
     translate: async (t, signal, config, options) => {
       calls.push({ text: t, options });
@@ -141,7 +128,6 @@ await testAsync('a transport failure reports the error as detail', async () => {
 
 await testAsync('markdown shape drift is repaired or accepted, never a failure', async () => {
   const { dispatcher, source } = await setupDispatcher({
-    // 通道活着，弱模型把单行拆成两行——软换行渲染无感，照收。
     translate: async () => '一段拆成\n两行的译文',
   });
   await source.update({ baseUrl: 'http://x', model: 'm' });
@@ -161,8 +147,6 @@ await testAsync('a heading-level drift comes back with the original marker', asy
 });
 
 await testAsync('multi-piece block: a transport wound on one piece fails the whole block', async () => {
-  // 超长块切两片落两批：前一片正常译出，后一片通道断了——任一片段缺失即整块
-  // 作废（避免半中半英），细节取自那个失败片段。
   const { dispatcher, source } = await setupDispatcher({
     translate: async (t) => {
       if (t.includes('`')) throw new Error('stream reset');
@@ -179,7 +163,6 @@ await testAsync('multi-piece block: a transport wound on one piece fails the who
 
 await testAsync('one failed block never blocks the other blocks', async () => {
   const { dispatcher, source, cache } = await setupDispatcher({
-    // 含 boom 的片段通道报错，其余正常回显。
     translate: async (t, _n, options) => {
       if (t.includes('boom')) throw new Error('500 server error');
       return options?.mode === 'blocks' ? echoMarkers(t) : `译:${t}`;
@@ -215,7 +198,6 @@ await testAsync('init loads the stored key', async () => {
 });
 
 await testAsync('refresh adopts a key written by another surface', async () => {
-  // 写入走浏览器侧的 credentials Remote API；宿主侧只读，靠 refresh 跟上。
   const service = createFakeCredentials('sk-old');
   const reader = new CredentialsReader(service);
   await reader.init();
@@ -231,14 +213,12 @@ await testAsync('refresh picks up external changes and a missing key reads empty
   await reader.init();
   assert.equal(reader.getApiKey(), '', 'absent key reads empty');
 
-  // Simulate an external write (credentials/reference-updated) landing after init.
   await service.set('TRANSLATE_API_KEY', 'sk-external');
   await reader.refresh();
   assert.equal(reader.getApiKey(), 'sk-external', 'refresh must observe external writes');
 });
 
 test('the dispatcher exposes no circuit-breaker surface anymore', () => {
-  // 防回归：重试与冷却不由宿主发起——任何账本/探针/掩码字段都不得复活。
   const entry = createFakeSettingsEntry();
   const cfg = new ConfigManager(entry, new CredentialsReader(createFakeCredentials()));
   const dispatcher = new TranslationDispatcher(cfg, new LruDiskCache());

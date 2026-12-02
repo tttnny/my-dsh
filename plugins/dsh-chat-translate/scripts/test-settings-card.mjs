@@ -1,16 +1,3 @@
-/**
- * 配置页的渲染自检：提示词那一格是「真的能改」，不是一块说明文字。
- *
- * 这个文件只锁一件事：插件页上这张卡片把写给模型的指令整段铺在一个 textarea
- * 里，读者改了它、离开输入框（或点「完成」），改动就以一条 `prompt` 路径写进
- * 配置；没改时一个字都不写。卡片上没有保存按钮，任何输入离开即写盘。
- *
- * `@deepseek-ai/dsh-client-ui-primitives` 是替身（真组件带 .css 导入，Node 里
- * 跑不起来）：替身把 text / children 原样渲染，所以这里验的是本插件自己的视图
- * 结构与事件接线；真控件的外观要在浏览器里看。
- *
- * 运行：node scripts/test-settings-card.mjs（需先 pnpm build）
- */
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,9 +11,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
 const primitives = primitivesStub({
-  // 真 Button 是 <button>：卡片里的「恢复默认」与「保存」都要能点。
   Button: ({ children, ...rest }) => createElement('button', rest, children),
-  // 真 Input 是 <input>（外观在包着的 span 上）：替身直接给出原生元素。
   Input: (props) => createElement('input', props),
   Switch: (props) => createElement('input', { type: 'checkbox', checked: props.checked, onChange: () => props.onChange?.(!props.checked) }),
   Tag: ({ children }) => createElement('span', null, children),
@@ -42,7 +27,6 @@ const ctx = {
     const disposer = fn();
     if (typeof disposer === 'function') effects.push(disposer);
   },
-  // 这一页没有 ui-deliverables：可选的文件提及服务缺席，回调不运行。
   inject: () => ({}),
   get: () => undefined,
   slots: {
@@ -64,7 +48,6 @@ const ctx = {
   remote: { credentials: null },
 };
 
-/** 配置文档：宿主那份活配置的替身，记下每一批路径写。 */
 let doc = { enabled: true, aiTimeoutMs: 600000, baseUrl: 'https://api.example.com/v1', model: 'test-model' };
 const mutations = [];
 const listeners = new Set();
@@ -87,8 +70,6 @@ const form = {
   },
 };
 
-// 两个接口都挡掉网络：保存后的通道探测回一份成功，正文翻译按块回「译:…」，
-// 让换代测试能够区分已登记的行与内容缓存。
 globalThis.fetch = async (url, init) => {
   if (String(url).includes('translate-reply')) {
     const blocks = JSON.parse(init.body).blocks;
@@ -128,7 +109,6 @@ async function test(name, fn) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-/** 卡片自己的 `t` 座次：key 原样返回，断言看的是 key，不是某一种语言的文案。 */
 const t = (key) => key;
 
 const container = document.createElement('div');

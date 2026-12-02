@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// Vendor check for presets/plugin-upgrade-cordis.
-//
-//   node check-upstream.mjs            online: did upstream change anything under the vendored paths
-//                                      since the commit pinned in upstream-lock.json? Compares the
-//                                      directory's git tree sha, so a large window cannot hide a change
-//                                      behind the compare endpoint's 300-file cap.
-//   node check-upstream.mjs --verify   offline: does this tree still match the lock, and is it shaped
-//                                      like a skill root (every dir has SKILL.md, name == dir, no stray .md)?
-//   node check-upstream.mjs --write    offline: rewrite upstream-lock.json from the current tree.
-//                                      Pair with --commit <sha> after copying a new upstream revision.
-//
-// Exit codes: 0 = up to date / verified, 1 = drift or shape problem, 2 = could not determine
-// (network, rate limit, unknown commit, unreadable lock). This is repo-side tooling; it also ships
-// in the package so an installed copy can be verified the same way.
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
@@ -55,7 +41,6 @@ function relPosix(base, path) {
   return relative(base, path).split(sep).join('/')
 }
 
-/** Every regular file under `dir`, as directory-relative POSIX paths, sorted. */
 function listFiles(dir, base = dir) {
   const out = []
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -68,7 +53,6 @@ function listFiles(dir, base = dir) {
   return out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
 }
 
-/** sha256 over sorted `rel\0<bits>\0` records; a symlink hashes its target text. */
 function hashDir(dir) {
   const hash = createHash('sha256')
   for (const file of listFiles(dir)) {
@@ -80,7 +64,6 @@ function hashDir(dir) {
   return `sha256-${hash.digest('hex')}`
 }
 
-/** sha256 over sorted `skill\0<treeHash>\n` records — the whole vendored set. */
 function hashSkills(skillsDir, names) {
   const hash = createHash('sha256')
   for (const name of [...names].sort()) {
@@ -92,7 +75,6 @@ function hashSkills(skillsDir, names) {
   return `sha256-${hash.digest('hex')}`
 }
 
-/** Directory-bundle roots under `skillsDir`; shape violations are pushed onto `problems`. */
 function skillNames(skillsDir, problems) {
   const names = []
   for (const entry of readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -101,8 +83,6 @@ function skillNames(skillsDir, problems) {
       continue
     }
     if (entry.name.endsWith('.md')) {
-      // A flat .md at this root is parsed as a skill by @deepseek-ai/dsh-skill-filesystem and warns
-      // "missing YAML frontmatter" on every mount; upstream prose belongs in upstream/ instead.
       problems.push(`skills/${entry.name}: flat .md at the skills root is parsed as a skill — move it out of skills/`)
     }
   }
@@ -123,7 +103,6 @@ function skillNames(skillsDir, problems) {
   return names
 }
 
-/** Local tree state: skill list, shape problems, per-skill tree hashes. */
 function state(vendored) {
   const skillsDir = join(HERE, vendored)
   let stat
@@ -204,7 +183,6 @@ const HEADERS = {
   ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
 }
 
-/** One GitHub API GET; transport failures and rate limits exit 2, everything else comes back to the caller. */
 async function apiGet(url) {
   let response
   try {
@@ -224,11 +202,6 @@ async function apiGet(url) {
   return { status: response.status, data: response.ok ? await response.json() : undefined }
 }
 
-/**
- * Tree sha of one top-level directory at `treeish`, or undefined when that revision or directory is gone.
- * A subtree sha is the authoritative drift signal: the compare endpoint caps its file list at 300 entries,
- * so filtering that list can report "no changes" for a window that did change the vendored paths.
- */
 async function subtreeSha(repo, treeish, path) {
   const { status, data } = await apiGet(`https://api.github.com/repos/${repo}/git/trees/${treeish}`)
   if (status === 404) return undefined

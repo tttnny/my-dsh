@@ -24,8 +24,6 @@ def window_y(points):
 
 
 def recording_badge():
-    # During binding, macOS replaces the traffic lights with a sharing badge.
-    # The bound window capture shows a 66×20pt pill and a white screen/person glyph.
     x, y = window_x(42), window_y(21)
     return [
         rect(window_x(16), window_y(16), 38.28, 11.6, r=5.8, fill="url(#recordingFill)"),
@@ -41,8 +39,6 @@ def recording_badge():
 
 
 def calculator():
-    # KimiCU's window-local AX bounds are 230×408 points. The 460×816px
-    # capture supplies the fills, glyph baselines and toolbar silhouettes.
     result = [
         rect(WINDOW_X, WINDOW_Y, round(230 * SCALE, 2), round(408 * SCALE, 2),
              r=14, fill=WINDOW_FILL,
@@ -74,7 +70,6 @@ def calculator():
     )
     for row, keys in enumerate(rows):
         for column, key in enumerate(keys):
-            # AX key frames start at (10, 133), span 48 points and step by 54.
             x, y = window_x(34 + column * 54), window_y(157 + row * 54)
             result.append(circle(x, y, round(24 * SCALE, 2), fill=KEY_FILL,
                                  stroke="#171717", strokeWidth=0.45))
@@ -96,8 +91,6 @@ def calculator():
 
 
 def cursor():
-    # Trace of KimiCU's cursor.png, with the white edge and blue body.
-    # The tip touches the lower-right edge of the actual equals glyph.
     x, y = window_x(201), window_y(376)
     return [
         circle(x, y, 17, fill="url(#cursorHalo)"),

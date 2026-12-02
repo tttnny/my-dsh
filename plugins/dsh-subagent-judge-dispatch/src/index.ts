@@ -20,37 +20,17 @@ import { LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
 import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings, TypeRow } from './server/types.ts';
 
-/**
- * Stable Cordis loader name; the same literal as the `id` of this plugin's row
- * in `cordis.patch.yml` and as its settings namespace.
- */
 export const name = SETTINGS_NAMESPACE;
 
-/**
- * Declared services. `credentials` is the DSH-owned secret surface the judge key
- * is read through. `sessions` finds the task the parent delegated. The Fetch
- * routes ride Connection's authenticated transport, which only a Web carrier composes, so they are taken
- * through `ctx.inject` and the plugin still loads without one.
- */
 export const inject = ['credentials', 'sessions'];
 
 export { Config } from './server/config.ts';
 export { JUDGE_API_KEY_REF } from './server/credentials.ts';
 
-/** Minimal structural shape of this plugin's own `settings` usage. */
 interface SettingsLike {
   configure(presentation: { auto?: boolean }, owner?: unknown): () => void;
 }
 
-/**
- * The Host context surface this plugin uses.
- *
- * Declared structurally rather than by extending `Context`: the fields read here
- * (`inject` with a narrower dependency list, `on` for one waterfall event) are a
- * subset with a deliberately looser signature, and widening `inject` to satisfy
- * the interface would hide the services this plugin actually declares through
- * the exported `inject` table.
- */
 interface HostContext {
   credentials: CredentialsServiceLike;
   sessions: { get(id: string): unknown };
@@ -64,7 +44,6 @@ interface HostContext {
   inject(names: string[] | string, callback: (ctx: HostContext) => void | (() => void)): void;
 }
 
-/** The route a child runs on; the three fields travel together. */
 interface ModelRoute {
   provider: string;
   model: string;
@@ -74,13 +53,11 @@ interface RouteSelection extends ModelRoute {
   reasoningEffort?: string;
 }
 
-/** The Agent model face this plugin uses: read the inherited route, select the judged one. */
 interface AgentModelLike {
   current(): RouteSelection | undefined;
   select(selection: RouteSelection): void;
 }
 
-/** Which Agent fields this plugin reads when a child is created. */
 interface RequestAgent {
   id: string;
   options: { subagentDepth?: number };
@@ -88,23 +65,11 @@ interface RequestAgent {
   model: AgentModelLike;
 }
 
-/** How many judged children to remember before forgetting the oldest. */
 const JUDGED_LIMIT = 500;
 
-/**
- * The set of children already judged, bounded so a long-running instance cannot
- * grow without limit.
- *
- * Insertion order is eviction order: a `Set` iterates oldest-first, so the one
- * entry that goes is always the earliest judgement. Forgetting a very old child
- * costs at most one extra judgement should it somehow make another request,
- * which is strictly better than an unbounded map keyed by every subagent ever
- * delegated.
- */
 class JudgedChildren {
   private readonly seen = new Set<string>();
 
-  /** Record a child as judged, forgetting the oldest entry past the cap. */
   add(id: string): void {
     this.seen.add(id);
     if (this.seen.size <= JUDGED_LIMIT) return;
@@ -112,19 +77,11 @@ class JudgedChildren {
     if (!oldest.done) this.seen.delete(oldest.value);
   }
 
-  /** Whether this child has already been judged. */
   has(id: string): boolean {
     return this.seen.has(id);
   }
 }
 
-/**
- * Mount the host half: judge every subagent once, write the route the judgement
- * chose, and keep the log the Plugins page reads.
- *
- * @param ctx - DSH Host context.
- * @param config - this plugin's runtime-resolved Config (every field a live ref).
- */
 export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   const log = new LogStore();
   const lifetime = new AbortController();
@@ -145,8 +102,6 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   const cancelWith = (signal?: AbortSignal) => signal === undefined
     ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]);
 
-  // Settings are read and written through the Plugins page's own card; DSH must
-  // not also derive a generic settings form for the same entry.
   ctx.inject(['settings'], (child) => {
     child.effect(
       () => child.settings.configure({ auto: false }, child.fiber),
@@ -154,18 +109,6 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     );
   });
 
-  /**
-   * The delegation hook: one judgement per subagent, then the route it chose.
-   *
-   * Runs on `agent/created`, which the Host awaits before releasing the child's
-   * queued work: the route selected here is the one the child's first step
-   * prepares with.
-   *
-   * Never throws and never cancels: every failure path writes nothing, which is
-   * what makes a judge outage cost latency and nothing else. The judgement is
-   * awaited because the Host awaits this hook, so it can add up to the judge
-   * budget to that one delegation.
-   */
   ctx.on('agent/created', async ({ agent, source, signal }: {
     agent?: RequestAgent; source: string; signal?: AbortSignal;
   }) => {
@@ -252,15 +195,12 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       finish('applied', undefined, row, result.metrics, { ...route, reasoningEffort: result.match.resolvedEffort });
     } catch {
       if (!budget.expired()) return;
-      try { finish('kept', 'timeout'); } catch { /* Recording never interrupts creation. */ }
+      try { finish('kept', 'timeout'); } catch {  }
     } finally {
       budget.dispose();
     }
   });
 
-  // Connection's /api transport is
-  // composed by a Web carrier; without one the plugin loads and simply has no
-  // HTTP surface.
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
       log: () => log.readLatest(),
@@ -316,7 +256,6 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     };
   });
 
-  // 每次追加都立刻开写；卸载时再等一次在飞的写落地，卸载不丢最后那条。
   ctx.effect(
     () => () => {
       lifetime.abort();
@@ -326,13 +265,6 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   );
 }
 
-/**
- * Build the log row for one judged delegation.
- *
- * A fallback row reports the route the child actually keeps — the main agent's
- * resolved provider, model and effort — rather than a blank, because the point
- * of the row is what the child ran on.
- */
 function buildEntry({ route, status, stage, reason, matched, metrics, taskText, details, timings, latencyMs }: {
   route?: RouteSelection;
   status: DispatchLogStatus;

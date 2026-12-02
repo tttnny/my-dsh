@@ -1,15 +1,3 @@
-/**
- * 配置卡片状态机自检：这一层管的是「一次提交会发生什么」。
- *
- * 这里守的是只有把控件真的点一遍才看得见的事：
- *   1. 按控件各自的时机写——文字格离开才写、开关与行动作当场写——且两节各写各的；
- *   2. 宿主回 `false` 是**拒绝**而非成功：把它当成功会让页面显示已保存，
- *      而配置文件里还是旧值；
- *   3. 没填完的行照常写入（服务端本来就跳过不可用的行），页面只在行上提示；
- *   4. 连续两次提交合并成一次写，写的是最新值。
- *
- * 跑法：pnpm test / node scripts/test-card.mjs
- */
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,10 +39,6 @@ async function test(label, fn) {
 
 console.log(`# ${root}`);
 
-/**
- * 一份宿主配置表单的替身：值、可写性、以及每次 `mutate` 要回什么。
- * `accept` 为 false 时模拟宿主拒绝——它 resolve(false)，不抛。
- */
 function makeForm(initial = {}, accept = true) {
   let value = {
     enabled: true,
@@ -99,7 +83,6 @@ function makeForm(initial = {}, accept = true) {
   };
 }
 
-/** 凭据服务的替身：只记账，从不把值读回来。 */
 function makeCredentials(options = {}) {
   const set = [];
   let configured = options.configured ?? false;
@@ -118,7 +101,6 @@ function makeCredentials(options = {}) {
   };
 }
 
-/** 一份接好线的卡片 store；每次测试各持一份，互不串状态。 */
 function makeStore(options = {}) {
   const host = makeForm(options.config, options.accept ?? true);
   const keys = makeCredentials(options.keyOptions);

@@ -1,14 +1,3 @@
-/**
- * 投影自检：把「一份配置」算成「页面该长什么样」这步单独钉住。
- *
- * 承重点是**边界与脏输入**，不是默认可爱的样子：手改过的设置文档可能存进越界值、
- * 字符串、缺字段。投影这一步若不收拢，样式表就会拿到 `--np-line-height: NaN`
- * 这种值，而页面只是「有点怪」，不报错。
- *
- * 另有一条「不写颜色」的断言：本插件一个颜色令牌都不设，投影只能产出根属性与两个尺寸变量。
- *
- * 跑法：pnpm test / node scripts/test-projection.mjs
- */
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
@@ -73,7 +62,6 @@ test('独立开关兼容旧配置并各自生效', () => {
 });
 
 test('投影不产生任何颜色', () => {
-  // 本插件不改配色：投影里出现颜色值就说明又有东西开始写色板了。
   const projection = projectSettings(normalizeSettings({}));
   for (const [name, value] of Object.entries(projection.variables)) {
     assert.doesNotMatch(String(value), /hsl|rgb|#|color-mix/, `${name} 写了颜色：${value}`);
@@ -113,7 +101,6 @@ test('字段表里每个字段的默认值都在合法范围内', () => {
 });
 
 test('配置项保持精简：字段数在预期内', () => {
-  // 这一条挡的是「又长回几十个配色项」那种回退。
   assert.ok(FIELDS.length <= 4, `字段表长到了 ${FIELDS.length} 条`);
 });
 

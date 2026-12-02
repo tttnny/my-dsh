@@ -1,15 +1,3 @@
-/**
- * Selection-commit self-check: what the menu submits when it closes, and what
- * it refuses to submit.
- *
- * The load-bearing assertions are the quiet ones — reopening and closing
- * without touching anything must not write, and clicking the model that is
- * already in use must not write either. The one change that must always land
- * is a marked reasoning level: it survives a model click only when the new
- * model advertises that exact level.
- *
- * Run: node scripts/test-commit.mjs
- */
 import assert from 'node:assert/strict'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,7 +26,6 @@ async function test(label, fn) {
   }
 }
 
-/** The reasoning list the catalog advertises for one model. */
 const four = { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], defaultEffort: 'high' }
 const three = { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'xhigh', name: 'XHigh' }] }
 const models = { 'magpie/a': four, 'magpie/b': three, 'magpie/c': undefined }

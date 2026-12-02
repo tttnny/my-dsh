@@ -75,7 +75,7 @@ Noto 的拉丁字母比 macOS 的 PingFang 宽一点，长串英文用 `condense
 - 自包含：没有 `text`、`foreignObject`、`script`、`style`、动画元素与外部引用；文字全部转成路径。
 - 首行带来源标记 `<!-- preview-svg: tools/preview-svg/examples/<包>.py -->`：`gen.py` 自动写，`assert-detail` 校验它指向的脚本存在。手改 SVG 会被拦下——要改图就改场景脚本再重新生成。
 - 中英各一张，放在 `docs/` 下，与 `DETAIL.md` / `DETAIL.zh.md` 同目录；两份 `DETAIL` 的 alt 写清图里画了什么。
-- 尺寸、成对关系与替代文字由 `node tools/assert-detail.mjs` 检查；它查不了「画得像不像」，那一步只能靠比对。
+- 尺寸、成对关系与替代文字由 `node scripts/check/assert-detail.mjs` 检查；它查不了「画得像不像」，那一步只能靠比对。
 
 ## 八、收尾
 

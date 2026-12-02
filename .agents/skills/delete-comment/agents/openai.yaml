@@ -1,0 +1,6 @@
+interface:
+  display_name: "清理代码注释"
+  short_description: "删除赘述和过时注释，为变通实现建工单，把设计决策迁入 ADR"
+  default_prompt: "使用 $delete-comment 审查指定范围的代码注释。"
+policy:
+  allow_implicit_invocation: false

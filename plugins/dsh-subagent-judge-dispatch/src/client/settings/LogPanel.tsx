@@ -24,8 +24,6 @@ const PHASES = ['eligibility', 'task', 'judge', 'preflight', 'apply'] as const s
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
 
 function outcome(entry: LogRow): DispatchLogStatus {
-  // Legacy writers only saved entries after attempting judgement. A type number
-  // was recorded when the selected rule was applied.
   return entry.status ?? (entry.typeId != null ? 'applied' : 'kept');
 }
 

@@ -1,10 +1,3 @@
-/**
- * 配置卡、菜单开关与宿主配置表单之间的接线：座位、包名，以及「读当前配置」。
- *
- * 配置卡、菜单开关与自检都从这里取字面量，所以
- * 「key 写歪一个字符」这类静默失败不会两边各写一份。与宿主共用的命名空间/默认值/
- * 按会话的判定在 `src/shared/config.ts`，这里只再导出。
- */
 
 import {
   CARD_PLACEMENTS,
@@ -44,37 +37,27 @@ export {
 
 export type { CardPlacement, SessionOverrides, SummaryRender } from '../shared/config.js';
 
-/** 本插件 bundle 的包名：`plugins.bundle.config` 的 key 就是它。 */
 export const BUNDLE_NAME = '@lynn123411/dsh-notify-user';
 
-/** 宿主「插件」页上的配置座位。 */
 export const BUNDLE_CONFIG_SLOT = 'plugins.bundle.config';
 
-/** 模型与推理等级菜单里的会话选项座位：菜单开关注册在这里。 */
 export const MODEL_OPTIONS_SLOT = 'conversation.input.model.options';
 
-/** 设置表单快照里本卡片读到的那几件。 */
 export interface ConfigFormSnapshot {
   status: 'loading' | 'ready' | 'unavailable';
   value?: unknown;
 }
 
-/** 判断一个值是不是普通对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * 一张配置卡要用到的表单：只取真正用到的那几个成员的结构子集。
- * 自检用假件冒充它时不必拖进整个 ui-settings 运行时。
- */
 export interface ConfigForm {
   getSnapshot(): ConfigFormSnapshot;
   subscribe(listener: () => void): () => void;
   set(field: string, value: unknown): Promise<boolean>;
 }
 
-/** 本插件在浏览器侧读到的配置。 */
 export interface ClientConfig {
   nudgeAfter: number;
   resetOnProse: boolean;
@@ -88,7 +71,6 @@ export interface ClientConfig {
   sessionOverrides: SessionOverrides;
 }
 
-/** 字段缺失或配置还没就绪时的那份快照；默认值只在这里写一遍。 */
 export const DEFAULT_CLIENT_CONFIG: ClientConfig = {
   nudgeAfter: DEFAULT_NUDGE_AFTER,
   resetOnProse: DEFAULT_RESET_ON_PROSE,
@@ -102,11 +84,6 @@ export const DEFAULT_CLIENT_CONFIG: ClientConfig = {
   sessionOverrides: {},
 };
 
-/**
- * 读按会话的选择：只收布尔值，别的脏数据当没写。
- * @param value - 配置里的 `sessionOverrides` 字段。
- * @returns 会话 id 到开关值的字典。
- */
 function readOverrides(value: unknown): Record<string, boolean> {
   if (!isRecord(value)) return {};
   const overrides: Record<string, boolean> = {};
@@ -116,11 +93,6 @@ function readOverrides(value: unknown): Record<string, boolean> {
   return overrides;
 }
 
-/**
- * 读当前配置。
- * @param form - 本命名空间的配置表单。
- * @returns 宿主还没服务这个命名空间时返回 undefined；字段缺失按 {@link DEFAULT_CLIENT_CONFIG} 算。
- */
 export function readConfig(form: ConfigForm): ClientConfig | undefined {
   const snapshot = form.getSnapshot();
   if (snapshot.status === 'unavailable') return undefined;

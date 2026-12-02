@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 test('环境诊断只显示 HTTP origin，错误输出不带启动凭据', () => {
-  const root = join(import.meta.dirname, '..');
+  const root = join(import.meta.dirname, '../..');
   const temp = join(root, 'tmp');
   mkdirSync(temp, { recursive: true });
   const fixture = mkdtempSync(join(temp, 'dsh-env-test-'));

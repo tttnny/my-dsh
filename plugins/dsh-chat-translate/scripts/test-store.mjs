@@ -1,7 +1,3 @@
-// SettingsStore unit tests: attach/derive over the shared configuration form,
-// staged drafts that write nothing while the reader types, the commit's
-// revision-fenced path-op batch, the credentials Remote unwrapping, and the
-// master switch written straight through.
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
@@ -34,11 +30,6 @@ async function testAsync(name, fn) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Client-shape fake of `ConfigForm<T>` — the per-entry face
- * `ctx.configForms.get(<profile entry id>)` returns: a mirror snapshot plus one
- * revision-fenced path-write batch.
- */
 function makeForm(initialValue) {
   const listeners = new Set();
   const mutations = [];
@@ -64,11 +55,8 @@ function makeForm(initialValue) {
   };
 }
 
-/** Client-shape fake of the credentials Remote API ({ok,value} wrapper). */
 function makeRemote(overrides = {}) {
   const calls = [];
-  // 这一份替身记得住自己的状态：set/unset 之后 describe 要说实话，否则「清空 Key
-  // 之后界面还显示已配置」这类 bug 会被替身自己抹平。
   let configured = overrides.configured ?? true;
   return {
     describe: async (refs) => {
@@ -110,7 +98,7 @@ await testAsync('attach 后从表单读出已保存值，草稿就位且一个�
   const subscribe = form.subscribe;
   form.subscribe = (listener) => { subscribed++; return subscribe(listener); };
   settingsStore.attach(form, makeRemote());
-  await sleep(10); // let the async key-status refresh settle
+  await sleep(10);
   assert.ok(subscribed > 0, 'the store subscribes so a Host-side change is picked up');
   const s = settingsStore.getState();
   assert.equal(s.committed.enabled, false, 'form value derived');
@@ -239,8 +227,6 @@ await testAsync('改写提示词：先停在草稿里，离开输入框才写一
 });
 
 await testAsync('清空提示词框后点完成：框里回到生效的那份，不再是空的', async () => {
-  // 只读态显示的是「模型实际收到什么」。空草稿等于默认，若就这样回到只读态，
-  // 读者看到的是一个空框，而模型仍在收默认指令——与配置页的承诺相反。
   const form = makeForm({ baseUrl: 'http://x', model: 'm' });
   settingsStore.attach(form, makeRemote());
   await sleep(10);
@@ -253,7 +239,6 @@ await testAsync('清空提示词框后点完成：框里回到生效的那份，
 });
 
 await testAsync('拨一下「译」胶囊不会冲掉正在改的提示词草稿', async () => {
-  // 胶囊写的是 enabled，与提示词无关；宿主通知回来时不能把 prompt 草稿一起重置。
   const form = makeForm({ baseUrl: 'http://x', model: 'm' });
   settingsStore.attach(form, makeRemote());
   await sleep(10);
@@ -370,7 +355,6 @@ await testAsync('清空 Key 草稿后保存：unset 该 ref，界面不再显示
   const remote = makeRemote();
   settingsStore.attach(makeForm({ baseUrl: 'http://x', model: 'm' }), remote);
   await sleep(10);
-  // 读者把 Key 那一格清空（先碰过它，才谈得上「清掉」）。
   settingsStore.draft('apiKey', 'sk-typed-then-cleared');
   settingsStore.draft('apiKey', '');
   await settingsStore.save();

@@ -1,20 +1,3 @@
-/**
- * Bridge the Host's own model menu: the model cell opens a short list, its
- * trailing button opens the all-provider picker, and the effort cell carries
- * the reasoning-level slider.
- *
- * The Host owns the root menu's model and effort cells and opens a submenu for each.
- * While the root pane is open, this entry redirects the first cell to a detail
- * pane and mounts the slider in the second cell.
- *
- * Only the model menu's own direct buttons with the expected label, value and
- * chevron are recognized. The options slot output sits in its own wrapper,
- * so other plugins' rows never join that list.
- *
- * Clicking the cell's label switches to the provider default, which is a state
- * rather than a detent: the slider shows it as an empty track under a hollow
- * knob, so it never reads as the weakest level.
- */
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -30,29 +13,20 @@ const cellLabel = ':scope > span[class*="cellLabel"]';
 const cellValue = ':scope > span[class*="cellValue"]';
 const cellChevron = ':scope > svg[class*="cellChevron"]';
 
-/** Match only the host-owned buttons in the root model menu. */
 function hostCell(surface: HTMLElement, index: number): HTMLButtonElement | null {
   const button = surface.querySelectorAll<HTMLButtonElement>(':scope > button[role="menuitem"]')[index];
   if (!button?.querySelector(cellLabel) || !button.querySelector(cellValue) || !button.querySelector(cellChevron)) return null;
   return button;
 }
 
-/** Props of the bridge: menu state, the owning session, and the seat's injected face. */
 export type ModelMenuBridgeProps = PropsRuntime<'conversation.input.model.options'>
   & PropsLocale<'modelSubmenu'>
   & Pick<ModelSelectInjected, 'available' | 'directory' | 'select'>
   & {
-    /** Session whose catalog and picker this menu drives. */
     readonly sessionId: string;
-    /** Carries the open request to the overlay view. */
     readonly picker: PickerStore;
   }
 
-/**
- * Render the marker, redirect the model cell, and mount the effort slider.
- * @param props - menu state, session, catalog face, and localized copy.
- * @returns an inert marker plus the slider while the effort cell is present.
- */
 export function ModelMenuBridge({
   sessionId, picker, locked, dismiss, openPane, reportFailure, available, directory, select, t,
 }: ModelMenuBridgeProps) {
@@ -75,19 +49,14 @@ export function ModelMenuBridge({
   const chosen = current?.reasoningEffort === undefined
     ? -1
     : levels.findIndex((level) => level.effort === current.reasoningEffort);
-  // The provider default is a state, not a detent: it is in force whenever the
-  // session carries no explicit level.
   const defaultActive = current !== null && current.reasoningEffort === undefined;
   const currentIndex = chosen >= 0 ? chosen : declared >= 0 ? declared : 0;
   const defaultIndex = declared >= 0 ? declared : 0;
   const busy = locked || state.pending !== null;
   const canDefault = !busy && !defaultActive;
   const showQuickModels = available && modelRow !== null && browseMount !== null;
-  // One detent is not a choice: leave the Host's row exactly as it is.
   const showSlider = available && levels.length >= 2 && effortRow !== null;
 
-  // The Host rebuilds its cells on every render, so the surface and the effort
-  // cell are re-read after each one; the identity guards keep that from looping.
   useLayoutEffect(() => {
     const nextSurface = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]') ?? null;
     if (nextSurface !== surface) setSurface(nextSurface);
@@ -108,7 +77,6 @@ export function ModelMenuBridge({
     const mount = row.ownerDocument.createElement('span');
     mount.style.display = 'contents';
     row.after(mount);
-    // Set this before the Host's return-focus effect runs on a pane switch.
     const previousPane = row.dataset.modelMenuPane;
     const previousPopup = row.getAttribute('aria-haspopup');
     row.dataset.modelMenuPane = QUICK_MODELS_PANE;
@@ -147,7 +115,6 @@ export function ModelMenuBridge({
     submit(planEffortCommit(live, undefined));
   };
 
-  // The listener reads current controls without reinstalling on every render.
   const openQuickModels = () => openPane({ key: QUICK_MODELS_PANE, title: t('picker.quick') });
   const latest = useRef({ modelRow, showQuickModels, openQuickModels, busy, showSlider, effortRow, canDefault, commitDefault });
   useLayoutEffect(() => {
@@ -161,8 +128,6 @@ export function ModelMenuBridge({
       const request = latest.current;
       if (!(target instanceof Node) || event.defaultPrevented) return;
       if (request.showQuickModels && request.modelRow?.contains(target)) {
-        // Capture on the surface runs before the React root's bubble listener, so
-        // stopping here keeps the cell's own drill handler from ever running.
         event.preventDefault();
         event.stopPropagation();
         if (!request.busy) request.openQuickModels();
@@ -185,9 +150,6 @@ export function ModelMenuBridge({
     };
   }, [surface]);
 
-  // The slider takes the whole slack beside the label: the value and the
-  // chevron go, because the level is already written under the composer and the
-  // row no longer drills anywhere. Every write is recorded and put back.
   useLayoutEffect(() => {
     if (effortRow === null || !showSlider) return;
     const label = effortRow.querySelector<HTMLElement>(cellLabel);

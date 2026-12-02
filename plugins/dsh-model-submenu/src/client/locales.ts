@@ -1,9 +1,6 @@
-/** Locale bundles for the all-provider model picker. */
 
-/** Dictionary namespace owned by this plugin. */
 export const NS = 'modelSubmenu'
 
-/** Locale keys the picker renders. */
 export type ModelSubmenuLocaleKey =
   | 'status.loading'
   | 'status.empty'
@@ -31,12 +28,10 @@ export type ModelSubmenuLocaleKey =
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** The all-provider model picker's copy. */
     modelSubmenu: ModelSubmenuLocaleKey
   }
 }
 
-/** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'status.loading': '正在加载模型…',
   'status.empty': '没有可用的模型。',
@@ -63,7 +58,6 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'effort.useDefault': '切换为默认档位',
 }
 
-/** English dictionary, checked complete against the zh key set. */
 export const en: Record<ModelSubmenuLocaleKey, string> = {
   'status.loading': 'Loading models…',
   'status.empty': 'No models available.',

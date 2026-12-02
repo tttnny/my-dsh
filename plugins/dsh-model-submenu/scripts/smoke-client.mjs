@@ -1,14 +1,3 @@
-/**
- * Headless wiring check for the plugin's browser half.
- *
- * Loads the built `lib/client.js` the same way the Web shell does (through a
- * `window.__ModuleLoader__.load` stub), gives it fake cordis services, and
- * asserts the contributions the composer depends on: the bridge that turns the
- * Host's own model cell into the picker's door and its effort cell into the
- * reasoning-level slider, the overlay entry that renders the picker, and the
- * overlay entry that tints the collapsed trigger's effort caption. Run with:
- * node scripts/smoke-client.mjs [plugin-dir]
- */
 
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
@@ -43,7 +32,6 @@ globalThis.window = {
   },
 }
 
-/** Per-session directory stub: records what the entries asked it to do. */
 const directoryCalls = []
 const directoryStore = {
   getSnapshot: () => ({ current: null, routable: null, groups: [], failures: [], status: 'idle', error: null }),
@@ -55,7 +43,6 @@ const directory = {
   select: async (selection) => { directoryCalls.push(`select:${selection.provider}/${selection.model}`); return { ok: true, value: undefined } },
 }
 
-/** The settings mirror face the metadata line reads; the answer stays empty here. */
 const describeCalls = []
 const describeFace = {
   getSnapshot: () => ({ status: 'idle', view: undefined, error: null }),
@@ -64,7 +51,6 @@ const describeFace = {
   acceptView: () => {},
 }
 
-/** The LLM provider directory that says which settings namespace holds each profile. */
 const providerDirectoryCalls = []
 const providerDirectory = {
   ok: true,
@@ -122,11 +108,6 @@ const services = () => ({
   },
 })
 
-/**
- * Cordis-faithful context: an undeclared service read throws
- * `cannot get property "x" without inject`, so a bundle that reads e.g.
- * `ctx.locale` without declaring it fails here instead of in the profile.
- */
 function makeCtx(label, declared = []) {
   const table = services()
   const base = {
@@ -162,24 +143,18 @@ check('bundle registers under its package id', requires[0] === '@lynn123411/dsh-
 check('apply/inject exported', typeof exported?.apply === 'function' && Array.isArray(exported?.inject))
 check('declares exactly the services its halves read', JSON.stringify(exported?.inject) === '["configForms","locale","modelDirectories","remote","remote.llm","remote.session","sessions","slots"]')
 
-// The dialog must stay on the primitives' Modal, and this plugin must not paint
-// a floating fill of its own — the shared surfaces own the fill, blur and radius.
 const clientBundle = await readFile(join(root, 'lib/client.js'), 'utf8')
 check('the picker renders through the shared Modal', clientBundle.includes('Modal'))
 check('the plugin paints no surface fill of its own', !clientBundle.includes('--dsw-specific-menu'))
 check('the bundle no longer imports the removed anchoring primitive', !clientBundle.includes('useAnchoredPosition'))
 check('the bundle uses the bundled text search library instead of the removed ranker', !clientBundle.includes('rankByName') && !requires.includes('@deepseek-ai/dsh-util-text-search'))
 
-// The bridge only works if it addresses the Host's own menu: the surface it
-// installs its listener on, the root cells it takes the clicks from, and the
-// value span it makes room beside.
 check('the bridge recognizes the Host model menu surface', clientBundle.includes('data-model-menu'))
 check('the bridge matches the Host root menu\'s cells', clientBundle.includes(':scope > button[role='))
 check('the bridge finds the Host value span by class substring', clientBundle.includes('cellValue'))
 check('the slider is a slider to assistive technology', clientBundle.includes('role: "slider"'))
 check('the tint finds the Host trigger caption by class substring', clientBundle.includes('span[class*=\\"triggerEffort\\"]'))
 
-// The guard must have teeth, or every case below is vacuous.
 try {
   makeCtx('teeth').modelDirectories
   check('guard rejects an undeclared service read', false)
@@ -232,8 +207,6 @@ check('the dictionaries carry the slider copy', typeof dictionaries?.zh['effort.
 check('the dictionaries carry the provider-default label', typeof dictionaries?.zh['effort.providerDefault'] === 'string' && typeof dictionaries?.en['effort.providerDefault'] === 'string')
 check('the dictionaries carry the use-default hint', typeof dictionaries?.zh['effort.useDefault'] === 'string' && typeof dictionaries?.en['effort.useDefault'] === 'string')
 
-// The entries' injected face is what the components read their catalog and
-// their metadata from.
 const face = typeof bridge?.inject === 'function' ? bridge.inject('session-1') : undefined
 check('inject face carries the shared directory store', face?.directory === directoryStore)
 check('inject face names its session', face?.sessionId === 'session-1')
@@ -253,8 +226,6 @@ addressed?.load()
 check('an unavailable session does not load the catalog', directoryCalls.length === 0)
 check('an unavailable session resolves no selection', await addressed?.select({ provider: 'aliyun', model: 'deepseek-v4.1-flash' }) === undefined)
 
-// The metadata join must actually reach both host answers, or the picker's
-// line silently shows nothing for every model.
 await new Promise((resolve) => setTimeout(resolve, 0))
 check('the provider directory is asked which settings namespace holds each profile', providerDirectoryCalls.length > 0)
 const facts = face?.factsSource?.getSnapshot()
@@ -264,11 +235,6 @@ check('an unanswered settings document answers unknown instead of guessing', JSO
 check('no wiring error during apply', errors.length === 0)
 for (const error of errors) console.log(`       ${error}`)
 
-// ── the picker store ────────────────────────────────────────────────────────
-// The bridge and the dialog mount in different slots, so the store is the only
-// thing carrying the request across the menu's teardown. Its contract is small
-// but load-bearing: a closed store, one open target at a time, and no listener
-// fired for a request that changes nothing.
 const store = exported.createPickerStore()
 check('the store starts closed', store.getSnapshot().sessionId === null)
 let notified = 0

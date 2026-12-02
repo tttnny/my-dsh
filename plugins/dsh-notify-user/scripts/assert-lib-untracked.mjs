@@ -1,9 +1,3 @@
-/**
- * 产物门禁：`lib/` 是 `src/` 的构建镜像，不许入 git（见 docs/rules/release.md「产物与清单」）。
- * index 里还列着 lib/ 下任何文件就失败。
- *
- * 运行：node scripts/assert-lib-untracked.mjs [plugin-dir]
- */
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

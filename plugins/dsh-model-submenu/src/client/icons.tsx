@@ -1,18 +1,4 @@
-/**
- * The one glyph this plugin draws itself.
- *
- * The shared icon library carries no star, so the favorite mark is defined here:
- * a five-point star whose outline and fill use the same path, which keeps the
- * hover-only outline and the standing filled state identical in geometry.
- */
 
-/**
- * Render the favorite star.
- * @param props.filled - draw the solid star; otherwise the outline.
- * @param props.size - square edge in pixels, matching the shared icon set's default.
- * @param props.className - extra class for colour and placement.
- * @returns the inline SVG.
- */
 export function StarIcon({ filled, size = 14, className }: {
   readonly filled: boolean
   readonly size?: number | undefined

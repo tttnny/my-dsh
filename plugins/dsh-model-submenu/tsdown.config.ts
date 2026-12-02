@@ -7,14 +7,6 @@ const PACKAGE_ID = '@lynn123411/dsh-model-submenu'
 const CSS_VIRTUAL_PREFIX = '\0dsh-css:'
 const CSS_VIRTUAL_SUFFIX = '.mjs'
 
-/**
- * Specifiers resolved from the Web shell module table. Everything else is
- * inlined so a require() the table cannot answer never reaches the browser.
- * The shell's `PLATFORM_MODULES` (`@deepseek-ai/dsh-client-web`) is the source
- * of truth for which specifiers it seeds; every `@deepseek-ai/*` row outside
- * that table is a composed graph edge instead. This bundle requests only the
- * baseline rows below, so its manifest needs no `dsh.client.external` entry.
- */
 const CLIENT_EXTERNALS: readonly string[] = [
   'react',
   'react/jsx-runtime',
@@ -87,8 +79,6 @@ const clientBundle: UserConfig = {
         cssModules: { pattern: '[hash]_[local]' },
         minify: true,
       })
-      // lightningcss hands back its exports map in an order that varies between
-      // runs. Emitting it as-is churns the tracked bundle, so sort it.
       const classMap: Record<string, string> = {}
       const classEntries = Object.entries(cssExports ?? {})
         .map(([local, exp]) => [local, exp.name] as const)

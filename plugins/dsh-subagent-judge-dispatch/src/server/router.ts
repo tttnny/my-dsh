@@ -1,13 +1,3 @@
-/**
- * This plugin's exact Fetch routes, carried by Connection's authenticated
- * `/api` transport below the shared channel.
- *
- * Configuration and credential writes use DSH services. These routes serve
- * runtime reads, the connectivity probe and sample judgement.
- * The physical /api carrier requires authentication; Connection's shared Fetch
- * handler checks that the admitted Peer is an owner before invoking any exact
- * route. The exact-route callback receives only Request, not the Peer.
- */
 
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import {
@@ -27,7 +17,6 @@ function sendJson(status: number, body: unknown): Response {
   });
 }
 
-/** The Host-side face the routes read. */
 export interface DispatchRouteFace {
   log(): LogEntry[] | Promise<LogEntry[]>;
   preview(subject?: JudgeSubject): string;
@@ -45,11 +34,6 @@ async function readSubject(request: Request): Promise<{ subject: JudgeSubject; e
   return { subject: { label, text: task }, expectedOrigin };
 }
 
-/**
- * Build this plugin's Fetch routes.
- * @param face - the Host-side reads the routes serve.
- * @returns the routes to register on Connection.
- */
 export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute[] {
   const log: ConnectionFetchRoute = {
     path: LOG_ROUTE_PATH,
@@ -57,7 +41,6 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
     requestBody: 'buffered',
     fetch: async () => {
       try {
-        // The page shows only the tail of the log; the file keeps the rest.
         return sendJson(200, { ok: true, entries: (await face.log()).slice(0, LOG_PAGE_LIMIT) });
       } catch (err) {
         return sendJson(500, { ok: false, error: describe(err) });
@@ -123,7 +106,6 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
   return [log, preview, probe, sample, keyStatus];
 }
 
-/** One-line error text for a route failure. */
 function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

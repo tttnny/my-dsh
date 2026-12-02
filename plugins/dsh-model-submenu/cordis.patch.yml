@@ -1,4 +1,3 @@
-# Applied when this package appears in a profile's dsh.profile.bundles list.
 - insert:
     - id: lynn-model-submenu
       name: '@lynn123411/dsh-model-submenu'

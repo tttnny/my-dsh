@@ -29,8 +29,6 @@ def build_scene(zh):
         rect(32, 24, 576, 252, r=20, fill="#FFFFFF", stroke="#E4E7EC"),
         rect(576 - bubble_width, 54, bubble_width, 38, r=16, fill="#F3F4F6"),
         text(prompt, 560, 78, 14, ink, anchor="end"),
-        # The two neutral disclosure rows frame the blue reports. The first
-        # report has been expanded, showing the body on the same text column.
         path("M67 117h10v8H67z M67 119h10 M69 117v-2h6v2", muted, 1.1, linejoin="round"),
         text(first_group, text_x, 125, 13, muted),
         circle(72, 156, 3.5, blue),

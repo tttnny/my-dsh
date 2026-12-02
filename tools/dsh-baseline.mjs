@@ -1,33 +1,10 @@
 #!/usr/bin/env node
-/**
- * 内核基线跟进：一次把仓库里全部包的 DSH 版本声明改到目标内核上，并同步各自的 lock。
- *
- * 内核每升一版，7 个包要各改一遍 `engines.dsh`、全部 `@deepseek-ai/dsh-*` 的 peer / dev 串，
- * 还有 `@deepseek-ai/cordis` 与 `@deepseek-ai/schemastery` 这两条独立基线，再各跑一次
- * `pnpm install` 重写 lock——上一轮 alpha.2 → alpha.3 就是 7 个包各一次手工改动（caret 也是
- * 那么掉的：两个包的 cordis 被写成了精确版本，见 tools/assert-ledger.mjs 抓出来的那两处）。
- *
- * 目标值从**运行中内核**读（没有运行实例时取最近启动的实例，再没有才取已装最高版本）：
- * 版本号取 `@deepseek-ai/dsh` 的 version，cordis 与 schemastery 取
- * 内核自己声明的版本再按本仓库写法组 caret 区间。默认干跑（只报不改），`--write` 才落盘。
- *
- * 用法：
- *   node tools/dsh-baseline.mjs                        # 干跑：列出每个包要改的字段
- *   node tools/dsh-baseline.mjs --dsh <版本>
- *   node tools/dsh-baseline.mjs --write                # 落盘 + 在改动的包里跑 pnpm install
- *   node tools/dsh-baseline.mjs --write --bump patch   # 顺带把版本号加一位
- *   node tools/dsh-baseline.mjs --only dsh-chat-translate  # 只动一个包
- *   node tools/dsh-baseline.mjs --only dsh-chat-translate,dsh-kimi-cu  # 只动这几个包（逗号分隔）
- *   node tools/dsh-baseline.mjs --check                # 门禁：全部对齐才回 0（不落盘）
- * 退出码：0 已对齐或改写成功，1 有包改写失败或有包没跟上，2 跑不起来。
- */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { currentKernel, kernelBaselines, listPackages, repoRoot, writeJson } from './lib/repo.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -39,7 +16,6 @@ function parseArgs(argv) {
   return out;
 }
 
-/** 版本号加一位（patch / minor / major）；预发布段在加位时去掉（`0.2.1-alpha.2` → `0.2.2`）。 */
 function bumpVersion(version, kind) {
   const parts = String(version).split('-')[0].split('.').map(Number);
   if (kind === 'major') return `${parts[0] + 1}.0.0`;
@@ -47,13 +23,11 @@ function bumpVersion(version, kind) {
   return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
 }
 
-/** 声明了依赖的包才值得跑 `pnpm install`；没有依赖的包跑它只会留下一个空 lock。 */
 function hasDependencies(pkg) {
   return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
     .some((field) => Object.keys(pkg[field] ?? {}).length > 0);
 }
 
-/** lock 里每个 importer 都是空映射——`pnpm install` 在无依赖目录里留下的就是这种空壳。 */
 function isEmptyLock(path) {
   if (!existsSync(path)) return false;
   const importers = readFileSync(path, 'utf8').split('importers:')[1];
@@ -86,7 +60,6 @@ const target = kernelBaselines(kernel);
 console.log(`dsh-baseline: 目标内核 ${target.dsh}（${kernel.dir}）`);
 console.log(`dsh-baseline: 独立基线 cordis ${target.cordis ?? '（内核未声明，跳过）'} · schemastery ${target.schemastery ?? '（内核未声明，跳过）'}`);
 
-/** 一个包要做的改动：字段路径 → 新值。 */
 function plan(entry) {
   const changes = [];
   const dshRange = `>=${target.dsh}`;
@@ -108,7 +81,6 @@ function plan(entry) {
   return changes;
 }
 
-/** 把改动写进包描述（保持原有的键次序）。 */
 function apply(pkg, changes) {
   for (const change of changes) {
     const [head, ...rest] = change.path.split('.');
@@ -124,7 +96,6 @@ function apply(pkg, changes) {
 
 const allPackages = listPackages(root);
 let packages = allPackages;
-/** 一个 `--only` 记号认包名、`plugins/<目录>`、`presets/<目录>` 或裸目录名。 */
 const matchesOnly = (entry, token) => entry.name === token || entry.rel === token
   || entry.rel === `plugins/${token}` || entry.rel === `presets/${token}`;
 if (typeof args.only === 'string') {
@@ -151,7 +122,6 @@ for (const item of plans) {
   for (const change of changes) console.log(`  ${change.path}: ${change.from ?? '（缺）'} -> ${change.to}`);
 }
 
-/** 没有依赖声明的包目录里不该有 lock（`pnpm install` 只会留个空壳）；返回这些包。 */
 function emptyLocks() {
   return packages
     .filter((entry) => !hasDependencies(entry.pkg) && isEmptyLock(join(entry.dir, 'pnpm-lock.yaml')))
@@ -161,7 +131,6 @@ function emptyLocks() {
 if (check) {
   const locks = emptyLocks();
   for (const rel of locks) console.error(`dsh-baseline: ${rel}/pnpm-lock.yaml 是空 lock——没有依赖的包不入库 lock，删掉它`);
-  // 只选了部分包时，把没选中的落后包打一行提示：提交闸门按改动包比较，整仓的落后仍要看得见。
   const outside = allPackages
     .filter((entry) => !packages.includes(entry))
     .filter((entry) => plan(entry).length > 0);
@@ -196,8 +165,6 @@ for (const item of plans) {
   writeJson(entry.pkgPath, entry.pkg);
   const lockPath = join(entry.dir, 'pnpm-lock.yaml');
   if (!hasDependencies(entry.pkg)) {
-    // 没有依赖的包（两个 preset）不该有 lock：跑 install 只会生成一个空壳，还得再删一次；
-    // 顺手清掉上一轮留下的那一份。
     if (existsSync(lockPath)) {
       rmSync(lockPath);
       console.log(`\ndsh-baseline: ${entry.rel} 已改写（没有依赖声明，跳过 pnpm install，删掉空 lock）`);
@@ -216,5 +183,5 @@ for (const item of plans) {
 }
 
 console.log(`\ndsh-baseline: 改写 ${touched.length} 个包${failed === 0 ? '' : `，${failed} 个安装失败`}`);
-console.log('  接着跑：node tools/assert-ledger.mjs；再在改动的包目录跑 pnpm check');
+console.log('  接着跑：node scripts/check/assert-ledger.mjs；再在改动的包目录跑 pnpm check');
 process.exit(failed === 0 ? 0 : 1);

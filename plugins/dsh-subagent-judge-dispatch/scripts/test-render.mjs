@@ -1,19 +1,3 @@
-/**
- * 渲染自检：用真 react 把配置卡片画进 jsdom，锁住这次界面的四件事。
- *
- *   1. 没有保存按钮：试通在判断服务那节的标题行里，导入、导出、加一行按这个顺序排在
- *      任务类型那节的标题行右端；预览同时用到判断模型与类型清单，单独排在卡片最下面
- *      那一条栏里；行上只有「删掉」，没有「查看」；
- *   2. 文字格离开才写、开关拨了就写；行的问题写在编号列下方；
- *   3. 日志直接显示结果、原因、模型、推理等级、时间和耗时，可以筛选或刷新；
- *   4. 日志详情显示当时的类型、判断模型、步骤耗时和已保存的正文，兼容旧记录。
- *
- * `@deepseek-ai/dsh-client-ui-primitives` 是替身：真组件是浏览器里的 ESM、带 .css
- * 导入，Node 里跑不起来。替身只把 children 与 aria 原样渲染，所以这里验的是本插件
- * 自己的视图结构；真组件的外观与浮层定位要在浏览器里看（`tools/gui-shot.mjs`）。
- *
- * 跑法：node scripts/test-render.mjs
- */
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +11,6 @@ const dom = installDom(JSDOM, { storage: true, raf: true });
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
-/** 宿主返回的最新记录，覆盖三种结果和没有状态的旧记录。 */
 const ENTRIES = [
   {
     id: '7fdfd285-55ac-4d3d-af7f-af08adb24769',
@@ -90,11 +73,9 @@ const ENTRIES = [
   },
 ];
 
-/** 剪贴板替身：记下最后一次写进去的文本，写成功与否由 `clipboardWorks` 决定。 */
 const clipboard = { text: null };
 let clipboardWorks = true;
 
-/** ui-primitives 替身：只还原本测试关心的渲染结果。 */
 const primitives = primitivesStub({
   writeClipboard: async (text) => {
     clipboard.text = text;
@@ -134,8 +115,6 @@ const primitives = primitivesStub({
       item.label,
     )),
   ),
-  // 真 Menu 把 anchor 渲染在原处、展开时把行挂到浮层上；替身把展开的行渲染在
-  // anchor 后面，让「点开选一项」这条路径在 Node 里也走得通。
   Menu: ({ anchor, open, items = [], onSelect }) => createElement(
     'div',
     { className: 'menu-stub' },
@@ -156,7 +135,6 @@ const primitives = primitivesStub({
 
 const exported = await loadClientBundle({ root, primitives });
 
-/** 表单替身保留宿主的写入队列、revision 检查和会话配置的分层。 */
 let hostBase = {};
 let allowed = {
   enabled: true,
@@ -238,9 +216,7 @@ const hostForm = {
   },
 };
 
-/** 本测试直接拿座位组件来画，不关心注册细节。 */
 const registrations = [];
-/** 插件页导航替身：记下「回到插件页列表」被叫了几次。 */
 const ctx = {
   effect: (fn) => { fn(); return () => {} },
   inject: (_names, fn) => { fn(ctx); return () => {} },
@@ -293,7 +269,6 @@ const container = document.createElement('div');
 document.body.appendChild(container);
 const reactRoot = createRoot(container);
 const Card = seat.component;
-/** 座位上的 `t`：用插件自己的字典，验的是读者真会看到的那句话。 */
 const { zh } = exported.__dictionaries;
 const t = (key) => zh[key] ?? key;
 
@@ -307,7 +282,6 @@ await render();
 
 const buttons = () => [...container.querySelectorAll('button')];
 const buttonByText = (text) => buttons().find((node) => node.textContent?.trim() === text);
-/** 两节各有一颗「导入」「导出」，按节找按钮，别拿 DOM 顺序当依据。 */
 const buttonIn = (root, text) => [...(root?.querySelectorAll('button') ?? [])]
   .find((node) => node.textContent?.trim() === text);
 const judgeSection = () => container.querySelector('[aria-labelledby="judge-connection-title"]');
@@ -325,12 +299,6 @@ async function selectTransfer(section, action) {
   await click(buttonIn(names, zh[`${section}.${action}`]));
 }
 
-/**
- * 往受控输入框里打字。
- *
- * React 记着上一次渲染时节点上的值，直接赋 `node.value` 会被它当成「没变」而
- * 丢掉这次 input；走原型上的原生 setter 赋值，React 读到的是真的变化。
- */
 const type = async (node, value) => {
   const proto = node instanceof dom.window.HTMLTextAreaElement
     ? dom.window.HTMLTextAreaElement.prototype
@@ -577,7 +545,6 @@ await test('任务规则默认保留清单遗漏的规则，关闭保留后才�
   await click(buttonByText(zh['rows.importApply']));
   const rows = [...container.querySelectorAll('.dsh-judge-rule')];
   assert.deepEqual(rows.map(row => row.querySelector('.dsh-judge-rule-description').textContent.trim()), ['评审代码', '跑测试']);
-  // 导入即写入：文档里那一份 rows 就是粘进来的两条。
   const rowsWrite = writes.at(-1)?.find((op) => op.path[0] === 'rows');
   assert.ok(rowsWrite !== undefined, '导入之后应当已经写了一次 rows');
   assert.deepEqual(rowsWrite.value.map(({ stableId, ...row }) => row), [

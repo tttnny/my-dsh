@@ -39,10 +39,8 @@ function RootSessionToggle({ sessionId, form, locked, reportFailure, t }: Toggle
     setPending(true);
     try {
       const path = ['sessionOverrides', sessionId];
-      // Clearing a user value exposes the composition layer's value for this session.
       const base = snapshot.base as { sessionOverrides?: unknown } | null | undefined;
       const afterUnset = enabledFor(base?.sessionOverrides, fallback, sessionId);
-      // The form queue supplies the revision when this path edit is sent.
       const accepted = await form.mutate([next === fallback && next === afterUnset
         ? { op: 'unset', path }
         : { op: 'set', path, value: next }]);

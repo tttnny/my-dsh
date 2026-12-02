@@ -43,7 +43,7 @@
 
 **gui-shot 的交互会修改真实会话**：它连接正在服务的实例，`--click` 与 `--eval` 里的一次点击就是一次真实操作——点模型会换掉会话使用的模型，点收藏会写入 localStorage。工具在交互前后各记一份会话状态（模型选择、两个存储键），不同就逐条打出「改动前 → 改动后」并以退出码 1 结束；确认这次要改状态才加 `--allow-mutation`。看到报警就按「改动前」恢复。
 
-调用示例与参数索引见 [tools/README.md](../../tools/README.md)。`--wait '<选择器>'` 轮询到插件挂载，`--eval` 可读取 `getBoundingClientRect()`，`--shot` 保存截图；页面报错由 `window.addEventListener('error', …)` 收集。验证内容增高后是否被裁时，在滚动容器里加入 `height: 2000px; flex: none` 的方块；保留 `flex: none` 才不会让方块被压缩。其余参数与常量见 [gui-shot.mjs](../../tools/gui-shot.mjs) 头部。
+调用示例与参数索引见 [tools/README.md](../../tools/README.md)。`--wait '<选择器>'` 轮询到插件挂载，`--eval` 可读取 `getBoundingClientRect()`，`--shot` 保存截图；页面报错由 `window.addEventListener('error', …)` 收集。验证内容增高后是否被裁时，在滚动容器里加入 `height: 2000px; flex: none` 的方块；保留 `flex: none` 才不会让方块被压缩。
 
 **等待、点击或求值失败都不算通过**：`--wait` 超时、`--click` 找不到元素、`--eval` 抛错或页面报错，工具以退出码 1 结束并保存截图；同一个参数重复传入时以 2 退出。
 

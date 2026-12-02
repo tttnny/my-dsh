@@ -1,16 +1,3 @@
-/* grilling_form 的表单：住在对话流的轮次尾部（conversation.chat.turnTail）。
- *
- * 故意**没有卡片壳**：不画折叠行，也不给整张表套边框、背景、内边距与内部滚动——题目、按钮跟
- * 上下文同处一层，整轮的进度缩成顶上的一行小灰字。选项也不描边：每个选项是一整行可点的行，
- * 勾选框、选项文字、推荐徽标与它的补充说明都在这一行里；有框的只有每题的自填框。
- *
- * 字号、行高、颜色照抄官方 @deepseek-ai/dsh-client-ui-tool 的 ToolRow / AskQuestionCard，
- * 避免同一页出现两套视觉。题干、选项文字与两处补充说明都由宿主的 MarkdownText 渲染，
- * 这里只把它那几个块级元素之间的默认间距收成适合表单行内的高度。
- *
- * 冻结（只读）不换一套样式，也不折叠：控件还是那些控件、位置还是那些位置，只是锁住，并把
- * 选项区（选项文字、选项的补充说明、推荐徽标、自填框）整体压到 0.5 透明；圈与方框不压，
- * 回看时仍然一眼看得出勾了什么。 */
 
 .dsg-root {
   display: flex;
@@ -25,8 +12,6 @@
   gap: 16px;
 }
 
-/* 冻结态顶上那行摘要与「提问表单已被后面那张取代」那行小灰字共用一档字号与颜色。
-   13px 档的行高配它自己的 delta（--dsh-content-font-delta-secondary），字号放大时才不会跟正文那档跑偏。 */
 .dsg-summary,
 .dsg-superseded {
   font-size: var(--dsh-content-font-size-secondary, 13px);
@@ -34,8 +19,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* 冻结之后顶上那行摘要：本轮几题、答了几题。它只是文字——不是折叠开关，没有箭头、不可点；
-   整块始终摊开，表就在它下面。后面那张表把它取代了时，这里换成一行「提问表单已被后面那张取代」。 */
 .dsg-summary {
   display: flex;
   align-items: center;
@@ -44,7 +27,6 @@
   min-width: 0;
 }
 
-/* 图标跟摘要同一行、同一个盒；只是点缀，不承载任何信息。 */
 .dsg-summaryIcon {
   display: inline-flex;
   flex: none;
@@ -59,13 +41,10 @@
   height: calc(14px + var(--dsh-content-font-delta, 0px));
 }
 
-/* 「提问表单已被后面那张取代」那一行：只剩这一行字，表不再画。 */
 .dsg-superseded {
   margin: 0;
 }
 
-/* 整张表的列由题目列表定义一次，每题用 subgrid 接上去：题型那一列取全表最宽的那个词，
-   于是各题题干的左缘落在同一条线上——换语言、换题型都不会让题干左右跳。 */
 .dsg-list {
   display: grid;
   grid-template-columns: 20px auto minmax(0, 1fr);
@@ -73,7 +52,6 @@
   row-gap: 16px;
 }
 
-/* 一道题：接着列表那三列排，题干、补充说明、选项区依次占满整行。 */
 .dsg-item {
   display: grid;
   grid-column: 1 / -1;
@@ -82,7 +60,6 @@
   min-width: 0;
 }
 
-/* 题干：题号一列（固定宽度）、题型一列（全表共用宽度）、题干那个 markdown 块一列，三列都与顶端对齐。 */
 .dsg-question,
 .dsg-questionDetail,
 .dsg-options {
@@ -103,9 +80,6 @@
   min-width: 0;
 }
 
-/* 题号（1. 2. …）与题号后面那句题型（单选 / 多选 / 自由）是同一组标记：同一档小灰字、同样大小、
-   同一行基线（字号与行高都跟着题干继承，不另设）。作答块里只记题号，所以这一组是题面的一部分。
-   题型不描边、不挂徽标——选项里的「推荐」徽标才是要抢视线的那一个。 */
 .dsg-number,
 .dsg-type {
   color: var(--dsw-alias-label-caption);
@@ -115,12 +89,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 一个词就是一个词：换行会把题干那一行撑成两行，也把题型那一列撑宽。 */
 .dsg-type {
   white-space: nowrap;
 }
 
-/* 两处补充说明共用这一档长相：小一号的灰字，行高配次级字号那档 delta。 */
 .dsg-questionDetail,
 .dsg-optionDescription {
   font-size: var(--dsh-content-font-size-secondary, 13px);
@@ -128,7 +100,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* 题目的补充说明：题干下方单独一行，从行首开始（与题号左对齐）。 */
 .dsg-questionDetail {
   margin: 0;
 }
@@ -158,8 +129,6 @@
   margin-top: 4px;
 }
 
-/* 一个选项：整行可点，不描边。藏起来的原生勾选框 + 画的圈或方框 + 文字与补充说明。
-   左侧不留内边距：控件与每题自填框的左边缘落在同一条线上，这一列只有一条左缘。 */
 .dsg-option {
   position: relative;
   display: flex;
@@ -176,8 +145,6 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* 原生勾选框视觉上藏起来，但仍在页面里：开关状态、label 的点击、禁用都由它决定。
-   不用 display: none 或 visibility: hidden——那些会让它拿不到焦点、也不再是 label 的开关。 */
 .dsg-optionInput {
   position: absolute;
   width: 1px;
@@ -189,7 +156,6 @@
   pointer-events: none;
 }
 
-/* 画出来的勾选框：16×16，跟文字第一行的行高对齐。多选是方框，单选挂 dsg-optionSingle 画成圈。 */
 .dsg-optionControl {
   display: inline-flex;
   flex: none;
@@ -198,7 +164,6 @@
   box-sizing: border-box;
   width: 16px;
   height: 16px;
-  /* 文字行高 20px、控件 16px：(20 - 16) / 2 = 2px，勾选框就落在第一行的垂直中间。 */
   margin-top: 2px;
   border: 1px solid var(--dsw-alias-border-l4);
   border-radius: 4px;
@@ -210,21 +175,16 @@
   border-color: var(--dsw-alias-brand-primary);
 }
 
-/* 多选：选中时方框填品牌色，里面的勾用宿主的勾图标画（只有选中才画），颜色取反白。 */
 .dsg-option:has(.dsg-optionInput:checked):not(.dsg-optionSingle) .dsg-optionControl {
   background-color: var(--dsw-alias-brand-primary);
   color: var(--dsw-alias-label-primary-inverted);
 }
 
-/* 单选那题的选择器画成圈。它底下仍是那个藏起来的原生勾选框，行为一个字不改；圈只是个画法。
-   corner-shape: round 是仓库约定：完整圆形要跟 border-radius: 50% 成对出现（见 ui-theme 的
-   corner-shape 规范），否则 superellipse 会把这个圈揉成方圆形。 */
 .dsg-optionSingle .dsg-optionControl {
   border-radius: 50%;
   corner-shape: round;
 }
 
-/* 单选选中：圈里一个实心点，颜色与方框的选中色同一个 token。 */
 .dsg-optionSingle:has(.dsg-optionInput:checked) .dsg-optionControl {
   border-color: var(--dsw-alias-brand-primary);
   background-image: radial-gradient(circle, var(--dsw-alias-brand-primary) 0 42%, transparent 47%);
@@ -256,14 +216,10 @@
   flex: none;
 }
 
-/* 选项的补充说明：缩进到选项文字下方（位置由选项行那一列决定）。 */
 .dsg-optionDescription {
   min-width: 0;
 }
 
-/* MarkdownText 的 compact 版自带 13px 与 tertiary 颜色（那是给次要内容用的）。题干与选项文字
-   是正文，字号与颜色由外面这两层给（14px、label-primary），所以把渲染器自己那两档退回去；
-   两处补充说明保持 compact 原样——它们本来就是小灰字。 */
 .dsg-questionText > div,
 .dsg-optionText > div {
   font-size: inherit;
@@ -271,8 +227,6 @@
   color: inherit;
 }
 
-/* 宿主的 MarkdownText 是给整段文档用的：段落上下各留 16px、标题更大。表单里它是行内的一段，
-   所以把块级元素之间的间距收掉，让它在题干、选项与两处补充说明里都只占自己那一行。 */
 .dsg-questionText > div > :first-child,
 .dsg-optionText > div > :first-child,
 .dsg-questionDetail > div > :first-child,
@@ -287,9 +241,6 @@
   margin-bottom: 0;
 }
 
-/* 多行自填：ui-primitives 没有多行输入控件，官方那张答题卡也是自己画的 textarea。
-   长相照宿主 Input：0.5px 描边、--dsw-radius-md 圆角、layer-1 底，聚焦时描边转品牌色。
-   它是表里唯一保留描边的控件——可写的地方要跟读的地方分得开。 */
 .dsg-custom {
   box-sizing: border-box;
   width: 100%;
@@ -329,8 +280,6 @@
   flex: none;
 }
 
-/* 冻结：选项区整体压暗（选项文字、选项的补充说明、推荐徽标、自填框），圈与方框不压——
-   勾了什么仍然一眼看得出来。 */
 .dsg-root[data-readonly='true'] .dsg-optionText,
 .dsg-root[data-readonly='true'] .dsg-optionDescription,
 .dsg-root[data-readonly='true'] .dsg-badge,
@@ -338,7 +287,6 @@
   opacity: 0.5;
 }
 
-/* 冻结之后没有任何东西可改：整行的光标退回默认，悬停也不再给底色。 */
 .dsg-root[data-readonly='true'] .dsg-option {
   cursor: default;
 }

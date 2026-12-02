@@ -1,12 +1,3 @@
-/**
- * 桌面操作独占槽位的自检：本插件要和官方 CUA、Cua Driver 一样经 `computerUse.register()`
- * 占位，占不到就不把 `mcp__kimi-cu__*` 工具交出去。
- *
- * 用真 cordis Context 与真 `ctx.inject`，只把两个服务换成可观察的替身：
- * `computerUse` 照抄宿主的独占语义（第二个注册直接抛错），`mcpManager` 记录每次注册。
- *
- * 跑法：pnpm test / node scripts/test-exclusivity.mjs
- */
 import assert from 'node:assert/strict';
 
 import { Context, Service } from '@deepseek-ai/cordis';
@@ -31,12 +22,6 @@ async function test(label, fn) {
   }
 }
 
-/**
- * 探测器替身：与平台无关，直接给出「已安装且 MCP 命令可用」的状态。
- *
- * 真探测器在 Linux 上必然给 `mcp: null`（不受支持的平台），注册那条链就跑不到，
- * 而这里要验的是独占槽位与注册的先后关系，不是平台分流。
- */
 const fakeDetect = async () => ({
   platform: 'darwin',
   supported: true,
@@ -50,16 +35,10 @@ const fakeDetect = async () => ({
   checkedAt: 0,
 });
 
-/** 等若干个微任务，让注入回调里那条同步链跑完。 */
 async function settle() {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
 }
 
-/**
- * 等一个条件成立。探测要真的跑一次 `doctor`，是外部进程，不能只等微任务。
- * @param {() => boolean} predicate - 条件。
- * @param {string} what - 超时时的说明。
- */
 async function waitFor(predicate, what) {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
@@ -69,7 +48,6 @@ async function waitFor(predicate, what) {
   throw new Error('等不到：' + what);
 }
 
-/** 宿主的桌面操作独占登记，语义照抄：占住之后第二个注册抛错并报出已占位的名字。 */
 class FakeComputerUse extends Service {
   constructor(ctx) {
     super(ctx, 'computerUse');
@@ -93,7 +71,6 @@ class FakeComputerUse extends Service {
   }
 }
 
-/** MCP 管理器替身：只记录注册过的服务器与撤销次数。 */
 class FakeMcpManager extends Service {
   constructor(ctx) {
     super(ctx, 'mcpManager');
@@ -138,7 +115,6 @@ class FakeMcpManager extends Service {
   }
 }
 
-/** 起一个只带工具表的上下文：工具表要提示词服务来写 schema。 */
 function host() {
   const ctx = new Context();
   new SystemPrompt(ctx, {});

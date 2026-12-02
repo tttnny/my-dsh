@@ -1,38 +1,12 @@
 #!/usr/bin/env node
-/**
- * 一个会话（连同它派出去的子会话）这一轮到底改了什么：改过哪些文件、跑过哪些命令、提交了哪几次。
- *
- * 做回顾（`/retro`）时最贵的一步是「重建这次到底发生了什么」：`git log` 只有最后落盘的
- * 结果，看不到试错的路径（哪个文件改了又改、哪条命令反复跑、中途换过几次方案）。会话
- * 记录里有这些，但它躺在 `~/.dsh/sessions/` 的 zstd 多帧日志里，手工翻不动。
- *
- * 用法：
- *   node tools/session-changes.mjs                       # 最近一个会话及其全部子会话
- *   node tools/session-changes.mjs <会话 id>              # 指定会话
- *   node tools/session-changes.mjs --json                # 给机器读
- *   node tools/session-changes.mjs --since <毫秒时间戳>   # 只看这个时刻之后
- *
- * 会话 id 可以带 `session-` 前缀，也可以给纯 uuid。子会话按记录里的 `parentSession`
- * 自己找出来，不用一个个传。
- *
- * 取什么：`tool/call` 里对 bash、edit、write 的调用，抽出碰过的文件路径；对 git commit
- * 的调用抽出标题。文件路径只留仓库内的相对路径，其余（`~/.dsh` 下的、`tmp/` 里的）
- * 丢掉——回顾要看的是这次改了什么源码。
- */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { repoRoot } from './lib/repo.mjs'
 
-/** zstd 帧头魔数；一条会话日志是多帧首尾相接。 */
 const FRAME_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
 
-/**
- * 解一条多帧 zstd 日志。
- * @param raw - 整个文件的字节。
- * @returns 解出来的文本；坏帧处停下，已解出的部分照常返回。
- */
 function decodeLog(raw) {
   let out = ''
   let offset = 0
@@ -49,11 +23,6 @@ function decodeLog(raw) {
   return out
 }
 
-/**
- * 把一条日志文本拆成事件对象。
- * @param text - 解出来的 JSONL 文本。
- * @returns 解析成功的事件。
- */
 function parseEvents(text) {
   const events = []
   for (const line of text.split('\n')) {
@@ -61,21 +30,14 @@ function parseEvents(text) {
     try {
       events.push(JSON.parse(line))
     } catch {
-      // 半行（日志正在写）跳过即可。
     }
   }
   return events
 }
 
-/**
- * 找一个工作目录对应的会话目录。
- * @param root - 仓库根。
- * @returns 该工作目录的会话目录，没有就 undefined。
- */
 function sessionDirOf(root) {
   const base = join(homedir(), '.dsh', 'sessions')
   if (!existsSync(base)) return undefined
-  // 会话目录名是「--」 + 去掉开头斜杠、斜杠换成短横的绝对路径 + 「--」。
   const wanted = `--${root.replace(/^\//, '').replaceAll('/', '-')}--`
   for (const name of readdirSync(base)) {
     if (name === wanted) return join(base, name)
@@ -83,11 +45,6 @@ function sessionDirOf(root) {
   return undefined
 }
 
-/**
- * 读一个会话的三个身份字段。
- * @param file - 会话日志文件。
- * @returns id、创建时刻、父会话 id。
- */
 function identityOf(file) {
   const raw = readFileSync(file)
   const text = decodeLog(raw)
@@ -100,23 +57,14 @@ function identityOf(file) {
   }
 }
 
-/**
- * 从一条 bash 命令里抽出碰过的仓库内文件路径。
- * @param command - 命令原文。
- * @param root - 仓库根，用来把绝对路径折成相对路径。
- * @returns 相对路径，去重。
- */
 function pathsIn(command, root) {
   const found = new Set()
-  // 只认「有扩展名、且文件真的在仓库里」的写法：`src/client/x.ts`、`./a.mjs`。
-  // 光看形状会把 `foo.find`、`x.filter` 这类 JS 片段也当成路径收进来。
   for (const match of command.matchAll(/(?<![\w.$])((?:\.{0,2}\/)?[\w@-]+(?:\/[\w@.-]+)*\.(?:ts|tsx|js|mjs|mts|cts|json|md|css|yml|yaml|sh))\b/g)) {
     const token = match[1]
     const rel = relative(root, resolve(root, token))
     if (rel.startsWith('..') || rel === '') continue
     if (rel.startsWith('node_modules/') || rel.startsWith('tmp/') || rel.startsWith('.')) continue
     if (!existsSync(resolve(root, rel))) continue
-    // 只留源码与配置：`lib/` 是构建产物，会话里几乎每条命令都会碰到。
     if (rel.startsWith('lib/')) continue
     found.add(rel)
   }
@@ -142,7 +90,6 @@ const sessions = readdirSync(dir)
   .filter((file) => existsSync(file))
   .map((file) => ({ file, ...identityOf(file) }))
 
-/** 会话 id 允许带或不带 `session-` 前缀。 */
 const normalize = (id) => String(id).replace(/^session-/, '')
 
 let target
@@ -156,7 +103,6 @@ if (wanted !== undefined) {
   target = sessions.reduce((best, session) => (session.createdAt > best.createdAt ? session : best))
 }
 
-// 子会话可能不止一层，按 parentSession 逐层往下收。
 const included = [target]
 for (let changed = true; changed;) {
   changed = false

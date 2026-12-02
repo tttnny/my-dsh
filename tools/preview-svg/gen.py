@@ -161,7 +161,6 @@ def main():
 
     width = scene.get("width", 640)
     height = scene.get("height", 300)
-    # 取景框比画布宽时（真实界面按 1:1 量的），整幅等比缩进画布，不能裁字。
     canvas = scene.get("canvas")
     out_width, out_height = (canvas[0], canvas[1]) if canvas else (width, height)
     scale_x, scale_y = out_width / width, out_height / height
@@ -176,7 +175,6 @@ def main():
         )
 
     out = []
-    # 来源标记：配图只能由场景脚本生成，手改 SVG 会被 tools/assert-detail.mjs 拦下。
     if scene.get("source"):
         out.append(f'<!-- preview-svg: {scene["source"]} -->')
     out.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{out_width}" height="{out_height}" viewBox="0 0 {out_width} {out_height}" fill="none">')

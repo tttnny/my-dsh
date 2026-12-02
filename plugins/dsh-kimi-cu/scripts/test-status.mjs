@@ -1,11 +1,3 @@
-/**
- * 检测核心自检：平台解析、安装计划、`doctor` 解析与状态缓存。
- *
- * 路径与权限输入使用替身，另用 Node 子进程覆盖 doctor 的退出状态。
- * 期望值来自官方 `INSTALL.md` 与实测输出，不是照抄实现。
- *
- * 跑法：node scripts/test-status.mjs
- */
 import assert from 'node:assert/strict';
 
 import {
@@ -269,7 +261,6 @@ await test('Info.plist 里能读出 CFBundleShortVersionString', () => {
   assert.equal(parseMacosVersion('not a plist'), null);
 });
 
-/** 一个可推进的时钟与可计数的 doctor。 */
 function detectorHarness(overrides = {}) {
   let clock = 1_000;
   let doctorCalls = 0;

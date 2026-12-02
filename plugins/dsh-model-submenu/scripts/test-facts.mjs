@@ -1,13 +1,3 @@
-/**
- * Model-fact self-check: which parts of one model's metadata line the settings
- * document can answer, and what the line looks like when it cannot.
- *
- * The load-bearing assertions are the omissions. A missing context window, an
- * unfavorited image answer, and a model the settings document never lists must
- * all vanish from the line instead of rendering a guess.
- *
- * Run: node scripts/test-facts.mjs
- */
 import assert from 'node:assert/strict'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,7 +24,6 @@ async function test(label, fn) {
   }
 }
 
-/** The provider directory entries the Host reports for one deployment. */
 const providers = [
   { provider: 'magpie', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'magpie'] },
   { provider: 'a6api', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'a6api'] },
@@ -43,7 +32,6 @@ const providers = [
   { provider: 'kimi-coding', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'kimi-coding'] },
 ]
 
-/** A describe answer shaped like the Host's, covering both adapter families. */
 const namespaces = [
   {
     ns: 'llm-pi-ai',

@@ -4,15 +4,10 @@ import { execFileSync, execSync } from 'node:child_process';
 
 mkdirSync('lib', { recursive: true });
 
-// Declaration output is a mirror of src/ like lib/ itself, and tsc never prunes
-// its outDir: a deleted or renamed module would otherwise keep shipping its old
-// .d.ts inside the published `lib`. Clean before emitting.
 rmSync('lib/types', { recursive: true, force: true });
 
-// Bundle id follows the package name (standard @lynn123411/dsh-* naming).
 const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;
 
-// 1. Host build
 await build({
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
@@ -24,7 +19,6 @@ await build({
   logLevel: 'info',
 });
 
-// 2. Client build. The target Web shell seeds these modules in packages/client/web/src/seed.ts.
 const platformModules = [
   'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client',
   '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-slots',
@@ -58,7 +52,6 @@ await build({
   logLevel: 'info',
 });
 
-// 3. Types build
 try {
   if (existsSync('node_modules/.bin/tsc')) {
     execFileSync('node_modules/.bin/tsc', ['-p', 'tsconfig.json'], { stdio: 'inherit' });
@@ -66,8 +59,6 @@ try {
     execSync('pnpm exec tsc -p tsconfig.json', { stdio: 'inherit' });
   }
 } catch (err) {
-  // Declaration emit is part of the build: a silent warning here would let
-  // lib/types drift behind src/ without failing anything.
   console.error('[dsh-chat-translate] tsc declaration emit failed:', err?.message || err);
   process.exitCode = 1;
 }

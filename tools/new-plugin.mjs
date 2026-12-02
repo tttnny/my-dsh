@@ -1,33 +1,10 @@
 #!/usr/bin/env node
-/**
- * 新插件脚手架：一条命令铺出一个能跑、能过闸门的插件骨架。
- *
- * 一次新建此前要照着邻居抄 15 个文件（package.json、tsconfig、build.mjs、cordis.patch.yml、
- * .gitignore、pnpm-workspace.yaml、产物门禁、两半边的自检骨架、README 三段、locale、图标），
- * 而且每个文件都有几处容易抄错的常量（包名、行 id、engines 与 peer 串、dsh.client.inject）。
- * 这里把它们按当前内核基线生成，生成即 `pnpm check` 绿。
- *
- * 铺出来的形状（可以直接删掉不需要的部分）：
- *   src/index.ts           宿主半边：注册一个回显工具（TODO 换成真的行为）
- *   src/client/index.ts    浏览器半边：注册中英字典（TODO 在这里接管座位 / 画界面）
- *   scripts/smoke-host.mjs 真 cordis + 真 ToolRuntime 的宿主半边自检
- *   scripts/smoke-client.mjs 以 Web shell 的方式装载 lib/client.js，带「未声明服务读取」守卫
- *   build.mjs / tsconfig.json / cordis.patch.yml / locale / assets / README.md / .gitignore
- *
- * 用法：
- *   node tools/new-plugin.mjs dsh-form-filler --title 表单填充 --tool fill_form
- *   node tools/new-plugin.mjs dsh-tiny --host-only        # 只铺宿主半边
- *   node tools/new-plugin.mjs dsh-tiny --no-install       # 先不装依赖
- *   node tools/new-plugin.mjs dsh-tiny --link             # 顺带装进 profile（dsh plugin add）
- * 退出码：0 铺好，1 中途失败，2 参数不对。
- */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { currentKernel, kernelBaselines, repoRoot } from './lib/repo.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
 function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -125,7 +102,6 @@ const pkg = {
 const files = {
   'package.json': `${JSON.stringify(pkg, null, 2)}\n`,
   '.gitignore': [
-    '# 不带尾斜杠：尾斜杠只匹配目录，worktree 里的 node_modules 是指向主仓库的软链，尾斜杠放行',
     'node_modules',
     '/lib/',
     '*.tgz',
@@ -133,10 +109,6 @@ const files = {
     '',
   ].join('\n'),
   'pnpm-workspace.yaml': [
-    '# pnpm 11 的两条默认策略在干净环境会拦住内核的 alpha 版本：',
-    '# 它默认拒绝发布不满 24 小时的包（24 小时内随内核升版就装不上），',
-    '# 并且默认拒绝执行未登记的依赖构建脚本（esbuild 不跑就没法构建）。',
-    '# `@deepseek-ai/*` 是本仓刻意跟随的版本线，这里按包名放行；CI 与本机共用这一份。',
     'minimumReleaseAgeExclude:',
     '  - "@deepseek-ai/*"',
     'allowBuilds:',
@@ -160,14 +132,6 @@ const files = {
     include: ['src'],
   }, null, 2)}\n`,
   'cordis.patch.yml': [
-    `# ${pkgName} bundle patch`,
-    '# 声明在 package.json 的 dsh.bundle.patch，`dsh plugin --profile web add` 后自动并入 profile 层栈。',
-    '#',
-    '# 这一条 insert 行同时承载两个半边（见 docs/rules/client-wiring.md）：',
-    '#   - 宿主半边：在那条行下注册插件本体（上面 src/index.ts 的 apply）。行在 root 层，',
-    '#     所以它落进全局层；要收窄到某个 preset，就在 preset 的 config.plugins 里另注册一行。',
-    '#   - 浏览器半边：这条行是 root loader entry，dsh-client-modules 只对 root loader 的',
-    '#     enabled entry 依据 dsh.client 声明服务浏览器半边（lib/client.js）。',
     '- insert:',
     `    - id: ${rowId}`,
     `      name: '${pkgName}'`,
@@ -250,25 +214,11 @@ const files = {
     `import { defineTool } from '@deepseek-ai/dsh-tools';`,
     `import type { Context } from '@deepseek-ai/cordis';`,
     '',
-    '/**',
-    ` * ${pkgName} —— ${description}`,
-    ' *',
-    ' * 宿主半边只做一件事：注册下面那个工具。浏览器半边与它同挂一条 root loader 行（见',
-    ' * cordis.patch.yml），所以这里不碰界面。',
-    ' *',
-    ' * TODO 换成真的行为：把 execute 里的回显换成这个插件真正要做的事；要读别的 cordis 服务，',
-    ' * 就把服务名加进下面的 inject（漏声明在浏览器半边是静默消失，见 docs/rules/client-wiring.md）。',
-    ' */',
     `export const name = '${rowId}';`,
     `export const inject = ['tools'];`,
     '',
-    `/** 工具名：模型看到的名字（snake_case）。 */`,
     `const TOOL_NAME = '${toolName}';`,
     '',
-    '/**',
-    ' * 插件本体：注册工具。',
-    ' * @param ctx - 宿主插件上下文（`tools` 由 inject 声明）。',
-    ' */',
     'export function apply(ctx: Context): void {',
     '  ctx.tools.register(defineTool({',
     '    name: TOOL_NAME,',
@@ -298,12 +248,6 @@ const files = {
     '',
   ].join('\n'),
   'scripts/assert-lib-untracked.mjs': [
-    '/**',
-    ' * 产物门禁：`lib/` 是 `src/` 的构建镜像，不许入 git（见 docs/rules/release.md「产物与清单」）。',
-    ' * index 里还列着 lib/ 下任何文件就失败。',
-    ' *',
-    ' * 运行：node scripts/assert-lib-untracked.mjs [plugin-dir]',
-    ' */',
     "import { execFileSync } from 'node:child_process';",
     "import { dirname, join, resolve } from 'node:path';",
     "import { fileURLToPath } from 'node:url';",
@@ -322,12 +266,6 @@ const files = {
     '',
   ].join('\n'),
   'scripts/smoke-host.mjs': [
-    '/**',
-    ' * 宿主半边自检：真 cordis `Context` + 真 `ToolRuntime`（内核包来自本包 devDependencies，',
-    ' * 与 engines.dsh 同版本），断言工具注册得上、行为对、包内装配行与包名对得上。',
-    ' *',
-    ' * 跑法：pnpm test / node scripts/smoke-host.mjs',
-    ' */',
     "import assert from 'node:assert/strict';",
     "import { readFileSync } from 'node:fs';",
     "import { dirname, join, resolve } from 'node:path';",
@@ -356,7 +294,6 @@ const files = {
     '  }',
     '}',
     '',
-    '/** 起一个真内核上下文：工具表 + 它写工具 schema 用的提示词服务。 */',
     'function host() {',
     '  const ctx = new Context();',
     '  new SystemPrompt(ctx, {});',
@@ -401,19 +338,11 @@ const files = {
     '',
   ].join('\n'),
   'build.mjs': [
-    '// 两半边的构建：宿主半边 lib/index.js（ESM，内核包留 external），',
-    '// 客户端半边 lib/client.js（浏览器 CJS，React 与宿主模块走 Web shell 的模块表）。',
-    '//',
-    '// 客户端 bundle 必须自注册成一个 factory（window.__ModuleLoader__.load）并自成一个文件：',
-    '// 浏览器侧的 require 只认平台种子表、boot graph 行与已注册的 factory，包内相对 require',
-    '// 不在其中，所以相对导入必须在构建期就被内联进来。详见 docs/rules/dev-copy.md。',
-    '',
     "import { mkdirSync, readFileSync } from 'node:fs';",
     "import { build } from 'esbuild';",
     '',
     "const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;",
     '',
-    '// Web shell 播种的平台模块表（@deepseek-ai/dsh-web-frontend 的 staticModules）。',
     'const PLATFORM_MODULES = [',
     "  'react',",
     "  'react/jsx-runtime',",
@@ -426,13 +355,11 @@ const files = {
     "  '@deepseek-ai/dsh-client-locale',",
     '];',
     '',
-    '// 宿主半边由 DSH 进程按 realpath 路由供给的内核包，inline 进来会造出第二份 registry。',
     'const KERNEL_MODULES = [',
     "  '@deepseek-ai/cordis',",
     "  '@deepseek-ai/dsh-tools',",
     '];',
     '',
-    '/** 客户端 bundle 的纯净度门禁：任何非平台模块的 @deepseek-ai/* 请求当场失败。 */',
     'const clientPurity = {',
     "  name: 'dsh-client-bundle-purity',",
     '  setup(build) {',
@@ -484,15 +411,12 @@ const files = {
 
 if (withClient) {
   files['src/client/locales.ts'] = [
-    '/** 这个插件的字典命名空间：座位注册与 `locale.bind` 都用它。 */',
     `export const NS = '${short.replaceAll('-', '')}';`,
     '',
-    '/** 英文文案。 */',
     'export const en = {',
     `  'panel.title': '${title}',`,
     '};',
     '',
-    '/** 中文文案。键集与英文逐一对齐（smoke-client 会查这一条）。 */',
     'export const zh = {',
     `  'panel.title': '${title}',`,
     '};',
@@ -500,39 +424,20 @@ if (withClient) {
   ].join('\n');
   files['src/client/index.ts'] = [
     `import type { Context as ClientContext } from '@deepseek-ai/cordis';`,
-    '// 类型只读：`ctx.locale` 与它的字典类型来自这个包的浏览器半边。',
     `import type {} from '@deepseek-ai/dsh-client-locale/client';`,
     `import { NS, en, zh } from './locales.js';`,
     '',
     `export { NS } from './locales.js';`,
     '',
-    '/**',
-    ` * ${pkgName} 的浏览器半边：注册字典。`,
-    ' *',
-    ' * TODO 在这里画界面：先读宿主 checkout 的 packages/client/ui-primitives/README.md 挑现成控件，',
-    ' * 再照 docs/rules/plugin-ui.md 的两条样式规则写；接管座位用 `ctx.slots.inject(<座位键>, ...)`',
-    ' * （座位键的类型来自对应包的浏览器半边，所以要 `import type {} from \'@deepseek-ai/dsh-client-ui-<包>/client\'`）。',
-    ' */',
     `export const name = '${pkgName}';`,
     `export const inject = ['locale'];`,
     '',
-    '/**',
-    ' * 插件本体：注册字典。',
-    ' * @param ctx - 客户端根上下文。',
-    ' */',
     'export function apply(ctx: ClientContext): void {',
     `  ctx.effect(() => ctx.locale.register(NS, { zh, en }), '${dirName}: dictionaries');`,
     '}',
     '',
   ].join('\n');
   files['scripts/smoke-client.mjs'] = [
-    '/**',
-    ' * 浏览器半边自检：按 Web shell 的方式装载 lib/client.js（`window.__ModuleLoader__.load` 桩件），',
-    ' * 喂假 cordis 服务，断言注册结果。**未声明的服务读取必须抛**——漏声明不会报错，只会让插件',
-    ' * 在页面里消失（docs/rules/client-wiring.md），守卫自身要有反例断言证明它还能抛。',
-    ' *',
-    ' * 跑法：pnpm test / node scripts/smoke-client.mjs',
-    ' */',
     "import { createRequire } from 'node:module';",
     "import { fileURLToPath } from 'node:url';",
     "import { dirname, join, resolve } from 'node:path';",
@@ -571,7 +476,6 @@ if (withClient) {
     '  },',
     '});',
     '',
-    '/** cordis 忠实的上下文：读未声明的服务抛 `cannot get property "x" without inject`。 */',
     'function makeCtx(label, declared = []) {',
     '  const table = services();',
     '  const base = {',
@@ -636,17 +540,16 @@ if (withClient) {
   ].join('\n');
 }
 
-// ── 落盘 ────────────────────────────────────────────────────────────────────
 mkdirSync(join(dir, 'src/client'), { recursive: true });
 mkdirSync(join(dir, 'scripts'), { recursive: true });
 mkdirSync(join(dir, 'locale'), { recursive: true });
 mkdirSync(join(dir, 'assets'), { recursive: true });
+mkdirSync(join(dir, 'docs'), { recursive: true });
 for (const [rel, content] of Object.entries(files)) {
   writeFileSync(join(dir, rel), content);
 }
 console.log(`new-plugin: ${dir.replace(`${root}/`, '')} 已铺好（${Object.keys(files).length} 个文件，宿主半边${withClient ? ' + 浏览器半边' : ''}）`);
 
-// ── 装依赖与跑门禁 ──────────────────────────────────────────────────────────
 if (args['no-install'] !== true) {
   console.log('new-plugin: pnpm install');
   try {
@@ -679,4 +582,4 @@ console.log('');
 console.log('new-plugin: 还差两步收尾');
 console.log(`  1. 根 README.md 的插件表加一行（rowspan 合并数一并改，版式见 docs/rules/to-readme.md）：`);
 console.log(`     <td><a href="./plugins/${dirName}"><code>${pkgName}</code></a></td>`);
-console.log(`  2. 改 src/index.ts${withClient ? ' 与 src/client/index.ts' : ''} 里的 TODO，再跑 pnpm check`);
+console.log(`  2. 在 src/index.ts${withClient ? ' 与 src/client/index.ts' : ''} 实现插件功能，再跑 pnpm check`);

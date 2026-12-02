@@ -1,14 +1,3 @@
-/**
- * notify_user 的对话节点定义：每次汇报在对话流里是一个声明了过程位置的节点。
- *
- * 位置写 `process`：节点站在步骤组外，客户端分组逻辑遇到它就结束当前组，
- * 于是两次汇报之间的工具调用各自成组，卡片本身不会被折进组里。
- *
- * 成功汇报用 `exclusive` 认领，免得进度卡旁再出现一条工具行。PTC 的失败结果也交给
- * 宿主通用定义，它可以把错误直接挂到父调用上。
- * 结果事件不带工具名，只能按调用事件记下的 callId 认领；装配器按 seq 顺序喂事件，
- * 结果到达时调用一定已经记下。这张表跨会话共用，按调用上限淘汰最早记下的一条。
- */
 
 import type {
   ConversationMatch, ConversationMatchResult, ConversationNodeContext, ConversationNodeDefinition,
@@ -18,35 +7,21 @@ import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client';
 import { NOTIFY_TOOL_NAME } from '../shared/config.js';
 import { failureOf, parseArgs, parseUpdate, type NotifyCardData, type Update } from './row-model.js';
 
-/** 节点 kind，同时是 `conversation.chat.node` 座位的 key。 */
 export const NOTIFY_NODE_KIND = 'notify-user';
 
-/** 记住的调用上限；结果事件到达时调用一定已经记下，超出上限按最早记下的淘汰。 */
 const MAX_REMEMBERED_CALLS = 4096;
 
-/** 定义的状态：卡片数据加上节点的落点。 */
 interface NotifyNodeState extends NotifyCardData {
-  /** 持久事件的位置；只有流式事件时没有，此时不出节点。 */
   readonly anchorSeq?: number;
-  /** 宿主接手 PTC 错误时，已发布过的节点必须按同一个 key 转成隐藏。 */
   readonly useNativeError?: true;
 }
 
 declare module '@deepseek-ai/dsh-client-ui-chat/client' {
   interface ChatNodeDataMap {
-    /** 一次 notify_user 汇报。 */
     'notify-user': NotifyCardData;
   }
 }
 
-/**
- * 把一份汇报内容写进状态；标题缺省时不写这个键。
- * @param update - 汇报内容。
- * @param time - 事件时间。
- * @param settled - 调用是否已有结果。
- * @param anchorSeq - 持久事件的位置。
- * @returns 新状态。
- */
 function stateOf(update: Update | null, time: number, settled: boolean, anchorSeq: number): NotifyNodeState {
   return {
     ...update === null ? { message: '' } : update,
@@ -56,12 +31,6 @@ function stateOf(update: Update | null, time: number, settled: boolean, anchorSe
   };
 }
 
-/**
- * 结果落定后的状态：meta 是权威内容；没有 meta（旧日志）时保留调用参数里读到的那份。
- * @param current - 落定前的状态。
- * @param update - 结果事件里读到的内容。
- * @returns 新状态。
- */
 function settledState(current: NotifyNodeState, update: Update | null): NotifyNodeState {
   return {
     ...update ?? current,
@@ -71,7 +40,6 @@ function settledState(current: NotifyNodeState, update: Update | null): NotifyNo
   };
 }
 
-/** 直接调用的结果足以判定失败；失败时忽略原先的汇报标题和正文。 */
 function rootResultState(
   event: Extract<ConversationMatch['event'], { type: 'tool/result' }>,
   current?: NotifyNodeState,
@@ -86,11 +54,6 @@ function rootResultState(
   return current === undefined ? stateOf(update, event.time, true, event.seq) : settledState(current, update);
 }
 
-/**
- * 结果先到的上下文（窗口从调用中间开始加载）没有 start，状态只能从结果事件补。
- * @param context - 当前上下文。
- * @returns 补出来的状态；读不到结果时 undefined。
- */
 function fallbackState(context: ConversationNodeContext<NotifyNodeState>): NotifyNodeState | undefined {
   for (let index = context.matches.length - 1; index >= 0; index -= 1) {
     const event = context.matches[index].event;
@@ -108,11 +71,6 @@ function fallbackState(context: ConversationNodeContext<NotifyNodeState>): Notif
   return undefined;
 }
 
-/**
- * 造一份定义。每份定义自带一张「见过的汇报调用」表，装配器按 seq 顺序喂事件，
- * 所以结果事件到达时调用一定已经记下。
- * @returns 可注册的对话节点定义。
- */
 export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeState> {
   const calls = new Set<string>();
 
@@ -151,7 +109,6 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
         case 'tool/ptc-dispatch': {
           if (event.data.name !== NOTIFY_TOOL_NAME) return null;
           if (event.type === 'tool/ptc-dispatch' && event.data.isError) {
-            // PTC 结果本身有名字与父调用 id，宿主无需看到子调用开始事件就能画错误行。
             return { id: String(event.data.subCallId), role: 'update' };
           }
           return {
@@ -171,7 +128,6 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
       if (event.type === 'tool/ptc-dispatch-start') {
         return stateOf(parseUpdate(event.data.arguments), event.time, false, event.seq);
       }
-      // 流式事件只用来占住 id，等持久调用事件到达后再出节点。
       return { message: '', time: event.time, settled: false };
     },
 

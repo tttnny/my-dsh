@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * 生成插件索引（plugin market index format 1）：把 plugins/ 与 presets/ 下已发布到 npm 的 bundle
- * 汇总成一份 JSON，连同图标一起写到输出目录，供 DSH 的「发现」页作为索引源读取。
- *
- * 数据来源分两半：
- *   - 版本、发布时间、dist-tags、engines.dsh：npm registry 的 packument，只列声明了 dsh.bundle 的版本；
- *   - 标题、描述、图标：仓库里包的 locale/<lang>.json 与 assets/icon.svg；preset 的显示名与描述取自它
- *     bundle patch 里的 preset 行（DSH 会话选择器显示的就是那一行）。
- *
- * 索引是生成物，不入库：Pages 工作流在发布时现生成现部署，仓库里不放一份会过期的副本。
- *
- * 用法：
- *   node tools/market-index.mjs                        # 写到 tmp/market/
- *   node tools/market-index.mjs --out site             # 写到指定目录
- *   node tools/market-index.mjs --url <索引 URL>        # 相对图标按这个 URL 解析；默认由 origin 推出
- *   node tools/market-index.mjs --registry <registry>  # 换 registry（默认 https://registry.npmjs.org）
- *   node tools/market-index.mjs --json                 # 机器读
- *   node tools/market-index.mjs --expected '<JSON>'    # 等待 [{name, version, tag}] 可列入索引
- * 退出码：0 成功，1 生成失败，2 参数或运行环境不满足。
- */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,19 +6,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 
-/** 精确 SemVer 2.0.0，与 DSH 索引校验器同一条规则。 */
 const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u;
-/** npm 包名，与 DSH 索引校验器同一条规则。 */
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
-/** engines.dsh 的字形检查：完整区间求值由 DSH 读取索引时做，这里只挡明显的坏值。 */
 const RANGE = /^[0-9A-Za-z.+<>=^~|* -]+$/u;
 const PACKAGE_NAME_MAX_LENGTH = 214;
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org';
-// npm accepted 0.6.11 over ten minutes before the public packument caught up.
 const REGISTRY_WAIT_MS = 15 * 60_000;
 const REGISTRY_RETRY_MS = 15_000;
 
-/** 逐个解析 --k v 与 --flag。 */
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -75,7 +50,6 @@ const outDir = resolve(root, typeof args.out === 'string' ? args.out : 'tmp/mark
 const iconsDir = join(outDir, 'icons');
 const registry = (typeof args.registry === 'string' ? args.registry : DEFAULT_REGISTRY).replace(/\/+$/u, '');
 
-/** 由 origin 推出 GitHub Pages 上的索引 URL，避免把地址在仓库里写第二遍。 */
 function defaultIndexUrl(repo) {
   const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' });
   const text = (remote.stdout ?? '').trim();
@@ -89,7 +63,6 @@ function defaultIndexUrl(repo) {
 
 const indexUrl = typeof args.url === 'string' ? args.url : defaultIndexUrl(root);
 
-/** 读一个包 locale/ 下的标题与描述，合成索引要的 LocalizedText。 */
 function readLocale(dir) {
   const texts = {};
   for (const language of ['en', 'zh']) {
@@ -105,7 +78,6 @@ function readLocale(dir) {
     if (typeof meta.title === 'string') (texts.title ??= {})[language] = meta.title;
     if (typeof meta.description === 'string') (texts.description ??= {})[language] = meta.description;
   }
-  // 索引要求带 en 的对象；只有别的语言时退回单字符串。
   const finish = (value) => {
     if (value === undefined) return undefined;
     if (value.en !== undefined) return value;
@@ -114,7 +86,6 @@ function readLocale(dir) {
   return { title: finish(texts.title), description: finish(texts.description) };
 }
 
-/** 去掉 YAML 标量外层的引号。 */
 function unquote(text) {
   const trimmed = text.trim();
   if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
@@ -124,10 +95,6 @@ function unquote(text) {
   return trimmed;
 }
 
-/**
- * 读 preset 的显示名与描述：它们写在 bundle patch 的 preset 行里，DSH 会话选择器显示的就是这一行，
- * 索引从这里读，不在别处再存一份。
- */
 function readPresetDisplay(dir, pkg) {
   const patch = pkg.dsh?.bundle?.patch;
   if (typeof patch !== 'string') return {};
@@ -152,7 +119,6 @@ function readPresetDisplay(dir, pkg) {
   return out;
 }
 
-/** 把 package.json 的 repository 归一成索引要的仓库网页 + 目录。 */
 function toRepository(value) {
   if (value === undefined || value === null) return undefined;
   const raw = typeof value === 'string' ? value : value.url;
@@ -168,7 +134,6 @@ function toRepository(value) {
   return { url: new URL(url).href, ...directory === undefined ? {} : { directory } };
 }
 
-/** 取一个包的 packument；scoped 名字按 registry 认的 @scope%2Fname 形式转义。 */
 async function fetchPackument(name, timeout = 30_000) {
   const url = `${registry}/${name.replace('/', '%2F')}`;
   let response;
@@ -212,12 +177,6 @@ async function loadPackument(name, targets) {
   throw new Error(name + ' 等待公开 npm 元数据超时：' + details + '。待版本和标签可读后，仅重跑失败的索引任务。', { cause: lastError });
 }
 
-/**
- * 把一个包变成索引里的一条。
- * @param {{kind: 'plugin'|'preset', dir: string, name: string, pkg: any}} info - listPackages 给出的一条。
- * @param {{version: string, tag: string}[]} targets - 本次发布后必须列出的版本和标签。
- * @returns {Promise<{entry?: any, notes: string[]}>} 索引条目与生成过程中的说明。
- */
 async function buildEntry(info, targets) {
   const { kind, dir, name, pkg } = info;
   const notes = [];
@@ -295,7 +254,6 @@ async function buildEntry(info, targets) {
   return { entry, notes };
 }
 
-/** 自检：DSH 读取索引时会拒绝的规则，这里能查的都查一遍。 */
 function assertIndex(index, url) {
   const problems = [];
   const fail = (path, reason) => problems.push(`${path} ${reason}`);

@@ -1,9 +1,3 @@
-/**
- * 安装位置与 MCP 启动入口解析。存在安装和入口可用分别判定。
- *
- * macOS 的二进制固定在 app 包里；Windows 的运行时默认装在
- * %LOCALAPPDATA%/Kimi Computer Use/kimi-cu.exe，KIMI_CU_WINDOWS_EXE 覆盖默认路径。
- */
 
 import {
   DOCS_URL,
@@ -19,47 +13,28 @@ import {
   type KimiCuPlatform,
 } from '../shared/status.ts';
 
-/** 解析所需的三样外部输入，测试里可以全部替身。 */
 export interface ResolveInput {
-  /** process.platform 的值。 */
   platform: string;
-  /** process.env。 */
   env: Record<string, string | undefined>;
-  /** 文件是否存在。 */
   exists: (path: string) => boolean;
 }
 
-/** 解析结果：检测状态与 MCP 行要用的命令。 */
 export interface ResolvedInstall {
   platform: KimiCuPlatform;
   supported: boolean;
   installed: boolean;
-  /** 实际找到的安装路径；没找到是 null。 */
   path: string | null;
-  /** 可供 MCP 管理器启动的命令。 */
   mcp: { command: string; args: string[] } | null;
-  /** 当前平台的安装引导。 */
   install: InstallPlan | null;
-  /** 机器可读的附注。 */
   notes: string[];
 }
 
-/**
- * 把 process.platform 归到三分类。
- * @param platform - process.platform。
- * @returns darwin / win32 / other。
- */
 export function toPlatform(platform: string): KimiCuPlatform {
   if (platform === 'darwin') return 'darwin';
   if (platform === 'win32') return 'win32';
   return 'other';
 }
 
-/**
- * 当前平台的官方安装引导。
- * @param platform - 三分类平台。
- * @returns 安装计划；不支持的平台是 null。
- */
 export function installPlan(platform: KimiCuPlatform): InstallPlan | null {
   if (platform === 'darwin') {
     return {
@@ -80,11 +55,6 @@ export function installPlan(platform: KimiCuPlatform): InstallPlan | null {
   return null;
 }
 
-/**
- * 解析当前平台的安装位置与 MCP 命令。
- * @param input - 平台、环境变量与文件存在性判定。
- * @returns 解析结果。
- */
 export function resolveInstall(input: ResolveInput): ResolvedInstall {
   const platform = toPlatform(input.platform);
 

@@ -1,18 +1,3 @@
-/**
- * 状态卡渲染自检：用真 React 把卡片画进 jsdom。
- *
- *   1. 未安装：命令、复制按钮、步骤都在；
- *   2. 本机检查通过：版本与恢复提示在，安装命令不再出现；
- *   3. 已安装但本机检查未通过：失败项与修复提示在；
- *   4. 平台不支持 / 读取失败：各自给出明确说明；
- *   5. 复制把命令写进剪贴板，重新检测请求带 refresh=1 并展示完整检查明细；
- *   6. 路径配置、检测错误和无法确认的权限分别给出对应状态与提示。
- *
- * ui-primitives 是替身：真组件是浏览器里的 ESM、带 .css 导入，Node 里跑不起来。
- * 替身只把 children 与 onClick 原样渲染，所以这里验的是本插件自己的视图结构。
- *
- * 跑法：node scripts/test-card.mjs
- */
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +46,6 @@ exported.apply(ctx);
 const card = registrations.find((entry) => entry.options.name === 'plugins.bundle.config').component;
 const t = (key) => zh[key] ?? key;
 
-/** 默认的更新检查结果：已是最新。 */
 const DEFAULT_UPDATE = { current: '0.7.5', latest: '0.7.5', hasUpdate: false, error: null, checkedAt: 1 };
 
 let fetchUrl = '';
@@ -161,12 +145,6 @@ async function test(label, fn) {
   }
 }
 
-/**
- * 把卡片画进一个新容器。
- * @param status - 这一次 fetch 返回的状态。
- * @param options - httpStatus 覆盖响应码。
- * @returns 容器与 react root。
- */
 async function mount(status, options = {}) {
   fetchBody = status;
   fetchCode = options.httpStatus ?? 200;
@@ -187,7 +165,6 @@ async function mount(status, options = {}) {
   return { container, reactRoot };
 }
 
-/** 让挂起的 promise 链跑完一轮。 */
 async function flush() {
   await act(async () => {
     await new Promise((done) => setTimeout(done, 0));
@@ -195,12 +172,6 @@ async function flush() {
   });
 }
 
-/**
- * 按文字找按钮。
- * @param container - 容器。
- * @param text - 文字片段。
- * @returns 按钮或 undefined。
- */
 function buttonByText(container, text) {
   return [...container.querySelectorAll('button')].find((button) => (button.textContent ?? '').includes(text));
 }

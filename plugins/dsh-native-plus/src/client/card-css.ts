@@ -1,8 +1,3 @@
-/** 卡片自己的样式。宿主「插件」页只提供页面骨架，行布局由卡片自己给。
- *
- * 形状照宿主的设置行：左边标题与说明，右边控件；整块是一张卡片，不加阴影——
- * 浮起来的才是菜单与弹窗。颜色一律取 --dsw-alias-*，深浅两套自动跟随。
- */
 export const CARD_CSS = `
 .dsh-np-card{display:flex;flex-direction:column;gap:16px;padding:16px 0}
 .dsh-np-rows{display:flex;flex-direction:column}

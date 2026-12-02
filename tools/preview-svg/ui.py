@@ -90,5 +90,4 @@ def hash_icon(x, y, color="#81858C"):
     ]
 
 
-# 菜单面板的投影：实测 rgba(0,0,0,0.04) 0 3px 8px 一类，这里取一个近似的柔和投影。
 MENU_SHADOW = {"dy": 3, "blur": 6, "color": "#0F172A", "opacity": 0.08}

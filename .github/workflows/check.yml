@@ -24,8 +24,4 @@ jobs:
           package-manager-cache: false
 
       - name: Check repository
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          corepack enable
-          node tools/check.mjs --install --base="$BASE_SHA"
+        run: npm run check

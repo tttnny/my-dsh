@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clientBundleUrls, countBundleMarker } from './lib/client-bundles.mjs';
+import { clientBundleUrls, countBundleMarker } from '../../tools/lib/client-bundles.mjs';
 
 test('客户端清单按完整入口识别包，保留共用地址和 revision', () => {
   const address = 'plugins/??@scope%2fwidget-extra/client.js,@scope/widget/client.js&rev=r';

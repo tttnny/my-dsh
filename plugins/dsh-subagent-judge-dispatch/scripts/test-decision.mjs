@@ -1,8 +1,3 @@
-/**
- * Decision-core, protocol, log storage and Fetch route checks.
- *
- * Run: node scripts/test-decision.mjs
- */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -48,7 +43,6 @@ import { KEY_STATUS_ROUTE_PATH } from '../src/contract.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
-/** 落盘要用的临时家目录：仓库根的 tmp/，进程退出时删掉。 */
 const tmpRoot = join(root, '..', '..', 'tmp');
 await fs.mkdir(tmpRoot, { recursive: true });
 const tmpHome = await fs.mkdtemp(join(tmpRoot, 'judge-log-'));
@@ -56,16 +50,13 @@ process.on('exit', () => {
   try {
     rmSync(tmpHome, { recursive: true, force: true });
   } catch {
-    // 临时目录删不掉不影响自检结论。
   }
 });
 
-/** 一份指向临时目录的日志，避免自检写到真实的家目录。 */
 function newLog(fileName = 'judgements.json') {
   return new LogStore(join(tmpHome, fileName));
 }
 
-/** 造一条日志记录，只覆盖要断言的那几项。 */
 function entryAt(typeId) {
   return {
     typeId, provider: 'p', model: 'm', effort: 'low', at: typeId,
@@ -92,7 +83,6 @@ async function test(label, fn) {
   }
 }
 
-/** One row, filled in and switched on unless a field is overridden. */
 function row(overrides = {}) {
   return {
     id: 1,
@@ -276,7 +266,6 @@ await test('答复按打开行的编号认，关掉的行原来的位置由后�
   const decision = readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, offered);
   assert.equal(decision.kind, 'row');
   assert.equal(decision.row.description, 'C');
-  // 关掉的那一行原来的位置已经没有编号了，答复它算对不上清单。
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '3' } } }, offered).kind, 'unmatched');
 });
 
@@ -400,12 +389,9 @@ await test('答复匹配：编号对上清单才算选中', () => {
   for (const choice of ['3', 3]) {
     assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice } } }, rows), { kind: 'row', row: selected });
   }
-  // 清单里没有这个编号
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, rows).kind, 'unmatched');
   assert.equal(readJudgeAnswer({ task_type: 0 }, rows).kind, 'unmatched');
-  // 非数字
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '评审' } } }, rows).kind, 'unmatched');
-  // 空答复
   assert.equal(readJudgeAnswer({ answers: { task_type: {} } }, rows).kind, 'empty');
 });
 
@@ -630,7 +616,6 @@ await test('日志：先追加后读盘时，刚记下的一条不会被旧记�
   const file = join(tmpHome, 'race.json');
   await fs.writeFile(file, JSON.stringify([entryAt(1)]), 'utf-8');
   const store = new LogStore(file);
-  // 故意不等 init：追加发生在读盘回来之前，两条都要留住。
   const loading = store.init();
   store.append(entryAt(2));
   await loading;
@@ -757,7 +742,6 @@ await test('日志：文件缺失或残缺都不抛，从空日志起步', async
   await store.init();
   assert.deepEqual(store.list(), []);
 
-  // 半个字段的记录留住它带着的那部分，不连累整份文档。
   const partial = join(tmpHome, 'partial.json');
   await fs.writeFile(partial, JSON.stringify([{ typeId: 3, model: 'm' }, null, 'x']), 'utf-8');
   const partialStore = new LogStore(partial);
@@ -852,12 +836,9 @@ await test('配置读取：判断可用要求开关开、端点与模型都在�
   assert.equal(isJudgeUsable({ ...base, judgeModel: '' }), false);
   assert.equal(isJudgeUsable({ ...base, rows: [row({ id: 1, model: '' })] }), false);
   assert.equal(isJudgeUsable({ ...base, rows: [] }), false);
-  // 行都在、也填得全，但全被关掉：没有可选项，判断无从谈起。
   assert.equal(isJudgeUsable({ ...base, rows: [row({ id: 0, enabled: false })] }), false);
 });
 
-// 连通性检查问的是「这个地址与模型能不能答」，不是「能不能在你写的清单里挑一行」，
-// 所以这几条断言都拿空清单来试：清单还没写的时候就该测得出来。
 await test('连通性检查：一条类型都没有，照样能测出这个模型可用', async () => {
   const seen = [];
   const outcome = await probeJudge(
@@ -868,7 +849,6 @@ await test('连通性检查：一条类型都没有，照样能测出这个模�
     },
   );
   assert.equal(outcome.ok, true, '端点答得出就该算通');
-  // 它自己带一个选项，不用读者的清单——这就是这条检查能脱离清单的原因。
   const criteria = seen[0].questions.task_type.criteria;
   assert.deepEqual(Object.keys(criteria), ['1']);
 });
@@ -957,7 +937,6 @@ await test('日志路由：磁盘还没读完时也要等，不能报成空日�
   let release;
   const gate = new Promise((resolveGate) => { release = resolveGate; });
   const route = routeFor(LOG_ROUTE_PATH, {
-    // 模拟「读文件还没回来」：路由必须等它，而不是抢先交出空数组。
     log: async () => {
       await gate;
       return [entryAt(1)];
@@ -971,7 +950,6 @@ await test('日志路由：磁盘还没读完时也要等，不能报成空日�
 
 await test('日志路由：接口只回最近 10 条，不是文件里的全部', async () => {
   const route = routeFor(LOG_ROUTE_PATH, {
-    // 文件里存着更多，接口这一层只交出页面要的那一段。
     log: () => Array.from({ length: 40 }, (_unused, index) => entryAt(40 - index)),
   });
   const response = await route.fetch(new Request(`http://host${LOG_ROUTE_PATH}`), {});

@@ -9,19 +9,15 @@ import { NS } from './locales.ts';
 import { fetchStatus, type StatusResult } from './status-remote.ts';
 import { fetchUpdateCheck, fetchUpdateOperation, startUpdate as runUpdate, type UpdateCheckResult } from './update-remote.ts';
 
-/** 座位给的取词。 */
 type ConfigCardProps = PropsLocale<typeof NS>;
 
-/** 卡片的一次加载状态。 */
 type CardState = { kind: 'loading' } | StatusResult;
 
-/** 更新检查的状态：还没查完、查到了、查不到。 */
 type UpdateState =
   | { kind: 'checking' }
   | { kind: 'ready'; check: UpdateCheck }
   | { kind: 'unavailable'; message: string };
 
-/** 一次更新的执行状态。 */
 type RunState =
   | { kind: 'idle' }
   | { kind: 'running'; stage: UpdateStage }
@@ -29,7 +25,6 @@ type RunState =
   | { kind: 'done'; upToDate: boolean; version: string | null; reconnect: 'done' | 'failed' | 'skipped' }
   | { kind: 'failed'; failure: UpdateFailureKind; raw: string };
 
-/** 配置错误先显示，其他附注跟在后面。 */
 const NOTE_KEYS = {
   'detection-failed': 'note.detection-failed',
   'override-missing': 'note.override-missing',
@@ -50,7 +45,6 @@ function mcpHintKey(state: string | undefined): string | null {
   }
 }
 
-/** doctor 检查 id 到文案键的映射；未知项直接显示原始标签。 */
 const CHECK_KEYS: Record<string, string> = {
   accessibility: 'check.accessibility',
   'screen-recording': 'check.screen-recording',
@@ -61,12 +55,6 @@ const CHECK_KEYS: Record<string, string> = {
   mcp: 'check.mcp',
 };
 
-/**
- * 取一条检查项的显示名。
- * @param tr - 字符串取词（动态键用）。
- * @param check - doctor 检查项。
- * @returns 显示名。
- */
 function checkLabel(tr: (key: string) => string, check: DoctorCheck): string {
   const key = CHECK_KEYS[check.id];
   return key === undefined ? check.label : tr(key);
@@ -96,7 +84,6 @@ function CheckResults({ checks, tr }: { checks: DoctorCheck[]; tr: (key: string)
   );
 }
 
-/** 客户端热更新可能早于宿主，兼容旧宿主只有 ran 和 ok 的结果。 */
 function getDoctorOutcome(doctor: DoctorReport): DoctorReport['outcome'] {
   if (doctor.outcome !== undefined) return doctor.outcome;
   if (!doctor.ran) return 'not-run';
@@ -104,34 +91,17 @@ function getDoctorOutcome(doctor: DoctorReport): DoctorReport['outcome'] {
   return doctor.checks.some((check) => check.ok === false) ? 'failed' : 'unknown';
 }
 
-/**
- * 把一次检查结果转成卡片状态。
- * @param result - 检查结果。
- * @returns 更新检查状态。
- */
 function toUpdateState(result: UpdateCheckResult): UpdateState {
   return result.kind === 'ok'
     ? { kind: 'ready', check: result.check }
     : { kind: 'unavailable', message: result.message };
 }
 
-/**
- * 按界面语言选官方文档地址。
- * @param install - 当前平台的安装计划。
- * @returns 文档 URL。
- */
 function docsUrl(install: InstallPlan): string {
   const language = typeof navigator === 'undefined' ? 'en' : navigator.language.toLowerCase();
   return language.startsWith('zh') ? install.docsUrl : install.docsUrlEn;
 }
 
-/**
- * 插件页上的 KimiCU 状态卡。
- *
- * 状态、版本、路径和更新各自成行。检测结果紧接状态行展示。
- * @param props - 座位给的 t。
- * @returns 卡片的元素树。
- */
 export function ConfigCard(props: ConfigCardProps): ReactElement {
   const { t } = props;
   const tr = t as unknown as (key: string) => string;
@@ -303,7 +273,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   const commandMissing = status.notes.includes('mcp-command-missing');
   const installUnknown = detectionFailed || (!status.installed && pathIssue);
   const launcherUnknown = detectionFailed || (localAppDataMissing && !overrideMissing);
-  // 旧宿主即使没找到 MCP 文件也会返回候选路径。
   const launcher = status.doctor.outcome === undefined && (!status.installed || pathIssue || commandMissing) ? null : status.mcp;
   const doctorOutcome = getDoctorOutcome(status.doctor);
   const diagnosticChecks = status.doctor.diagnosticChecks ?? [];
@@ -368,7 +337,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     || run.kind === 'interrupted'
     || update.kind === 'checking'
     || (update.kind === 'ready' && !update.check.hasUpdate);
-  // 清单读不到时也允许点：macOS 会交给 KimiCU 自己判断，Windows 会报网络错误。
   const updateAction = update.kind === 'ready' && !update.check.hasUpdate ? loadUpdate : updateNow;
 
   return (

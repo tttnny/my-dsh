@@ -1,12 +1,3 @@
-/**
- * The model picker: the centered dialog opened from the menu's model row.
- *
- * It is the one place every provider is visible at once — a search field, a tab
- * per provider with a model, and one flat list with each model's metadata line.
- * Favorites lead the list and can be toggled from a row's star without
- * selecting that row. A click commits at once; a rejected commit keeps the
- * dialog open so the user can retry or pick another model.
- */
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
@@ -37,44 +28,21 @@ import type { Selection } from './selection.ts'
 import { planModelCommit } from './selection.ts'
 import css from './ModelOptions.module.css'
 
-/** Props the seat hands the picker. */
 export interface ModelPickerProps {
-  /** Whether the dialog is showing. */
   readonly open: boolean
-  /** Resolve a catalog badge's localized text for the active language. */
   readonly resolveText: (text: NonNullable<CatalogModel['badge']>['text']) => string
-  /** The shared directory snapshot. */
   readonly state: ModelDirectoryState
-  /** The selection in force, null before a first selection resolves. */
   readonly live: Selection | null
-  /** The metadata lookup for the current settings answer. */
   readonly facts: ModelFactsLookup
-  /** The favorite table right now. */
   readonly favorites: readonly { readonly provider: string; readonly model: string }[]
-  /** Whether a selection is in flight. */
   readonly busy: boolean
-  /**
-   * The reasoning level this browser last used for one model, if any.
-   * @param provider - the provider route key.
-   * @param model - the model id inside that provider.
-   * @returns the remembered level, or undefined when none is remembered.
-   */
   readonly rememberedOf?: (provider: string, model: string) => string | undefined
-  /** Submit one selection. */
   readonly onPick: (selection: Selection) => void
-  /** Toggle one model's favorite. */
   readonly onToggleFavorite: (provider: string, model: string) => void
-  /** Reload the catalog after a failure. */
   readonly onReload: () => void
-  /** Close the dialog, optionally returning focus. */
   readonly onClose: () => void
 }
 
-/**
- * Render the picker.
- * @param props - the catalog, the live selection, and the picker's verbs.
- * @returns the dialog; nothing while closed.
- */
 export function ModelPicker({
   open, resolveText, state, live, facts, favorites, busy, rememberedOf, onPick, onToggleFavorite, onReload, onClose, t,
 }: ModelPickerProps & PropsLocale<'modelSubmenu'>) {

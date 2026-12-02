@@ -1,13 +1,3 @@
-/**
- * 浏览器半边自检：按 Web shell 的方式装载 lib/client.js（`window.__ModuleLoader__.load` 桩件），
- * 喂假 cordis 服务，断言注册结果。**未声明的服务读取必须抛**——漏声明不会报错，只会让插件
- * 在页面里消失（docs/rules/client-wiring.md），守卫自身要有反例断言证明它还能抛。
- *
- * 这里还守住配置卡片的两条静默失败：key 必须是 bundle 的包名（写歪一个字符配置永远不出现），
- * 而卡片读写的命名空间是另一个字面量（Loader 行的 id）。
- *
- * 跑法：pnpm test / node scripts/smoke-client.mjs
- */
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
@@ -19,7 +9,6 @@ const check = (label, ok) => {
   else { console.error(`  FAIL ${label}`); failures.push(label); }
 };
 
-// --- 浏览器环境的最小替身：插件 apply 期间不碰真实 DOM，只碰这几样 ---
 const stubElement = {
   dataset: {}, style: {}, appendChild() {}, remove() {}, setAttribute() {},
   addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {} },
@@ -28,7 +17,6 @@ globalThis.window = {
   addEventListener() {}, removeEventListener() {},
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
 };
-/** 插件在 apply() 里追加样式表，靠 id 判重；替身要把这份记账做出来。 */
 const appendedStyles = [];
 globalThis.document = {
   ...stubElement,
@@ -54,7 +42,6 @@ globalThis.Node = class Node {};
 globalThis.Event = class Event {};
 globalThis.CustomEvent = class CustomEvent {};
 
-// --- 模块表：bundle 把 react 与 ui-primitives 留给 Web shell 的模块表 ---
 const tolerant = new Proxy({}, {
   get: (_target, key) => (key === 'then' || typeof key === 'symbol' ? undefined : () => tolerant),
 });
@@ -71,19 +58,15 @@ globalThis.window.__ModuleLoader__ = {
   },
 };
 
-// --- cordis 忠实的上下文 ---
 const registrations = [];
 const injects = [];
 const locales = [];
-/** 卡片向共享配置表单要过的命名空间。 */
 const formLookups = [];
-/** 卡片以「宿主是否在服务这个命名空间」为条件挂载过的命名空间。 */
 const servedWatches = [];
 const errors = [];
 const effectDisposers = [];
 let formSubscribes = 0;
 
-/** `ConfigForm<T>` 的客户端形状：某个条目配置面的读写口。 */
 const form = {
   getSnapshot: () => ({ status: 'ready', value: { enabled: true }, writable: true, revision: 1 }),
   subscribe: () => { formSubscribes += 1; return () => {}; },
@@ -122,8 +105,6 @@ const services = {
     register: (ns) => { locales.push(ns); return () => {}; },
     bind: (ns) => (key) => `${ns}:${key}`,
   },
-  // `whileServed` 在命名空间进入 describe 镜像时跑注册；替身立即回答，让下面几条
-  // 走的就是生产里那条路。
   configForms: {
     get: (ns) => { formLookups.push(ns); return form; },
     whileServed: (namespaces, register) => {
@@ -136,11 +117,6 @@ const services = {
   'remote.credentials': tolerant,
 };
 
-/**
- * 带内核守卫的上下文代理：声明过的服务读得到，其余一律抛，`get()` 回 undefined。
- * @param {string[]} declared - 本层已声明的服务名。
- * @returns {object} 上下文代理。
- */
 function makeCtx(declared = []) {
   const base = {
     on: () => () => {},
@@ -176,7 +152,6 @@ await import(`${join(root, 'lib/client.js')}?smoke=${Date.now()}`);
 check('bundle 以包 id 自注册', exported?.__loadedId === '@lynn123411/dsh-subagent-judge-dispatch');
 check('导出 name / apply / inject', exported?.name === '@lynn123411/dsh-subagent-judge-dispatch' && typeof exported?.apply === 'function' && Array.isArray(exported?.inject));
 
-// 守卫必须有牙齿，否则下面每一条都是空转。
 try {
   makeCtx().locale;
   check('守卫拒绝未声明的服务读取', false);
@@ -195,8 +170,6 @@ try {
 check('apply 期间没有接线错误', errors.length === 0);
 for (const error of errors) console.error(`       ${error}`);
 
-// 配置卡片挂在宿主「插件」页上，键是 bundle 的包名：于是它出现在这个 bundle 自己的
-// 详情页上、描述之下、行列表之上。
 const card = registrations.find((record) => record.name === 'plugins.bundle.config');
 check('配置卡片注册到插件页的 bundle 座位', card !== undefined);
 check('卡片的 key 是 bundle 的包名', card?.key === '@lynn123411/dsh-subagent-judge-dispatch');
@@ -220,16 +193,12 @@ check('会话开关注册在模型菜单并使用同一份配置表单',
 check('没有占用设置页', registrations.every((record) => record.name !== 'settings.section'));
 
 check('样式表在 apply() 时追加一次，且带 id 便于判重', appendedStyles.length === 1 && appendedStyles[0].id === 'dsh-subagent-judge-dispatch-styles');
-// 卸载与换代码时 client-modules 按 data-plugin 把标签整批清掉；没打键的表会一直叠着。
 check(
   '样式表带两个归属键，卸载时才清得掉',
   appendedStyles[0]?.dataset?.plugin === '@lynn123411/dsh-subagent-judge-dispatch'
     && appendedStyles[0]?.dataset?.pluginCss === '@lynn123411/dsh-subagent-judge-dispatch/settings/ui',
 );
 check('样式表里没有写死色值（只从主题变量取）', !/#[0-9a-fA-F]{3,8}\b/.test(appendedStyles[0]?.textContent ?? ''));
-// 卡片区是设置卡片，弹窗是浮起面，两套材料不能混。这里断言的是「谁用了哪一套」，
-// 不是把 CSS 的值再抄一遍：设置卡片必须取 settings-card 那两个词元，且不许配阴影
-// （阴影是浮起面的第一层，配上就成了两条边叠着）。
 const cssText = appendedStyles[0]?.textContent ?? '';
 const sectionRule = /\.dsh-judge-section\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
 check('设置卡片取宿主的卡片词元，不写死颜色',
@@ -237,12 +206,9 @@ check('设置卡片取宿主的卡片词元，不写死颜色',
   && sectionRule.includes('--dsw-alias-settings-card-fill')
   && !/#[0-9a-fA-F]{3,8}\b/.test(sectionRule));
 check('设置卡片不配阴影（阴影留给弹窗那类浮起面）', !sectionRule.includes('box-shadow'));
-// 反例：两套材料确实分得开，否则上面那条可能只是断言写歪了。
 check('弹窗那边没有跟着用设置卡片的词元（两套材料分得开）',
   !/\.dsh-judge-modal\s*\{[^}]*settings-card/.test(cssText));
 check('排版字号取自主题角色，不逐条写死 px', !/font-size:\s*\d+px/.test(cssText));
-// 宿主没有全局 border-box，所以凡是按百分比定宽的盒子都必须自己声明 border-box：
-// 少一条，输入框就会把内边距算在外面，撑得比格子还宽、压到相邻格上。
 {
   const offenders = [...cssText.matchAll(/([^{}]+)\{([^}]*)\}/g)]
     .filter(([, , body]) => /width:\s*100%/.test(body) && !/box-sizing:\s*border-box/.test(body))
@@ -257,7 +223,6 @@ exported.apply(makeCtx(exported.inject ?? []));
 check('插件重新启用后只有一份样式表', appendedStyles.length === 1);
 for (const dispose of effectDisposers.splice(0).reverse()) dispose();
 
-// 字典键集：英文是键集的唯一来源，中文逐一对齐，且每条非空。
 const dictionaries = exported.__dictionaries;
 if (dictionaries !== undefined) {
   const zhKeys = Object.keys(dictionaries.zh).sort();

@@ -1,4 +1,3 @@
-/* 插件页上的 KimiCU 状态卡：每行都是「标签 | 内容 | 动作」三列，动作永远在最右列。 */
 
 .dsh-kimi-cu-card {
   display: flex;

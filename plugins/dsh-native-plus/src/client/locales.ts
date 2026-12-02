@@ -1,7 +1,5 @@
-/** 界面文案。键集与英文逐一对齐，自检会查这一条。 */
 export const NS = 'nativeplus';
 
-/** 英文文案。 */
 export const en = {
   'field.bodyDecoration': 'Conversation styling',
   'field.workspaceActivity': 'Workspace activity indicator',
@@ -15,7 +13,6 @@ export const en = {
   'note.scope': 'Colors are the ones DSH already ships. This plugin only changes spacing and the blue scale of headings.',
 } as const;
 
-/** 中文文案。 */
 export const zh: Record<keyof typeof en, string> = {
   'field.bodyDecoration': '正文装饰',
   'field.workspaceActivity': '工作区运行标记',

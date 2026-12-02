@@ -14,7 +14,6 @@ type QuickModelsProps = PropsRuntime<'conversation.input.model.pane'>
   & PropsLocale<'modelSubmenu'>
   & Pick<ModelSelectInjected, 'directory' | 'resolveText' | 'select'>
 
-/** The current model and available favorites, grouped like the Host's picker. */
 export function QuickModels({ locked, dismiss, reportFailure, directory, resolveText, select, t }: QuickModelsProps) {
   const state = useSyncExternalStore<ModelDirectoryState>((listener) => directory.subscribe(listener), () => directory.getSnapshot())
   const [favorites] = useState(() => readFavorites(storageOf()))

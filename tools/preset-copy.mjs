@@ -1,25 +1,4 @@
 #!/usr/bin/env node
-/**
- * 抄本（抄自官方 `@deepseek-ai/dsh-web-app/presets/<官方 id>.patch.yml` 的 preset patch）
- * 的三件事，一条命令：
- *
- *   --diff           抄本与已装官方文件的差异（归一规则见 `tools/lib/preset-copies.json`）
- *   --official-diff  两版官方之间动了哪几行（按源码 checkout 的 `dsh-v<版本>` tag 取）
- *   --recopy         把官方这一版的改动三方合并进抄本，保留三处自定义（顶部注释、行 id /
- *                    显示名 / order、skill-filesystem 的 custom root）
- *   --variables      抄本里的 `{{变量}}` 是否都还登记在这一版内核的 agent-loop 里
- *
- * 基线的版本号读抄本顶部那行 `# from dsh <版本>`；升级后它还是上一版，正好当三方合并的
- * base。没有已装内核时 `--diff` 与 `--variables` 明说跳过（CI 上就是这种），不把「没跑」
- * 当成「通过」。
- *
- * 用法：
- *   node tools/preset-copy.mjs <id> [--diff]            # 默认
- *   node tools/preset-copy.mjs <id> --official-diff [--from <版本>] [--to <版本>]
- *   node tools/preset-copy.mjs <id> --recopy [--from <版本>] [--to <版本>]
- *   node tools/preset-copy.mjs <id> --variables [--dsh <版本>]
- * 退出码：0 通过 / 没有差异，1 有差异 / 合并冲突，2 跑不起来（没登记、没有源码 tag 等）。
- */
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -28,7 +7,6 @@ import { dshSourceDir, readOfficialPreset, sourceTag, sourceTags } from './lib/d
 import { allDifferences, loadCopies, normalize } from './lib/preset-copies.mjs';
 import { currentKernel, kernelPresetsDir, repoRoot } from './lib/repo.mjs';
 
-/** 逐个解析 `--k v` 与 `--flag`。 */
 function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -43,13 +21,11 @@ function parseArgs(argv) {
   return out;
 }
 
-/** 退出并说明原因。 */
 function stop(message, code = 2) {
   console.error(`preset-copy: ${message}`);
   process.exit(code);
 }
 
-/** 是否存在且是目录。 */
 function isDirectory(path) {
   try {
     return lstatSync(path).isDirectory();
@@ -58,7 +34,6 @@ function isDirectory(path) {
   }
 }
 
-/** 抄本顶部记的基线版本（`# from dsh <版本>`）。 */
 function baselineVersion(text) {
   return /^#\s*from\s+dsh\s+(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/m.exec(text)?.[1];
 }
@@ -86,7 +61,6 @@ const copyPath = join(root, 'presets', id, `${id}.patch.yml`);
 if (!existsSync(copyPath)) stop(`缺 ${copyPath.slice(root.length + 1)}`);
 const copyText = readFileSync(copyPath, 'utf8');
 
-/** 已装内核；这台机器没有就返回 undefined。 */
 let kernelCache;
 function kernel() {
   if (kernelCache !== undefined) return kernelCache.value;
@@ -98,7 +72,6 @@ function kernel() {
   return kernelCache.value;
 }
 
-/** 已装官方 preset 文件；没有内核或内核里没有 web-app 时返回 undefined。 */
 function installedOfficial() {
   const installed = kernel();
   if (installed === undefined) return undefined;
@@ -106,7 +79,6 @@ function installedOfficial() {
   return dir === undefined ? undefined : join(dir, `${copy.official}.patch.yml`);
 }
 
-// ── 抄本与已装官方 ────────────────────────────────────────────────────────────
 if (mode === 'diff') {
   const officialPath = installedOfficial();
   if (officialPath === undefined || !existsSync(officialPath)) {
@@ -130,7 +102,6 @@ if (mode === 'diff') {
   process.exit(1);
 }
 
-// ── 两版官方之间 ──────────────────────────────────────────────────────────────
 if (mode === 'official-diff') {
   const source = dshSourceDir(root);
   if (source === undefined) stop('找不到 DSH 源码 checkout；用 DSH_SOURCE 指定');
@@ -171,7 +142,6 @@ if (mode === 'official-diff') {
   process.exit(0);
 }
 
-// ── 三方合并重抄 ──────────────────────────────────────────────────────────────
 if (mode === 'recopy') {
   const source = dshSourceDir(root);
   if (source === undefined) stop('找不到 DSH 源码 checkout；用 DSH_SOURCE 指定');
@@ -222,7 +192,6 @@ if (mode === 'recopy') {
   stop(`git merge-file 失败：${result.stderr.trim()}`);
 }
 
-// ── 提示词变量 ────────────────────────────────────────────────────────────────
 if (mode === 'variables') {
   const installed = kernel();
   if (installed === undefined) {
