@@ -183,8 +183,12 @@ await test('run：已是最新时不执行 upgrade', async () => {
 
 await test('run：有新版时先报阶段再执行，版本变了才重连', async () => {
   let version = '0.7.5';
+  const refreshes = [];
   const { updater, calls } = harness({
-    current: async () => ({ path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu', version }),
+    current: async (refresh) => {
+      refreshes.push(refresh);
+      return { path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu', version };
+    },
     runUpgrade: async (input) => {
       calls.upgrade.push({ version: input.version });
       input.onLine('==> 校验代码签名与 Apple 公证 …');
@@ -199,6 +203,7 @@ await test('run：有新版时先报阶段再执行，版本变了才重连', as
   assert.equal(done.type, 'done');
   assert.equal(done.version, '0.7.6');
   assert.equal(done.reconnect, 'done');
+  assert.deepEqual(refreshes, [true, 'after-upgrade']);
   assert.equal(calls.reconnect, 1);
   assert.equal(calls.upgrade[0].version, null, 'macOS 不带版本号，让 KimiCU 自己判断');
 });

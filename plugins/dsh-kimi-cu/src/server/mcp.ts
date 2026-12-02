@@ -107,14 +107,18 @@ export function createMcpConnection(warn: (message: string) => void) {
 
   const reconcile = async (): Promise<void> => {
     const status = lastDetection;
-    const command = status?.supported && status.installed && status.doctor.ok && !status.notes.includes('mcp-command-missing')
-      ? status.mcp : null;
+    const command = status?.supported && status.installed ? status.mcp : null;
+    const outcome = status?.doctor.outcome;
     if (current !== undefined) {
-      if (command !== null && current.manager === manager && current.registry === registry
-        && current.command.command === command.command && JSON.stringify(current.command.args) === JSON.stringify(command.args)) return;
+      const sameProviders = current.manager === manager && current.registry === registry;
+      const sameCommand = command !== null && current.command.command === command.command
+        && current.command.args.length === command.args.length
+        && current.command.args.every((arg, index) => arg === command.args[index]);
+      if (sameProviders && (status?.notes.includes('detection-failed')
+        || (sameCommand && (outcome === 'passed' || outcome === 'unknown')))) return;
       await disconnect(current);
     }
-    if (command === null || manager === undefined) {
+    if (outcome !== 'passed' || command === null || manager === undefined) {
       failure = null;
       return;
     }
@@ -170,7 +174,10 @@ export function createMcpConnection(warn: (message: string) => void) {
         lastDetection = status;
         await reconcile();
         const registration = current;
-        if (registration !== undefined && registration === previous) await registration.manager.restart(MCP_SERVER_NAME);
+        if (registration !== undefined && registration === previous) {
+          if (status.doctor.outcome !== 'passed') return undefined;
+          await registration.manager.restart(MCP_SERVER_NAME);
+        }
         return registration;
       }).then(async (registration) => {
         if (registration === undefined) return false;

@@ -16,18 +16,24 @@ export interface DoctorCheck {
   id: string;
   /** `doctor` 原始输出里的标签，未知项直接显示它。 */
   label: string;
-  /** 这一项是否通过。 */
-  ok: boolean;
+  /** 检查是否通过；输出缺失或无法判定时为 null。 */
+  ok: boolean | null;
 }
+
+export type DoctorOutcome = 'not-run' | 'passed' | 'failed' | 'unknown';
 
 /** 一次 `doctor` 的结果。 */
 export interface DoctorReport {
   /** 是否真的跑过 `doctor`。 */
   ran: boolean;
-  /** 所有已知检查是否都通过。 */
+  /** 本机诊断的结论。 */
+  outcome: DoctorOutcome;
+  /** 与 outcome === 'passed' 一致，保留给已有调用方。 */
   ok: boolean;
-  /** 解析出来的检查项。 */
+  /** 参与诊断判定的检查项。 */
   checks: DoctorCheck[];
+  /** 调用进程的检查项，仅用于排查。 */
+  diagnosticChecks: DoctorCheck[];
   /** 原始输出，排障用。 */
   raw: string;
   /** 跑不起来或超时时的错误文本。 */
@@ -62,14 +68,14 @@ export interface KimiCuStatus {
   platform: KimiCuPlatform;
   /** 当前平台是否受支持。 */
   supported: boolean;
-  /** 是否找到了可用的 KimiCU 可执行文件。 */
+  /** 是否找到了 KimiCU 安装，即使显式配置的启动路径无效。 */
   installed: boolean;
   /** 找到的安装路径；没找到是 null。 */
   path: string | null;
   /** 版本号；读不出来是 null。 */
   version: string | null;
   doctor: DoctorReport;
-  /** 插件里那条 MCP 行会用的命令；不支持当前平台时是 null。 */
+  /** 本机找到的 MCP 启动命令；入口缺失或配置无效时为 null。 */
   mcp: { command: string; args: string[] } | null;
   /** 宿主 MCP 管理器的实时状态；不可用或尚未注册时为 null。 */
   mcpStatus?: KimiMcpStatus | null;

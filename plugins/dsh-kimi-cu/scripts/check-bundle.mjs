@@ -171,7 +171,7 @@ await test('探测器给出的 MCP 命令就是各平台的真实路径', () => 
   const win = resolveInstall({
     platform: 'win32',
     env: { LOCALAPPDATA: 'C:\\Users\\t\\AppData\\Local' },
-    exists: () => false,
+    exists: (path) => path === 'C:\\Users\\t\\AppData\\Local\\Kimi Computer Use\\kimi-cu.exe',
   });
   assert.equal(win.mcp.command, 'C:\\Users\\t\\AppData\\Local\\Kimi Computer Use\\kimi-cu.exe');
   assert.deepEqual(win.mcp.args, ['mcp'], 'Windows 的 MCP 只传 mcp');

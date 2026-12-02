@@ -86,28 +86,108 @@
   text-decoration: underline;
 }
 
-.dsh-kimi-cu-checks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.dsh-kimi-cu-check-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
   line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
-.dsh-kimi-cu-checks li {
+.dsh-kimi-cu-check-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.dsh-kimi-cu-check-header h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-kimi-cu-verdict,
+.dsh-kimi-cu-check-panel dd {
+  margin: 0;
+}
+
+.dsh-kimi-cu-verdict > div,
+.dsh-kimi-cu-verdict dd {
   display: flex;
   gap: 6px;
 }
 
-.dsh-kimi-cu-check-ok {
+.dsh-kimi-cu-check-overview,
+.dsh-kimi-cu-check-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.dsh-kimi-cu-check-overview {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 8px 12px;
+}
+
+.dsh-kimi-cu-check-overview dd {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dsh-kimi-cu-check-panel dt,
+.dsh-kimi-cu-connection-error,
+.dsh-kimi-cu-check-panel h4 {
   color: var(--dsw-alias-label-secondary);
 }
 
-.dsh-kimi-cu-check-bad {
-  color: var(--dsw-alias-state-error-primary);
+.dsh-kimi-cu-check-panel h4 {
+  margin: 0 0 6px;
+  font-size: inherit;
+  font-weight: 500;
+}
+
+.dsh-kimi-cu-check-list {
+  list-style: none;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-kimi-cu-check-list li {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+}
+
+.dsh-kimi-cu-check-list li > [role="img"] {
+  flex: none;
+}
+
+.dsh-kimi-cu-service-checks,
+.dsh-kimi-cu-check-group {
+  min-width: 0;
+  border-top: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-settings-card-stroke);
+  padding-top: 10px;
+}
+
+.dsh-kimi-cu-troubleshooting {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.dsh-kimi-cu-detail {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .dsh-kimi-cu-steps {
@@ -118,7 +198,8 @@
   line-height: 18px;
 }
 
-.dsh-kimi-cu-raw summary {
+.dsh-kimi-cu-raw summary,
+.dsh-kimi-cu-check-group summary {
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;

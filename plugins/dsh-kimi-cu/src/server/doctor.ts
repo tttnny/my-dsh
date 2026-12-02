@@ -7,7 +7,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import type { DoctorCheck, KimiCuPlatform } from '../shared/status.ts';
+import type { DoctorCheck, DoctorOutcome, DoctorReport, KimiCuPlatform } from '../shared/status.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -20,11 +20,32 @@ const MACOS_CHECK_IDS: Record<string, string> = {
   'signed keyboard': 'signed-keyboard',
 };
 
+const MACOS_PERMISSIONS = [
+  { id: 'accessibility', label: 'Accessibility (AX)' },
+  { id: 'screen-recording', label: 'Screen Recording' },
+];
+const MACOS_CONTROL_CHANNEL = { id: 'runtime-control', label: 'Runtime control channel' };
+
 /** 解析出来的 doctor 结果。 */
-export interface ParsedDoctor {
-  ok: boolean;
-  checks: DoctorCheck[];
+export interface ParsedDoctor extends Pick<DoctorReport, 'ok' | 'outcome' | 'checks' | 'diagnosticChecks'> {
   version: string | null;
+}
+
+function parseMacosCheck(line: string, index: number): DoctorCheck | null {
+  const mark = line.slice(0, 1);
+  if (mark !== '✅' && mark !== '❌') return null;
+  const label = line.slice(1).trim();
+  if (label === '') return null;
+  const lower = label.toLowerCase();
+  const id = /^runtime control channel(?:$|:)/.test(lower)
+    ? MACOS_CONTROL_CHANNEL.id
+    : MACOS_CHECK_IDS[lower] ?? 'check-' + String(index + 1);
+  return { id, label, ok: mark === '✅' };
+}
+
+function doctorOutcome(checks: DoctorCheck[]): DoctorOutcome {
+  if (checks.some((check) => check.ok === false)) return 'failed';
+  return checks.length > 0 && checks.every((check) => check.ok === true) ? 'passed' : 'unknown';
 }
 
 /**
@@ -38,45 +59,45 @@ export function parseDoctor(platform: KimiCuPlatform, raw: string): ParsedDoctor
 
   if (platform === 'darwin') {
     const checks: DoctorCheck[] = [];
-    // 新版 doctor 区分服务与调用进程；后者的权限不决定服务是否可用。
-    const hasServiceSection = lines.some((line) => /^Service \(authoritative/i.test(line));
-    let inServiceSection = !hasServiceSection;
+    const diagnosticChecks: DoctorCheck[] = [];
+    const isServiceHeading = (line: string): boolean => /^Service \(authoritative/i.test(line);
+    const isProcessHeading = (line: string): boolean => /^This process \(diagnostic/i.test(line);
+    const scoped = lines.some((line) => isServiceHeading(line) || isProcessHeading(line));
+    let section = scoped ? undefined : checks;
     for (const line of lines) {
-      if (/^Service \(authoritative/i.test(line)) { inServiceSection = true; continue; }
-      if (/^This process \(diagnostic/i.test(line)) { inServiceSection = false; continue; }
-      if (!inServiceSection) continue;
-      const mark = line.slice(0, 1);
-      if (mark !== '✅' && mark !== '❌') continue;
-      const label = line.slice(1).trim();
-      if (label === '') continue;
-      const id = MACOS_CHECK_IDS[label.toLowerCase()] ?? 'check-' + String(checks.length + 1);
-      checks.push({ id, label, ok: mark === '✅' });
+      if (isServiceHeading(line)) { section = checks; continue; }
+      if (isProcessHeading(line)) { section = diagnosticChecks; continue; }
+      if (section === undefined) continue;
+      const check = parseMacosCheck(line, section.length);
+      if (check !== null) section.push(check);
     }
-    return { ok: checks.length > 0 && checks.every((check) => check.ok), checks, version: null };
+    const required = scoped ? [...MACOS_PERMISSIONS, MACOS_CONTROL_CHANNEL] : MACOS_PERMISSIONS;
+    for (const check of required) {
+      if (!checks.some(({ id }) => id === check.id)) checks.push({ ...check, ok: null });
+    }
+    const outcome = doctorOutcome(checks);
+    return { outcome, ok: outcome === 'passed', checks, diagnosticChecks, version: null };
   }
 
   if (platform === 'win32') {
     let version: string | null = null;
-    let mcp: string | null = null;
+    const mcpValues = new Set<string>();
     for (const line of lines) {
       if (line.startsWith('version=')) version = line.slice('version='.length).trim() || null;
-      else if (line.startsWith('mcp=')) mcp = line.slice('mcp='.length).trim();
+      else if (line.startsWith('mcp=')) mcpValues.add(line.slice('mcp='.length).trim());
     }
-    return {
-      ok: mcp === 'true',
-      checks: [{ id: 'mcp', label: 'MCP', ok: mcp === 'true' }],
-      version,
-    };
+    const mcp = mcpValues.size === 1 ? mcpValues.values().next().value : undefined;
+    const checks = [{ id: 'mcp', label: 'MCP', ok: mcp === 'true' ? true : mcp === 'false' ? false : null }];
+    const outcome = doctorOutcome(checks);
+    return { outcome, ok: outcome === 'passed', checks, diagnosticChecks: [], version };
   }
 
-  return { ok: false, checks: [], version: null };
+  return { outcome: 'not-run', ok: false, checks: [], diagnosticChecks: [], version: null };
 }
 
 /** 一次真实 doctor 调用的结果。 */
-export interface DoctorRun extends ParsedDoctor {
-  ran: boolean;
-  raw: string;
-  error?: string;
+export interface DoctorRun extends DoctorReport {
+  version: string | null;
 }
 
 /**
@@ -87,7 +108,7 @@ export interface DoctorRun extends ParsedDoctor {
  */
 export async function runDoctor(platform: KimiCuPlatform, binaryPath: string): Promise<DoctorRun> {
   if (platform === 'other' || binaryPath === '') {
-    return { ran: false, ok: false, checks: [], version: null, raw: '', error: 'unsupported platform' };
+    return { ...parseDoctor('other', ''), ran: false, raw: '' };
   }
   try {
     const { stdout, stderr } = await execFileAsync(binaryPath, ['doctor'], {
@@ -95,14 +116,20 @@ export async function runDoctor(platform: KimiCuPlatform, binaryPath: string): P
       windowsHide: true,
       encoding: 'utf8',
     });
-    const raw = String(stdout ?? '') + String(stderr ?? '');
+    const raw = [stdout, stderr].filter(Boolean).join('\n');
     return { ran: true, ...parseDoctor(platform, raw), raw };
   } catch (error) {
-    const record = error as { stdout?: string; stderr?: string };
-    const raw = String(record.stdout ?? '') + String(record.stderr ?? '');
+    const record = error as { stdout?: string; stderr?: string; code?: unknown; killed?: boolean; signal?: string | null };
+    const raw = [record.stdout, record.stderr].filter(Boolean).join('\n');
+    const parsed = parseDoctor(platform, raw);
+    const exited = typeof record.code === 'number' && !record.killed && record.signal == null;
+    // doctor 可以用非零退出报告明确的检查失败。异常中断或全绿后退出失败都无法确认整体状态。
+    const outcome = exited && parsed.outcome === 'failed' ? 'failed' : 'unknown';
     return {
-      ran: true,
-      ...parseDoctor(platform, raw),
+      ...parsed,
+      ran: exited || record.killed === true || record.signal != null || raw !== '',
+      outcome,
+      ok: false,
       raw,
       error: error instanceof Error ? error.message : String(error),
     };

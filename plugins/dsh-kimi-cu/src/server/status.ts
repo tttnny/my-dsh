@@ -1,11 +1,10 @@
 /**
  * 状态探测：把 resolveInstall、版本读取与 doctor 合成一份 KimiCuStatus。
  *
- * 结果缓存 10 秒，并发调用共用同一次探测；refresh 绕过缓存。所有失败都落进
- * 状态字段，不向调用方抛——路由与工具拿到的是状态，不是异常。
+ * 结果缓存 10 秒，并发调用共用探测。升级后验收只使用更新完成后启动的探测。
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { DoctorReport, KimiCuPlatform, KimiCuStatus } from '../shared/status.ts';
@@ -21,6 +20,21 @@ export interface StatusDeps {
   runDoctor: (platform: KimiCuPlatform, path: string) => Promise<DoctorRun>;
   now?: () => number;
   ttlMs?: number;
+}
+
+export type StatusRefresh = boolean | 'after-upgrade';
+export type StatusDetector = (refresh?: StatusRefresh) => Promise<KimiCuStatus>;
+
+function doctorUnavailable(error?: unknown): DoctorReport {
+  return {
+    ran: false,
+    outcome: error === undefined ? 'not-run' : 'unknown',
+    ok: false,
+    checks: [],
+    diagnosticChecks: [],
+    raw: '',
+    ...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
+  };
 }
 
 /**
@@ -55,9 +69,9 @@ function readMacosVersion(binaryPath: string): string | null {
 /**
  * 造一个带缓存与单飞的探测器。
  * @param deps - 平台、环境变量、文件存在性、版本读取与 doctor 执行。
- * @returns 探测函数；参数 refresh 为 true 时绕过缓存。
+ * @returns 探测函数；true 绕过缓存，after-upgrade 也跳过调用时已经开始的探测。
  */
-export function createStatusDetector(deps: StatusDeps): (refresh?: boolean) => Promise<KimiCuStatus> {
+export function createStatusDetector(deps: StatusDeps): StatusDetector {
   const ttl = deps.ttlMs ?? 10_000;
   const now = deps.now ?? Date.now;
   let cached: { at: number; value: KimiCuStatus } | undefined;
@@ -72,13 +86,7 @@ export function createStatusDetector(deps: StatusDeps): (refresh?: boolean) => P
       installed: false,
       path: null,
       version: null,
-      doctor: {
-        ran: false,
-        ok: false,
-        checks: [],
-        raw: '',
-        error: error instanceof Error ? error.message : String(error),
-      },
+      doctor: doctorUnavailable(error),
       mcp: null,
       install: installPlan(platform),
       notes: ['detection-failed'],
@@ -99,26 +107,14 @@ export function createStatusDetector(deps: StatusDeps): (refresh?: boolean) => P
         }
       }
 
-      let doctor: DoctorReport = { ran: false, ok: false, checks: [], raw: '' };
+      let doctor = doctorUnavailable();
       if (resolved.supported && resolved.path !== null) {
         try {
-          const run = await deps.runDoctor(resolved.platform, resolved.path);
-          doctor = {
-            ran: run.ran,
-            ok: run.ok,
-            checks: run.checks,
-            raw: run.raw,
-            ...(run.error === undefined ? {} : { error: run.error }),
-          };
-          version = version ?? run.version;
+          const { version: doctorVersion, ...report } = await deps.runDoctor(resolved.platform, resolved.path);
+          doctor = report;
+          version = version ?? doctorVersion;
         } catch (error) {
-          doctor = {
-            ran: true,
-            ok: false,
-            checks: [],
-            raw: '',
-            error: error instanceof Error ? error.message : String(error),
-          };
+          doctor = doctorUnavailable(error);
         }
       }
 
@@ -140,9 +136,9 @@ export function createStatusDetector(deps: StatusDeps): (refresh?: boolean) => P
   };
 
   return async (refresh = false) => {
-    const at = now();
-    if (!refresh && cached !== undefined && at - cached.at < ttl) return cached.value;
+    if (refresh === 'after-upgrade' && inflight !== undefined) await inflight;
     if (inflight !== undefined) return inflight;
+    if (!refresh && cached !== undefined && now() - cached.at < ttl) return cached.value;
     inflight = build()
       .then((value) => {
         cached = { at: now(), value };
@@ -159,11 +155,11 @@ export function createStatusDetector(deps: StatusDeps): (refresh?: boolean) => P
  * 默认探测器：读当前进程的平台与环境，跑真 doctor。
  * @returns 探测函数。
  */
-export function defaultStatusDetector(): (refresh?: boolean) => Promise<KimiCuStatus> {
+export function defaultStatusDetector(): StatusDetector {
   return createStatusDetector({
     platform: process.platform,
     env: process.env,
-    exists: existsSync,
+    exists: (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
     readVersion: (platform, path) => (platform === 'darwin' ? readMacosVersion(path) : null),
     runDoctor,
   });

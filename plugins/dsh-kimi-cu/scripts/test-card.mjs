@@ -1,11 +1,12 @@
 /**
- * 状态卡渲染自检：用真 react 把卡片画进 jsdom，锁住四种状态与两个动作。
+ * 状态卡渲染自检：用真 React 把卡片画进 jsdom。
  *
  *   1. 未安装：命令、复制按钮、步骤都在；
  *   2. 本机检查通过：版本与恢复提示在，安装命令不再出现；
  *   3. 已安装但本机检查未通过：失败项与修复提示在；
  *   4. 平台不支持 / 读取失败：各自给出明确说明；
- *   5. 复制把命令写进剪贴板，重新检测请求带 refresh=1。
+ *   5. 复制把命令写进剪贴板，重新检测请求带 refresh=1 并展示完整检查明细；
+ *   6. 路径配置、检测错误和无法确认的权限分别给出对应状态与提示。
  *
  * ui-primitives 是替身：真组件是浏览器里的 ESM、带 .css 导入，Node 里跑不起来。
  * 替身只把 children 与 onClick 原样渲染，所以这里验的是本插件自己的视图结构。
@@ -108,8 +109,9 @@ const BASE = {
   installed: false,
   path: null,
   version: null,
-  doctor: { ran: false, ok: false, checks: [], raw: '' },
-  mcp: { command: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu', args: ['mcp', '-s', 'user'] },
+  doctor: { ran: false, ok: false, outcome: 'not-run', checks: [], diagnosticChecks: [], raw: '' },
+  mcp: null,
+  mcpStatus: null,
   install: {
     command: 'curl -fsSL https://cdn.kimi.com/kimi-computer-use/latest/setup_macos.sh | bash',
     steps: ['install', 'grant-permissions', 'recheck'],
@@ -118,6 +120,31 @@ const BASE = {
   },
   notes: [],
   checkedAt: 1,
+};
+
+const DOCTOR_PASSED = {
+  ran: true,
+  ok: true,
+  outcome: 'passed',
+  checks: [{ id: 'accessibility', label: 'Accessibility (AX)', ok: true }],
+  diagnosticChecks: [],
+  raw: '',
+};
+
+const INSTALLED = {
+  ...BASE,
+  installed: true,
+  path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu',
+  version: '0.7.5',
+  doctor: DOCTOR_PASSED,
+  mcp: { command: '/Applications/KimiCU.app/Contents/Resources/kimi-cu-mcp', args: ['mcp', '-s', 'user'] },
+  mcpStatus: { state: 'connected' },
+};
+
+const WINDOWS = {
+  ...BASE,
+  platform: 'win32',
+  install: { ...BASE.install, command: 'powershell.exe -File setup_windows.ps1', steps: ['install', 'recheck'] },
 };
 
 let passed = 0;
@@ -178,6 +205,27 @@ function buttonByText(container, text) {
   return [...container.querySelectorAll('button')].find((button) => (button.textContent ?? '').includes(text));
 }
 
+async function recheck(container) {
+  const button = buttonByText(container, '重新检测');
+  assert.ok(button !== undefined);
+  await act(async () => { button.click(); });
+  await flush();
+}
+
+function checkResult(container, label) {
+  const term = [...container.querySelectorAll('dt')].find((node) => node.textContent === label);
+  if (term !== undefined) {
+    assert.equal(term.nextElementSibling?.tagName, 'DD');
+    return [...term.nextElementSibling.childNodes]
+      .filter((node) => node.getAttribute?.('aria-hidden') !== 'true')
+      .map((node) => node.textContent).join('');
+  }
+  const item = [...container.querySelectorAll('.dsh-kimi-cu-check-list li')]
+    .find((node) => !node.closest('details:not([open])') && node.querySelector('.dsh-kimi-cu-check-name')?.textContent === label);
+  assert.ok(item, `应显示检查项「${label}」`);
+  return item.querySelector('[role="img"]')?.getAttribute('aria-label');
+}
+
 await test('未安装：显示安装命令、复制按钮与步骤', async () => {
   const { container } = await mount(BASE);
   const text = container.textContent ?? '';
@@ -189,38 +237,34 @@ await test('未安装：显示安装命令、复制按钮与步骤', async () =>
 });
 
 await test('本机检查通过：显示版本与恢复提示，不再展示安装命令', async () => {
-  const { container } = await mount({
-    ...BASE,
-    installed: true,
-    path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu',
-    version: '0.6.8',
-    mcpStatus: { state: 'connected' },
-    doctor: { ran: true, ok: true, checks: [{ id: 'accessibility', label: 'Accessibility (AX)', ok: true }], raw: '' },
-  });
+  const { container } = await mount(INSTALLED);
   const text = container.textContent ?? '';
   assert.match(text, /本机检查通过/);
-  assert.match(text, /0\.6\.8/);
+  assert.match(text, /0\.7\.5/);
   assert.match(text, /如果模型看不到/);
-  assert.doesNotMatch(text, /setup_macos\.sh/);
+  assert.doesNotMatch(text, /setup_macos\.sh|MCP 启动入口|辅助功能/);
 });
 
 await test('已安装但本机检查未通过：列出失败项与修复提示', async () => {
   const { container } = await mount({
-    ...BASE,
-    installed: true,
-    path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu',
-    version: '0.6.8',
+    ...INSTALLED,
+    mcpStatus: null,
     doctor: {
-      ran: true,
+      ...DOCTOR_PASSED,
       ok: false,
-      checks: [{ id: 'screen-recording', label: 'Screen Recording', ok: false }],
-      raw: '',
+      outcome: 'failed',
+      checks: [...DOCTOR_PASSED.checks, { id: 'screen-recording', label: 'Screen Recording', ok: false }],
     },
   });
   const text = container.textContent ?? '';
   assert.match(text, /已安装 KimiCU，但本机检查未通过/);
-  assert.match(text, /屏幕录制/);
-  assert.match(text, /打开系统设置/);
+  assert.equal(checkResult(container, '诊断结果'), '未通过');
+  assert.equal(checkResult(container, '屏幕录制'), '未通过');
+  assert.match(text, /打开系统设置.*为 KimiCU 开启屏幕录制/);
+  assert.doesNotMatch(text, /辅助功能/);
+  await recheck(container);
+  assert.equal(checkResult(container, '辅助功能'), '通过');
+  assert.equal(checkResult(container, '屏幕录制'), '未通过');
 });
 
 await test('平台不支持：只说明不支持，不展示安装命令', async () => {
@@ -255,32 +299,100 @@ await test('复制按钮把安装命令写进剪贴板', async () => {
   assert.equal(copied, BASE.install.command);
 });
 
-await test('覆盖路径缺失：显示 override-missing 附注', async () => {
-  const { container } = await mount({ ...BASE, notes: ['override-missing'] });
+await test('已找到 Windows 安装但覆盖路径缺失：保留安装状态并优先修配置', async () => {
+  const { container } = await mount({
+    ...WINDOWS,
+    installed: true,
+    path: String.raw`C:\Users\test\AppData\Local\Kimi Computer Use\kimi-cu.exe`,
+    doctor: { ...DOCTOR_PASSED, checks: [{ id: 'mcp', label: 'MCP', ok: true }] },
+    notes: ['mcp-command-missing', 'override-missing'],
+  });
   const text = container.textContent ?? '';
   assert.match(text, /KIMI_CU_WINDOWS_EXE 指向的文件不存在/);
+  assert.doesNotMatch(text, /未检测到 KimiCU|setup_windows\.ps1|重新安装/);
+  await recheck(container);
+  assert.equal(checkResult(container, '安装状态'), '已安装');
+  assert.equal(checkResult(container, 'MCP 启动入口'), '未找到');
+});
+
+await test('LOCALAPPDATA 缺失时无法确认安装和启动入口，显示路径修复方法', async () => {
+  const { container } = await mount({ ...WINDOWS, notes: ['localappdata-missing'] });
+  await recheck(container);
+  assert.match(container.textContent, /未设置 LOCALAPPDATA/);
+  assert.doesNotMatch(container.textContent, /未检测到 KimiCU|setup_windows\.ps1/);
+  assert.equal(checkResult(container, '安装状态'), '无法确认');
+  assert.equal(checkResult(container, 'MCP 启动入口'), '无法确认');
+  assert.equal(checkResult(container, '诊断结果'), '未运行');
+});
+
+await test('探测错误：显示原因，安装和启动入口为未知', async () => {
+  const { container } = await mount({
+    ...BASE,
+    notes: ['detection-failed'],
+    doctor: { ...BASE.doctor, error: 'file probe failed' },
+  });
+  await recheck(container);
+  assert.match(container.textContent, /KimiCU 检测失败/);
+  assert.match(container.textContent, /file probe failed/);
+  assert.doesNotMatch(container.textContent, /未检测到 KimiCU|setup_macos\.sh/);
+  assert.equal(checkResult(container, '安装状态'), '无法确认');
+  assert.equal(checkResult(container, 'MCP 启动入口'), '无法确认');
 });
 
 await test('MCP 命令缺失：即使 doctor 全绿也显示本机检查未通过', async () => {
   const { container } = await mount({
-    ...BASE,
+    ...WINDOWS,
     installed: true,
-    path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu',
+    path: String.raw`C:\Users\test\AppData\Local\KimiCU\kimi-cu.exe`,
     version: '0.3.13',
-    doctor: { ran: true, ok: true, checks: [], raw: '' },
+    doctor: { ...DOCTOR_PASSED, checks: [{ id: 'mcp', label: 'MCP', ok: true }] },
     notes: ['legacy-install', 'mcp-command-missing'],
   });
   const text = container.textContent ?? '';
   assert.match(text, /已安装 KimiCU，但本机检查未通过/);
+  assert.match(text, /检测到旧版 KimiCU 安装目录/);
   assert.match(text, /MCP 启动文件不存在/);
+  await recheck(container);
+  assert.equal(checkResult(container, 'MCP 启动入口'), '未找到');
+  assert.equal(checkResult(container, '诊断结果'), '通过');
+  assert.equal(checkResult(container, '连接'), 'MCP 未连接');
+});
+
+await test('macOS 启动文件缺失且权限通过时，保留修复指引', async () => {
+  const { container } = await mount({
+    ...INSTALLED,
+    mcp: null,
+    mcpStatus: null,
+    notes: ['mcp-command-missing'],
+  });
+  assert.match(container.textContent, /MCP 启动文件不存在/);
+  assert.doesNotMatch(container.textContent, /开启辅助功能|屏幕录制/);
+});
+
+await test('Windows doctor 的 mcp=false 只标记该项失败', async () => {
+  const path = String.raw`C:\Users\test\AppData\Local\Kimi Computer Use\kimi-cu.exe`;
+  const { container } = await mount({
+    ...WINDOWS,
+    installed: true,
+    path,
+    mcp: { command: path, args: ['mcp'] },
+    doctor: { ...DOCTOR_PASSED, ok: false, outcome: 'failed', checks: [{ id: 'mcp', label: 'MCP', ok: false }] },
+  });
+  await recheck(container);
+  assert.equal(checkResult(container, 'MCP 服务'), '未通过');
+  assert.equal(checkResult(container, 'MCP 启动入口'), '已找到');
+  assert.doesNotMatch(container.textContent, /权限|管理员/);
 });
 
 await test('MCP 连接失败时显示原因，即使本机检查通过', async () => {
-  const { container } = await mount({ ...BASE, installed: true, path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu', doctor: { ran: true, ok: true, checks: [], raw: '' }, mcpStatus: { state: 'failed', lastError: 'launcher failed' } });
+  const { container } = await mount({ ...INSTALLED, mcpStatus: { state: 'failed', lastError: 'launcher failed' } });
   const text = container.textContent ?? '';
   assert.match(text, /MCP 连接失败/);
   assert.match(text, /launcher failed/);
   assert.match(text, /MCP 尚未就绪/);
+  await recheck(container);
+  assert.equal(checkResult(container, '连接'), 'MCP 连接失败 · launcher failed');
+  assert.equal(container.textContent.match(/launcher failed/g)?.length, 1);
 });
 
 await test('本机检查通过但连接未建立时显示实际状态', async () => {
@@ -290,31 +402,103 @@ await test('本机检查通过但连接未建立时显示实际状态', async ()
     [{ state: 'reconnecting', lastError: 'launcher failed' }, /正在重新连接 MCP.*launcher failed/],
     [{ state: 'conflict', lastError: 'cua-driver-mcp' }, /桌面操作已由其他后端占用.*cua-driver-mcp/],
   ]) {
-    const { container, reactRoot } = await mount({ ...BASE, installed: true, doctor: { ...BASE.doctor, ran: true, ok: true }, mcpStatus });
+    const { container, reactRoot } = await mount({ ...INSTALLED, mcpStatus });
     assert.match(container.textContent ?? '', hint);
     assert.doesNotMatch(container.textContent ?? '', /本机检查通过|MCP 连接失败/);
     await act(async () => { reactRoot.unmount(); });
   }
 });
 
-await test('重新检测请求带 refresh=1', async () => {
+await test('重新检测请求带 refresh=1，未安装时也列出各项状态', async () => {
   const { container } = await mount(BASE);
-  const button = buttonByText(container, '重新检测');
-  assert.ok(button !== undefined);
-  await act(async () => {
-    button.click();
-    await new Promise((done) => setTimeout(done, 0));
-  });
+  await recheck(container);
   assert.match(statusUrl, /refresh=1/);
+  assert.equal(checkResult(container, '安装状态'), '未找到');
+  assert.equal(checkResult(container, 'MCP 启动入口'), '未找到');
+  assert.equal(checkResult(container, '诊断结果'), '未运行');
+  assert.equal(checkResult(container, '连接'), 'MCP 未连接');
 });
 
-const INSTALLED = {
-  ...BASE,
-  installed: true,
-  path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu',
-  version: '0.7.5',
-  doctor: { ran: true, ok: true, checks: [{ id: 'accessibility', label: 'Accessibility (AX)', ok: true }], raw: '' },
-};
+await test('重新检测展示通过和仅供排查的检查，连接更新后保留明细', async () => {
+  const checked = {
+    ...INSTALLED,
+    doctor: {
+      ...DOCTOR_PASSED,
+      checks: [...DOCTOR_PASSED.checks, { id: 'runtime-control', label: 'Runtime control: ready', ok: true }],
+      diagnosticChecks: [
+        { id: 'accessibility', label: 'Accessibility (AX)', ok: false },
+        { id: 'skylight', label: 'SkyLight post-to-pid', ok: null },
+      ],
+    },
+  };
+  const { container, reactRoot } = await mount(checked);
+  assert.doesNotMatch(container.textContent, /检查明细|辅助功能|仅供排查/);
+  fetchBody = { ...checked, mcpStatus: { state: 'connecting' } };
+  await recheck(container);
+  const service = container.querySelector('section[aria-label="KimiCU 服务"]');
+  const diagnostic = container.querySelector('details.dsh-kimi-cu-check-group');
+  assert.ok(service);
+  assert.ok(diagnostic);
+  assert.equal(diagnostic.open, false);
+  assert.match(diagnostic.querySelector('summary').textContent, /排查详情/);
+  assert.equal(checkResult(container, '安装状态'), '已安装');
+  assert.equal(checkResult(container, 'MCP 启动入口'), '已找到');
+  assert.equal(diagnostic.querySelector('code').textContent, checked.mcp.command);
+  assert.equal(checkResult(container, '诊断结果'), '通过');
+  assert.equal(checkResult(service, '辅助功能'), '通过');
+  assert.equal(checkResult(service, '运行时控制通道'), '通过');
+  assert.equal(service.querySelector('[aria-label="通过"]').textContent, '✅');
+  await act(async () => { diagnostic.querySelector('summary').click(); });
+  assert.equal(diagnostic.open, true);
+  assert.ok(diagnostic.querySelector('section[aria-label="运行检测的进程（仅供排查）"]'));
+  assert.equal(checkResult(diagnostic, '辅助功能'), '未通过');
+  assert.equal(checkResult(diagnostic, 'SkyLight post-to-pid'), '无法确认');
+  assert.equal(diagnostic.querySelector('[aria-label="未通过"]').textContent, '❌');
+  assert.equal(diagnostic.querySelector('[aria-label="无法确认"]').textContent, '❔');
+  assert.equal(checkResult(container, '连接'), '正在连接 MCP…');
+  assert.doesNotMatch(container.textContent, /打开系统设置/);
+
+  fetchBody = checked;
+  await act(async () => { await new Promise((done) => setTimeout(done, 1100)); });
+  assert.equal(checkResult(container, '连接'), 'MCP 已连接');
+  assert.equal(container.querySelector('details.dsh-kimi-cu-check-group').open, true);
+  assert.equal(checkResult(container, '辅助功能'), '通过');
+  assert.match(container.textContent, /本机检查通过/);
+  await act(async () => { reactRoot.unmount(); });
+});
+
+await test('doctor 无法确认权限时展示未知和错误原因', async () => {
+  const { container } = await mount({
+    ...INSTALLED,
+    mcpStatus: null,
+    doctor: {
+      ...DOCTOR_PASSED,
+      ok: false,
+      outcome: 'unknown',
+      checks: [...DOCTOR_PASSED.checks, { id: 'screen-recording', label: 'Screen Recording', ok: null }],
+      error: 'doctor timed out',
+    },
+  });
+  assert.match(container.textContent, /本机检查结果无法确认/);
+  assert.match(container.textContent, /doctor timed out/);
+  assert.doesNotMatch(container.textContent, /打开系统设置|本机检查未通过|辅助功能/);
+  await recheck(container);
+  assert.equal(checkResult(container, '诊断结果'), '无法确认');
+  assert.equal(checkResult(container, '辅助功能'), '通过');
+  assert.equal(checkResult(container, '屏幕录制'), '无法确认');
+});
+
+await test('旧宿主缺 outcome 和 diagnosticChecks 时仍能完成重新检测', async () => {
+  const { container } = await mount({
+    ...INSTALLED,
+    doctor: { ran: true, ok: true, checks: DOCTOR_PASSED.checks, raw: '' },
+  });
+  assert.match(container.textContent, /本机检查通过/);
+  await recheck(container);
+  assert.equal(checkResult(container, '诊断结果'), '通过');
+  assert.equal(checkResult(container, '辅助功能'), '通过');
+  assert.equal(checkResult(container, '连接'), 'MCP 已连接');
+});
 
 const NEWER = { current: '0.7.5', latest: '0.7.6', hasUpdate: true, error: null, checkedAt: 1 };
 

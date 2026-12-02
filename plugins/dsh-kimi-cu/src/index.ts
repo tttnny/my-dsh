@@ -9,7 +9,7 @@ import type { KimiCuStatus } from './shared/status.ts';
 import { createStatusRoute } from './server/router.ts';
 import { createMcpConnection, type ComputerUse, type McpManager } from './server/mcp.ts';
 import { toPlatform } from './server/resolve.ts';
-import { defaultStatusDetector } from './server/status.ts';
+import { defaultStatusDetector, type StatusDetector } from './server/status.ts';
 import { createUpdater } from './server/update.ts';
 import { createUpdateRoute } from './server/update-router.ts';
 import { fetchManifestText, runUpgradeProcess } from './server/update-runtime.ts';
@@ -31,7 +31,7 @@ type Detector = (refresh?: boolean) => Promise<KimiCuStatus>;
  * @param ctx - 宿主插件上下文（`tools` 由 inject 声明）。
  * @param options - 可选注入；只给测试换探测器用，宿主调用时不传。
  */
-export function apply(ctx: Context, options?: { detect?: Detector }): void {
+export function apply(ctx: Context, options?: { detect?: StatusDetector }): void {
   const detectBase = options?.detect ?? defaultStatusDetector();
 
   const mcp = createMcpConnection((message) => ctx.logger.warn(message));
@@ -63,7 +63,7 @@ export function apply(ctx: Context, options?: { detect?: Detector }): void {
     parameters: {
       refresh: {
         type: 'boolean',
-        description: 'Re-run detection instead of using the cached result.',
+        description: 'Re-run detection instead of using the cached result and reconcile the MCP connection.',
       },
     },
     output: {
@@ -110,14 +110,20 @@ export function apply(ctx: Context, options?: { detect?: Detector }): void {
     return () => mcp.setManager(undefined).catch(logFailure);
   });
 
-  // 启动时探测一次：缺装或权限没就绪时把安装命令写进日志。不阻塞启动，失败静默。
+  // 启动时探测一次，配置错误与确实没有安装分别提示。
   void detectBase()
     .then(async (status) => {
       await mcp.sync(status);
-      if (!status.supported || status.installed) return;
-      ctx.logger.warn(
-        'KimiCU is not installed. Install it with: ' + (status.install?.command ?? ''),
-      );
+      if (!status.supported) return;
+      if (status.notes.includes('detection-failed')) {
+        ctx.logger.warn('KimiCU detection failed: ' + (status.doctor.error ?? 'unknown error'));
+      } else if (status.notes.includes('override-missing')) {
+        ctx.logger.warn('KIMI_CU_WINDOWS_EXE does not point to an installed KimiCU executable.');
+      } else if (status.notes.includes('localappdata-missing')) {
+        ctx.logger.warn('KimiCU cannot check the default Windows install path because LOCALAPPDATA is missing.');
+      } else if (!status.installed) {
+        ctx.logger.warn('KimiCU is not installed. Install it with: ' + (status.install?.command ?? ''));
+      }
     })
-    .catch(() => {});
+    .catch(logFailure);
 }

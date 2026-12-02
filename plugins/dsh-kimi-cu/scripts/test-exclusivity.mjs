@@ -43,7 +43,7 @@ const fakeDetect = async () => ({
   installed: true,
   path: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu',
   version: '0.7.5',
-  doctor: { ran: true, ok: true, checks: [], raw: '' },
+  doctor: { ran: true, ok: true, outcome: 'passed', checks: [], diagnosticChecks: [], raw: '' },
   mcp: { command: '/Applications/KimiCU.app/Contents/MacOS/kimi-cu', args: ['mcp', '-s', 'user'] },
   install: null,
   notes: [],
@@ -214,11 +214,16 @@ await test('缺装、缺启动文件或 doctor 失败均不占槽，重新检测
   const cu = new FakeComputerUse(ctx);
   const mcp = new FakeMcpManager(ctx);
   const ready = await fakeDetect();
-  let status = { ...ready, installed: false };
+  let status = { ...ready, installed: false, mcp: null };
   plugin.apply(ctx, { detect: async () => status });
   const tool = ctx.tools.get('kimi_cu_status');
   const exec = { signal: new AbortController().signal };
-  for (const unavailable of [status, { ...ready, notes: ['mcp-command-missing'] }, { ...ready, doctor: { ...ready.doctor, ok: false } }]) {
+  for (const unavailable of [
+    status,
+    { ...ready, mcp: null, notes: ['mcp-command-missing'] },
+    { ...ready, doctor: { ...ready.doctor, ok: false, outcome: 'failed' } },
+    { ...ready, doctor: { ...ready.doctor, ok: false, outcome: 'unknown' } },
+  ]) {
     status = unavailable;
     await tool.execute({ refresh: true }, exec);
     assert.equal(cu.providerName, undefined);
@@ -228,6 +233,44 @@ await test('缺装、缺启动文件或 doctor 失败均不占槽，重新检测
   await tool.execute({ refresh: true }, exec);
   assert.equal(cu.providerName, 'kimi-cu');
   assert.equal(mcp.calls.length, 1);
+});
+
+await test('重检无法确认时保留已连接的工具，明确失败或入口消失才撤回', async () => {
+  const ctx = host();
+  const cu = new FakeComputerUse(ctx);
+  const mcp = new FakeMcpManager(ctx);
+  mcp.status = { state: 'connected' };
+  const ready = await fakeDetect();
+  let status = ready;
+  plugin.apply(ctx, { detect: async () => status });
+  await waitFor(() => mcp.calls.length === 1, '应当注册 MCP 连接');
+  const tool = ctx.tools.get('kimi_cu_status');
+  const exec = { signal: new AbortController().signal };
+  const unknown = { ...ready.doctor, ok: false, outcome: 'unknown', error: 'timeout' };
+
+  for (const unconfirmed of [
+    { ...ready, doctor: unknown },
+    { ...ready, installed: false, mcp: null, doctor: unknown, notes: ['detection-failed'] },
+  ]) {
+    status = unconfirmed;
+    const result = JSON.parse((await tool.execute({ refresh: true }, exec)).status);
+    assert.equal(result.doctor.outcome, 'unknown');
+    assert.equal(result.mcpStatus.state, 'connected');
+    assert.equal(cu.providerName, 'kimi-cu');
+    assert.equal(mcp.disposed, 0);
+  }
+
+  for (const blocked of [
+    { ...ready, doctor: { ...ready.doctor, ok: false, outcome: 'failed' } },
+    { ...ready, mcp: null, notes: ['mcp-command-missing'] },
+  ]) {
+    status = ready;
+    await tool.execute({ refresh: true }, exec);
+    status = blocked;
+    await tool.execute({ refresh: true }, exec);
+    assert.equal(cu.providerName, undefined);
+  }
+  assert.equal(mcp.disposed, 2);
 });
 
 await test('MCP 注册失败后释放槽，重检能补连', async () => {

@@ -8,6 +8,7 @@
  */
 
 import type { KimiCuPlatform } from '../shared/status.ts';
+import type { StatusRefresh } from './status.ts';
 import {
   MACOS_UPDATE_MANIFEST,
   WINDOWS_UPDATE_MANIFEST,
@@ -44,8 +45,8 @@ export interface UpgradeRun {
 /** 更新器依赖，测试里可以全部替身。 */
 export interface UpdateDeps {
   platform: KimiCuPlatform;
-  /** 读本机当前安装的路径与版本；refresh 为 true 时绕过探测缓存。 */
-  current: (refresh: boolean) => Promise<{ path: string | null; version: string | null }>;
+  /** 读本机当前安装的路径与版本。 */
+  current: (refresh: StatusRefresh) => Promise<{ path: string | null; version: string | null }>;
   /** 读清单文本；失败抛。 */
   fetchManifest: (url: string) => Promise<string>;
   /** 跑一次 upgrade。 */
@@ -189,7 +190,7 @@ export function createUpdater(deps: UpdateDeps): Updater {
   let running = false;
   let operation: UpdateOperation = { state: 'idle' };
 
-  const readCurrent = async (refresh: boolean): Promise<{ path: string | null; version: string | null }> => {
+  const readCurrent = async (refresh: StatusRefresh): Promise<{ path: string | null; version: string | null }> => {
     try {
       return await deps.current(refresh);
     } catch {
@@ -283,7 +284,7 @@ export function createUpdater(deps: UpdateDeps): Updater {
         const exited = await outcome.whenExited;
         outcome = { ...outcome, code: exited?.code ?? null, raw: exited?.raw ?? outcome.raw, timedOut: false };
       }
-      const after = await readCurrent(true);
+      const after = await readCurrent('after-upgrade');
       if (outcome.code !== 0) {
         if (after.path !== null && after.version !== null && after.version !== current.version && deps.reconnect !== null) {
           emit({ type: 'stage', stage: 'restarting' });

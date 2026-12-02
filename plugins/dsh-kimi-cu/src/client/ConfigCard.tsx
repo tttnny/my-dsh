@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
 
-import { isMcpConnecting, type DoctorCheck, type InstallPlan } from '../shared/status.ts';
+import { isMcpConnecting, type DoctorCheck, type DoctorReport, type InstallPlan } from '../shared/status.ts';
 import type { UpdateCheck, UpdateFailureKind, UpdateStage } from '../shared/update.ts';
 import { NS } from './locales.ts';
 import { fetchStatus, type StatusResult } from './status-remote.ts';
@@ -29,13 +29,14 @@ type RunState =
   | { kind: 'done'; upToDate: boolean; version: string | null; reconnect: 'done' | 'failed' | 'skipped' }
   | { kind: 'failed'; failure: UpdateFailureKind; raw: string };
 
-/** 状态附注到文案键的映射；未知附注不渲染。 */
-const NOTE_KEYS: Record<string, string> = {
-  'legacy-install': 'note.legacy-install',
-  'override-missing': 'note.override-missing',
-  'mcp-command-missing': 'note.mcp-command-missing',
+/** 配置错误先显示，其他附注跟在后面。 */
+const NOTE_KEYS = {
   'detection-failed': 'note.detection-failed',
-};
+  'override-missing': 'note.override-missing',
+  'localappdata-missing': 'note.localappdata-missing',
+  'legacy-install': 'note.legacy-install',
+  'mcp-command-missing': 'note.mcp-command-missing',
+} as const;
 
 function mcpHintKey(state: string | undefined): string | null {
   switch (state) {
@@ -53,6 +54,7 @@ function mcpHintKey(state: string | undefined): string | null {
 const CHECK_KEYS: Record<string, string> = {
   accessibility: 'check.accessibility',
   'screen-recording': 'check.screen-recording',
+  'runtime-control': 'check.runtime-control',
   skylight: 'check.skylight',
   'bg-input': 'check.bg-input',
   'signed-keyboard': 'check.signed-keyboard',
@@ -68,6 +70,38 @@ const CHECK_KEYS: Record<string, string> = {
 function checkLabel(tr: (key: string) => string, check: DoctorCheck): string {
   const key = CHECK_KEYS[check.id];
   return key === undefined ? check.label : tr(key);
+}
+
+const CHECK_MARKS = { passed: '✅', failed: '❌', unknown: '❔' } as const;
+
+function CheckResults({ checks, tr }: { checks: DoctorCheck[]; tr: (key: string) => string }): ReactElement {
+  return (
+    <ul className="dsh-kimi-cu-check-list">
+      {checks.map((check) => {
+        const outcome = check.ok === true ? 'passed' : check.ok === false ? 'failed' : 'unknown';
+        const result = tr('check.' + outcome);
+        return (
+          <li key={check.id} className={outcome === 'failed' ? 'dsh-kimi-cu-error' : undefined}>
+            <span role="img" aria-label={result} title={result}>{CHECK_MARKS[outcome]}</span>
+            <div>
+              <span className="dsh-kimi-cu-check-name">{checkLabel(tr, check)}</span>
+              {check.id === 'runtime-control' && check.ok === false ? (
+                <div className="dsh-kimi-cu-hint dsh-kimi-cu-detail">{check.label}</div>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 客户端热更新可能早于宿主，兼容旧宿主只有 ran 和 ok 的结果。 */
+function getDoctorOutcome(doctor: DoctorReport): DoctorReport['outcome'] {
+  if (doctor.outcome !== undefined) return doctor.outcome;
+  if (!doctor.ran) return 'not-run';
+  if (doctor.ok) return 'passed';
+  return doctor.checks.some((check) => check.ok === false) ? 'failed' : 'unknown';
 }
 
 /**
@@ -94,15 +128,16 @@ function docsUrl(install: InstallPlan): string {
 /**
  * 插件页上的 KimiCU 状态卡。
  *
- * 每一行都是「标签 | 内容 | 动作」三列：状态、版本、路径、更新各自成行，动作永远在最右列，
- * 说明文字跟着它那一行，不再是一列从上到下堆着的散句。
+ * 状态、版本、路径和更新各自成行。检测结果紧接状态行展示。
  * @param props - 座位给的 t。
  * @returns 卡片的元素树。
  */
 export function ConfigCard(props: ConfigCardProps): ReactElement {
   const { t } = props;
   const tr = t as unknown as (key: string) => string;
+  const checksHeading = useId();
   const [state, setState] = useState<CardState>({ kind: 'loading' });
+  const [showAllChecks, setShowAllChecks] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [update, setUpdate] = useState<UpdateState>({ kind: 'checking' });
@@ -179,6 +214,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     setRun({ kind: 'interrupted' });
     setUpdate({ kind: 'checking' });
     void fetchStatus(true).then((result) => {
+      if (result.kind === 'ok') setShowAllChecks(true);
       setState(result);
       loadUpdate();
     });
@@ -259,18 +295,46 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
 
   const install = status.install;
   const docs = install === null ? null : docsUrl(install);
+  const detectionFailed = status.notes.includes('detection-failed');
+  const overrideMissing = status.notes.includes('override-missing');
+  const localAppDataMissing = status.notes.includes('localappdata-missing');
+  const pathIssue = overrideMissing || localAppDataMissing;
   const legacy = status.notes.includes('legacy-install');
   const commandMissing = status.notes.includes('mcp-command-missing');
-  const doctorFailed = status.installed && !status.doctor.ok;
+  const installUnknown = detectionFailed || (!status.installed && pathIssue);
+  const launcherUnknown = detectionFailed || (localAppDataMissing && !overrideMissing);
+  // 旧宿主即使没找到 MCP 文件也会返回候选路径。
+  const launcher = status.doctor.outcome === undefined && (!status.installed || pathIssue || commandMissing) ? null : status.mcp;
+  const doctorOutcome = getDoctorOutcome(status.doctor);
+  const diagnosticChecks = status.doctor.diagnosticChecks ?? [];
+  const launcherPath = launcher !== null && launcher.command !== status.path ? launcher.command : null;
+  const doctorUnconfirmed = status.installed && (doctorOutcome === 'unknown' || doctorOutcome === 'not-run');
+  const localCheckFailed = status.installed && (doctorOutcome === 'failed' || (launcher === null && !launcherUnknown));
   const mcpHint = mcpHintKey(status.mcpStatus?.state);
-  const localCheckFailed = doctorFailed || commandMissing;
-  const notReady = localCheckFailed || mcpHint !== null;
-  const showInstall = !status.installed || legacy || commandMissing;
-  const badge = !status.installed
-    ? t('status.missing.title')
-    : localCheckFailed
-      ? t('status.notReady.title')
-      : mcpHint === null ? t('status.ready.title') : t('status.mcpNotReady');
+  const canConnect = status.installed && !detectionFailed && !pathIssue && launcher !== null && doctorOutcome === 'passed';
+  const connectionHint = status.mcpStatus == null && !canConnect ? 'status.mcpNotConnected' : mcpHint;
+  const connectionText = tr(connectionHint ?? 'status.mcpConnected');
+  const connectionError = mcpHint === null ? undefined : status.mcpStatus?.lastError;
+  const showInstall = !detectionFailed && !pathIssue && (!status.installed || legacy || commandMissing);
+  const checks = showAllChecks ? status.doctor.checks : status.doctor.checks.filter((check) => check.ok !== true);
+  const showDoctor = showAllChecks || (status.installed && doctorOutcome !== 'passed') || Boolean(status.doctor.error);
+  const failedPermission = (id: string): boolean => status.platform === 'darwin'
+    && status.doctor.checks.some((check) => check.id === id && check.ok === false);
+  const accessibilityFailed = failedPermission('accessibility');
+  const screenRecordingFailed = failedPermission('screen-recording');
+  const permissionHint = accessibilityFailed && screenRecordingFailed ? t('fix.macos')
+    : accessibilityFailed ? t('fix.accessibility')
+    : screenRecordingFailed ? t('fix.screenRecording') : null;
+  const badge = ((): string => {
+    if (detectionFailed) return t('status.detectionFailed');
+    if (pathIssue) return t('status.pathIssue');
+    if (!status.installed) return t('status.missing.title');
+    if (localCheckFailed) return t('status.notReady.title');
+    if (doctorUnconfirmed) return t('status.localUnknown');
+    if (mcpHint !== null) return t('status.mcpNotReady');
+    return t('status.ready.title');
+  })();
+  const ready = canConnect && mcpHint === null;
 
   const updateHint = ((): string => {
     if (run.kind === 'running') return tr('update.stage.' + run.stage);
@@ -312,19 +376,17 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
       <div className="dsh-kimi-cu-row">
         <div className="dsh-kimi-cu-label">{t('status.state')}</div>
         <div className="dsh-kimi-cu-value">
-          <Tag tone={!status.installed || notReady ? 'danger' : 'info'}>{badge}</Tag>
-          {status.installed ? null : <div className="dsh-kimi-cu-hint">{t('status.missing.hint')}</div>}
-          {status.installed && !notReady && !legacy ? (
+          <Tag tone={ready ? 'info' : 'danger'}>{badge}</Tag>
+          {!status.installed && !installUnknown ? <div className="dsh-kimi-cu-hint">{t('status.missing.hint')}</div> : null}
+          {ready && !showAllChecks && !legacy ? (
             <div className="dsh-kimi-cu-hint">{t('status.ready.hint')}</div>
           ) : null}
-          {status.installed && mcpHint !== null ? (
-            <div className="dsh-kimi-cu-hint">{tr(mcpHint)}{status.mcpStatus?.lastError ? ' · ' + status.mcpStatus.lastError : ''}</div>
+          {!showAllChecks && connectionHint !== null && (canConnect || status.mcpStatus != null) ? (
+            <div className="dsh-kimi-cu-hint dsh-kimi-cu-detail">{connectionText}{connectionError ? ' · ' + connectionError : ''}</div>
           ) : null}
-          {status.notes.map((note) => (
-            NOTE_KEYS[note] === undefined
-              ? null
-              : <div key={note} className="dsh-kimi-cu-hint">{tr(NOTE_KEYS[note])}</div>
-          ))}
+          {Object.entries(NOTE_KEYS).map(([note, key]) => status.notes.includes(note) && !(pathIssue && note === 'mcp-command-missing')
+            ? <div key={note} className="dsh-kimi-cu-hint">{t(key)}</div>
+            : null)}
         </div>
         <div className="dsh-kimi-cu-control">
           <Button variant="ghost" size="sm" disabled={run.kind === 'running'} onClick={recheck}>
@@ -332,6 +394,70 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
           </Button>
         </div>
       </div>
+
+      {showDoctor ? (
+        <section className="dsh-kimi-cu-check-panel" aria-labelledby={checksHeading}>
+          <header className="dsh-kimi-cu-check-header">
+            <h3 id={checksHeading}>{t('status.checks')}</h3>
+            <dl className="dsh-kimi-cu-verdict">
+              <div>
+                <dt>{t('doctor.summary')}</dt>
+                <dd className={doctorOutcome === 'failed' ? 'dsh-kimi-cu-error' : undefined}>
+                  {doctorOutcome !== 'not-run' ? <span aria-hidden="true">{CHECK_MARKS[doctorOutcome]}</span> : null}
+                  <span>{tr('check.' + doctorOutcome)}</span>
+                </dd>
+              </div>
+            </dl>
+          </header>
+          {showAllChecks ? (
+            <dl className="dsh-kimi-cu-check-overview">
+              <div>
+                <dt>{t('status.installation')}</dt>
+                <dd>{installUnknown ? t('check.unknown') : status.installed ? t('check.installed') : t('check.missing')}</dd>
+              </div>
+              <div>
+                <dt>{t('status.launcher')}</dt>
+                <dd>{launcher !== null ? t('check.found') : launcherUnknown ? t('check.unknown') : t('check.missing')}</dd>
+              </div>
+              <div>
+                <dt>{t('status.connection')}</dt>
+                <dd className="dsh-kimi-cu-detail">
+                  {connectionText}{connectionError ? <span className="dsh-kimi-cu-connection-error"> · {connectionError}</span> : null}
+                </dd>
+              </div>
+            </dl>
+          ) : null}
+          {checks.length > 0 ? (
+            <section className="dsh-kimi-cu-service-checks" aria-label={t('doctor.service')}>
+              {showAllChecks && diagnosticChecks.length > 0 ? <h4>{t('doctor.service')}</h4> : null}
+              <CheckResults checks={checks} tr={tr} />
+            </section>
+          ) : null}
+          {status.doctor.error ? (
+            <div className="dsh-kimi-cu-hint dsh-kimi-cu-error dsh-kimi-cu-detail">{status.doctor.error}</div>
+          ) : null}
+          {permissionHint !== null ? <div className="dsh-kimi-cu-hint">{permissionHint}</div> : null}
+          {showAllChecks && (launcherPath !== null || diagnosticChecks.length > 0) ? (
+            <details className="dsh-kimi-cu-check-group">
+              <summary>{t('status.troubleshooting')}</summary>
+              <div className="dsh-kimi-cu-troubleshooting">
+                {launcherPath !== null ? (
+                  <div>
+                    <h4>{t('status.launcherPath')}</h4>
+                    <code className="dsh-kimi-cu-detail">{launcherPath}</code>
+                  </div>
+                ) : null}
+                {diagnosticChecks.length > 0 ? (
+                  <section aria-label={t('doctor.diagnostic')}>
+                    <h4>{t('doctor.diagnostic')}</h4>
+                    <CheckResults checks={diagnosticChecks} tr={tr} />
+                  </section>
+                ) : null}
+              </div>
+            </details>
+          ) : null}
+        </section>
+      ) : null}
 
       {status.installed ? (
         <>
@@ -375,28 +501,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
         </>
       ) : null}
 
-      {doctorFailed ? (
-        <div className="dsh-kimi-cu-row">
-          <div className="dsh-kimi-cu-label">{t('status.checks')}</div>
-          <div className="dsh-kimi-cu-span">
-            <div className="dsh-kimi-cu-hint">{t('status.notReady.hint')}</div>
-            {status.doctor.checks.length === 0 ? null : (
-              <ul className="dsh-kimi-cu-checks">
-                {status.doctor.checks.map((check) => (
-                  <li key={check.id} className={check.ok ? 'dsh-kimi-cu-check-ok' : 'dsh-kimi-cu-check-bad'}>
-                    <span>{check.ok ? '✅' : '❌'}</span>
-                    <span>{checkLabel(tr, check)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="dsh-kimi-cu-hint">
-              {status.platform === 'darwin' ? t('fix.macos') : t('fix.windows')}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {showInstall && install !== null ? (
         <div className="dsh-kimi-cu-row">
           <div className="dsh-kimi-cu-label">{t('status.install')}</div>
@@ -414,7 +518,8 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
             </div>
             {copyFailed ? <div className="dsh-kimi-cu-hint">{t('status.copyFailed')}</div> : null}
             <ol className="dsh-kimi-cu-steps">
-              {install.steps.map((step) => <li key={step}>{tr('step.' + step)}</li>)}
+              {install.steps.filter((step) => !status.installed || step !== 'grant-permissions')
+                .map((step) => <li key={step}>{tr('step.' + step)}</li>)}
             </ol>
           </div>
         </div>
