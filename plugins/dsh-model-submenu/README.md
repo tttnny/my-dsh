@@ -1,13 +1,13 @@
 # @lynn123411/dsh-model-submenu
 
-点击输入框模型菜单第一行可在当前模型和收藏之间切换，点击右侧箭头可浏览全部模型。第二行的滑块用来调整推理等级。
+点击输入框模型菜单第一行可在当前模型和收藏之间切换，点击右侧箭头可浏览全部模型。点击「推理等级」打开滑块。
 
 ## 概述
 
 - **快捷选择和完整目录**：点击「模型」或当前模型名称，打开只列出当前模型与收藏的快捷选择器。点击快捷选择器底部的「浏览全部模型」，或点击模型行右侧的箭头，即可打开包含搜索和供应商标签页的完整弹窗。把鼠标悬停在箭头上，或用键盘聚焦箭头，会出现「浏览全部模型」提示。当前模型还未选定或已不在目录中时，输入框工具栏的「浏览模型」也能打开完整弹窗。
-- **第二行是滑块**：推理等级不再下钻到档位列表，拖动时旋钮跟着指针走、松手吸附到最近一档并切换，键盘左右键逐档调整；轨道上的刻度点数就是该模型可选的档位数，旋钮比轨道大一圈。
+- **用滑块调整推理等级**。打开「推理等级」后，焦点先落在滑块上。可以按方向键逐档调整，或按 Home、End 直达两端。拖动时旋钮跟着指针，松手后切到最近一档。
 - **档位有颜色**：Off 是灰色，往上从蓝走到紫，只有最高档的填充是渐变；输入框触发器上的档位文字跟着同一套颜色走。
-- **默认档位是一个状态**：点最左边的「推理等级」四个字切回 provider default——轨道空着、旋钮是空心环，不会被误认成最低档；再拖一下滑块就回到明确档位。
+- **恢复供应商默认档位**。点击滑块下方的「切换为默认档位」，也可以从滑块按 Tab 后按 Enter。默认时轨道空着，旋钮显示为空心环；再次拖动或使用方向键可选择具体档位。
 - **收藏靠前**：每行右侧的星标用来收藏或取消收藏模型。收藏保存在当前浏览器里，弹窗右下角提示「收藏的模型置顶，并加入快捷菜单」。
 - **记住每个模型的思考等级**：从快捷选择器或弹窗切换模型时，恢复这台浏览器上次为它选的思考等级；该模型不提供那一档时退回它的默认档。
 - **元信息一行说清**：模型名下面一行写供应商、上下文窗口、是否支持思考、是否支持图片输入。
@@ -42,13 +42,16 @@ dsh plugin --profile web add @lynn123411/dsh-model-submenu
 
 | 贡献 | 槽位 | 职责 |
 | --- | --- | --- |
-| `ModelMenuBridge` | `conversation.input.model.options`（list，`id: model-menu-bridge`） | 拦截模型行主体的点击并用宿主的 `openPane()` 打开快捷选择器，另在行末放独立的弹窗按钮。推理等级行内挂载滑块，点击标签切回默认档位 |
+| `ModelMenuBridge` | `conversation.input.model.options`（list，`id: model-menu-bridge`） | 通过宿主的 `openPane()` 打开快捷选择器和推理等级面板，在模型行行末放独立的弹窗按钮 |
 | `QuickModels` | `conversation.input.model.pane`（keyed，`key: lynn-quick-models`） | 在宿主菜单内按供应商列出当前模型与仍可用的收藏。选中时通过宿主提交模型并恢复记忆档位，底部按钮打开完整弹窗 |
+| `EffortPane` | `conversation.input.model.pane`（keyed，`key: lynn-effort`） | 滑块与默认档位按钮分别接收焦点，调用宿主提交选中的档位 |
 | `ModelPickerHost` | `conversation.input.overlay`（list，`id: model-picker`） | 常驻；store 指向本会话时渲染弹窗、收藏、思考等级记忆与提交 |
 | `ModelPickerFallback` | `conversation.input.right`（list，`id: model-picker-fallback`） | 当前模型未选定或不在目录时显示「浏览模型」。此时宿主触发按钮会直接进入原生模型列表，跳过根菜单与 options 槽。 |
 | `EffortTint` | `conversation.input.overlay`（list，`id: model-effort-tint`） | 常驻；把输入框触发器上的档位文字染成当前档位的颜色。它必须常驻，因为那处文字在菜单之外 |
 
 `picker-state.ts` 的 store 只有 `open` / `close` / `getSnapshot` / `subscribe` 四个动作，重复 open 同一会话不重复通知。这一形态与宿主自己的 `ui-commands`（`PopupSelectController` + `PopupSelectView`）一致。CSS Modules 构建时导出类名和样式文本，客户端启用时插入样式表。停用时由 Cordis effect 清理这次启用创建的样式节点。
+
+完整选择器使用宿主 `Modal` 管理焦点、Esc 和遮罩。插件的正文纵向排列搜索、供应商标签、模型列表和底部提示。CSS 通过 `contentClassName` 和选择器自己的正文类定位布局，列表使用剩余高度并独立纵向滚动。
 
 客户端半边声明的服务（`dsh.client.inject`）：`@deepseek-ai/dsh-api-remotes`、`@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-conversation`、`@deepseek-ai/dsh-client-ui-model-selection`、`@deepseek-ai/dsh-client-ui-settings`、`@deepseek-ai/dsh-client-ui-slots`。少声明一个不会报错，只会让插件在页面里消失。
 
@@ -65,7 +68,7 @@ dsh plugin --profile web add @lynn123411/dsh-model-submenu
 
 ### 推理等级那一行的 DOM 契约
 
-滑块要嵌进宿主自己画的那一行，所以这一行有这几处约定：
+插件借用宿主的推理等级行打开详情面板，依赖以下 DOM 结构：
 
 | 认什么 | 怎么认 |
 | --- | --- |
@@ -76,15 +79,7 @@ dsh plugin --profile web add @lynn123411/dsh-model-submenu
 | 箭头 | `svg[class*='cellChevron']` |
 | 触发器上的档位文字 | 从 `closest('[data-composer-card]')` 往下找 `[data-slot="conversation.input.model"] button[aria-haspopup="menu"] span[class*="triggerEffort"]` |
 
-挂上滑块时对宿主那一行做三处内联样式改动，改前存原值、卸载时写回：
-
-| 节点 | 改动 | 效果 |
-| --- | --- | --- |
-| `cellValue` | `display: none` | 档位文字在输入框下面已经有一份，这一行不再重复 |
-| `cellChevron` | `display: none` | 去掉已经不存在下钻的箭头 |
-| 滑块根节点 | `flex: 1 1 auto`、`min-width: 96px` | 落在标签右边，铺满整条空档 |
-
-模型只声明一档（或没有档位）时整条链不启用，宿主那一行原样保留。滑块本身是 `role="slider"` 的独立焦点节点，键盘左右/上下/Home/End 逐档调整；它与宿主那一行同排，因此技术上属于 `<button role="menuitem">` 里的交互子元素——宿主没给这一行留注入点，同线插件 `Microqian2th/dsh-codex-effort-slider` 也采用同一形态。
+模型至少有两档时，插件给宿主推理等级入口加上 `data-model-menu-pane="lynn-effort"`。宿主据此在 Esc 返回根菜单后把焦点交给这行。详情面板以 `role="group"` 呈现，滑块用自己的名称和 `aria-valuetext` 提供控件标签与档位，默认档位按钮在它下方，可用 Tab 和 Shift+Tab 往返。
 
 ### 滑块的三种状态
 
@@ -100,11 +95,13 @@ dsh plugin --profile web add @lynn123411/dsh-model-submenu
 
 拖动时旋钮跟的是指针的连续位置（`fractionAt`），不是一档一格：档位取离指针最近的那个刻度（`detentAt`），所以旋钮在两档之间也能停在任意位置，只有跨过中点才换档。松手时旋钮用 160ms 的缓出滑到那个刻度上再提交；拖动期间这条过渡关掉（`data-dragging`），否则旋钮会落后于指针。`prefers-reduced-motion` 下过渡一律关掉。
 
-provider default 不是档位：`effortChoices` 只返回模型声明的真实等级，默认态由 `state.current.reasoningEffort === undefined` 判定，点标签提交 `reasoningEffort: undefined` 切回去。颜色由 `level-color.ts` 的 `levelColor(index, count)` 给出：`0` 是中性灰，其余档位把「Off 以上」均匀铺在蓝→紫的斜坡上，最高档固定取紫端并用整条渐变填充。
+`effortChoices` 返回模型声明的等级，`state.current.reasoningEffort === undefined` 代表供应商默认。默认档位按钮提交 `reasoningEffort: undefined`。颜色由 `level-color.ts` 的 `levelColor(index, count)` 给出：`0` 是中性灰，其余档位把「Off 以上」均匀铺在蓝→紫的斜坡上，最高档固定取紫端并用整条渐变填充。
 
 ### 元信息只写有把握的
 
-上下文窗口与图片输入读宿主设置页那份共享缓存（`ctx.configForms.describe()`）：上下文窗口只认模型自己声明的值，图片输入在模型没写时按该供应商的默认模态判断；判不出来的与明确不支持的都整段略去，既不写「未知」也不写「不支持」。工具调用在宿主里没有对应字段，一律不写。
+一般供应商的上下文窗口和图片输入来自宿主设置页的共享数据。上下文窗口取模型声明的值，图片输入可沿用供应商的默认模态。首次读取供应商目录失败时，连接恢复、设置更新或重新加载模型选择器都会触发重读。
+
+DeepSeek 账号提供的模型从宿主 `llm.resolveModelInfo` 读取元信息。模型覆盖按字段生效，只改上下文窗口时会保留图片输入能力。完整选择器打开后，宿主的连接、模型或设置更新也会刷新数据。无法确定的字段与明确不支持的图片输入都会省略。
 
 ## 模型体验
 
@@ -116,7 +113,6 @@ provider default 不是档位：`effortChoices` 只返回模型声明的真实�
 
 - **依赖宿主根菜单的 DOM 形状**：认不出面板或两格时什么都不做，菜单退回宿主原来的下钻。
 - **模型只声明一档时不挂滑块**：那一行原样保留，没有可拖的东西。
-- **滑块是 `<button role="menuitem">` 里的交互子元素**：宿主没给这一行留注入点，形态与同线插件一致。
 - **收藏与思考等级只存在这台浏览器**：换浏览器或清掉站点数据就没了。
 - **元信息判不出来的整段略去**：上下文窗口、图片输入、工具调用都可能不出现。
 - **子代理会话不可选时整块不渲染**：弹窗只对可选会话出现。
@@ -131,12 +127,14 @@ cd plugins/dsh-model-submenu && pnpm check
 
 - `smoke-client.mjs`：按 Web shell 的方式装载构建产物 `lib/client.js`（`window.__ModuleLoader__.load` 桩件），喂假 cordis 服务，断言导出身份、`inject` 表逐字相等、四处贡献的 list `id`、弹窗和各入口共用同一个 store、着色读同一个目录、产物里走的是共享的 `Modal`、产物里带着认宿主菜单面板与两格的四段选择器、滑块以 `role="slider"` 暴露给辅助技术、字典键集中英对齐，以及 store 自身的契约（起始关闭、open 发布目标、重复 open 不通知、close 清空、退订后静默）。
 - `test-favorites.mjs`：收藏表的键名、读写、坏值降级、跨供应商靠前排序。
-- `test-facts.mjs`：设置值到上下文窗口与图片输入的映射、两类适配器的字段差异、缺字段整段略去。
+- `test-facts.mjs`：供应商目录失败后恢复、设置地址变化、停用后的清理、账号模型宿主来源和单字段覆盖，以及缺字段时的显示行为。
 - `test-commit.mjs`：点模型立即提交、已选中的模型不重复提交、记住的档位不在可选档里时不强塞。
 - `test-rows.mjs`：目录拍平、标签页派生、搜索的两把钥匙。
 - `test-effort-memory.mjs`：按模型记档位，切走再切回来恢复的是这个模型自己的那一档。
 - `test-slider.mjs`：滑块几何与配色——档位到轨道比例、拖动位置是连续比例而不是逐档跳、比例换回最近一档且跨过中点才变、指针到最近档、两端夹取、单档与零宽轨道的退路、填充圆弧始终藏在旋钮底下且末档铺满轨道、Off 的中性灰、蓝到紫的两端、只有最高档用渐变。
-- `test-render.mjs`：验证模型行主体和右侧箭头分别打开对应选择器、快捷列表只显示当前模型和可用收藏、两种选择器的模型提交和档位恢复，以及滑块、收藏、加载状态和插件停用时的清理行为。
+- `test-render.mjs` 核对快捷与完整选择器的入口和提交，模拟 Modal 正文后有额外节点，检查选择器的布局结构，并验证推理等级入口、独立滑块焦点、键盘和鼠标选择、收藏以及停用清理行为。
 - `assert:lib-untracked`：`lib/` 是构建产物镜像，不入 git。
 
-在浏览器打开输入框的模型菜单。点击第一行主体，确认快捷选择器只显示当前模型和收藏、当前模型只出现一次，再点底部「浏览全部模型」打开弹窗。重新打开模型菜单，分别用鼠标悬停和键盘聚焦右侧箭头，确认显示「浏览全部模型」。激活箭头也应打开弹窗，弹窗显示搜索框、供应商标签页和星标，底部的「收藏的模型置顶，并加入快捷菜单」与 Esc 同行。第二行仍可拖动滑块，点击「推理等级」可切回默认档位。当前模型缺失时，可点输入框工具栏的「浏览模型」打开完整弹窗。
+在浏览器打开输入框的模型菜单。点击第一行主体，确认快捷选择器只显示当前模型和收藏、当前模型只出现一次，再点底部「浏览全部模型」打开弹窗。重新打开模型菜单，分别用鼠标悬停和键盘聚焦右侧箭头，确认显示「浏览全部模型」。激活箭头也应打开弹窗。模型超出一页时滚动列表，确认搜索框、供应商标签和底部提示保持可见。当前模型缺失时，可点输入框工具栏的「浏览模型」打开完整弹窗。
+
+打开「推理等级」，确认打开时滑块获得焦点，方向键和拖动可换档，Tab 可到默认档位按钮。按 Esc 检查焦点回到「推理等级」，再按 Esc 回输入框模型按钮。使用屏幕阅读器听取滑块标签与当前档位，并在换档后确认读到新的档位。

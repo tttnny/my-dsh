@@ -76,6 +76,7 @@ const services = () => ({
       registrations.push({
         name: options.name,
         id: options.id,
+        key: options.key,
         order: options.order,
         priority: options.priority,
         registrant: options.registrant,
@@ -99,6 +100,7 @@ const services = () => ({
     },
   },
   remote: {
+    $on: () => () => {},
     llm: {
       listConfigurableProviders: async () => {
         providerDirectoryCalls.push('listConfigurableProviders')
@@ -192,8 +194,11 @@ check('trigger tint names its registrant', tint?.registrant === '@lynn123411/dsh
 check('trigger tint exports a component', typeof tint?.component === 'function')
 
 const fallback = registrations.find((entry) => entry.name === 'conversation.input.right')
-const quick = registrations.find((entry) => entry.name === 'conversation.input.model.pane')
+const quick = registrations.find((entry) => entry.key === 'lynn-quick-models')
+const effort = registrations.find((entry) => entry.key === 'lynn-effort')
 check('the fallback is registered in the composer toolbar', fallback?.id === 'model-picker-fallback')
+check('the effort slider has its own model menu pane', effort?.name === 'conversation.input.model.pane')
+check('the effort pane reads the shared directory store', effort?.inject?.('s').directory === bridge?.inject?.('s').directory)
 check('all picker entries share one store', bridge?.inject?.('s').picker === host?.inject?.('s').picker
   && bridge?.inject?.('s').picker === fallback?.inject?.('s').picker
   && bridge?.inject?.('s').picker === quick?.inject?.('s').picker)

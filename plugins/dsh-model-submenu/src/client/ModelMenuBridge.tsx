@@ -1,12 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { IconChevronRightOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import { EffortSlider } from './EffortSlider.tsx';
+import { EFFORT_PANE } from './EffortPane.tsx';
 import { QUICK_MODELS_PANE } from './QuickModels.tsx';
 import type { PickerStore } from './picker-state.ts';
-import { effortChoices, liveReasoning, planEffortCommit, selectionOf, type Selection } from './selection.ts';
+import { liveReasoning } from './selection.ts';
 import css from './ModelOptions.module.css';
 
 const cellLabel = ':scope > span[class*="cellLabel"]';
@@ -21,49 +21,31 @@ function hostCell(surface: HTMLElement, index: number): HTMLButtonElement | null
 
 export type ModelMenuBridgeProps = PropsRuntime<'conversation.input.model.options'>
   & PropsLocale<'modelSubmenu'>
-  & Pick<ModelSelectInjected, 'available' | 'directory' | 'select'>
+  & Pick<ModelSelectInjected, 'available' | 'directory'>
   & {
     readonly sessionId: string;
     readonly picker: PickerStore;
   }
 
 export function ModelMenuBridge({
-  sessionId, picker, locked, dismiss, openPane, reportFailure, available, directory, select, t,
+  sessionId, picker, locked, dismiss, openPane, available, directory, t,
 }: ModelMenuBridgeProps) {
   const markerRef = useRef<HTMLSpanElement | null>(null);
-  const sliderRef = useRef<HTMLDivElement | null>(null);
   const [surface, setSurface] = useState<HTMLElement | null>(null);
   const [modelRow, setModelRow] = useState<HTMLButtonElement | null>(null);
   const [browseMount, setBrowseMount] = useState<HTMLElement | null>(null);
-  const [effortRow, setEffortRow] = useState<HTMLElement | null>(null);
-  const [rowLabel, setRowLabel] = useState<string | null>(null);
 
   const state = useSyncExternalStore(
     (listener) => directory.subscribe(listener),
     () => directory.getSnapshot(),
   );
-  const current = state.current;
-  const reasoning = liveReasoning(state);
-  const levels = useMemo(() => effortChoices(reasoning), [reasoning]);
-  const declared = levels.findIndex((level) => level.effort === reasoning?.defaultEffort);
-  const chosen = current?.reasoningEffort === undefined
-    ? -1
-    : levels.findIndex((level) => level.effort === current.reasoningEffort);
-  const defaultActive = current !== null && current.reasoningEffort === undefined;
-  const currentIndex = chosen >= 0 ? chosen : declared >= 0 ? declared : 0;
-  const defaultIndex = declared >= 0 ? declared : 0;
   const busy = locked || state.pending !== null;
-  const canDefault = !busy && !defaultActive;
   const showQuickModels = available && modelRow !== null && browseMount !== null;
-  const showSlider = available && levels.length >= 2 && effortRow !== null;
+  const showEffortPane = available && (liveReasoning(state)?.efforts.length ?? 0) >= 2;
 
   useLayoutEffect(() => {
     const nextSurface = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]') ?? null;
     if (nextSurface !== surface) setSurface(nextSurface);
-    const nextRow = nextSurface === null ? null : hostCell(nextSurface, 1);
-    if (nextRow !== effortRow) setEffortRow(nextRow);
-    const nextLabel = nextRow?.querySelector(cellLabel)?.textContent?.trim() ?? '';
-    if (nextLabel !== (rowLabel ?? '')) setRowLabel(nextLabel);
   });
 
   useLayoutEffect(() => {
@@ -94,31 +76,21 @@ export function ModelMenuBridge({
     };
   }, [available]);
 
-  const submit = (selection: Selection | null): void => {
-    if (selection === null || busy || directory.getSnapshot().pending !== null) return;
-    void select(selection).then((result) => {
-      if (result === undefined || result.ok) return;
-      reportFailure(result.error.code === 'session/writer-held'
-        ? t('error.sessionInUse')
-        : t('error.action', { message: `${result.error.code}: ${result.error.message}` }));
-    });
-  };
-  const commit = (index: number): void => {
-    const live = selectionOf(state);
-    const level = levels[index];
-    if (live === null || level === undefined) return;
-    submit(planEffortCommit(live, level.effort));
-  };
-  const commitDefault = (): void => {
-    const live = selectionOf(state);
-    if (live === null) return;
-    submit(planEffortCommit(live, undefined));
-  };
-
-  const openQuickModels = () => openPane({ key: QUICK_MODELS_PANE, title: t('picker.quick') });
-  const latest = useRef({ modelRow, showQuickModels, openQuickModels, busy, showSlider, effortRow, canDefault, commitDefault });
   useLayoutEffect(() => {
-    latest.current = { modelRow, showQuickModels, openQuickModels, busy, showSlider, effortRow, canDefault, commitDefault };
+    const menu = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]');
+    const row = showEffortPane && menu ? hostCell(menu, 1) : null;
+    if (row === null) return;
+    const previousPane = row.dataset.modelMenuPane;
+    row.dataset.modelMenuPane = EFFORT_PANE;
+    return () => {
+      if (previousPane === undefined) delete row.dataset.modelMenuPane;
+      else row.dataset.modelMenuPane = previousPane;
+    };
+  });
+
+  const latest = useRef({ modelRow, showQuickModels, busy, openPane, t });
+  useLayoutEffect(() => {
+    latest.current = { modelRow, showQuickModels, busy, openPane, t };
   });
 
   useLayoutEffect(() => {
@@ -130,53 +102,20 @@ export function ModelMenuBridge({
       if (request.showQuickModels && request.modelRow?.contains(target)) {
         event.preventDefault();
         event.stopPropagation();
-        if (!request.busy) request.openQuickModels();
+        if (!request.busy) request.openPane({ key: QUICK_MODELS_PANE, title: request.t('picker.quick') });
         return;
       }
-      const row = request.effortRow;
-      if (row === null || !surface.contains(row) || !row.contains(target) || !request.showSlider) return;
+      const effortRow = hostCell(surface, 1);
+      if (effortRow?.dataset.modelMenuPane !== EFFORT_PANE || !effortRow.contains(target)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (request.busy || sliderRef.current?.contains(target)) return;
-      if (request.canDefault && row.querySelector(cellLabel)?.contains(target)) {
-        request.commitDefault();
-        return;
-      }
-      sliderRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
+      if (!request.busy) request.openPane({ key: EFFORT_PANE, title: request.t('effort.label') });
     };
     surface.addEventListener('click', redirect, true);
     return () => {
       surface.removeEventListener('click', redirect, true);
     };
   }, [surface]);
-
-  useLayoutEffect(() => {
-    if (effortRow === null || !showSlider) return;
-    const label = effortRow.querySelector<HTMLElement>(cellLabel);
-    const value = effortRow.querySelector<HTMLElement>(cellValue);
-    const chevron = effortRow.querySelector<SVGElement>(cellChevron);
-    const saved = {
-      value: value?.style.display ?? '',
-      chevron: chevron?.style.display ?? '',
-      cursor: label?.style.cursor ?? '',
-      title: label?.getAttribute('title') ?? null,
-    };
-    if (value !== null) value.style.display = 'none';
-    if (chevron !== null) chevron.style.display = 'none';
-    if (label !== null && canDefault) {
-      label.style.cursor = 'pointer';
-      label.title = t('effort.useDefault');
-    }
-    return () => {
-      if (value !== null) value.style.display = saved.value;
-      if (chevron !== null) chevron.style.display = saved.chevron;
-      if (label !== null) {
-        label.style.cursor = saved.cursor;
-        if (saved.title === null) label.removeAttribute('title');
-        else label.title = saved.title;
-      }
-    };
-  }, [effortRow, showSlider, canDefault, t]);
 
   return <>
     <span ref={markerRef} hidden />
@@ -199,22 +138,6 @@ export function ModelMenuBridge({
         </button>
       </Tooltip>,
       browseMount,
-    )}
-    {showSlider && effortRow !== null && createPortal(
-      <div ref={sliderRef} className={css.sliderCell}>
-        <EffortSlider
-          key={JSON.stringify([current?.provider, current?.model])}
-          steps={levels}
-          current={currentIndex}
-          defaultActive={defaultActive}
-          defaultIndex={defaultIndex}
-          defaultLabel={t('effort.providerDefault')}
-          busy={busy}
-          label={rowLabel !== null && rowLabel !== '' ? rowLabel : t('effort.label')}
-          onCommit={commit}
-        />
-      </div>,
-      effortRow,
     )}
   </>;
 }

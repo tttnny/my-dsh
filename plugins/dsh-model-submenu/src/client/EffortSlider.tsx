@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import type { EffortChoice } from './selection.ts';
 import { LEVEL_GRADIENT, isTopLevel, levelColor } from './level-color.ts';
 import { detentAt, fillWidth, fractionAt, knobOffset, offsetOf } from './slider.ts';
 import css from './ModelOptions.module.css';
 
 export interface EffortSliderProps {
+  readonly sliderRef: Ref<HTMLDivElement>;
   readonly steps: readonly EffortChoice[];
   readonly current: number;
   readonly defaultActive: boolean;
@@ -16,7 +17,7 @@ export interface EffortSliderProps {
 }
 
 export function EffortSlider({
-  steps, current, defaultActive, defaultIndex, defaultLabel, busy, label, onCommit,
+  sliderRef, steps, current, defaultActive, defaultIndex, defaultLabel, busy, label, onCommit,
 }: EffortSliderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<number | null>(null);
@@ -56,7 +57,6 @@ export function EffortSlider({
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (busy || event.button !== 0 || pointerRef.current !== null) return;
     event.preventDefault();
-    event.stopPropagation();
     setHold(null);
     pointerRef.current = event.pointerId;
     beginDrag(fractionAtPointer(event.clientX));
@@ -107,7 +107,7 @@ export function EffortSlider({
   const filled = idle ? 0 : knobFraction;
   const fill = isTopLevel(shown, steps.length) ? LEVEL_GRADIENT : levelColor(shown, steps.length);
   return <div
-    ref={trackRef}
+    ref={sliderRef}
     className={css.slider}
     role="slider"
     tabIndex={0}
@@ -126,9 +126,8 @@ export function EffortSlider({
     onPointerCancel={(event) => { settle(event, false); }}
     onLostPointerCapture={(event) => { settle(event, false); }}
     onKeyDown={onKeyDown}
-    onClick={(event) => { event.stopPropagation(); }}
   >
-    <div className={css.sliderTrack} aria-hidden="true">
+    <div ref={trackRef} className={css.sliderTrack} aria-hidden="true">
       <div className={css.sliderFill} style={{ width: fillWidth(filled), background: fill }} />
       {steps.map((step, index) => <span
         key={step.key}

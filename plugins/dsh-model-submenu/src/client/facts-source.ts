@@ -1,4 +1,4 @@
-
+import { ACCOUNT_FACTS_PATH, type AccountModelFacts } from '../account-model-facts.ts'
 import type { ModelFacts } from './model-facts.ts'
 import {
   buildModelFacts,
@@ -29,18 +29,17 @@ const EMPTY: ModelFactsLookup = () => ({ contextWindow: undefined, images: 'unkn
 export function createFactsSource(deps: {
   readonly describe: DescribeFace
   readonly listProviders: () => Promise<DirectoryAnswer>
-}): { readonly source: FactsSource; readonly start: () => () => void } {
+  readonly loadAccountModels?: (signal: AbortSignal) => Promise<readonly AccountModelFacts[]>
+  readonly subscribeInvalidation?: (listener: () => void) => () => void
+}): {
+  readonly source: FactsSource
+  readonly start: () => () => void
+  readonly refresh: () => void
+} {
   const listeners = new Set<() => void>()
-  let providers: readonly ConfigurableProviderRow[] = []
   let lookup: ModelFactsLookup = EMPTY
-
-  const rebuild = () => {
-    const namespaces = deps.describe.getSnapshot().view?.namespaces ?? []
-    lookup = providers.length === 0 || namespaces.length === 0
-      ? EMPTY
-      : buildModelFacts(providers, namespaces)
-    for (const listener of [...listeners]) listener()
-  }
+  let stop: (() => void) | undefined
+  let readOnDemand: (() => void) | undefined
 
   return {
     source: {
@@ -50,21 +49,90 @@ export function createFactsSource(deps: {
         return () => { listeners.delete(listener) }
       },
     },
+    refresh: () => readOnDemand?.(),
     start: () => {
-      const off = deps.describe.subscribe(rebuild)
-      void deps.describe.ensure().catch(() => {  })
-      void deps.listProviders().then(
-        (answer) => {
-          providers = answer.ok && answer.value !== undefined ? answer.value : []
-          rebuild()
-        },
-        () => {  },
-      )
-      rebuild()
-      return () => {
-        off()
-        listeners.clear()
+      stop?.()
+      const lifetime = new AbortController()
+      let providers: readonly ConfigurableProviderRow[] = []
+      let accountModels: readonly AccountModelFacts[] = []
+      let view = deps.describe.getSnapshot().view
+      let accountRequested = false
+      const rebuild = () => {
+        lookup = buildModelFacts(providers, view?.namespaces ?? [], accountModels)
+        for (const listener of [...listeners]) listener()
       }
+      const readDirectory = refreshReader(lifetime.signal, async () => {
+        const answer = await deps.listProviders()
+        return answer.ok ? answer.value : undefined
+      }, (rows) => {
+        providers = rows
+        rebuild()
+      })
+      const readAccount = refreshReader(lifetime.signal, async () => deps.loadAccountModels?.(lifetime.signal), (rows) => {
+        accountModels = rows
+        rebuild()
+      })
+      const refresh = () => {
+        readDirectory()
+        if (accountRequested) readAccount()
+      }
+      const offDescribe = deps.describe.subscribe(() => {
+        const next = deps.describe.getSnapshot().view
+        if (next === view) return
+        view = next
+        rebuild()
+        refresh()
+      })
+      const offInvalidation = deps.subscribeInvalidation?.(refresh)
+      readOnDemand = () => {
+        accountRequested = true
+        refresh()
+      }
+      stop = () => {
+        if (lifetime.signal.aborted) return
+        lifetime.abort()
+        offDescribe()
+        offInvalidation?.()
+        listeners.clear()
+        readOnDemand = undefined
+        stop = undefined
+      }
+      rebuild()
+      refresh()
+      void deps.describe.ensure().catch(() => {})
+      return stop
     },
   }
+}
+
+function refreshReader<T>(signal: AbortSignal, read: () => Promise<T | undefined>, publish: (value: T) => void): () => void {
+  let reading = false
+  let queued = false
+  return () => {
+    if (signal.aborted) return
+    if (reading) {
+      queued = true
+      return
+    }
+    reading = true
+    void (async () => {
+      try {
+        do {
+          queued = false
+          const value = await read().catch(() => undefined)
+          if (!signal.aborted && !queued && value !== undefined) publish(value)
+        } while (!signal.aborted && queued)
+      } finally {
+        reading = false
+      }
+    })()
+  }
+}
+
+export async function readAccountModels(signal: AbortSignal): Promise<readonly AccountModelFacts[]> {
+  const response = await fetch(ACCOUNT_FACTS_PATH, { signal })
+  if (!response.ok) throw new Error(`Account model metadata unavailable (${response.status})`)
+  const rows: unknown = await response.json()
+  if (!Array.isArray(rows)) throw new Error('Invalid account model metadata')
+  return rows
 }
