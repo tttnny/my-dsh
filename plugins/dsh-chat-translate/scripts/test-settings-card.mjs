@@ -49,15 +49,17 @@ const ctx = {
 };
 
 let doc = { enabled: true, aiTimeoutMs: 600000, baseUrl: 'https://api.example.com/v1', model: 'test-model' };
+let revision = 1;
 const mutations = [];
 const listeners = new Set();
 const form = {
-  getSnapshot: () => ({ status: 'ready', value: doc, writable: true, revision: 1, mode: 'host' }),
+  getSnapshot: () => ({ status: 'ready', value: doc, writable: true, revision, mode: 'host' }),
   subscribe: (listener) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
-  mutate: async (ops) => {
+  mutate: async (ops, expectedRevision) => {
+    if (expectedRevision !== undefined && expectedRevision !== revision) return false;
     for (const op of ops) {
       mutations.push(op);
       if (op.op === 'set') doc = { ...doc, [op.path[0]]: op.value };
@@ -66,7 +68,9 @@ const form = {
         doc = rest;
       }
     }
+    revision += 1;
     for (const listener of [...listeners]) listener();
+    return true;
   },
 };
 
@@ -247,6 +251,42 @@ await test('没有保存按钮：改 Base URL 后离开输入框就写盘', asyn
     { op: 'set', path: ['baseUrl'], value: 'https://api.changed.example/v1' },
   ], '离开输入框即写盘');
   assert.equal(settingsStore.getState().committed.baseUrl, 'https://api.changed.example/v1');
+});
+
+await test('两次失焦排队：第一笔写完后用新修订号提交第二个字段', async () => {
+  const firstWrite = Promise.withResolvers();
+  const mutate = form.mutate;
+  const before = revision;
+  const writes = [];
+  form.mutate = async (ops, expectedRevision) => {
+    writes.push({ ops, expectedRevision });
+    if (writes.length === 1) await firstWrite.promise;
+    return mutate(ops, expectedRevision);
+  };
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+  const changeAndBlur = async (label, text) => {
+    const input = container.querySelector(`input[aria-label="${label}"]`);
+    await act(async () => {
+      input.focus();
+      setter.call(input, text);
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      input.blur();
+    });
+  };
+  try {
+    await changeAndBlur('baseUrlTitle', 'https://api.queued.example/v1');
+    await changeAndBlur('modelTitle', 'queued-model');
+    assert.equal(writes.length, 1, '前一笔在途时不能并行写入');
+    await act(async () => { firstWrite.resolve(); });
+    assert.deepEqual(writes, [
+      { ops: [{ op: 'set', path: ['baseUrl'], value: 'https://api.queued.example/v1' }], expectedRevision: before },
+      { ops: [{ op: 'set', path: ['model'], value: 'queued-model' }], expectedRevision: before + 1 },
+    ]);
+    assert.equal(settingsStore.getState().committed.model, 'queued-model');
+    assert.equal(settingsStore.getState().dirty, false);
+  } finally {
+    form.mutate = mutate;
+  }
 });
 
 await test('提示词一改，浏览器保留当前行译文，后续行使用新配置', async () => {

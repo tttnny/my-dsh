@@ -17,6 +17,9 @@ export interface DraftField {
   invalid: boolean;
 }
 
+const CONFIG_DRAFT_FIELDS = ['baseUrl', 'model', 'aiTimeoutMs', 'prompt'] as const;
+type ConfigDraftField = (typeof CONFIG_DRAFT_FIELDS)[number];
+
 export interface SettingsPageState {
   available: boolean;
   writable: boolean;
@@ -30,6 +33,12 @@ export interface SettingsPageState {
   invalid: boolean;
   saving: boolean;
   saveFailed: boolean;
+}
+
+interface SaveDraft {
+  fields: Partial<Record<ConfigDraftField, string>>;
+  apiKey?: SettingsPageState['apiKey'];
+  invalid: boolean;
 }
 
 export const SETTINGS_NAMESPACE = 'dsh-chat-translate';
@@ -105,6 +114,9 @@ class SettingsStore {
   private keyConfigured = false;
   private seeded: CommittedConfig | null = null;
   private inflight: Promise<void> | null = null;
+  private writeTail = Promise.resolve();
+  private pendingSave: SaveDraft | null = null;
+  private activeSave: SaveDraft | null = null;
 
   attach(form: ConfigFormLike | null, credentials: CredentialsRemoteLike | null): void {
     if (this.unsubscribeForm) {
@@ -114,6 +126,7 @@ class SettingsStore {
     this.form = form;
     this.credentials = credentials;
     this.seeded = null;
+    this.pendingSave = null;
     if (form) {
       this.unsubscribeForm = form.subscribe(() => this.deriveCommitted());
       this.deriveCommitted();
@@ -160,8 +173,9 @@ class SettingsStore {
   private seedDrafts(): void {
     const committed = this.state.committed;
     const prev = this.seeded;
-    const changed = (field: keyof CommittedConfig): boolean =>
-      prev === null || prev[field] !== committed[field];
+    const changed = (field: ConfigDraftField): boolean =>
+      prev === null || (prev[field] !== committed[field]
+        && this.activeSave?.fields[field] === undefined && this.pendingSave?.fields[field] === undefined);
     const stages = this.state;
     this.state = {
       ...stages,
@@ -179,7 +193,7 @@ class SettingsStore {
         : stages.prompt,
     };
     this.seeded = committed;
-    this.recomputeGate();
+    this.deriveDrafts();
   }
 
   private deriveDrafts(): void {
@@ -201,7 +215,7 @@ class SettingsStore {
       aiTimeoutMs: {
         text: stages.aiTimeoutMs.text,
         dirty:
-          (timeout === null ? '' : timeout === undefined ? stages.aiTimeoutMs.text : String(timeout)) !==
+          (timeout === null ? String(DEFAULT_CONFIG.aiTimeoutMs) : timeout === undefined ? stages.aiTimeoutMs.text : String(timeout)) !==
           String(committed.aiTimeoutMs),
         invalid: timeout === undefined,
       },
@@ -243,7 +257,10 @@ class SettingsStore {
     this.notify();
     const form = this.form;
     if (!form || !this.state.writable) return;
-    await form.mutate([{ op: 'set', path: ['enabled'], value: enabled }]).catch(() => {});
+    await this.enqueueWrite(async () => {
+      if (this.form !== form) return;
+      await form.mutate([{ op: 'set', path: ['enabled'], value: enabled }]).catch(() => {});
+    });
   }
 
   settlePromptDraft(): void {
@@ -256,75 +273,116 @@ class SettingsStore {
   }
 
   save(): Promise<void> {
-    if (this.inflight) return this.inflight;
-    this.inflight = this.runSave().finally(() => {
-      this.inflight = null;
-    });
+    const fields: SaveDraft['fields'] = {};
+    for (const field of CONFIG_DRAFT_FIELDS) {
+      if (this.state[field].dirty || this.activeSave?.fields[field] !== undefined) {
+        fields[field] = this.state[field].text;
+      }
+    }
+    this.pendingSave = {
+      fields,
+      ...(this.state.apiKey.dirty ? { apiKey: this.state.apiKey } : {}),
+      invalid: this.state.invalid,
+    };
+    this.inflight ??= this.enqueueWrite(() => this.flushSaves());
     return this.inflight;
   }
 
-  private async runSave(): Promise<void> {
-    if (this.state.saving) return;
-    if (this.state.invalid) return;
+  private enqueueWrite(write: () => Promise<void>): Promise<void> {
+    const task = this.writeTail.then(write);
+    this.writeTail = task.catch(() => {});
+    return task;
+  }
+
+  private async flushSaves(): Promise<void> {
+    try {
+      while (this.pendingSave !== null) {
+        const draft = this.pendingSave;
+        this.pendingSave = null;
+        if (!(await this.runSave(draft))) {
+          this.pendingSave = null;
+          break;
+        }
+      }
+    } finally {
+      this.inflight = null;
+    }
+  }
+
+  private async runSave(draft: SaveDraft): Promise<boolean> {
+    if (draft.invalid) return true;
     const form = this.form;
-    const keyTouched = this.state.apiKey.dirty;
-    if (!this.state.dirty) return;
-    if (!form && !keyTouched) return;
-    if (!this.state.writable && !keyTouched) return;
+    const credentials = this.credentials;
+    const { committed } = this.state;
 
     const ops: SettingsPathOpLike[] = [];
-    const baseUrl = this.state.baseUrl.text.trim();
-    const model = this.state.model.text.trim();
-    const timeout = parseTimeout(this.state.aiTimeoutMs.text);
-    if (baseUrl !== this.state.committed.baseUrl.trim()) {
+    const baseUrl = draft.fields.baseUrl?.trim() ?? committed.baseUrl.trim();
+    const model = draft.fields.model?.trim() ?? committed.model.trim();
+    const timeout = draft.fields.aiTimeoutMs === undefined ? committed.aiTimeoutMs : parseTimeout(draft.fields.aiTimeoutMs);
+    if (baseUrl !== committed.baseUrl.trim()) {
       ops.push(baseUrl === '' ? { op: 'unset', path: ['baseUrl'] } : { op: 'set', path: ['baseUrl'], value: baseUrl });
     }
-    if (model !== this.state.committed.model.trim()) {
+    if (model !== committed.model.trim()) {
       ops.push(model === '' ? { op: 'unset', path: ['model'] } : { op: 'set', path: ['model'], value: model });
     }
     if (timeout === null) {
-      if (this.state.committed.aiTimeoutMs !== DEFAULT_CONFIG.aiTimeoutMs) {
+      if (committed.aiTimeoutMs !== DEFAULT_CONFIG.aiTimeoutMs) {
         ops.push({ op: 'unset', path: ['aiTimeoutMs'] });
       }
-    } else if (typeof timeout === 'number' && timeout !== this.state.committed.aiTimeoutMs) {
+    } else if (typeof timeout === 'number' && timeout !== committed.aiTimeoutMs) {
       ops.push({ op: 'set', path: ['aiTimeoutMs'], value: timeout });
     }
-    const prompt = this.state.prompt.text.trim();
-    const committedPrompt = this.state.committed.prompt.trim();
-    if (isDefaultPrompt(prompt)) {
-      if (committedPrompt !== '') ops.push({ op: 'unset', path: ['prompt'] });
-    } else if (prompt !== committedPrompt) {
-      ops.push({ op: 'set', path: ['prompt'], value: prompt });
+    const prompt = draft.fields.prompt?.trim();
+    const committedPrompt = committed.prompt.trim();
+    if (prompt !== undefined && prompt !== committedPrompt) {
+      ops.push(isDefaultPrompt(prompt) ? { op: 'unset', path: ['prompt'] } : { op: 'set', path: ['prompt'], value: prompt });
     }
 
-    this.state = { ...this.state, saving: true, saveFailed: false };
+    if ((!form || !this.state.writable || ops.length === 0) && draft.apiKey === undefined) return true;
+    this.activeSave = draft;
+    this.state = { ...this.state, saving: true };
     this.notify();
 
     let landed = true;
     if (ops.length > 0 && form) {
       landed = await form
         .mutate(ops, form.getSnapshot().revision)
-        .then(() => true)
+        .then((result) => result !== false)
         .catch(() => false);
     }
-    if (landed && keyTouched) {
-      landed = (await this.saveApiKey(this.state.apiKey.text)).ok;
+    if (this.form === form && this.credentials === credentials && landed && draft.apiKey !== undefined) {
+      landed = (await this.saveApiKey(draft.apiKey.text)).ok;
     }
+    this.activeSave = null;
+    if (this.form !== form || this.credentials !== credentials) {
+      this.state = { ...this.state, saving: false };
+      this.notify();
+      return true;
+    }
+
     if (!landed) {
       this.state = { ...this.state, saving: false, saveFailed: true };
       this.notify();
-      return;
+      return false;
     }
 
     this.state = {
       ...this.state,
       saving: false,
       saveFailed: false,
-      apiKey: { text: '', dirty: false },
     };
-    this.settlePromptDraft();
-    this.notify();
+    if (draft.apiKey !== undefined) {
+      if (this.state.apiKey === draft.apiKey) this.state.apiKey = { text: '', dirty: false };
+      if (this.pendingSave?.apiKey === draft.apiKey) delete this.pendingSave.apiKey;
+    }
+    for (const field of CONFIG_DRAFT_FIELDS) {
+      if (draft.fields[field] !== this.state[field].text) continue;
+      const saved = this.state.committed[field];
+      const text = field === 'prompt' ? resolvePrompt(String(saved)) : String(saved);
+      this.state[field] = { text, dirty: false, invalid: false };
+    }
     this.deriveDrafts();
+    return true;
   }
 
   async refreshKeyStatus(): Promise<void> {
@@ -365,6 +423,7 @@ class SettingsStore {
     }
     this.form = null;
     this.credentials = null;
+    this.pendingSave = null;
     this.listeners.clear();
   }
 

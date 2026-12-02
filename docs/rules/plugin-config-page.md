@@ -67,7 +67,7 @@ ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
 - **离开前先写**：切标签、离开页面之前，把还没失焦的草稿先写下去。
 - **校验不拦写**：读者可能正打到一半；行的问题（不生效、描述为空、描述重复）写在行上，服务端本来就跳过不可用的行。
 
-参照实现：`plugins/dsh-subagent-judge-dispatch/src/client/settings/store.ts`（排队与离开前先写都在这里）。`plugins/dsh-chat-translate` 的配置卡同样是失焦即写，但没有排队与离开前先写。
+参照实现见 [子代理试判配置](../../plugins/dsh-subagent-judge-dispatch/src/client/settings/store.ts) 和 [翻译配置](../../plugins/dsh-chat-translate/src/client/settings/store.ts)。两处都把写入排队。子代理试判还会在离开页面时提交未失焦的草稿。
 
 ## 静默失败
 

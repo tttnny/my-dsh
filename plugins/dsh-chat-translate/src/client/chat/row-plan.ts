@@ -69,8 +69,6 @@ export function growingTailIndex(
   return Math.max(0, proseTexts(blocks, groupPart, options.conclusion ?? false).length - 1);
 }
 
-export const NOT_CONFIGURED_DETAIL = 'no translation request was sent: the channel is not configured';
-
 export type ChannelState =
   | 'ready'
   | 'unconfigured'
@@ -131,7 +129,6 @@ export function planAssistantRow(input: RowPlanInput): RowPlan {
         let retryBusy = false;
         if (unconfigured) {
           mark = 'failed';
-          fail = NOT_CONFIGURED_DETAIL;
           failKind = 'not-configured';
         }
         if (outcome !== null && outcome.ok) {

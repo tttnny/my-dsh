@@ -59,7 +59,6 @@ import {
   RETRY_BUSY_ATTR,
   RETRY_CLASS,
   RETRY_SPIN_CLASS,
-  RETRY_UNCONFIGURED_ATTR,
   proseAction,
   proseClassNames,
 } from './styles.ts';
@@ -408,9 +407,8 @@ function ProseBlock({
     {
       type: 'button',
       className: RETRY_CLASS,
-      'aria-label': retryBusy ? copy.retryBusyAria(fail, failKind) : copy.retryAria(fail, failKind),
+      'aria-label': retryBusy ? copy.retryBusyAria(fail) : copy.retryAria(fail),
       ...(retryBusy ? { [RETRY_BUSY_ATTR]: 'true' } : {}),
-      ...(failKind === 'not-configured' ? { [RETRY_UNCONFIGURED_ATTR]: 'true' } : {}),
       tabIndex: 0,
       onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -431,10 +429,10 @@ function ProseBlock({
   );
 
   const retry =
-    action !== 'retry'
+    action !== 'retry' || failKind !== 'channel'
       ? null
       : React.createElement(Tooltip, {
-          label: () => copy.failTitle(failKind, fail),
+          label: () => copy.failTitle(fail),
           side: 'top',
           portal: true,
           children: retryButton as Parameters<typeof Tooltip>[0]['children'],
@@ -444,6 +442,8 @@ function ProseBlock({
     'div',
     { className },
     retry,
+    failKind === 'not-configured' &&
+      React.createElement('div', { className: 'dsh-ct-unconfigured' }, copy.notConfiguredHint(fail)),
     hotspotButton,
     hint,
     React.createElement(MarkdownText, {
@@ -585,9 +585,9 @@ export const AssistantStepView = memo(function AssistantStepView(props: Assistan
 
   const retryBlock = useCallback((textIndex: number) => {
     const outcome = rowState?.outcomes?.[textIndex];
-    if (outcome === null || outcome === undefined || outcome.ok) return;
+    if (!canTranslate || outcome === null || outcome === undefined || outcome.ok || outcome.reason === 'not-configured') return;
     translate.ensure(rowKey, plan.texts, { frozen: frozenCount, retries: [textIndex] });
-  }, [frozenCount, plan, rowKey, rowState, translate]);
+  }, [canTranslate, frozenCount, plan, rowKey, rowState, translate]);
 
   if (displayed.entries === null) return null;
 

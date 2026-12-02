@@ -34,13 +34,15 @@ function makeForm(initialValue) {
   const listeners = new Set();
   const mutations = [];
   let value = { ...initialValue };
+  let revision = 1;
   return {
-    getSnapshot: () => ({ status: 'ready', value, writable: true, revision: 1, mode: 'host' }),
+    getSnapshot: () => ({ status: 'ready', value, writable: true, revision, mode: 'host' }),
     subscribe: (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    mutate: async (ops) => {
+    mutate: async (ops, expectedRevision) => {
+      if (expectedRevision !== undefined && expectedRevision !== revision) return false;
       for (const op of ops) {
         mutations.push(op);
         if (op.op === 'set') value = { ...value, [op.path[0]]: op.value };
@@ -49,7 +51,9 @@ function makeForm(initialValue) {
           value = rest;
         }
       }
+      revision += 1;
       for (const l of [...listeners]) l();
+      return true;
     },
     mutations,
   };
@@ -319,6 +323,105 @@ await testAsync('同时两次提交共享同一批写，不重复落盘', async 
   await Promise.all([settingsStore.save(), settingsStore.save()]);
   assert.deepEqual(form.mutations, [{ op: 'set', path: ['baseUrl'], value: 'http://new' }], '只写一批');
   assert.equal(settingsStore.getState().dirty, false);
+});
+
+await testAsync('在途时同一字段重新失焦，旧回执不能盖掉新的草稿', async () => {
+  const form = makeForm({ baseUrl: 'http://initial', model: 'old' });
+  const firstWrite = Promise.withResolvers();
+  const mutate = form.mutate;
+  let attempts = 0;
+  form.mutate = async (ops, revision) => {
+    attempts += 1;
+    if (attempts === 1) await firstWrite.promise;
+    return mutate(ops, revision);
+  };
+  settingsStore.attach(form, makeRemote());
+  settingsStore.draft('model', 'middle');
+  const first = settingsStore.save();
+  await Promise.resolve();
+  settingsStore.draft('model', 'old');
+  const next = settingsStore.save();
+  firstWrite.resolve();
+  await Promise.all([first, next]);
+  assert.deepEqual(form.mutations.map((op) => op.value), ['middle', 'old']);
+  assert.equal(settingsStore.getState().model.text, 'old');
+  assert.equal(settingsStore.getState().dirty, false);
+});
+
+await testAsync('宿主拒绝在途写入时保留排队草稿，下一次失焦可一起重试', async () => {
+  const form = makeForm({ baseUrl: 'http://old', model: 'old' });
+  const rejection = Promise.withResolvers();
+  const mutate = form.mutate;
+  let attempts = 0;
+  form.mutate = async (ops, revision) => {
+    attempts += 1;
+    if (attempts === 1) return rejection.promise;
+    return mutate(ops, revision);
+  };
+  settingsStore.attach(form, makeRemote());
+  settingsStore.draft('baseUrl', 'http://new');
+  const first = settingsStore.save();
+  await Promise.resolve();
+  settingsStore.draft('model', 'new');
+  const next = settingsStore.save();
+  rejection.resolve(false);
+  await Promise.all([first, next]);
+  assert.equal(attempts, 1);
+  assert.equal(settingsStore.getState().saveFailed, true);
+  assert.equal(settingsStore.getState().baseUrl.text, 'http://new');
+  assert.equal(settingsStore.getState().model.text, 'new');
+  assert.equal(settingsStore.getState().dirty, true);
+  await settingsStore.save();
+  assert.equal(attempts, 2);
+  assert.deepEqual(form.mutations.map((op) => op.path), [['baseUrl'], ['model']]);
+  assert.equal(settingsStore.getState().saveFailed, false);
+  assert.equal(settingsStore.getState().dirty, false);
+});
+
+await testAsync('排队之后继续打字仍留在草稿，等下一次失焦才写', async () => {
+  const form = makeForm({ baseUrl: 'http://old', model: 'old' });
+  const firstWrite = Promise.withResolvers();
+  const mutate = form.mutate;
+  form.mutate = async (ops, revision) => {
+    await firstWrite.promise;
+    return mutate(ops, revision);
+  };
+  settingsStore.attach(form, makeRemote());
+  settingsStore.draft('baseUrl', 'http://new');
+  const first = settingsStore.save();
+  await Promise.resolve();
+  settingsStore.draft('model', 'queued');
+  const next = settingsStore.save();
+  settingsStore.draft('model', 'still typing');
+  firstWrite.resolve();
+  await Promise.all([first, next]);
+  assert.equal(settingsStore.getState().committed.model, 'queued');
+  assert.equal(settingsStore.getState().model.text, 'still typing');
+  assert.equal(settingsStore.getState().model.dirty, true);
+  await settingsStore.save();
+  assert.equal(settingsStore.getState().committed.model, 'still typing');
+  assert.equal(settingsStore.getState().model.dirty, false);
+});
+
+await testAsync('保存密钥期间输入的新草稿不会被旧回执清空', async () => {
+  const firstWrite = Promise.withResolvers();
+  let attempts = 0;
+  const remote = makeRemote({ set: async () => {
+    attempts += 1;
+    if (attempts === 1) await firstWrite.promise;
+    return { ok: true, value: undefined };
+  } });
+  settingsStore.attach(makeForm({ baseUrl: 'http://x', model: 'm' }), remote);
+  settingsStore.draft('apiKey', 'placeholder-first');
+  const first = settingsStore.save();
+  await Promise.resolve();
+  settingsStore.draft('apiKey', 'placeholder-new');
+  const next = settingsStore.save();
+  firstWrite.resolve();
+  await Promise.all([first, next]);
+  assert.deepEqual(remote.calls.filter(([op]) => op === 'set').map((call) => call[2]),
+    ['placeholder-first', 'placeholder-new']);
+  assert.deepEqual(settingsStore.getState().apiKey, { text: '', dirty: false });
 });
 
 await testAsync('out-of-range 超时收进范围', async () => {

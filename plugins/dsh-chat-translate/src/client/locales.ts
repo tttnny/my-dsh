@@ -1,5 +1,3 @@
-import type { BlockFailKind } from './chat/translate-store.ts';
-
 export const NS = 'settings.chatTranslate';
 
 export const zh = {
@@ -45,11 +43,9 @@ export const zh = {
   dockOff: '正文翻译已关闭，点击开启',
 
   failTitle: '翻译失败',
-  failTitleUnconfigured: '翻译通道还没配好',
   retryAria: '翻译失败，点这个按钮重新翻译这一块',
   retryBusyAria: '正在重新翻译，请等待',
-  retryAriaUnconfigured: '翻译通道还没配好：先去「插件」页把 API Key、Base URL 与模型填齐，再回来点这个按钮重试',
-  retryBusyAriaUnconfigured: '正在重试，请等待',
+  notConfiguredHint: '翻译通道还没配好。请在「插件」页填写 API Key、Base URL 和模型。',
   toggleToOriginalAria: '查看原文',
   toggleToTranslatedAria: '查看译文',
   hotspotShowOriginal: '查看原文',
@@ -102,12 +98,9 @@ export const en: Record<ChatTranslateLocaleKey, string> = {
   dockOff: 'Translation is off; click to turn it on',
 
   failTitle: 'Translation failed',
-  failTitleUnconfigured: 'The translation channel is not configured yet',
   retryAria: 'Translation failed — press this button to translate this block again',
   retryBusyAria: 'Translating again, please wait',
-  retryAriaUnconfigured:
-    'The translation channel is not configured yet: fill in the API Key, Base URL and model on the Plugins page, then press this button to retry',
-  retryBusyAriaUnconfigured: 'Retrying, please wait',
+  notConfiguredHint: 'The translation channel is not configured yet. Fill in the API Key, Base URL and model on the Plugins page.',
   toggleToOriginalAria: 'Show the original',
   toggleToTranslatedAria: 'Show the translation',
   hotspotShowOriginal: 'Show the original',
@@ -132,26 +125,25 @@ export function bindRowCopy(
 }
 
 export function rowCopy(): {
-  retryAria: (detail?: string | null, kind?: BlockFailKind | null) => string;
-  retryBusyAria: (detail?: string | null, kind?: BlockFailKind | null) => string;
+  retryAria: (detail?: string | null) => string;
+  retryBusyAria: (detail?: string | null) => string;
+  notConfiguredHint: (detail?: string | null) => string;
   toggleToOriginalAria: string;
   toggleToTranslatedAria: string;
   hotspotShowOriginal: string;
   hotspotShowTranslation: string;
-  failTitle: (kind?: BlockFailKind | null, detail?: string | null) => string;
+  failTitle: (detail?: string | null) => string;
 } {
   const withDetail = (label: string, detail?: string | null): string =>
     detail === undefined || detail === '' || detail === null ? label : `${label} — ${detail}`;
-  const unconfigured = (kind?: BlockFailKind | null): boolean => kind === 'not-configured';
   return {
-    retryAria: (detail, kind) => withDetail(rowT(unconfigured(kind) ? 'retryAriaUnconfigured' : 'retryAria'), detail),
-    retryBusyAria: (detail, kind) =>
-      withDetail(rowT(unconfigured(kind) ? 'retryBusyAriaUnconfigured' : 'retryBusyAria'), detail),
+    retryAria: (detail) => withDetail(rowT('retryAria'), detail),
+    retryBusyAria: (detail) => withDetail(rowT('retryBusyAria'), detail),
+    notConfiguredHint: (detail) => withDetail(rowT('notConfiguredHint'), detail),
     toggleToOriginalAria: rowT('toggleToOriginalAria'),
     toggleToTranslatedAria: rowT('toggleToTranslatedAria'),
     hotspotShowOriginal: rowT('hotspotShowOriginal'),
     hotspotShowTranslation: rowT('hotspotShowTranslation'),
-    failTitle: (kind, detail) =>
-      withDetail(rowT(unconfigured(kind) ? 'failTitleUnconfigured' : 'failTitle'), detail),
+    failTitle: (detail) => withDetail(rowT('failTitle'), detail),
   };
 }

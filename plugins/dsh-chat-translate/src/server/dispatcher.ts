@@ -17,7 +17,7 @@ import {
   packPieces,
   splitBatchTranslation,
   splitOversizedBlock,
-  stripBatchMarkers,
+  splitParagraphs,
   REPLY_MAX_OUTPUT_TOKENS,
 } from './pipeline/blocks.ts';
 import {
@@ -222,7 +222,7 @@ export class TranslationDispatcher {
     const out = new Map<string, string>();
     const stragglers: ReplyPiece[] = [];
     try {
-      const answers = await this.fetchReplyAnswers(adapter, batch, config);
+      const answers = await this.fetchReplyAnswers(adapter, batch.map((piece) => piece.text), config);
       batch.forEach((piece, index) => {
         const answer = answers[index] ?? '';
         const repair = repairShape(piece.text, answer);
@@ -244,12 +244,14 @@ export class TranslationDispatcher {
       const key = replyPieceKey(piece);
       if (out.has(key)) continue;
       let accepted: { answer: string; repair: ShapeRepair } | null = null;
-      let packed = false;
+      let verifyParagraphs = false;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (!isCurrent()) return out;
         let answer: string;
         try {
-          answer = (await this.fetchReplyAnswers(adapter, [piece], config, packed))[0] ?? '';
+          answer = verifyParagraphs
+            ? await this.verifyReplyParagraphs(adapter, piece.text, config)
+            : (await this.fetchReplyAnswers(adapter, [piece.text], config))[0]!;
         } catch (err) {
           if (accepted === null) {
             recordLedgerFailure(ledger, [key], classifyError(err));
@@ -259,9 +261,9 @@ export class TranslationDispatcher {
           }
           break;
         }
-        accepted = { answer, repair: repairShape(piece.text, answer) };
+        accepted = { answer, repair: repairShape(piece.text, answer, verifyParagraphs) };
         if (accepted.repair.text !== null) break;
-        packed = accepted.repair.missingContent === true;
+        verifyParagraphs = accepted.repair.verifyParagraphs === true;
       }
       if (accepted === null) continue;
       const { answer, repair } = accepted;
@@ -269,10 +271,10 @@ export class TranslationDispatcher {
         out.set(key, this.assemble(piece, repair.text, true));
         continue;
       }
-      if (repair.missingContent) {
+      if (repair.verifyParagraphs) {
         recordLedgerFailure(ledger, [key], { detail: repair.error ?? '', reason: 'channel' });
         console.warn(
-          `[dsh-chat-translate] reply block ${piece.block} #${piece.index} came back short, keeping the original: ${repair.error}`
+          `[dsh-chat-translate] reply block ${piece.block} #${piece.index} keeping the original: ${repair.error}`
         );
         continue;
       }
@@ -288,36 +290,42 @@ export class TranslationDispatcher {
     return piece.head + (restoreLinks ? restoreLinkTargets(piece.text, text) : text) + piece.tail;
   }
 
+  private async verifyReplyParagraphs(
+    adapter: ITranslationAdapter,
+    text: string,
+    config: PluginConfig
+  ): Promise<string> {
+    const paragraphs = splitParagraphs(text).map((paragraph) => stripEdges(paragraph)!);
+    const answers = await this.fetchReplyAnswers(adapter, paragraphs.map((paragraph) => paragraph.core), config);
+    return paragraphs.map((paragraph, index) => paragraph.head + answers[index] + paragraph.tail).join('');
+  }
+
   private async fetchReplyAnswers(
     adapter: ITranslationAdapter,
-    batch: ReplyPiece[],
-    config: PluginConfig,
-    packed = false
+    pieces: string[],
+    config: PluginConfig
   ): Promise<string[]> {
     const timeout = config.aiTimeoutMs || 600000;
     const abortCtrl = new AbortController();
     const timer = setTimeout(() => abortCtrl.abort(), timeout);
     let answers: string[];
     try {
-      if (batch.length === 1 && !packed) {
+      if (pieces.length === 1) {
         answers = [
-          await adapter.translate(batch[0]!.text, abortCtrl.signal, config, {
+          await adapter.translate(pieces[0]!, abortCtrl.signal, config, {
             maxTokens: REPLY_MAX_OUTPUT_TOKENS,
             mode: 'plain',
           }),
         ];
       } else {
-        const format = createBatchFormat();
+        const format = createBatchFormat(pieces);
         const answer = await adapter.translate(
-          buildBatchPayload(
-            batch.map((piece) => piece.text),
-            format
-          ),
+          buildBatchPayload(pieces, format),
           abortCtrl.signal,
           config,
           { maxTokens: REPLY_MAX_OUTPUT_TOKENS, mode: 'blocks' }
         );
-        const parts = splitBatchTranslation(answer, format, batch.length);
+        const parts = splitBatchTranslation(answer, format, pieces.length);
         if (parts === null) {
           throw new Error('batch markers did not survive the answer');
         }
@@ -332,11 +340,11 @@ export class TranslationDispatcher {
       clearTimeout(timer);
     }
 
-    const stripped = answers.map((answer) => stripBatchMarkers(answer).trim());
-    if (stripped.some((answer) => answer === '')) {
+    const trimmed = answers.map((answer) => answer.trim());
+    if (trimmed.some((answer) => answer === '')) {
       throw new Error('translation came back empty');
     }
-    return stripped;
+    return trimmed;
   }
 
   private runReplySerial<T>(task: () => T | Promise<T>): Promise<T> {

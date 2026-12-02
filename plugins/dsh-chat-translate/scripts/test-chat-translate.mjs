@@ -164,10 +164,10 @@ await test('译文呈现：成功即挂载；原样回同样挂载；失败只�
     blocks, streaming: false, interrupted: false, channel: 'unconfigured',
   });
   assert.equal(unconfigured.entries[0].mark, 'failed', '没配好也要如实标记，不能一声不响');
-  assert.equal(unconfigured.entries[0].failKind, 'not-configured', '类别进计划层：气泡与读屏据此换文案');
-  assert.match(unconfigured.entries[0].fail ?? '', /no translation request was sent/, '技术一句说清这请求根本没发');
+  assert.equal(unconfigured.entries[0].failKind, 'not-configured', '类别进计划层，供界面显示设置提示');
+  assert.equal(unconfigured.entries[0].fail, null, '未发请求时没有服务端错误细节');
   assert.equal(unconfigured.entries[0].translated, null, '没配好时不显示任何译文');
-  assert.equal(unconfigured.entries[0].retryBusy, false, '静止可点：按钮行为不变');
+  assert.equal(unconfigured.entries[0].retryBusy, false, '未配置时没有在途补跑');
   const unconfiguredStreaming = planAssistantRow({
     blocks, streaming: true, interrupted: false, channel: 'unconfigured', frozen: 1,
   });
@@ -554,6 +554,39 @@ await test('行往后追加（新块写定）时，在途那一块的迟到结�
   assert.equal(state.outcomes[1].translated, '新代:two');
 });
 
+for (const retryFinishesFirst of [true, false]) {
+  const first = retryFinishesFirst ? '重试先回' : '首跑先回';
+  await test(`流式追加保持按块补跑状态（${first}）`, async () => {
+    const retry = deferred();
+    const added = deferred();
+    const sent = [];
+    const store = createTranslateStore(async (texts) => {
+      sent.push(texts);
+      if (sent.length === 1) return [{ translated: 'one', ok: false }];
+      await (texts[0] === 'one' ? retry : added).promise;
+      return texts.map((text) => ({ translated: `译:${text}`, ok: true }));
+    });
+    store.ensure('row', ['one']);
+    await flush();
+    store.ensure('row', ['one'], { retries: [0] });
+    assert.deepEqual(store.getState('row').retrying, [0]);
+    store.ensure('row', ['one', 'two', 'growing'], { frozen: 2 });
+    assert.deepEqual(sent, [['one'], ['one'], ['two']]);
+    assert.deepEqual(store.getState('row').retrying, [0], '追加块首跑不能覆盖前一块的补跑状态');
+
+    (retryFinishesFirst ? retry : added).resolve();
+    await flush();
+    assert.deepEqual(store.getState('row').retrying, retryFinishesFirst ? [] : [0]);
+    assert.equal(store.getState('row').status, 'pending');
+    (retryFinishesFirst ? added : retry).resolve();
+    await flush();
+    const settled = store.getState('row');
+    assert.deepEqual(settled.outcomes.map((outcome) => outcome?.translated), ['译:one', '译:two', undefined]);
+    assert.deepEqual(settled.retrying, []);
+    assert.equal(settled.status, 'settled');
+  });
+}
+
 await test('配置换代保留行内译文，未完成的块改用新配置，旧请求不能回写', async () => {
   const old = deferred();
   const fresh = deferred();
@@ -623,6 +656,7 @@ await test('配置变化使在途补跑使用新配置继续，已落定的失�
   await flush();
   store.ensure('row', ['retry', 'failed'], { retries: [0] });
   store.dropTranslations();
+  assert.deepEqual(store.getState('row').retrying, [], '旧请求作废时撤掉补跑标记');
   assert.equal(store.ensure('row', ['retry', 'failed']), true);
   await flush();
   old.resolve();

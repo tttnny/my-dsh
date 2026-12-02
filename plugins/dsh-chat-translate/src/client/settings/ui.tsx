@@ -213,6 +213,7 @@ export function TidySettingsPanel(
                   size="sm"
                   onClick={() => {
                     void settingsStore.save().then(() => {
+                      if (settingsStore.getState().prompt.dirty) return;
                       settingsStore.settlePromptDraft();
                       setEditingPrompt(false);
                     });

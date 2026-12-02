@@ -83,11 +83,15 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => setupComposerToggle(ctx), 'dsh-chat-translate: composer dock toggle');
 
   ctx.effect(() => {
-    let current = translationConfigKey(settingsStore.getState().committed);
+    const initial = settingsStore.getState().committed;
+    let currentKey = translationConfigKey(initial);
+    let configured = initial.aiConfigured;
     const unsubscribe = settingsStore.subscribe(() => {
-      const next = translationConfigKey(settingsStore.getState().committed);
-      if (next === current) return;
-      current = next;
+      const next = settingsStore.getState().committed;
+      const nextKey = translationConfigKey(next);
+      if (nextKey === currentKey && next.aiConfigured === configured) return;
+      currentKey = nextKey;
+      configured = next.aiConfigured;
       chatTranslate.dropTranslations();
     });
     return () => {

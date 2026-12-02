@@ -26,6 +26,16 @@ export interface EnsureOptions {
   retries?: readonly number[];
 }
 
+interface PendingBlock {
+  text: string;
+  retry: boolean;
+}
+
+interface PendingRow {
+  generation: number;
+  blocks: Map<number, PendingBlock>;
+}
+
 export const MAX_TRANSLATED_ROWS = 200;
 
 export const REQUEST_TOKEN_BUDGET = REPLY_MAX_INPUT_TOKENS;
@@ -72,7 +82,7 @@ export class ChatTranslateStore {
   private generation = 0;
   private fetch: ReplyFetcher;
   private translated = new Map<string, string>();
-  private pending = new Map<string, { texts: Map<number, string> }>();
+  private pending = new Map<string, PendingRow>();
 
   constructor(fetcher: ReplyFetcher) {
     this.fetch = fetcher;
@@ -89,18 +99,25 @@ export class ChatTranslateStore {
   dropTranslations(): void {
     this.generation += 1;
     this.translated.clear();
-    for (const [rowKey, request] of this.pending) {
-      const row = this.rows.get(rowKey);
-      if (row === undefined) continue;
-      const retrying = [...request.texts].filter(([index, text]) => row.texts[index] === text && row.outcomes[index]?.ok === false);
-      this.rows.set(rowKey, { ...row, retrying: retrying.map(([index]) => index) });
+    for (const [rowKey, row] of this.rows) {
+      const needsConfiguration = row.outcomes.some((outcome) => outcome?.reason === 'not-configured');
+      if (needsConfiguration) {
+        this.rows.set(rowKey, {
+          ...row,
+          status: 'pending',
+          outcomes: row.outcomes.map((outcome) => outcome?.reason === 'not-configured' ? null : outcome),
+          retrying: [],
+        });
+      } else if (row.retrying.length > 0) {
+        this.rows.set(rowKey, { ...row, retrying: [] });
+      }
     }
-    this.pending.clear();
     this.bump();
   }
 
   reset(): void {
     this.rows.clear();
+    this.pending.clear();
     this.dropTranslations();
   }
 
@@ -124,48 +141,47 @@ export class ChatTranslateStore {
     const next = [...texts];
     const frozen = clampFrozen(options.frozen ?? next.length, next.length);
     const current = this.rows.get(rowKey);
-    const inflight = this.pending.get(rowKey);
+    const previous = this.pending.get(rowKey);
+    const inflight = previous?.generation === generation ? previous.blocks : new Map<number, PendingBlock>();
     let retries = normalizeRetries(options.retries);
     let seed: (BlockOutcome | null)[] | null = null;
     let previousFrozen = 0;
     let resuming = false;
 
-    const sameGeneration = current !== undefined && sameTexts(current.texts, next);
-    if (current !== undefined && (sameGeneration || isAppendOnly(current.texts.slice(0, current.settledThrough), next))) {
-      resuming = current.status === 'pending' && inflight === undefined;
-      if (resuming) retries = normalizeRetries([...retries, ...current.retrying]);
-      else {
-        if (sameGeneration && current.status === 'pending') return false;
-        if (retries.length === 0 && frozen <= current.settledThrough && sameGeneration) return false;
+    const sameBody = current !== undefined && sameTexts(current.texts, next);
+    if (current !== undefined && (sameBody || isAppendOnly(current.texts.slice(0, current.settledThrough), next))) {
+      resuming = current.status === 'pending' && previous?.generation !== generation;
+      if (resuming) {
+        const interrupted = previous === undefined ? [] : retryIndexes(previous.blocks);
+        retries = normalizeRetries([...retries, ...interrupted]);
+      } else if (retries.length === 0 && frozen <= current.settledThrough && sameBody) {
+        return false;
       }
       previousFrozen = Math.min(current.settledThrough, next.length);
       seed = current.outcomes.map((outcome) => (outcome === null ? null : { ...outcome }));
     }
 
-    const plan = this.planFor(next, frozen, retries, resuming ? 0 : previousFrozen, seed, inflight);
-
-    if (plan.indexes.length > 0) {
-      const entry = inflight ?? { texts: new Map<number, string>() };
-      for (let i = 0; i < plan.indexes.length; i++) {
-        entry.texts.set(plan.indexes[i]!, next[plan.indexes[i]!] ?? '');
-      }
-      this.pending.set(rowKey, entry);
+    for (const [index, block] of inflight) {
+      if (index >= frozen || next[index] !== block.text) inflight.delete(index);
     }
+    const plan = this.planFor(next, frozen, retries, resuming ? 0 : previousFrozen, seed, inflight);
+    for (const [index, block] of plan.sending) inflight.set(index, block);
+    if (inflight.size > 0) this.pending.set(rowKey, { generation, blocks: inflight });
+    else this.pending.delete(rowKey);
 
-    const work = plan.indexes.length > 0;
     this.rows.delete(rowKey);
     this.rows.set(rowKey, {
-      status: work || (inflight !== undefined && inflight.texts.size > 0) ? 'pending' : 'settled',
+      status: inflight.size > 0 ? 'pending' : 'settled',
       texts: next,
       outcomes: plan.outcomes,
       settledThrough: settleThrough(previousFrozen, frozen),
-      retrying: work ? plan.retrying : [],
+      retrying: retryIndexes(inflight),
     });
     this.prune();
     this.bump();
 
-    if (!work || generation !== this.generation) return false;
-    void this.run(generation, rowKey, next, frozen, plan.indexes, plan.sending);
+    if (plan.sending.size === 0 || generation !== this.generation) return false;
+    void this.run(generation, rowKey, plan.sending);
     return true;
   }
 
@@ -175,12 +191,11 @@ export class ChatTranslateStore {
     retries: readonly number[],
     previousFrozen: number,
     seed: readonly (BlockOutcome | null)[] | null,
-    inflight: { texts: Map<number, string> } | undefined
-  ): { indexes: number[]; sending: string[]; outcomes: (BlockOutcome | null)[]; retrying: number[] } {
+    inflight: ReadonlyMap<number, PendingBlock>
+  ): { sending: Map<number, PendingBlock>; outcomes: (BlockOutcome | null)[] } {
     const outcomes: (BlockOutcome | null)[] = texts.map((_, index) => seed?.[index] ?? null);
     const retrySet = new Set(retries);
-    const indexes: number[] = [];
-    const sending: string[] = [];
+    const sending = new Map<number, PendingBlock>();
 
     for (let index = 0; index < texts.length; index++) {
       const text = texts[index] ?? '';
@@ -190,47 +205,36 @@ export class ChatTranslateStore {
       }
       const kept = seed?.[index];
       if (kept?.ok === true) continue;
+      if (inflight.has(index)) continue;
       const cached = this.translated.get(text);
       if (cached !== undefined) {
         outcomes[index] = { translated: cached, ok: true };
-        continue;
-      }
-      if (inflight?.texts.get(index) === text) {
         continue;
       }
       if (retrySet.has(index)) {
         if (outcomes[index] === null || outcomes[index] === undefined) {
           outcomes[index] = { translated: text, ok: false };
         }
-        indexes.push(index);
-        sending.push(text);
+        sending.set(index, { text, retry: true });
         continue;
       }
       if (kept !== null && kept !== undefined) continue;
       if (index < previousFrozen) continue;
       if (outcomes[index] === null) {
-        indexes.push(index);
-        sending.push(text);
-        outcomes[index] = null;
+        sending.set(index, { text, retry: false });
       }
     }
-    return { indexes, sending, outcomes, retrying: indexes };
+    return { sending, outcomes };
   }
 
   private async run(
     generation: number,
     rowKey: string,
-    body: readonly string[],
-    frozen: number,
-    indexes: readonly number[],
-    sending: readonly string[]
+    sending: ReadonlyMap<number, PendingBlock>
   ): Promise<void> {
-    const collected = new Map<number, BlockOutcome>();
-    const sent = new Map<number, string>();
-    for (let i = 0; i < indexes.length; i++) sent.set(indexes[i]!, sending[i] ?? '');
-
+    const sent = [...sending];
     let cursor = 0;
-    for (const batch of chunkTexts(sending)) {
+    for (const batch of chunkTexts(sent.map(([, block]) => block.text))) {
       if (generation !== this.generation) return;
       let results: ReplyBlockResult[] = [];
       try {
@@ -239,63 +243,39 @@ export class ChatTranslateStore {
         results = [];
       }
       if (generation !== this.generation) return;
+      const live = this.rows.get(rowKey);
+      const inflight = this.pending.get(rowKey)?.blocks;
+      const outcomes = live === undefined ? undefined : [...live.outcomes];
       for (let i = 0; i < batch.length; i++) {
-        const index = indexes[cursor + i];
-        if (index === undefined) break;
-        const text = batch[i] ?? '';
+        const entry = sent[cursor + i];
+        if (entry === undefined) break;
+        const [index, request] = entry;
+        const { text } = request;
         const result = results[i];
-        if (result !== undefined && result.ok && result.translated && result.translated.trim()) {
-          collected.set(index, { translated: result.translated, ok: true });
-          this.translated.set(text, result.translated);
-        } else {
-          const detail = typeof result?.detail === 'string' && result.detail !== '' ? result.detail : undefined;
-          collected.set(index, {
-            translated: body[index] ?? text,
-            ok: false,
-            ...(detail === undefined ? {} : { detail }),
-            ...(result?.reason === 'not-configured' ? { reason: 'not-configured' as const } : {}),
-          });
-        }
+        const translated = result?.ok && result.translated?.trim() ? result.translated : undefined;
+        if (translated !== undefined) this.translated.set(text, translated);
+        if (outcomes === undefined || inflight?.get(index) !== request) continue;
+        const detail = typeof result?.detail === 'string' && result.detail !== '' ? result.detail : undefined;
+        outcomes[index] = translated !== undefined ? { translated, ok: true } : {
+          translated: text,
+          ok: false,
+          ...(detail === undefined ? {} : { detail }),
+          ...(result?.reason === 'not-configured' ? { reason: 'not-configured' as const } : {}),
+        };
+        inflight.delete(index);
       }
       cursor += batch.length;
-      this.commit(rowKey, frozen, indexes, sent, collected);
+      if (live === undefined || inflight === undefined || outcomes === undefined) continue;
+      const done = inflight.size === 0;
+      if (done) this.pending.delete(rowKey);
+      this.rows.set(rowKey, {
+        ...live,
+        status: done ? 'settled' : 'pending',
+        outcomes,
+        retrying: retryIndexes(inflight),
+      });
+      this.bump();
     }
-    if (generation === this.generation) this.commit(rowKey, frozen, indexes, sent, collected, true);
-  }
-
-  private commit(
-    rowKey: string,
-    frozen: number,
-    indexes: readonly number[],
-    sent: ReadonlyMap<number, string>,
-    collected: ReadonlyMap<number, BlockOutcome>,
-    finish = false
-  ): void {
-    const live = this.rows.get(rowKey);
-    const inflight = this.pending.get(rowKey);
-    if (live === undefined || inflight === undefined) {
-      if (finish) this.pending.delete(rowKey);
-      return;
-    }
-    const outcomes: (BlockOutcome | null)[] = live.outcomes.map((outcome) => (outcome === null ? null : { ...outcome }));
-    for (const [index, outcome] of collected) {
-      if (inflight.texts.get(index) !== sent.get(index) || live.texts[index] !== sent.get(index)) continue;
-      outcomes[index] = outcome;
-    }
-    for (const [index, text] of sent) {
-      if (collected.has(index) && inflight.texts.get(index) === text) inflight.texts.delete(index);
-    }
-    const retrying = finish ? [] : indexes.filter((index) => inflight.texts.has(index));
-    const done = finish && inflight.texts.size === 0;
-    if (done) this.pending.delete(rowKey);
-    this.rows.set(rowKey, {
-      status: done ? 'settled' : 'pending',
-      texts: live.texts,
-      outcomes,
-      settledThrough: settleThrough(live.settledThrough, frozen),
-      retrying,
-    });
-    this.bump();
   }
 
   private prune(): void {
@@ -303,6 +283,7 @@ export class ChatTranslateStore {
       const oldest = this.rows.keys().next().value;
       if (oldest === undefined) break;
       this.rows.delete(oldest);
+      this.pending.delete(oldest);
     }
   }
 
@@ -333,6 +314,10 @@ function normalizeRetries(retries: readonly number[] | undefined): number[] {
     if (Number.isInteger(index) && index >= 0) unique.add(index);
   }
   return [...unique].sort((a, b) => a - b);
+}
+
+function retryIndexes(blocks: ReadonlyMap<number, PendingBlock>): number[] {
+  return normalizeRetries([...blocks].filter(([, block]) => block.retry).map(([index]) => index));
 }
 
 export function createTranslateStore(fetcher: ReplyFetcher): ChatTranslateStore {

@@ -30,6 +30,7 @@ import {
   splitBatchTranslation,
   splitOversizedBlock,
 } from '../src/server/pipeline/blocks.ts';
+import { linkCountsMatch } from '../src/server/pipeline/segments.ts';
 import { createFakeSettingsEntry, createFakeCredentials, echoMarkers } from './test-helpers.mjs';
 
 let passed = 0;
@@ -333,17 +334,54 @@ await test('改提示词让旧译文作废：同一段原文会重新请求', as
 
 await test('重掷撞上通道伤时，第一份译文照收，不退回原文', async () => {
   const { dispatcher } = makeDispatcher();
+  const calls = [];
+  const translated = '标题\n\n正文';
+  useFakeAdapter(dispatcher, async () => {
+    if (calls.length === 1) {
+      calls.push('译文已返回');
+      return translated;
+    }
+    const error = new Error(calls.length === 0 ? 'first request failed' : 'shape retry failed');
+    calls.push(error.message);
+    throw error;
+  });
+  const results = await dispatcher.translateReplyBlocks(['## Heading\n\nBody']);
+  assert.deepEqual(calls, ['first request failed', '译文已返回', 'shape retry failed']);
+  assert.deepEqual(results, [{ translated, ok: true }]);
+});
+
+await test('完整正文仅重排空白和软换行时一次请求成功', async () => {
+  const { dispatcher } = makeDispatcher();
+  const source = '先保存\n全部文件。\n\n再运行\n测试。';
+  const translated = '先保存全部文件。 再运行测试。';
   let calls = 0;
   useFakeAdapter(dispatcher, async () => {
     calls++;
-    if (calls === 1) throw new Error('503 Service Unavailable');
-    if (calls === 2) return '### 第一段\n\n第二段';
-    throw new Error('503 Service Unavailable');
+    return translated;
   });
-  const results = await dispatcher.translateReplyBlocks(['## 第一段\n\n第二段']);
-  assert.equal(calls, 2, '整批失败一次 + 单发重掷一次（重掷抛错即收手）');
-  assert.equal(results[0].translated, '## 第一段\n\n第二段', '第一份照收，前缀修回原文同款');
-  assert.equal(results[0].detail, undefined, '照收不是失败，不带失败细节');
+  assert.deepEqual(await dispatcher.translateReplyBlocks([source]), [{ translated, ok: true }]);
+  assert.equal(calls, 1);
+});
+
+await test('缺段后拆分余下两行凑齐段落数，仍要逐段核验', async () => {
+  const { dispatcher, cache } = makeDispatcher();
+  const source = 'First sentence.\nSecond sentence.\n\nOmitted paragraph.';
+  const modes = [];
+  let packed;
+  useFakeAdapter(dispatcher, async (text, _signal, _config, options) => {
+    modes.push(options.mode);
+    if (options.mode === 'plain') return '第一句。\n\n第二句。';
+    packed = text;
+    const markers = [...packed.matchAll(/^⟪[a-z]{4}\d+⟫$/gm)].map((match) => match[0]);
+    return `${markers[0]}\n第一句。第二句。\n\n${markers[1]}`;
+  });
+  const [result] = await dispatcher.translateReplyBlocks([source]);
+  assert.deepEqual(modes, ['plain', 'plain', 'blocks']);
+  assert.match(packed, /^⟪(?<id>[a-z]{4})0⟫\nFirst sentence\.\nSecond sentence\.\n\n⟪\k<id>1⟫\nOmitted paragraph\.$/u);
+  assert.equal(result.ok, false);
+  assert.equal(result.translated, source);
+  assert.equal(result.reason, 'channel');
+  assert.equal(cache.get(source), undefined);
 });
 
 await test('正文整段没写回来时不照收：整块保持原文，并留下可重翻的一类失败', async () => {
@@ -361,7 +399,7 @@ await test('正文整段没写回来时不照收：整块保持原文，并留�
   assert.equal(results[0].ok, false, '缺段不是成功');
   assert.equal(results[0].translated, source, '整块保持原文，不出现半截中文');
   assert.equal(results[0].reason, 'channel', '救法是点 ↻ 重翻');
-  assert.match(results[0].detail ?? '', /came back short/, '说清是正文少了，不是形状漂移');
+  assert.match(results[0].detail ?? '', /could not verify every source paragraph/, '说明没能确认每段都有译文');
   assert.deepEqual(modes, ['plain', 'plain', 'blocks'], '缺段后的重掷换打包形状');
 });
 
@@ -377,9 +415,20 @@ await test('缺段重掷救回整段时按成功收下，不留失败标记', as
   const results = await dispatcher.translateReplyBlocks([source]);
   assert.equal(calls, 3, '首问缺段、重掷仍缺段，第三问带标记救回');
   assert.equal(results[0].ok, true, '救回来的整段不是失败');
-  assert.ok(!results[0].translated.includes('⟪'), '标记被剥干净');
-  assert.ok(results[0].translated.includes('译:one'), '带标记那一问的译文被采纳');
+  assert.equal(results[0].translated, '译:one\n\n译:two\n\n译:three');
   assert.equal(results[0].detail, undefined, '成功不带失败细节');
+});
+
+await test('跨语言译文合并软换行时可用逐段译文核验并采纳', async () => {
+  const { dispatcher } = makeDispatcher();
+  const source = 'Save all\nfiles.\n \nRun the tests.';
+  useFakeAdapter(dispatcher, async (text, _signal, _config, options) => {
+    if (options.mode === 'plain') return '保存所有文件。运行测试。';
+    return text.replace('Save all\nfiles.', '保存所有文件。').replace('Run the tests.', '运行\n测试。');
+  });
+  assert.deepEqual(await dispatcher.translateReplyBlocks([source]), [
+    { translated: '保存所有文件。\n \n运行\n测试。', ok: true },
+  ]);
 });
 
 await test('单段请求带 max_tokens 与 plain 模式；多段打包带 blocks 模式', async () => {
@@ -416,6 +465,37 @@ await test('路径与 URL 原样随文往返，形状核对放行内容级翻译
   assert.ok(results[0].translated.includes('https://example.com/docs'));
 });
 
+await test('平衡嵌套链接按原地址回填并保留已翻译的链接文字', async () => {
+  const { dispatcher } = makeDispatcher();
+  const source = '[Deep](https://example.com/a(b(c))) [Deeper](/a(b(c(d)))\\)) [One](/a(b)) [Simple](/docs) [Ref][id]\n\n[id]: /reference';
+  const model = '[两层](https://example.net/d(e(f))) [三层](/x(y(z(w)))\\)) [一层](/c(d)) [简单](/other) [引用][id]\n\n[id]: /changed';
+  const expected = '[两层](https://example.com/a(b(c))) [三层](/a(b(c(d)))\\)) [一层](/a(b)) [简单](/docs) [引用][id]\n\n[id]: /reference';
+  useFakeAdapter(dispatcher, async () => model);
+  assert.deepEqual(await dispatcher.translateReplyBlocks([source]), [{ translated: expected, ok: true }]);
+  assert.equal(linkCountsMatch('[Deep](/a(b(c)))', '链接整个丢失'), false);
+});
+
+await test('顶层缩进代码与围栏逐字保留，列表和散文仍送译', async () => {
+  const { dispatcher } = makeDispatcher();
+  const code = '    const original = 1;  \r\n\r\n\tconst tabbed = 2;';
+  const fence = '```js\nconst fenced = 3;\n```';
+  const source = `Intro\n\n${code}\r\n\r\n- List item\nLazy continuation\n\n    List continuation\n\n${fence}\n\nOutro\n    Soft continuation`;
+  const requests = [];
+  useFakeAdapter(dispatcher, async (text) => {
+    requests.push(text);
+    return text.replace('Intro', '开头').replace('List item', '列表项').replace('Lazy continuation', '列表续行')
+      .replace('List continuation', '列表续段').replace('Outro', '结尾')
+      .replace('Soft continuation', '散文续行');
+  });
+  const results = await dispatcher.translateReplyBlocks([source]);
+  assert.equal(requests.length, 1);
+  assert.doesNotMatch(requests[0], /const (?:original|tabbed|fenced)/);
+  assert.deepEqual(results, [{
+    translated: `开头\n\n${code}\r\n\r\n- 列表项\n列表续行\n\n    列表续段\n\n${fence}\n\n结尾\n    散文续行`,
+    ok: true,
+  }]);
+});
+
 await test('多片段块拼回保留段间空行（头尾空白由重装配补回）', async () => {
   const { dispatcher } = makeDispatcher();
   useFakeAdapter(dispatcher, async (text, _s, _c, options) =>
@@ -446,6 +526,31 @@ await test('整批标记损坏时退回逐段单发', async () => {
   assert.ok(modes.slice(1).every((mode) => mode === 'plain'), '整批失败后必须逐段单发：' + modes.join(','));
   assert.ok(results.every((result) => result.ok));
   assert.ok(results.every((result) => result.translated.startsWith('译:')));
+});
+
+await test('正常打包与打包回退都保留正文里的同形文字', async () => {
+  const source = ['First ⟪aaaa0⟫\n⟪abcd0⟫', 'Second ⟪wxyz1⟫'];
+  const expected = [
+    { translated: '第一段 ⟪aaaa0⟫\n⟪abcd0⟫', ok: true },
+    { translated: '第二段 ⟪wxyz1⟫', ok: true },
+  ];
+  for (const damageBatch of [false, true]) {
+    const { dispatcher } = makeDispatcher();
+    const modes = [];
+    useFakeAdapter(dispatcher, async (text, _signal, _config, options) => {
+      modes.push(options.mode);
+      if (damageBatch && options.mode === 'blocks') return '打包标记丢失';
+      return text.replace('First', '第一段').replace('Second', '第二段');
+    });
+    const random = Math.random;
+    Math.random = () => 0;
+    try {
+      assert.deepEqual(await dispatcher.translateReplyBlocks(source), expected);
+    } finally {
+      Math.random = random;
+    }
+    assert.deepEqual(modes, damageBatch ? ['blocks', 'plain', 'plain'] : ['blocks']);
+  }
 });
 
 await test('单段也失败时保留原文且不写缓存', async () => {

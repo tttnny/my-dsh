@@ -71,6 +71,8 @@ const formLookups = []
 const servedWatches = []
 const optionalInjections = []
 const errors = []
+const unavailableSlots = new Set()
+const unservedForms = new Set()
 
 let formSubscribes = 0
 const form = {
@@ -85,6 +87,7 @@ const services = {
   slots: {
     inject: (key, callback) => {
       injects.push(`slot:${key}`)
+      if (unavailableSlots.has(key)) return () => {}
       const before = registrations.length
       try { callback() } catch (error) { errors.push(`slots.inject(${key}) threw: ${error?.message}`) }
       const created = registrations.slice(before)
@@ -114,6 +117,7 @@ const services = {
     get: ns => { formLookups.push(ns); return form },
     whileServed: (namespaces, register) => {
       servedWatches.push([...namespaces])
+      if (namespaces.some(namespace => unservedForms.has(namespace))) return () => {}
       return register(new Set(namespaces))
     },
   },
@@ -222,14 +226,27 @@ check('row inject resolves file mentions through the declared service',
 
 check('chat presentation reads the ui-chat config form', formLookups.includes('ui-chat'))
 
-registrations.length = 0
-errors.length = 0
-formLookups.length = 0
-exported.apply(makeCtx(exported.inject ?? []))
-check('bundle config registers', registrations.some(r => r.name === 'plugins.bundle.config'))
-check('dock registers independently of the bundle config', registrations.some(r => r.name === 'conversation.composer.dock'))
-check('takeover registers independently of the bundle config', registrations.some(r => r.name === 'conversation.chat.node'))
-check('independent path stays error-free', errors.length === 0)
+const registrationPaths = ['plugins.bundle.config', 'conversation.chat.node', 'conversation.composer.dock']
+const unavailablePaths = [
+  ['configuration form is unserved', unservedForms, 'dsh-chat-translate', 'plugins.bundle.config'],
+  ...registrationPaths.map(name => [`${name} slot is unavailable`, unavailableSlots, name, name]),
+]
+for (const [label, unavailable, key, hidden] of unavailablePaths) {
+  registrations.length = 0
+  errors.length = 0
+  unavailable.add(key)
+  try {
+    exported.apply(makeCtx(exported.inject ?? []))
+  } finally {
+    unavailable.delete(key)
+  }
+  for (const name of registrationPaths) {
+    const count = registrations.filter(r => r.name === name).length
+    check(`${name} ${name === hidden ? 'stays absent' : 'registers once'} when ${label}`, count === (name === hidden ? 0 : 1))
+  }
+  check(`no wiring error when ${label}`, errors.length === 0)
+  for (const error of errors) console.log(`       ${error}`)
+}
 
 const savedMentions = services.chatFileMentions
 delete services.chatFileMentions

@@ -85,10 +85,27 @@ assert.equal(
 let replyCalls = 0;
 let holdNextReply = false;
 let releaseHeldReply = null;
+let nextReplyUnconfigured = false;
 globalThis.fetch = async (url, init) => {
   if (!String(url).includes('translate-reply')) throw new Error(`unexpected fetch: ${url}`);
   replyCalls += 1;
   const blocks = JSON.parse(init.body).blocks;
+  if (nextReplyUnconfigured) {
+    nextReplyUnconfigured = false;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        results: blocks.map((block) => ({
+          translated: block,
+          ok: false,
+          detail: 'TRANSLATE_API_KEY is not configured',
+          reason: 'not-configured',
+        })),
+      }),
+    };
+  }
   if (holdNextReply) {
     holdNextReply = false;
     return new Promise((resolve) => {
@@ -398,31 +415,27 @@ await test('失败块：一个真 ↻ 按钮、没有窄带，正文不响应点
   assert.equal(replyCalls, before, '点正文不该触发补跑');
 });
 
-await test('设置没配好：↻ 换成「去配置页」的读屏文案，按钮本身不动', async () => {
+await test('设置没配好：显示可读说明，没有补跑按钮或翻译请求', async () => {
   const containerE = document.createElement('div');
   document.body.appendChild(containerE);
-  const store = createTranslateStore(async (blocks) =>
-    blocks.map((block) => ({
-      translated: block,
-      ok: false,
-      detail: 'TRANSLATE_API_KEY is not configured',
-      reason: 'not-configured',
-    }))
-  );
-  const rootE = renderRow('ax9', 'unconfigured probe text', containerE, store);
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  const retry = containerE.querySelector('.dsh-ct-retry');
-  assert.ok(retry !== null, '设置没配好同样留 ↻：位置与可点性都不变（第一题选 C）');
-  assert.equal(retry.tagName, 'BUTTON');
-  assert.equal(retry.getAttribute('data-unconfigured'), 'true', '同一颗按钮挂了「没配好」的属性');
-  assert.match(
-    retry.getAttribute('aria-label'),
-    /retryAriaUnconfigured/,
-    '读屏听到的是「去插件页把 Key、地址、模型填齐」，而不是「点我重试一万次」'
-  );
-  assert.match(retry.getAttribute('aria-label'), /not configured/, '技术细节照旧带着');
+  const sentBefore = replyCalls;
+  const text = 'unconfigured probe text';
+  await act(async () => { attachSettings(''); });
+  const rootE = renderRow('ax9', text, containerE);
+  assert.ok(!containerE.querySelector('button, [role="button"], [tabindex]'), '未配置提示不能成为操作控件');
+  const notice = containerE.querySelector('.dsh-ct-unconfigured');
+  assert.ok(notice !== null && !notice.closest('[hidden], [aria-hidden="true"]'));
+  assert.match(notice.textContent, /notConfiguredHint/);
+  assert.equal(replyCalls, sentBefore, '设置未齐时不发首跑请求');
+
+  nextReplyUnconfigured = true;
+  await act(async () => { attachSettings(); });
+  assert.equal(replyCalls, sentBefore + 1, '客户端设置齐备后才请求');
+  assert.ok(!containerE.querySelector('button, [role="button"], [tabindex]'), '宿主报告未配置时也不能提供补跑');
+  assert.match(containerE.querySelector('.dsh-ct-unconfigured').textContent, /TRANSLATE_API_KEY is not configured/);
+  await act(async () => { attachSettings('reconfigured-model'); });
+  assert.equal(replyCalls, sentBefore + 2, '宿主报告未配置后，改好设置即可重新翻译');
+  assert.equal(containerE.querySelector('.md').textContent, `【译】${text}`);
   act(() => rootE.unmount());
 });
 
@@ -497,17 +510,16 @@ await act(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
-await test('失败块：键盘 Enter 在 ↻ 上补跑这一块，且只发一次请求', () => {
+await test('失败块：键盘 Enter 在 ↻ 上取消默认点击，且只发一次请求', async () => {
   const retry = containerC.querySelector('.dsh-ct-retry');
   assert.match(containerC.querySelector('.dsh-ct-prose').className, /dsh-ct-prose-failed/, '前置：首跑应已落定为失败');
   const before = replyCalls;
   holdNextReply = true;
-  act(() => {
-    retry.dispatchEvent(
-      new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-    );
-  });
-  assert.equal(replyCalls, before + 1, 'Enter 应只发起一次补跑（合成 click 必须被掐掉）');
+  const enter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  act(() => { retry.dispatchEvent(enter); });
+  assert.equal(enter.defaultPrevented, true, 'Enter 要取消浏览器对按钮的默认激活');
+  assert.equal(replyCalls, before + 1, 'Enter 应只发起一次补跑');
+  await act(async () => { releaseHeldReply(); });
 });
 
 act(() => rootC.unmount());

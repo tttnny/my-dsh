@@ -18,7 +18,7 @@ export const ASSISTANT_CSS = [
   '@media (prefers-reduced-motion:reduce){.dsh-ct-hint[data-visible]{animation:none}}',
 
   '.dsh-ct-retry{position:absolute;left:-18px;top:2px;width:16px;height:20px;display:flex;align-items:center;justify-content:center;margin:0;padding:0;border:0;background:0 0;color:var(--dsw-alias-state-error-primary);cursor:pointer;z-index:3;-webkit-appearance:none;appearance:none}',
-  '.dsh-ct-retry[data-unconfigured]{color:var(--dsw-alias-label-tertiary)}',
+  '.dsh-ct-unconfigured{margin-bottom:4px;font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.5;color:var(--dsw-alias-label-secondary)}',
   '.dsh-ct-retry[data-busy]{cursor:default}',
   '.dsh-ct-retry[data-busy] .dsh-ct-retry-spin{animation:0.9s linear infinite dsh-ct-retry-spin}',
   '@keyframes dsh-ct-retry-spin{to{transform:rotate(360deg)}}',
@@ -80,8 +80,6 @@ export const HINT_BUBBLE_CLASS = 'dsh-ct-hint';
 export const RETRY_CLASS = 'dsh-ct-retry';
 
 export const RETRY_BUSY_ATTR = 'data-busy';
-
-export const RETRY_UNCONFIGURED_ATTR = 'data-unconfigured';
 
 export const RETRY_SPIN_CLASS = 'dsh-ct-retry-spin';
 

@@ -120,7 +120,7 @@ test('repairShape accepts a pure content rewrite and flags structural edits', ()
   assert.ok(repairShape('> quote', 'quote').error, '引用记号整个丢了仍拦');
 });
 
-test('prose re-wrap and blank-line drift are repaired, block merges are rejected', () => {
+test('prose re-wrap and blank-line drift are repaired, uncertain paragraph coverage needs verification', () => {
   const wrapped = 'the quick brown fox\njumps over the lazy dog';
   assert.equal(repairShape(wrapped, '敏捷的棕狐跳过懒狗').error, null, '散文并成一行不拦');
   assert.equal(
@@ -131,7 +131,7 @@ test('prose re-wrap and blank-line drift are repaired, block merges are rejected
   const twoPara = 'alpha\n\nbeta';
   assert.equal(repairShape(twoPara, '甲\n乙').error, null, '吞掉的空行按原文补回');
   assert.equal(repairShape(twoPara, '甲\n乙').text, '甲\n\n乙', '段落分隔复原');
-  assert.ok(repairShape('alpha\n\nbeta', 'alpha beta merged').error, '两段并一段仍拦（非空行数对不上）');
+  assert.equal(repairShape('alpha\n\nbeta', 'alpha beta merged').verifyParagraphs, true);
   assert.ok(repairShape('- one\n- two', '- one and two merged').error, '两条列表并一条仍拦');
 });
 
@@ -208,7 +208,7 @@ await testAsync('Markdown shape drift is accepted, never discarded', async () =>
 });
 
 await testAsync('Text that came back short keeps the original instead of dropping paragraphs', async () => {
-  const { entry, dispatcher } = makeDispatcher(async () => '甲乙丙全挤成一行');
+  const { entry, dispatcher } = makeDispatcher(async () => '只回了第一段');
   await entry.update({ baseUrl: 'http://x', model: 'm' });
   const source = 'one\n\ntwo\n\nthree';
   const result = (await dispatcher.translateReplyBlocks([source]))[0];
@@ -227,14 +227,13 @@ await testAsync('Inline code may be translated, added or dropped without veto', 
   assert.ok(result.translated.includes('`调度器`'), '反引号增减放行，只是样式漂移');
 });
 
-await testAsync('A hallucinated batch marker is stripped, not a rejection', async () => {
-  const { entry, dispatcher } = makeDispatcher(async () => '译文里混着 ⟪abcd0⟫ 标记');
+await testAsync('A marker-shaped literal survives an ordinary translation', async () => {
+  const { entry, dispatcher } = makeDispatcher(async () => '字面量 ⟪abcd0⟫');
   await entry.update({ baseUrl: 'http://x', model: 'm' });
 
-  const result = (await dispatcher.translateReplyBlocks(['Some English prose.']))[0];
-  assert.equal(result.ok, true, '残留标记不再是拒收理由');
-  assert.ok(!result.translated.includes('⟪'), '打包标记被剥干净');
-  assert.ok(result.translated.includes('译文里混着'), '正文照常保留');
+  assert.deepEqual(await dispatcher.translateReplyBlocks(['Literal ⟪abcd0⟫']), [
+    { translated: '字面量 ⟪abcd0⟫', ok: true },
+  ]);
 });
 
 await testAsync('Link targets survive a model rewrite by construction', async () => {

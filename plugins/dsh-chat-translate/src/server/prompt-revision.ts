@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { translationConfigKey } from '../translation-config.ts';
 import { SAMPLING_TEMPERATURE, SAMPLING_TOP_P } from './sampling.ts';
 
-export const PROMPT_REVISION = 'r7';
+export const PROMPT_REVISION = 'r8';
 
 export function cacheGeneration(config: Parameters<typeof translationConfigKey>[0] = {}): string {
   const source = [

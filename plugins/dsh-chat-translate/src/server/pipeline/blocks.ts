@@ -1,12 +1,3 @@
-
-function randomTokenId(): string {
-  let out = '';
-  for (let i = 0; i < 4; i++) {
-    out += 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)];
-  }
-  return out;
-}
-
 export const REPLY_MAX_INPUT_TOKENS = 4096;
 export const REPLY_MAX_OUTPUT_TOKENS = 8192;
 
@@ -30,6 +21,10 @@ function splitKeepingSeparator(text: string, pattern: RegExp): string[] {
     chunks.push(content + separator);
   }
   return chunks;
+}
+
+export function splitParagraphs(text: string): string[] {
+  return splitKeepingSeparator(text, /(\r?\n(?:[^\S\r\n]*\r?\n)+)/);
 }
 
 function sentenceChunks(text: string): string[] {
@@ -112,15 +107,35 @@ export interface BatchFormat {
   token: (index: number) => string;
 }
 
-export function createBatchFormat(): BatchFormat {
-  const id = randomTokenId();
+const BATCH_TOKEN_PATTERN = /⟪([a-z]{4})(\d+)⟫/gu;
+const BATCH_ID_COUNT = 26 ** 4;
+
+function batchId(number: number): string {
+  let id = '';
+  for (let i = 0; i < 4; i++) {
+    id = String.fromCharCode(97 + number % 26) + id;
+    number = Math.floor(number / 26);
+  }
+  return id;
+}
+
+export function createBatchFormat(pieces: readonly string[] = []): BatchFormat {
+  const reserved = new Set<string>();
+  for (const piece of pieces) {
+    for (const [, id] of piece.matchAll(BATCH_TOKEN_PATTERN)) reserved.add(id!);
+  }
+  if (reserved.size === BATCH_ID_COUNT) throw new Error('no unused batch marker ID');
+  let number = Math.floor(Math.random() * BATCH_ID_COUNT);
+  let id = batchId(number);
+  while (reserved.has(id)) {
+    number = (number + 1) % BATCH_ID_COUNT;
+    id = batchId(number);
+  }
   return {
     id,
     token: (index: number) => `⟪${id}${index}⟫`,
   };
 }
-
-const BATCH_TOKEN_PATTERN_SOURCE = '⟪([a-z]{4})(\\d+)⟫';
 
 export function buildBatchPayload(pieces: string[], format: BatchFormat): string {
   return pieces.map((text, index) => `${format.token(index)}\n${text}`).join('\n\n');
@@ -131,13 +146,10 @@ export function splitBatchTranslation(
   format: BatchFormat,
   count: number
 ): string[] | null {
-  const pattern = new RegExp(BATCH_TOKEN_PATTERN_SOURCE, 'gu');
   const found: Array<{ index: number; start: number; end: number }> = [];
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(translated)) !== null) {
-    if (match[1].toLowerCase() !== format.id.toLowerCase()) return null;
-    const index = Number.parseInt(match[2] ?? '', 10);
-    if (Number.isNaN(index)) return null;
+  for (const match of translated.matchAll(BATCH_TOKEN_PATTERN)) {
+    if (match[1] !== format.id) continue;
+    const index = Number(match[2]);
     found.push({ index, start: match.index, end: match.index + match[0].length });
   }
   if (found.length !== count) return null;
@@ -152,8 +164,4 @@ export function splitBatchTranslation(
     parts.push(body);
   }
   return parts;
-}
-
-export function stripBatchMarkers(text: string): string {
-  return text.replace(new RegExp(BATCH_TOKEN_PATTERN_SOURCE, 'gu'), '');
 }
