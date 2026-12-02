@@ -842,6 +842,25 @@ await test('无关工具、已完成或标签重复的派工调用都不能提�
   }
 });
 
+await test('有模型记录的子代理恢复时不重复记日志，新派工仍记录跳过原因', async () => {
+  for (const event of [{ type: 'model/selection', data: INHERITED }, { type: 'request/header' }]) {
+    const { handlers, routes } = mount();
+    const agent = childAgent();
+    const events = [...agent.session.snapshotEvents(), event];
+    agent.session.snapshotEvents = () => events;
+    const fetchJudge = mock.fn(answer('2'));
+    const dispatch = (source) => judgeOnce(handlers, agent, fetchJudge, source);
+    await dispatch('startup');
+    await dispatch('resume');
+    await dispatch('resume');
+    const log = routes.find(route => route.path.endsWith('/log'));
+    const { entries } = await (await log.fetch()).json();
+    assert.deepEqual(entries.map(({ status, reason }) => [status, reason]), [['skipped', 'recorded-route']]);
+    assert.equal(fetchJudge.mock.callCount(), 0);
+    assert.equal(agent.model.selected, undefined);
+  }
+});
+
 await test('已恢复的初始任务必须来自直接父会话，且父日志必须关联到本子代理', async () => {
   const agent = childAgent('child-resumed', '跑一下测试', '做这次派工', { committed: true });
   const [descriptor] = agent.session.snapshotEvents();

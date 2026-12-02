@@ -5,8 +5,6 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { EFFORT_PANE, EffortPane } from './EffortPane.tsx'
-import { EffortTint } from './EffortTint.tsx'
 import { ModelMenuBridge } from './ModelMenuBridge.tsx'
 import { ModelPickerFallback, ModelPickerHost } from './ModelPickerHost.tsx'
 import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
@@ -15,7 +13,6 @@ import { createFactsSource, readAccountModels, type DescribeFace } from './facts
 import { NS, en, zh } from './locales.ts'
 import { stylesheet } from './ModelOptions.module.css'
 
-export { EffortTint } from './EffortTint.tsx'
 export { ModelMenuBridge } from './ModelMenuBridge.tsx'
 export { ModelPickerHost } from './ModelPickerHost.tsx'
 export { createPickerStore } from './picker-state.ts'
@@ -96,13 +93,6 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: faceOf,
     }, QuickModels))
-    scope.slots.inject('conversation.input.model.pane', () => scope.slots.register({
-      name: 'conversation.input.model.pane',
-      key: EFFORT_PANE,
-      registrant: '@lynn123411/dsh-model-submenu',
-      locale: NS,
-      inject: faceOf,
-    }, EffortPane))
     scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
       name: 'conversation.input.overlay',
       id: 'model-picker',
@@ -117,11 +107,5 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: faceOf,
     }, ModelPickerFallback))
-    scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
-      name: 'conversation.input.overlay',
-      id: 'model-effort-tint',
-      registrant: '@lynn123411/dsh-model-submenu',
-      inject: faceOf,
-    }, EffortTint))
   })
 }

@@ -1,7 +1,7 @@
 {
   "name": "@lynn123411/dsh-model-submenu",
-  "version": "0.3.19",
-  "description": "点击模型行切换当前或收藏的模型，点击右侧箭头浏览全部模型。推理等级可用带配色的滑块调整。",
+  "version": "0.3.20",
+  "description": "点击模型行切换当前或收藏的模型，点击右侧箭头浏览全部模型。",
   "license": "MIT",
   "packageManager": "pnpm@11.7.0",
   "publishConfig": {
@@ -61,7 +61,7 @@
     "smoke": "node scripts/smoke-client.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
     "check": "pnpm typecheck && pnpm build && pnpm smoke && pnpm test && pnpm assert:lib-untracked",
-    "test": "node scripts/test-favorites.mjs && node scripts/test-facts.mjs && node scripts/test-commit.mjs && node scripts/test-rows.mjs && node scripts/test-effort-memory.mjs && node scripts/test-slider.mjs && node scripts/test-render.mjs"
+    "test": "node scripts/test-favorites.mjs && node scripts/test-facts.mjs && node scripts/test-commit.mjs && node scripts/test-rows.mjs && node scripts/test-effort-memory.mjs && node scripts/test-render.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.2",

@@ -11,7 +11,7 @@
 
 自绘一个浮层，等于把上面那一串自己实现一遍、再逐个踩它们的坑：位置与高度上限自己算，resize / scroll 各自重算，Esc 与外部点击各自挂一遍，还要处理和宿主其它浮层的遮挡与焦点。仓库里还留着的自绘件是判断题，不是可以照抄的样板。
 
-模型菜单扩展用 `conversation.input.model.options` 添加入口，通过 `openPane` 打开 `conversation.input.model.pane` 的 keyed 内容。入口的 `data-model-menu-pane` 与 pane key 对齐，让返回焦点落回入口。模型行与推理等级行由宿主管理。优先复用宿主的跨供应商搜索与选择。`dsh-model-submenu` 保留原位弹窗和推理滑块，目标宿主尚无这两行的公开替换点。兼容逻辑集中在 `ModelMenuBridge.tsx`，用结构和语义缩小匹配范围，识别失败时保留宿主交互。当前模型缺失且宿主跳过根菜单时，通过 `conversation.input.right` 提供弹窗入口。升版时核对宿主菜单结构，验收弹窗、滑块和焦点回收。
+模型菜单扩展用 `conversation.input.model.options` 添加入口，通过 `openPane` 打开 `conversation.input.model.pane` 的 keyed 内容。入口的 `data-model-menu-pane` 与 pane key 对齐，让返回焦点落回入口。模型行与推理等级行由宿主管理。优先复用宿主的跨供应商搜索与选择。`dsh-model-submenu` 的 `ModelMenuBridge.tsx` 只识别模型行，接入快捷选择器和完整模型弹窗。识别失败时保留宿主交互。推理等级由宿主管理列表、默认档位和输入框里的显示。当前模型缺失且宿主跳过根菜单时，通过 `conversation.input.right` 提供弹窗入口。升版时核对宿主菜单结构，验收快捷选择器、完整弹窗、原生推理等级列表和焦点回收。
 
 ## 三条样式规则
 

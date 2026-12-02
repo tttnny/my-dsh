@@ -3,18 +3,16 @@ import { createPortal } from 'react-dom';
 import { IconChevronRightOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import { EFFORT_PANE } from './EffortPane.tsx';
 import { QUICK_MODELS_PANE } from './QuickModels.tsx';
 import type { PickerStore } from './picker-state.ts';
-import { liveReasoning } from './selection.ts';
 import css from './ModelOptions.module.css';
 
 const cellLabel = ':scope > span[class*="cellLabel"]';
 const cellValue = ':scope > span[class*="cellValue"]';
 const cellChevron = ':scope > svg[class*="cellChevron"]';
 
-function hostCell(surface: HTMLElement, index: number): HTMLButtonElement | null {
-  const button = surface.querySelectorAll<HTMLButtonElement>(':scope > button[role="menuitem"]')[index];
+function hostModelRow(surface: HTMLElement): HTMLButtonElement | null {
+  const button = surface.querySelector<HTMLButtonElement>(':scope > button[role="menuitem"]');
   if (!button?.querySelector(cellLabel) || !button.querySelector(cellValue) || !button.querySelector(cellChevron)) return null;
   return button;
 }
@@ -31,7 +29,6 @@ export function ModelMenuBridge({
   sessionId, picker, locked, dismiss, openPane, available, directory, t,
 }: ModelMenuBridgeProps) {
   const markerRef = useRef<HTMLSpanElement | null>(null);
-  const [surface, setSurface] = useState<HTMLElement | null>(null);
   const [modelRow, setModelRow] = useState<HTMLButtonElement | null>(null);
   const [browseMount, setBrowseMount] = useState<HTMLElement | null>(null);
 
@@ -41,16 +38,10 @@ export function ModelMenuBridge({
   );
   const busy = locked || state.pending !== null;
   const showQuickModels = available && modelRow !== null && browseMount !== null;
-  const showEffortPane = available && (liveReasoning(state)?.efforts.length ?? 0) >= 2;
-
-  useLayoutEffect(() => {
-    const nextSurface = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]') ?? null;
-    if (nextSurface !== surface) setSurface(nextSurface);
-  });
 
   useLayoutEffect(() => {
     const menu = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]');
-    const row = available && menu ? hostCell(menu, 0) : null;
+    const row = available && menu ? hostModelRow(menu) : null;
     if (row === null) {
       setModelRow(null);
       setBrowseMount(null);
@@ -77,45 +68,16 @@ export function ModelMenuBridge({
   }, [available]);
 
   useLayoutEffect(() => {
-    const menu = markerRef.current?.closest<HTMLElement>('[data-model-menu][role="menu"]');
-    const row = showEffortPane && menu ? hostCell(menu, 1) : null;
-    if (row === null) return;
-    const previousPane = row.dataset.modelMenuPane;
-    row.dataset.modelMenuPane = EFFORT_PANE;
-    return () => {
-      if (previousPane === undefined) delete row.dataset.modelMenuPane;
-      else row.dataset.modelMenuPane = previousPane;
-    };
-  });
-
-  const latest = useRef({ modelRow, showQuickModels, busy, openPane, t });
-  useLayoutEffect(() => {
-    latest.current = { modelRow, showQuickModels, busy, openPane, t };
-  });
-
-  useLayoutEffect(() => {
-    if (surface === null) return;
+    if (!showQuickModels) return;
     const redirect = (event: MouseEvent): void => {
-      const target = event.target;
-      const request = latest.current;
-      if (!(target instanceof Node) || event.defaultPrevented) return;
-      if (request.showQuickModels && request.modelRow?.contains(target)) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!request.busy) request.openPane({ key: QUICK_MODELS_PANE, title: request.t('picker.quick') });
-        return;
-      }
-      const effortRow = hostCell(surface, 1);
-      if (effortRow?.dataset.modelMenuPane !== EFFORT_PANE || !effortRow.contains(target)) return;
+      if (event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!request.busy) request.openPane({ key: EFFORT_PANE, title: request.t('effort.label') });
+      if (!busy) openPane({ key: QUICK_MODELS_PANE, title: t('picker.quick') });
     };
-    surface.addEventListener('click', redirect, true);
-    return () => {
-      surface.removeEventListener('click', redirect, true);
-    };
-  }, [surface]);
+    modelRow.addEventListener('click', redirect, true);
+    return () => modelRow.removeEventListener('click', redirect, true);
+  }, [modelRow, showQuickModels, busy, openPane, t]);
 
   return <>
     <span ref={markerRef} hidden />
