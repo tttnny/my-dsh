@@ -79,8 +79,13 @@ test('身份记号：调用 id 里的 4 位小写字母数字，同一个 id 每
   assert.match(shortFormId(undefined), /^[0-9a-z]{4}$/, 'id 读不出来也要给得出一个记号');
 });
 
-test('作答块的起止行：开头那行带这张表的身份记号，收尾行就是它自己', () => {
-  assert.equal(importBlockStart('k3f9'), '【拷问作答 v2:k3f9】');
+test('开头只带固定十三位记号，完整调用 id 与 PTC 序号仍参与计算', () => {
+  assert.equal(importBlockStart('foobar'), `【拷问作答 #${0x85944171f73967e8n.toString(36)}】`);
+  const first = 'call_00000000000000000000000000000001|fc_111111111111111111111111111111111111111111111111';
+  const sibling = first.replace('0001|', '0002|');
+  assert.match(importBlockStart(first), /^【拷问作答 #[0-9a-z]{13}】$/);
+  assert.notEqual(importBlockStart(first), importBlockStart(sibling));
+  assert.notEqual(importBlockStart(`${first}:ptc:1`), importBlockStart(`${first}:ptc:2`));
 });
 
 test('身份记号：PTC 子调用 id 去掉「ptc」这三个字符、保留序号，同一轮与不同轮次都分得开', () => {
@@ -330,17 +335,19 @@ test('导入正文：连着写几段推荐标记的选项，写出去的作答�
   assert.equal(body, '1.\n- 甲');
 });
 
+const formHeader = '【拷问作答 #1zq0rnmktmq2i】';
+
 test('首次导入：块放在最前面，用户原有的文字整段接在后面', () => {
   const body = importBody(questions, { 1: { selected: [], custom: '选 A' } });
   assert.equal(
     applyImport('我另外想说一句。', body, 'k3f9'),
-    '【拷问作答 v2:k3f9】\n1.\n- 选 A\n【/拷问作答】\n\n我另外想说一句。',
+    `${formHeader}\n1.\n- 选 A\n【/拷问作答】\n\n我另外想说一句。`,
   );
 });
 
 test('空作答照导：导出的块只有起止行，什么说明文字都不加', () => {
-  assert.equal(applyImport('', '', 'k3f9'), '【拷问作答 v2:k3f9】\n【/拷问作答】');
-  assert.equal(applyImport('我另外想说一句。', '', 'k3f9'), '【拷问作答 v2:k3f9】\n【/拷问作答】\n\n我另外想说一句。');
+  assert.equal(applyImport('', '', 'k3f9'), `${formHeader}\n【/拷问作答】`);
+  assert.equal(applyImport('我另外想说一句。', '', 'k3f9'), `${formHeader}\n【/拷问作答】\n\n我另外想说一句。`);
 });
 
 test('重复导入：原地替换这张表的块本身，块外手打的内容一个不动', () => {
@@ -349,18 +356,17 @@ test('重复导入：原地替换这张表的块本身，块外手打的内容�
   assert.match(second, /1\.\n- 改选 B/);
   assert.doesNotMatch(second, /选 A/);
   assert.equal(second.slice(-'前面的话。'.length), '前面的话。');
-  assert.equal((second.match(/【拷问作答 v2:k3f9】/g) ?? []).length, 1, '同一张表只有一块');
+  assert.equal(second.split(formHeader).length - 1, 1, '同一张表只有一块');
 });
 
 test('导入：别的表的块一个不动，这张表的块另起一块', () => {
   const other = applyImport('', importBody(questions, { 1: { selected: [], custom: '别的表' } }), 'zzzz');
   const mine = applyImport(other, importBody(questions, { 2: { selected: [], custom: '我这张' } }), 'k3f9');
-  assert.match(mine, /【拷问作答 v2:zzzz】\n1\.\n- 别的表\n【\/拷问作答】/);
-  assert.match(mine, /【拷问作答 v2:k3f9】\n2\.\n- 我这张\n【\/拷问作答】/);
+  assert.equal(mine, `${formHeader}\n2.\n- 我这张\n【/拷问作答】\n\n${other}`);
 });
 
 test('导入：草稿不是字符串时按空草稿算', () => {
-  assert.equal(applyImport(undefined, '', 'k3f9'), '【拷问作答 v2:k3f9】\n【/拷问作答】');
+  assert.equal(applyImport(undefined, '', 'k3f9'), `${formHeader}\n【/拷问作答】`);
 });
 
 test('草稿一致性：草稿里那张块正是当前作答时为真，旧了、手改过、没块都为假', () => {
@@ -382,6 +388,17 @@ test('草稿里那张块的内容读得出来；没有块、起止行不配对�
   assert.equal(importBlockBody('我自己的话。', 'k3f9'), undefined);
   assert.equal(importBlockBody('【拷问作答 v2:k3f9】\n1.\n- A', 'k3f9'), undefined);
   assert.equal(importBlockBody(applyImport('', '1.\n- A', 'zzzz'), 'k3f9'), undefined);
+});
+
+test('完整编号仍可识别，原地更新草稿和换表时改成短记号', () => {
+  const id = 'call_parent|fc_child:ptc:1';
+  const old = '【拷问作答 v2:call_parent%7Cfc_child%3Aptc%3A1】\n1.\n- 旧答复\n【/拷问作答】';
+  const body = '1.\n- 新答复';
+  const draft = `前言\n\n${old}\n\n补充`;
+  assert.equal(importBlockBody(old, id), '1.\n- 旧答复');
+  assert.equal(importBlockBody(old, id.replace(':1', ':2')), undefined);
+  assert.equal(applyImport(draft, body, id), `前言\n\n${applyImport('', body, id)}\n\n补充`);
+  assert.equal(carryImport(draft, id, body, 'k3f9'), `前言\n\n${applyImport('', body, 'k3f9')}\n\n补充`);
 });
 
 
@@ -796,7 +813,14 @@ function pend(state, callId = 'call-1', argsRaw = args([call()])) {
   return foldFormGate(foldFormGate(state, callEvent(callId, argsRaw, 1)), resultEvent(callId, { ok: true, message: 'x' }, 2));
 }
 
-test('完整调用 id 区分相同旧记号，旧块只在已知调用唯一时解除闸门', () => {
+test('闸门仍接受带完整编号的旧回复', () => {
+  const id = 'call_parent|fc_child';
+  const old = '【拷问作答 v2:call_parent%7Cfc_child】\n【/拷问作答】';
+  const opened = pend(initialFormGate(), id);
+  assert.equal(pendingFormOf(foldFormGate(opened, userEvent(old, 3))), null);
+});
+
+test('新记号区分相同旧尾号，旧块只在已知调用唯一时解除闸门', () => {
   const first = 'first-abcd';
   const second = 'second-abcd';
   const old = '【拷问作答 abcd】\n1.\n- A\n【/拷问作答】';
