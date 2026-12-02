@@ -2,101 +2,19 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseSkillMarkdown } from './skill-markdown.ts';
+
+export { parseSkillMarkdown };
 
 export const SKILL_PROVIDER_NAME = 'dsh-grilling-form';
 export const SKILL_RANK = 0;
 export const SKILL_SOURCE = 'plugin';
 export const SKILL_NAMES = ['grilling', 'implement-spec', 'code-review', 'retro'];
 
-const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-/** @typedef {import('@deepseek-ai/dsh-skill').SkillInvocationPolicy} SkillInvocation */
 /** @typedef {import('@deepseek-ai/dsh-skill').SkillResourceBase} SkillResourceBase */
 /** @typedef {import('@deepseek-ai/dsh-skill').SkillDefinition} SkillDefinition */
 /** @typedef {import('@deepseek-ai/dsh-skill').SkillCandidate} SkillCandidate */
 /** @typedef {import('@deepseek-ai/dsh-skill').SkillProvider} SkillProvider */
-
-/**
- * @param {string|undefined} value 冒号后面的原文（已去首尾空白）。
- * @param {string} filePath 出错时写进说明的文件路径。
- * @param {string} key 字段名。
- * @returns {string|undefined} 标量；没写时 undefined。
- */
-function readScalar(value, filePath, key) {
-  if (value === undefined) return undefined;
-  if (!value.startsWith('"')) return value;
-  try {
-    const parsed = JSON.parse(value);
-    if (typeof parsed === 'string') return parsed;
-  } catch {
-  }
-  throw new TypeError(filePath + ': frontmatter field "' + key + '" is not a valid quoted string');
-}
-
-/**
- * @param {string|undefined} value 冒号后面的原文。
- * @param {string} filePath 出错时写进说明的文件路径。
- * @param {string} key 字段名。
- * @returns {boolean|undefined} 布尔值；没写时 undefined。
- */
-function readBoolean(value, filePath, key) {
-  if (value === undefined) return undefined;
-  const normalized = value.toLowerCase();
-  if (normalized === 'true' || normalized === 'yes' || normalized === '1') return true;
-  if (normalized === 'false' || normalized === 'no' || normalized === '0') return false;
-  throw new TypeError(filePath + ': frontmatter field "' + key + '" must be a boolean');
-}
-
-/**
- * @param {unknown} raw 文件原文。
- * @param {string} filePath 出错时写进说明的文件路径。
- * @returns {{ name: string, description: string, invocation: SkillInvocation, content: string }} 解析结果。
- */
-export function parseSkillMarkdown(raw, filePath) {
-  const text = typeof raw === 'string' ? raw : '';
-  const lines = text.split('\n');
-  if ((lines[0] ?? '').replace(/\r$/, '') !== '---') {
-    throw new TypeError(filePath + ': missing YAML frontmatter');
-  }
-  let closing = -1;
-  for (let index = 1; index < lines.length; index += 1) {
-    if (lines[index].replace(/\r$/, '') === '---') {
-      closing = index;
-      break;
-    }
-  }
-  if (closing === -1) throw new TypeError(filePath + ': unterminated YAML frontmatter');
-
-  /** @type {Map<string, string>} */
-  const fields = new Map();
-  for (let index = 1; index < closing; index += 1) {
-    const line = lines[index].replace(/\r$/, '');
-    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
-    const colon = line.indexOf(':');
-    if (colon === -1) throw new TypeError(filePath + ': frontmatter line without a colon: ' + line);
-    fields.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
-  }
-
-  const name = readScalar(fields.get('name'), filePath, 'name');
-  if (name === undefined || !SKILL_NAME.test(name)) {
-    throw new TypeError(filePath + ': frontmatter requires a kebab-case name');
-  }
-  const description = readScalar(fields.get('description'), filePath, 'description');
-  if (description === undefined || description === '') {
-    throw new TypeError(filePath + ': frontmatter requires a description');
-  }
-  const disableModelInvocation = readBoolean(fields.get('disable-model-invocation'), filePath, 'disable-model-invocation');
-  const userInvocable = readBoolean(fields.get('user-invocable'), filePath, 'user-invocable');
-  return {
-    name,
-    description,
-    invocation: {
-      modelInvocable: disableModelInvocation !== true,
-      userInvocable: userInvocable !== false,
-    },
-    content: lines.slice(closing + 1).join('\n').trim(),
-  };
-}
 
 /**
  * @param {URL} [baseUrl] 技能目录，默认是包根下的 skills/。

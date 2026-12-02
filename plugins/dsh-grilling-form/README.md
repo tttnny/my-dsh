@@ -120,7 +120,7 @@ dsh plugin --profile web add @lynn123411/dsh-grilling-form
 
 缺少 `skills` 服务时，表单工具仍可用。agent 退出或插件停用时会撤销相应的技能注册，工作区版本随即恢复。
 
-frontmatter 只认子集：首行 `---` 到下一个 `---`；`name`、`description`（带引号走 JSON、不带引号取整行）、`disable-model-invocation`、`user-invocable`（`true/false/yes/no/1/0`）；正文 `trim()`。缺 name/description、name 不是 kebab-case、name 与目录名不一致时直接抛，插件装载失败。
+首行 `---` 到下一个 `---` 之间的文件头按 YAML 读取，支持折叠描述、带引号的文字和行尾注释。`name` 必须是与目录名一致的 kebab-case 名称，`description` 必须是非空字符串。`disable-model-invocation` 和 `user-invocable` 接受 `true/false/yes/no/on/off/1/0`。文件头有误时，插件装载错误会指出源文件。
 
 ### 流式与失败
 
@@ -128,7 +128,7 @@ frontmatter 只认子集：首行 `---` 到下一个 `---`；`name`、`descripti
 
 ## 模型体验
 
-`grilling_form` 的 `description` 与字段说明就是模型看到的全部机械细节（字段语义、推荐约定、作答块形态），技能正文不重复这些。工具面是八个字段、十一条描述；每条描述只说这个字段填什么，默认值、兜底与校验规则一律不写进去——这些字模型每轮都要读一遍，写进去的规则只会让真正要填的那件事更难找。
+`grilling_form` 的 `description` 与字段说明就是模型看到的全部机械细节（字段语义、推荐约定、作答块形态），技能正文不重复这些。`grilling_form` 的工具面是八个字段、十一条描述。每条描述只说这个字段填什么，默认值、兜底与校验规则一律不写进去——这些字模型每轮都要读一遍，写进去的规则只会让真正要填的那件事更难找。
 
 模型推荐某个选项时写在它的 `label` 里（放在最前、文字以 `（推荐）` 或 `(Recommended)` 收尾）。`src/recommendation.js` 认出末尾的标记（圆括号、方括号、`；推荐` 这类无括号写法都认，中英文都认，连着写几段也一直剥到末尾不再是标记为止），把标记从文字里剥干净，界面另画「推荐」徽标。剥出来的那段文字同时是选项身份，导入文本与用户消息里不会跟着这个标记。没有任何独立的推荐字段。
 

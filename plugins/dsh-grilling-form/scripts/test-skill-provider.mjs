@@ -32,7 +32,7 @@ function frontmatter(fields) {
   return '---\n' + fields + '\n---\n\nbody line\n';
 }
 
-await test('解析：带引号的 description 走 JSON，正文去掉 frontmatter', () => {
+await test('解析：双引号转义按 YAML 读取，正文去掉 frontmatter', () => {
   const parsed = parseSkillMarkdown(frontmatter('name: demo\ndescription: "a \\"quoted\\" value"'), 'demo/SKILL.md');
   assert.equal(parsed.name, 'demo');
   assert.equal(parsed.description, 'a "quoted" value');
@@ -43,6 +43,17 @@ await test('解析：带引号的 description 走 JSON，正文去掉 frontmatte
 await test('解析：不带引号的 description 取整行，单引号不影响', () => {
   const parsed = parseSkillMarkdown(frontmatter("name: demo\ndescription: plain text with 'quotes'"), 'demo/SKILL.md');
   assert.equal(parsed.description, "plain text with 'quotes'");
+});
+
+await test('解析：折叠描述、单引号标量和行尾注释按 YAML 读取', () => {
+  const path = 'demo/SKILL.md';
+  const folded = parseSkillMarkdown(frontmatter("name: 'demo' # 名字\ndescription: >- # 描述\n  This is a valid YAML description.\n  More detail."), path);
+  assert.equal(folded.name, 'demo');
+  assert.equal(folded.description, 'This is a valid YAML description. More detail.');
+  assert.equal(folded.content, 'body line');
+  const quoted = parseSkillMarkdown(frontmatter("name: demo\ndescription: 'it''s # text' # 注释\ndisable-model-invocation: 'on'\nuser-invocable: false # 注释"), path);
+  assert.equal(quoted.description, "it's # text");
+  assert.deepEqual(quoted.invocation, { modelInvocable: false, userInvocable: false });
 });
 
 await test('解析：CRLF 与空行都认', () => {
@@ -62,6 +73,14 @@ await test('解析：缺 frontmatter、缺 description、非法 name 各自抛�
   assert.throws(() => parseSkillMarkdown('---\nname: demo\n---\nbody', 'x/SKILL.md'), /requires a description/);
   assert.throws(() => parseSkillMarkdown(frontmatter('name: Demo\ndescription: x'), 'x/SKILL.md'), /kebab-case/);
   assert.throws(() => parseSkillMarkdown(frontmatter('name: demo\ndescription: x\ndisable-model-invocation: maybe'), 'x/SKILL.md'), /must be a boolean/);
+});
+
+await test('解析：YAML 语法和字段错误会报告源文件', () => {
+  const parse = (fields) => parseSkillMarkdown(frontmatter(fields), 'fixtures/SKILL.md');
+  assert.throws(() => parse('name: demo\ndescription: [invalid'), /fixtures\/SKILL\.md: invalid YAML frontmatter/);
+  assert.throws(() => parse('name: 42\ndescription: x'), /fixtures\/SKILL\.md: .*kebab-case/);
+  assert.throws(() => parse('name: demo\ndescription: [invalid]'), /fixtures\/SKILL\.md: .*requires a description/);
+  assert.throws(() => parse('name: demo\ndescription: x\nuser-invocable: null'), /fixtures\/SKILL\.md: .*"user-invocable" must be a boolean/);
 });
 
 const definitions = loadSkills();

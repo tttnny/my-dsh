@@ -12,14 +12,12 @@ import {
   drawsForm,
   drawsNote,
   foldFormGate,
-  formReplyAfter,
   formStorageKey,
   frozenFormAnswers,
   importBlockBody,
   importBlockStart,
   importBody,
   initialFormGate,
-  legacyRepliesFromWindow,
   isBlank,
   messageText,
   parseImportedAnswersResult,
@@ -28,15 +26,14 @@ import {
   readFormModel,
   readQuestions,
   readStoredForm,
-  replacedForm,
   replacesEarlier,
   roundCall,
   shortFormId,
-  supersededAfter,
   selectsOnClick,
   validateRound,
   writeStoredForm,
 } from '../src/form-model.js';
+import { formAtTurn, formReplyAfter, legacyRepliesFromWindow } from '../src/form-history.ts';
 
 let passed = 0;
 const failures = [];
@@ -404,6 +401,30 @@ test('完整编号仍可识别，原地更新草稿和换表时改成短记号',
 
 const blockOf = (body, callId = 'k3f9') => applyImport('', body, callId);
 
+test('导入：残缺块不会借用后面另一张表的收尾，补导保留整段旧草稿', () => {
+  const draft = `${formHeader}\n1.\n- 未写完\n手写正文\n\n${blockOf('1.\n- 另一张表', 'other')}`;
+  assert.equal(importBlockBody(draft, 'k3f9'), undefined);
+  assert.equal(applyImport(draft, '1.\n- 补导', 'k3f9'), `${blockOf('1.\n- 补导')}\n\n${draft}`);
+  assert.equal(carryImport(draft, 'k3f9', '1.\n- 补导', 'next'), `${blockOf('1.\n- 补导', 'next')}\n\n${draft}`);
+  assert.equal(importBlockBody(draft, 'other'), '1.\n- 另一张表');
+});
+
+test('反解：块头和收尾各占整行，残缺块之后可重新开始作答', () => {
+  for (const quoted of [
+    `引用 ${formHeader}\n【/拷问作答】`,
+    `${formHeader} 是块头\n【/拷问作答】`,
+    `${formHeader}\n这里引用 【/拷问作答】`,
+    `${formHeader}\n【/拷问作答】 是块尾`,
+    `${formHeader}\n前一张没闭合\n【拷问作答 other】\n【/拷问作答】`,
+  ]) {
+    assert.equal(parseImportedAnswersResult(quoted, questions, 'k3f9').kind, 'none');
+    assert.equal(applyImport(quoted, '', 'k3f9'), `${blockOf('')}\n\n${quoted}`);
+  }
+  const retried = `${formHeader}\r\n前一张没闭合\r\n${blockOf('').replaceAll('\n', '\r\n')}`;
+  assert.equal(importBlockBody(retried, 'k3f9'), '');
+  assert.equal(parseImportedAnswersResult(retried, questions, 'k3f9').kind, 'parsed');
+});
+
 test('反解：按题号认题——题干一模一样的两道题也不会串台', () => {
   const twins = [
     { id: '1', number: 1, question: '同一句话？', type: 'free', options: [] },
@@ -583,6 +604,7 @@ function fakeChat(turns) {
     blocks.forEach((block, index) => byKey.set(`${turn}:${index}`, { kind: 'tool-call', data: { root: block } }));
   }
   return {
+    timeline: { turnOrder: Object.keys(turns).map(Number) },
     locations: { getTurn: (turn) => (turns[turn] === undefined ? [] : turns[turn].map((_, index) => `${turn}:${index}`)) },
     nodes: { get: (key) => byKey.get(key) },
   };
@@ -706,19 +728,29 @@ const replacing = (overrides = {}) => settledRoot({
 });
 
 test('被取代：后面某一轮投出一张带 replace: true 的表就算', () => {
-  assert.equal(supersededAfter(fakeChat({ 4: [settledRoot()], 5: [replacing()] }), 4), true);
+  assert.equal(formAtTurn(fakeChat({ 4: [settledRoot()], 5: [replacing()] }), 4).superseded, true);
 });
 
 test('被取代：后面那张没带 replace、或它自己没投出去，都不算', () => {
-  assert.equal(supersededAfter(fakeChat({ 4: [settledRoot()], 5: [settledRoot({ callId: 'call-2', seq: 12 })] }), 4), false);
+  assert.equal(formAtTurn(fakeChat({ 4: [settledRoot()], 5: [settledRoot({ callId: 'call-2', seq: 12 })] }), 4).superseded, false);
   const blocked = replacing({ content: [{ type: 'text', text: hidden }] });
-  assert.equal(supersededAfter(fakeChat({ 4: [settledRoot()], 5: [blocked] }), 4), false);
+  const chat = fakeChat({ 4: [settledRoot()], 205: [blocked] });
+  assert.equal(formAtTurn(chat, 4).superseded, false);
+  assert.equal(formAtTurn(chat, 205), undefined);
 });
 
-test('被取代：中间隔着别的轮次也照样往后找；后面没有轮次了就停', () => {
-  assert.equal(supersededAfter(fakeChat({ 4: [settledRoot()], 5: [{ kind: 'user' }], 6: [replacing()] }), 4), true);
-  assert.equal(supersededAfter(fakeChat({ 4: [settledRoot()] }), 4), false);
-  assert.equal(supersededAfter(undefined, 4), false);
+test('被取代：只访问快照中已加载的轮次，轮次编号可不连续', () => {
+  assert.equal(formAtTurn(fakeChat({ 4: [settledRoot()], 6: [{ kind: 'user' }], 1000: [replacing()] }), 4).superseded, true);
+  assert.equal(formAtTurn(fakeChat({ 4: [settledRoot()] }), 4).superseded, false);
+  assert.equal(formAtTurn(undefined, 4), undefined);
+});
+
+test('被取代：没有宿主闸门时，成功取代也会收起所有旧待答表，只从最近一张搬运', () => {
+  const second = settledRoot({ callId: 'plain', seq: 8 });
+  const chat = fakeChat({ 4: [settledRoot()], 10: [second], 1000: [replacing()] });
+  assert.equal(formAtTurn(chat, 4).superseded, true);
+  assert.equal(formAtTurn(chat, 10).superseded, true);
+  assert.equal(formAtTurn(chat, 1000).replaced.callId, 'plain');
 });
 
 
@@ -728,16 +760,33 @@ const replacingRound = (callId, seq = 12) => settledRoot({ callId, seq, call: { 
 
 test('被取代的是哪张：往前找最近一张投出去过、自己的作答块还没到的表', () => {
   const chat = fakeChat({ 4: [settledRoot()], 5: [replacingRound('call-2')] });
-  assert.deepEqual(replacedForm(chat, 5), { callId: 'call-1', questions: readQuestions(args([call()])) });
-  assert.equal(replacedForm(chat, 4), undefined, '没点名取代的那一轮没有被取代者');
-  assert.equal(replacedForm(fakeChat({ 5: [replacingRound('call-2')] }), 5), undefined, '前面没有表');
-  assert.equal(replacedForm(undefined, 5), undefined);
+  assert.deepEqual(formAtTurn(chat, 5).replaced, { callId: 'call-1', questions: readQuestions(args([call()])) });
+  assert.equal(formAtTurn(chat, 4).replaced, undefined, '没点名取代的那一轮没有被取代者');
+  assert.equal(formAtTurn(fakeChat({ 5: [replacingRound('call-2')] }), 5).replaced, undefined, '前面没有表');
 });
 
 test('被取代的判定：前面那张自己的作答块已经到了就不算被取代（它是已答的那张）', () => {
-  const chat = fakeChat({ 4: [settledRoot()], 5: [replacingRound('call-2')] });
-  chat.legacy = { nodes: [callNode(), replyNode(answerOf('1.\n- 答了'), 9)] };
-  assert.equal(replacedForm(chat, 5), undefined);
+  const chat = fakeChat({ 4: [settledRoot()], 205: [replacingRound('call-2')] });
+  const reply = answerOf('1.\n- 答了');
+  chat.legacy = { nodes: [callNode(), replyNode(reply, 9)] };
+  assert.equal(formAtTurn(chat, 205).replaced, undefined);
+  assert.equal(formAtTurn(chat, 4).superseded, false);
+  assert.equal(formAtTurn(chat, 4).replyText, reply);
+});
+
+test('取代索引：同一聊天快照各轮共享读取，新快照能补进历史', () => {
+  const chat = fakeChat({ 4: [settledRoot()], 5: [replacingRound('call-2')], 205: [replacingRound('call-3')] });
+  const getTurn = chat.locations.getTurn;
+  let visits = 0;
+  chat.locations.getTurn = (turn) => { visits++; return getTurn(turn); };
+  const partial = { ...chat, timeline: { turnOrder: [205] } };
+  assert.equal(formAtTurn(partial, 205).replaced, undefined);
+  assert.equal(visits, 1);
+  assert.equal(formAtTurn(chat, 4).superseded, true);
+  assert.equal(formAtTurn(chat, 5).replaced.callId, 'call-1');
+  assert.equal(formAtTurn(chat, 5).superseded, true);
+  assert.equal(formAtTurn(chat, 205).replaced.callId, 'call-2');
+  assert.equal(visits, 4);
 });
 
 test('搬运勾选：题干原文一模一样的题才搬，勾选只留新表还认得的那几项', () => {
@@ -910,6 +959,13 @@ test('闸门：用户发言里带着这张表的记号就清空；转向消息�
   assert.equal(pendingFormOf(foldFormGate(withPending, userEvent('边跑边补一句', 7))).callId, 'call-1');
   assert.equal(pendingFormOf(foldFormGate(withPending, userEvent('我另外想说一句', 7))).callId, 'call-1');
   assert.equal(pendingFormOf(foldFormGate(withPending, userEvent(importBlockStart('call-9') + '\n【/拷问作答】', 7))).callId, 'call-1');
+});
+
+test('已发作答：客户端和闸门都忽略借用其他表收尾的残缺块', () => {
+  const withPending = pend(initialFormGate(), 'call-1');
+  const draft = `${importBlockStart('call-1')}\n残缺的块\n${blockOf('', 'other')}`;
+  assert.equal(formReplyAfter([callNode(), replyNode(draft)], 'call-1'), undefined);
+  assert.equal(pendingFormOf(foldFormGate(withPending, userEvent(draft, 7))).callId, 'call-1');
 });
 
 test('闸门：不关本插件的事件原样返回同一个引用（投影按引用判有没有变）', () => {

@@ -160,7 +160,7 @@ function fakeStorage(seed = {}) {
 function html(props = {}) {
   const drafts = [];
   const forked = [];
-  const rounds = { 4: props.call ?? settled(shown) };
+  const rounds = props.rounds ?? { 4: props.call ?? settled(shown) };
   if (props.earlier !== undefined) rounds[3] = props.earlier;
   if (props.later !== undefined) rounds[5] = props.later;
   const chat = {
@@ -168,6 +168,7 @@ function html(props = {}) {
       getTurn: (turn) => (rounds[turn] === undefined ? [] : [`${turn}:0`]),
     },
     nodes: { get: (key) => ({ kind: 'tool-call', data: { root: rounds[key.split(':')[0]] } }) },
+    timeline: { turnOrder: Object.keys(rounds).map(Number) },
     legacy: { nodes: props.nodes ?? [] },
   };
   buttons = [];
@@ -561,6 +562,24 @@ test('取代时搬勾选：题干一字不差的那道题带着旧表的勾选�
   buttons.find((button) => button.className === 'dsg-import').onClick();
   assert.match(drafts[0], /- 甲：这样/);
   assert.match(drafts[0], /- 旧表填的/);
+});
+
+test('相隔 201 轮：成功取代表单后，只能填新表，并能导入迁移后的作答', () => {
+  globalThis.localStorage = seedOldAnswers();
+  const gap = Array.from({ length: 200 }, () => ({ kind: 'assistant' }));
+  const newForm = settled(shown, { seq: 1000, argsRaw: carriedArgs });
+  const rounds = Object.fromEntries([earlierForm, ...gap, newForm].map((block, index) => [index + 4, block]));
+  const oldDraft = blockWith(earlierForm.callId, '1.\n- 原作答');
+  const draft = `前文\n\n${oldDraft}\n\n后文`;
+  const old = html({ rounds, turn: turnOf({ turn: 4 }) });
+  assert.match(old.markup, /data-superseded="true"/);
+  assert.doesNotMatch(old.markup, /<textarea|导入输入框/);
+  const next = html({ rounds, turn: turnOf({ turn: 205 }), draft });
+  assert.match(next.markup, /data-checked="true"/);
+  assert.match(next.markup, /旧表填的/);
+  assert.doesNotMatch(next.markup, /不该搬/);
+  next.buttons.find((button) => button.className === 'dsg-import').onClick();
+  assert.deepEqual(next.drafts, [`前文\n\n${blockOf('1.\n- 甲：这样\n- 旧表填的')}\n\n后文`]);
 });
 
 test('取代时搬勾选：这一轮没点名取代就不搬（那不是取代，是又投了一张）', () => {

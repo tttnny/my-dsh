@@ -15,9 +15,10 @@ const PLATFORM_MODULES = [
   '@deepseek-ai/dsh-client-ui-primitives',
 ];
 
-const KERNEL_MODULES = [
+const HOST_EXTERNALS = [
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-tools',
+  'yaml',
 ];
 
 const cssText = {
@@ -52,7 +53,7 @@ await build({
   format: 'esm',
   platform: 'node',
   target: ['node22'],
-  external: KERNEL_MODULES,
+  external: HOST_EXTERNALS,
   sourcemap: true,
   logLevel: 'info',
 });

@@ -14,15 +14,11 @@ import {
   answerItems,
   drawsForm,
   drawsNote,
-  formReplyAfter,
-  legacyRepliesFromWindow,
-  messageText,
   readCallModel,
-  replacedForm,
-  roundCall,
   selectsOnClick,
-  supersededAfter,
+  TOOL_NAME,
 } from '../form-model.js';
+import { formAtTurn, legacyRepliesFromWindow } from '../form-history.ts';
 import { carriedAnswers, createFormSession, initialFormAnswers } from '../form-session.js';
 
 /**
@@ -121,22 +117,17 @@ export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation
   const chat = /** @type {import('../form-model.js').ChatSnapshotLike|undefined} */ (
     useConversation((snapshot) => snapshot.views.get('chat'))
   );
-  const round = roundCall(chat, turn?.turn);
-  if (round === undefined) return null;
-  const model = readCallModel(round.block);
-  if (!drawsForm(model)) return null;
-  const reply = formReplyAfter(chat?.legacy?.nodes, round.callId);
   const legacyReplies = legacyRepliesFromWindow(eventWindow, open);
-  const legacyReply = legacyReplies.get(String(round.callId));
-  const replyText = reply === undefined ? legacyReply : messageText(reply);
-  const superseded = replyText === undefined && supersededAfter(chat, turn?.turn);
-  const replaced = replyText === undefined && !superseded ? replacedForm(chat, turn?.turn, legacyReplies) : undefined;
+  const form = formAtTurn(chat, turn?.turn, legacyReplies);
+  if (form === undefined) return null;
+  const { model, callId, replyText, superseded } = form;
+  const replaced = replyText === undefined && !superseded ? form.replaced : undefined;
   const carried = carriedAnswers({ sessionId, storage: storageOf(), replaced, questions: model.questions });
   return (
     <GrillingForm
       model={model}
-      toolName={round.toolName}
-      callId={round.callId}
+      toolName={TOOL_NAME}
+      callId={callId}
       replacedCallId={replaced?.callId}
       carried={carried}
       sessionId={sessionId}
@@ -197,7 +188,7 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
   const markdownLabels = useMarkdownLabels(t);
 
   const [storedAnswers, setStoredAnswers] = useState(
-    () => initialFormAnswers({ sessionId, callId, storage: storageOf(), carried }),
+    () => initialFormAnswers({ sessionId, callId, storage: storageOf(), carried: undefined }),
   );
   const [forkFailed, setForkFailed] = useState(false);
   const session = createFormSession({
@@ -207,7 +198,7 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
     replacedCallId,
     replyText,
     superseded,
-    storedAnswers,
+    storedAnswers: carried === undefined ? storedAnswers : { ...carried, ...storedAnswers },
     storage: storageOf(),
     draft,
   });

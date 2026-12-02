@@ -1,6 +1,8 @@
 
 import { normalizeOption, readExplanation } from './recommendation.js';
+import { IMPORT_BLOCK_END, findImportBlock, importBlockBody, importBlockStart, shortFormId } from './answer-block.ts';
 
+export { IMPORT_BLOCK_END, importBlockBody, importBlockStart, shortFormId };
 
 /**
  * @typedef {object} QuestionOption
@@ -86,43 +88,15 @@ export const TOOL_NAME = 'grilling_form';
 
 export const GATE_KEY = 'grillingFormPending';
 
-export const IMPORT_BLOCK_END = '【/拷问作答】';
-
-const formIdEncoder = new TextEncoder();
-const FNV64_OFFSET_BASIS = 0xcbf29ce484222325n;
-const FNV64_PRIME = 0x100000001b3n;
-
 /** 三种题型的取值：工具 schema 的 enum 与页面分派共用这一份（schema 里写第二份字面量必然在加题型时漂）。
  * @type {readonly QuestionType[]} */
 export const QUESTION_TYPES = ['single', 'multi', 'free'];
 
 /**
- * @param {unknown} callId - 那次调用的 id。
- * @returns {string} 4 位记号。
- */
-export function shortFormId(callId) {
-  const text = typeof callId === 'string' ? callId : '';
-  const compact = text.replace(/:ptc:/g, '').replace(/[^0-9a-z]/gi, '').toLowerCase();
-  return compact.length >= 4 ? compact.slice(-4) : compact.padStart(4, '0');
-}
-
-/**
- * @param {unknown} callId - 那次调用的 id。
- * @returns {string} 起止行。
- */
-export function importBlockStart(callId) {
-  let hash = FNV64_OFFSET_BASIS;
-  for (const byte of formIdEncoder.encode(String(callId))) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * FNV64_PRIME);
-  }
-  return `【拷问作答 #${hash.toString(36).padStart(13, '0')}】`;
-}
-
-/**
  * @param {unknown} value - 待判定的值。
  * @returns {value is Record<string, unknown>} 是普通记录时为 true。
  */
-function isRecord(value) {
+export function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -313,7 +287,7 @@ function firstText(content) {
  * @param {unknown} block - 工具调用块。
  * @returns {unknown} 原始参数文本；读不到时 undefined。
  */
-function argsRawOf(block) {
+export function argsRawOf(block) {
   if (!isRecord(block)) return undefined;
   const settled = 'kind' in block;
   const call = isRecord(block.call) ? block.call : undefined;
@@ -465,26 +439,6 @@ export function importBody(questions, answers) {
 }
 
 /**
- * @param {unknown} draft - 输入框草稿。
- * @param {unknown} callId - 这张表那次调用的 id。
- * @returns {{start: number, end: number, headerLength: number}|undefined} 块的绝对区间；end 是收尾行之后的位置。
- */
-function findImportBlock(draft, callId, format = 'compatible') {
-  if (typeof draft !== 'string') return undefined;
-  const firstHeader = format === 'legacy' ? `【拷问作答 ${shortFormId(callId)}】` : importBlockStart(callId);
-  const headers = format === 'compatible'
-    ? [firstHeader, `【拷问作答 v2:${encodeURIComponent(String(callId))}】`]
-    : [firstHeader];
-  for (const header of headers) {
-    const start = draft.indexOf(header);
-    if (start === -1) continue;
-    const stop = draft.indexOf(IMPORT_BLOCK_END, start + header.length);
-    if (stop !== -1) return { start, end: stop + IMPORT_BLOCK_END.length, headerLength: header.length };
-  }
-  return undefined;
-}
-
-/**
  * @param {string} body - 块内正文。
  * @param {unknown} callId - 这张表那次调用的 id。
  * @returns {string} 含起止行的块文本。
@@ -492,17 +446,6 @@ function findImportBlock(draft, callId, format = 'compatible') {
 function blockTextOf(body, callId) {
   const start = importBlockStart(callId);
   return body === '' ? `${start}\n${IMPORT_BLOCK_END}` : `${start}\n${body}\n${IMPORT_BLOCK_END}`;
-}
-
-/** 草稿里这张表的块现在长什么样；没有块、或起止行不配对时 undefined（块内正文，不含起止行）。
- * @param {unknown} draft - 当前草稿。
- * @param {unknown} callId - 这张表那次调用的 id。
- * @returns {string|undefined} 块内正文。 */
-export function importBlockBody(draft, callId, format = 'compatible') {
-  const block = findImportBlock(draft, callId, format);
-  if (block === undefined) return undefined;
-  const text = /** @type {string} */ (draft).slice(block.start + block.headerLength, block.end - IMPORT_BLOCK_END.length);
-  return text.replace(/^\n/, '').replace(/\n$/, '');
 }
 
 /**
@@ -680,31 +623,6 @@ export function foldFormGate(state, event) {
   return state;
 }
 
-/** 完整事件窗口中按当时的待答表归属旧答复；窗口不完整时绝不推断。
- * @param {unknown} window - 会话事件窗口。
- * @param {boolean} open - 会话初始加载已完成。
- * @returns {Map<string, string>} 调用 id 到其最早的旧答复文字。 */
-export function legacyRepliesFromWindow(window, open) {
-  const replies = new Map();
-  if (!open || !isRecord(window) || window.hasMore !== false || !Array.isArray(window.entries)) return replies;
-  let gate = initialFormGate();
-  for (const entry of window.entries) {
-    if (!isRecord(entry) || entry.type !== 'event' || !isRecord(entry.event)) continue;
-    const event = /** @type {SessionEventLike} */ (entry.event);
-    const pending = gate.pending;
-    const next = foldFormGate(gate, event);
-    if (event.type === 'user/message' && pending !== null && next.pending === null) {
-      const text = messageText(event.data);
-      if (importBlockBody(text, pending.callId) === undefined
-        && importBlockBody(text, pending.callId, 'legacy') !== undefined && !replies.has(pending.callId)) {
-        replies.set(pending.callId, text);
-      }
-    }
-    gate = next;
-  }
-  return replies;
-}
-
 /**
  * @param {FormGate} state - 当前状态。
  * @param {string} callId - 结算的那次调用的 id。
@@ -718,52 +636,6 @@ function settleFormGate(state, callId, resultText) {
   return result !== undefined && result.shown
     ? { ...state, call: null, pending: call, seen: [...new Set([...state.seen, call.callId])] }
     : { ...state, call: null };
-}
-
-/**
- * @param {unknown} nodes - chat 视图的 legacy.nodes。
- * @param {unknown} callId - 本次工具调用的 callId。
- * @returns {unknown} 那条用户发言节点；这张表还没被作答时为 undefined。
- */
-export function formReplyAfter(nodes, callId) {
-  if (!Array.isArray(nodes)) return undefined;
-  const mineSeq = callSeq(nodes, callId);
-  if (mineSeq === undefined) return undefined;
-  /** @type {Record<string, unknown>|undefined} */
-  let reply;
-  for (const node of nodes) {
-    if (!isRecord(node)) continue;
-    if (node.kind !== 'user' && node.kind !== 'steering') continue;
-    if (typeof node.seq !== 'number' || node.seq <= mineSeq) continue;
-    if (importBlockBody(messageText(node), callId) === undefined) continue;
-    if (reply === undefined || node.seq < /** @type {number} */ (reply.seq)) reply = node;
-  }
-  return reply;
-}
-
-/**
- * @param {unknown[]} nodes - chat 视图的 legacy.nodes。
- * @param {unknown} callId - 这次工具调用的 callId。
- * @returns {number|undefined} 那条调用（或装着它的根块）的 seq。
- */
-function callSeq(nodes, callId) {
-  for (const node of nodes) {
-    if (!isRecord(node) || typeof node.seq !== 'number') continue;
-    if (node.callId === callId) return node.seq;
-    if (containsCall(node.subCalls, callId)) return node.seq;
-  }
-  return undefined;
-}
-
-/**
- * @param {unknown} subCalls - 一个块的 subCalls。
- * @param {unknown} callId - 要找的调用 id。
- * @returns {boolean} 找得到时为 true。
- */
-function containsCall(subCalls, callId) {
-  if (!Array.isArray(subCalls)) return false;
-  return subCalls.some((child) => isRecord(child)
-    && (child.callId === callId || containsCall(child.subCalls, callId)));
 }
 
 /**
@@ -830,52 +702,6 @@ function callsIn(block) {
   const children = Array.isArray(block.subCalls) ? block.subCalls : [];
   for (const child of children) found.push(...callsIn(child));
   return found;
-}
-
-const LATER_TURN_LIMIT = 200;
-
-/**
- * @param {unknown} chat - chat 视图快照（ChatSnapshotLike）。
- * @param {unknown} turn - 这张表所在的轮次号。
- * @returns {boolean} 后面那张把它取代了时为 true。
- */
-export function supersededAfter(chat, turn) {
-  if (!isRecord(chat) || typeof turn !== 'number') return false;
-  const snapshot = /** @type {ChatSnapshotLike} */ (chat);
-  for (let later = turn + 1; later <= turn + LATER_TURN_LIMIT; later++) {
-    const keys = snapshot.locations?.getTurn?.(later);
-    if (!Array.isArray(keys) || keys.length === 0) return false;
-    const round = roundCall(chat, later);
-    if (round === undefined) continue;
-    if (readCallModel(round.block).state !== 'form') continue;
-    if (replacesEarlier(argsRawOf(round.block))) return true;
-  }
-  return false;
-}
-
-
-/**
- * @param {unknown} chat - chat 视图快照（ChatSnapshotLike）。
- * @param {unknown} turn - 这一轮的轮次号。
- * @param {Map<string, string>} [legacyReplies] - 完整事件窗口认出的旧答复。
- * @returns {{ callId: unknown, questions: Question[] }|undefined} 被取代的那张表。
- */
-export function replacedForm(chat, turn, legacyReplies = new Map()) {
-  if (!isRecord(chat) || typeof turn !== 'number') return undefined;
-  const mine = roundCall(chat, turn);
-  if (mine === undefined || !replacesEarlier(argsRawOf(mine.block))) return undefined;
-  const snapshot = /** @type {ChatSnapshotLike} */ (chat);
-  for (let earlier = turn - 1; earlier >= turn - LATER_TURN_LIMIT && earlier >= 0; earlier--) {
-    const keys = snapshot.locations?.getTurn?.(earlier);
-    if (!Array.isArray(keys) || keys.length === 0) continue;
-    const round = roundCall(chat, earlier);
-    if (round === undefined) continue;
-    const model = readCallModel(round.block);
-    if (model.state !== 'form' || model.questions.length === 0) continue;
-    if (legacyReplies.has(String(round.callId)) || formReplyAfter(snapshot.legacy?.nodes, round.callId) !== undefined) return undefined;
-    return { callId: round.callId, questions: model.questions };
-  }
-  return undefined;
 }
 
 /**
@@ -1018,7 +844,7 @@ export function pendingFormOf(state) {
  */
 export const FORM_GATE_UNIT = {
   key: GATE_KEY,
-  stateVersion: 4,
+  stateVersion: 5,
   stateSchema: { parse: (value) => normalizeGate(value) },
   init: () => initialFormGate(),
   apply: (state, event) => foldFormGate(state, event),
