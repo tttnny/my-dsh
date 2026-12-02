@@ -1,20 +1,32 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { IconCheckOutlineRegular, MenuGroup, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { IconCheckOutlineRegular, IconChevronRightOutlineRegular, MenuGroup, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelDirectoryState, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { effortFor, readEfforts } from './effort-memory.ts'
 import { isFavorite, readFavorites, storageOf } from './favorites.ts'
+import type { PickerStore } from './picker-state.ts'
 import { planModelCommit, sameModel, selectionOf } from './selection.ts'
 import type { CatalogModel } from './rows.ts'
 import css from './ModelOptions.module.css'
 
 export const QUICK_MODELS_PANE = 'lynn-quick-models'
 
+function confirmOnTab(event: KeyboardEvent<HTMLButtonElement>): void {
+  if (event.key !== 'Tab' || event.shiftKey || event.nativeEvent.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  event.currentTarget.click()
+}
+
 type QuickModelsProps = PropsRuntime<'conversation.input.model.pane'>
   & PropsLocale<'modelSubmenu'>
   & Pick<ModelSelectInjected, 'directory' | 'resolveText' | 'select'>
+  & {
+    readonly sessionId: string
+    readonly picker: PickerStore
+  }
 
-export function QuickModels({ locked, dismiss, reportFailure, directory, resolveText, select, t }: QuickModelsProps) {
+export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure, directory, resolveText, select, t }: QuickModelsProps) {
   const state = useSyncExternalStore<ModelDirectoryState>((listener) => directory.subscribe(listener), () => directory.getSnapshot())
   const [favorites] = useState(() => readFavorites(storageOf()))
   const open = useRef(false)
@@ -68,12 +80,7 @@ export function QuickModels({ locked, dismiss, reportFailure, directory, resolve
           className={css.quickOption}
           title={model.name}
           onClick={() => { void choose(group.id, model) }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Tab' || event.shiftKey || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            event.stopPropagation()
-            void choose(group.id, model)
-          }}
+          onKeyDown={confirmOnTab}
         >
           <span className={css.quickCopy}>
             <span className={css.quickName}>{model.name}</span>
@@ -85,5 +92,23 @@ export function QuickModels({ locked, dismiss, reportFailure, directory, resolve
         </button>
       })}
     </MenuGroup>)}
+    <div className={css.quickFooter}>
+      <button
+        type="button"
+        role="menuitem"
+        aria-haspopup="dialog"
+        className={css.quickOption}
+        disabled={busy}
+        onClick={() => {
+          if (busy || directory.getSnapshot().pending !== null) return
+          dismiss()
+          picker.open(sessionId)
+        }}
+        onKeyDown={confirmOnTab}
+      >
+        <span className={css.quickCopy}>{t('picker.browseAll')}</span>
+        <IconChevronRightOutlineRegular size={12} />
+      </button>
+    </div>
   </div>
 }

@@ -20,6 +20,7 @@ export type ModelSubmenuLocaleKey =
   | 'picker.favorite'
   | 'picker.unfavorite'
   | 'picker.hintClose'
+  | 'picker.hintFavorites'
   | 'meta.effort'
   | 'meta.images'
   | 'effort.label'
@@ -51,6 +52,7 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'picker.favorite': '收藏 {model}',
   'picker.unfavorite': '取消收藏 {model}',
   'picker.hintClose': '关闭',
+  'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'meta.effort': '思考',
   'meta.images': '图片输入',
   'effort.label': '推理等级',
@@ -77,6 +79,7 @@ export const en: Record<ModelSubmenuLocaleKey, string> = {
   'picker.favorite': 'Favorite {model}',
   'picker.unfavorite': 'Remove {model} from favorites',
   'picker.hintClose': 'close',
+  'picker.hintFavorites': 'Favorites first, also in the quick menu',
   'meta.effort': 'Effort',
   'meta.images': 'Images',
   'effort.label': 'Reasoning effort',

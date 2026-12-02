@@ -19,6 +19,7 @@ const primitives = primitivesStub({
   Button: ({ variant, size, ...props }) => createElement('button', { type: 'button', ...props }),
   Input: ({ icon, className, ...rest }) => createElement('input', { ...rest, className }),
   ShortcutKeys: ({ keys }) => createElement('span', null, keys.join('')),
+  Tooltip: ({ children }) => children,
   Toast: ({ text }) => createElement('div', { role: 'status' }, text),
   IconCheckOutlineRegular: () => createElement('span', { className: 'check' }),
   IconChevronRightOutlineRegular: () => createElement('span', null),
@@ -147,6 +148,7 @@ const table = {
   'picker.unfavorite': '取消收藏 {model}',
   'picker.searchEmpty': '没有匹配的模型。',
   'picker.hintClose': '关闭',
+  'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'meta.effort': '思考',
   'meta.images': '图片输入',
   'effort.label': '推理等级',
@@ -315,7 +317,7 @@ const bridgeProps = {
 
 const browseAll = () => surface.querySelector('button[aria-haspopup="dialog"]')
 
-await test('模型行主体打开快捷选择，仅右侧按钮关闭菜单并打开完整弹窗', () => {
+await test('根菜单模型行主体打开快捷选择，右侧按钮打开完整弹窗', () => {
   closePicker()
   dismissals.length = 0
   panes.length = 0
@@ -611,6 +613,31 @@ await test('快捷列表仅显示当前模型与仍可用的收藏，选中项�
   }
 })
 
+await test('快捷菜单底部按 Tab 打开同一个完整弹窗，提交期间不能打开', () => {
+  closePicker()
+  dismissals.length = 0
+  selections.length = 0
+  mount([
+    createElement(quickEntry.component, { ...bridgeProps, key: 'quick' }),
+    createElement(hostEntry.component, { ...face, key: 'picker' }),
+  ])
+  const menu = container.querySelector('[role="menu"]')
+  const browse = menu.lastElementChild.querySelector('button[aria-haspopup="dialog"]')
+  assert.equal(browse?.textContent, '浏览全部模型')
+  setState(snapshot({ pending: { provider: 'magpie', model: 'b' } }))
+  assert.equal(browse.disabled, true)
+  click(browse)
+  assert.equal(dialog(), null)
+  assert.deepEqual(dismissals, [])
+  setState(snapshot())
+  key(browse, 'Tab')
+  assert.notEqual(dialog(), null)
+  assert.deepEqual(dismissals, ['dismiss'])
+  assert.deepEqual(selections, [])
+  closePicker()
+  unmount()
+})
+
 await test('触发器上的档位文字染成档位色，默认态交还宿主的颜色', () => {
   mountTint(createElement(tintEntry.component, { available: true, directory: store }))
   const caption = surface.querySelector("span[class*='triggerEffort']")
@@ -668,6 +695,8 @@ await test('收藏的模型排在前面并带实心星', () => {
   mount(createElement(hostEntry.component, face))
   assert.deepEqual(rowButtons().map((row) => row.getAttribute('title')), ['Model C', 'Model A', 'Model B', 'Kimi K3'])
   assert.equal(starOf(rowByName('Model C')).getAttribute('aria-pressed'), 'true')
+  const footer = dialog().querySelector('[class*="pickerFooter"]')
+  assert.deepEqual([...footer.children].map((item) => item.textContent), ['Esc关闭', '收藏的模型置顶，并加入快捷菜单'])
 })
 
 await test('星标是独立控件，点它只改收藏不换模型', async () => {

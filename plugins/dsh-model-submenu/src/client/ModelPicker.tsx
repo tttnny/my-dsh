@@ -172,6 +172,7 @@ export function ModelPicker({
           <ShortcutKeys keys={['Esc']} />
           <span>{t('picker.hintClose')}</span>
         </span>
+        <span className={css.footerFavorites}>{t('picker.hintFavorites')}</span>
       </div>
     </Modal>
   )

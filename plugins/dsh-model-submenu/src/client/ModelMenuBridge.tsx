@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconChevronRightOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { EffortSlider } from './EffortSlider.tsx';
@@ -181,22 +181,23 @@ export function ModelMenuBridge({
   return <>
     <span ref={markerRef} hidden />
     {showQuickModels && createPortal(
-      <button
-        className={css.modelBrowse}
-        type="button"
-        role="menuitem"
-        aria-haspopup="dialog"
-        aria-label={t('picker.browseAll')}
-        title={t('picker.browseAll')}
-        disabled={busy}
-        onClick={() => {
-          if (directory.getSnapshot().pending !== null) return;
-          dismiss();
-          picker.open(sessionId);
-        }}
-      >
-        <IconChevronRightOutlineRegular size={12} />
-      </button>,
+      <Tooltip label={t('picker.browseAll')} delayMs={300} disabled={busy} portal>
+        <button
+          className={css.modelBrowse}
+          type="button"
+          role="menuitem"
+          aria-haspopup="dialog"
+          aria-label={t('picker.browseAll')}
+          disabled={busy}
+          onClick={() => {
+            if (directory.getSnapshot().pending !== null) return;
+            dismiss();
+            picker.open(sessionId);
+          }}
+        >
+          <IconChevronRightOutlineRegular size={12} />
+        </button>
+      </Tooltip>,
       browseMount,
     )}
     {showSlider && effortRow !== null && createPortal(

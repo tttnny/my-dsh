@@ -192,9 +192,11 @@ check('trigger tint names its registrant', tint?.registrant === '@lynn123411/dsh
 check('trigger tint exports a component', typeof tint?.component === 'function')
 
 const fallback = registrations.find((entry) => entry.name === 'conversation.input.right')
+const quick = registrations.find((entry) => entry.name === 'conversation.input.model.pane')
 check('the fallback is registered in the composer toolbar', fallback?.id === 'model-picker-fallback')
 check('all picker entries share one store', bridge?.inject?.('s').picker === host?.inject?.('s').picker
-  && bridge?.inject?.('s').picker === fallback?.inject?.('s').picker)
+  && bridge?.inject?.('s').picker === fallback?.inject?.('s').picker
+  && bridge?.inject?.('s').picker === quick?.inject?.('s').picker)
 check('the tint reads the same catalog store', tint?.inject?.('s').directory === bridge?.inject?.('s').directory)
 
 const dictionaries = locales.find((entry) => entry.ns === 'modelSubmenu')?.dictionaries
