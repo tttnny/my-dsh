@@ -184,9 +184,11 @@ export class LogStore {
   }
 
   async readLatest(): Promise<LogEntry[]> {
-    const previous = this.entries;
-    const disk = await this.readDisk();
-    return this.snapshot(this.entries === previous ? disk : this.entries);
+    while (true) {
+      const previous = this.entries;
+      const disk = await this.readDisk();
+      if (this.entries === previous) return this.snapshot(disk);
+    }
   }
 
   private snapshot(entries: LogEntry[]): LogEntry[] {
