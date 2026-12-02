@@ -10,11 +10,7 @@ import { currentKernel } from '../../../tools/lib/repo.mjs';
 import { resolveInstall } from '../src/server/resolve.ts';
 
 const PACKAGE_NAME = '@lynn123411/dsh-kimi-cu';
-const SKILL_ROWS = {
-  'skill-kimi-cu-macos': { dir: 'macos', platform: 'darwin' },
-  'skill-kimi-cu-windows': { dir: 'windows', platform: 'win32' },
-};
-const ROW_IDS = ['dsh-kimi-cu', ...Object.keys(SKILL_ROWS)];
+const WINDOWS_SKILL_ROW = 'skill-kimi-cu-windows';
 
 const packageDir = resolve(import.meta.dirname, '..');
 const baseUrl = pathToFileURL(join(packageDir, 'index.js')).href;
@@ -102,36 +98,34 @@ function validatePatch(patches) {
     assert.ok(Array.isArray(patch.insert), 'insert 要声明配置行列表');
     return patch.insert;
   });
-  assert.deepEqual(rows.map(({ id }) => id).sort(), [...ROW_IDS].sort(), 'patch 只插入约定的三条配置行');
+  assert.deepEqual(rows.map(({ id }) => id).sort(), ['dsh-kimi-cu', WINDOWS_SKILL_ROW], 'patch 只插入约定的两条配置行');
 
   const rootRow = rows.find(({ id }) => id === 'dsh-kimi-cu');
   assert.equal(rootRow.name, PACKAGE_NAME, '根层行要挂本包');
   assert.equal(rootRow.disabled, undefined, '根层行没有平台守卫');
 
-  for (const [id, { dir, platform }] of Object.entries(SKILL_ROWS)) {
-    const row = rows.find((entry) => entry.id === id);
-    assert.equal(row.name, '@deepseek-ai/dsh-skill-filesystem', id + ' 要挂内核的 skill-filesystem');
-    const guard = row.disabled?.__jsExpr;
-    assert.equal(typeof guard, 'string', id + ' 的平台守卫要用 !!js');
-    for (const platformUnderTest of ['darwin', 'win32', 'linux']) {
-      assert.equal(evaluateExpression(guard, baseUrl, { platform: platformUnderTest }), platformUnderTest !== platform,
-        id + ' 的平台守卫对 ' + platformUnderTest + ' 判定有误');
-    }
-
-    const config = row.config;
-    assert.equal(config?.providerName, 'kimi-cu', id + ' 要用独立的 providerName');
-    assert.equal(config.includeDefaultRoots, false, id + ' 不该重复扫项目与用户技能目录');
-    assert.ok(Array.isArray(config.customSkillDirs), id + ' 要声明技能目录列表');
-    assert.equal(config.customSkillDirs.length, 1, id + ' 只扫对应平台的技能目录');
-    const expression = config.customSkillDirs[0]?.__jsExpr;
-    assert.equal(typeof expression, 'string', id + ' 的技能目录要用 !!js');
-    assert.equal(evaluateExpression(expression, baseUrl), join(packageDir, 'skills', dir), id + ' 的表达式要落回 skills/' + dir);
+  const windowsRow = rows.find(({ id }) => id === WINDOWS_SKILL_ROW);
+  assert.equal(windowsRow.name, '@deepseek-ai/dsh-skill-filesystem', 'Windows 技能行要挂内核的 skill-filesystem');
+  const guard = windowsRow.disabled?.__jsExpr;
+  assert.equal(typeof guard, 'string', 'Windows 技能行的平台守卫要用 !!js');
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    assert.equal(evaluateExpression(guard, baseUrl, { platform }), platform !== 'win32',
+      'Windows 技能行的平台守卫对 ' + platform + ' 判定有误');
   }
+
+  const config = windowsRow.config;
+  assert.equal(config?.providerName, 'kimi-cu', 'Windows 技能行要用独立的 providerName');
+  assert.equal(config.includeDefaultRoots, false, 'Windows 技能行应关闭项目与用户技能目录扫描');
+  assert.ok(Array.isArray(config.customSkillDirs), 'Windows 技能行要声明技能目录列表');
+  assert.equal(config.customSkillDirs.length, 1, 'Windows 技能行只扫对应平台的技能目录');
+  const expression = config.customSkillDirs[0]?.__jsExpr;
+  assert.equal(typeof expression, 'string', 'Windows 技能行的技能目录要用 !!js');
+  assert.equal(evaluateExpression(expression, baseUrl), join(packageDir, 'skills', 'windows'), 'Windows 技能目录表达式要落回 skills/windows');
 }
 
 const patchEntries = parseEntryYaml(patchText);
 
-await test('用 Include 方言检查 patch 的三条配置行、平台守卫与技能配置', () => {
+await test('用 Include 方言检查 patch 的两条配置行及 Windows 技能的守卫与配置', () => {
   validatePatch(patchEntries);
 });
 
@@ -149,13 +143,13 @@ await test('patch 可以改用引号和缩进表达同一份配置', () => {
 await test('patch 会拒绝错误守卫、错误包名和额外配置行', () => {
   const sourceRows = patchEntries.flatMap(({ insert }) => insert);
   const incorrectGuard = structuredClone(sourceRows);
-  incorrectGuard.find(({ id }) => id === 'skill-kimi-cu-macos').disabled = { __jsExpr: "process.platform !== 'win32'" };
+  incorrectGuard.find(({ id }) => id === WINDOWS_SKILL_ROW).disabled = { __jsExpr: "process.platform !== 'darwin'" };
   const incorrectName = structuredClone(sourceRows);
-  incorrectName.find(({ id }) => id === 'skill-kimi-cu-windows').name = '@deepseek-ai/dsh-mcp-client';
+  incorrectName.find(({ id }) => id === WINDOWS_SKILL_ROW).name = '@deepseek-ai/dsh-mcp-client';
   const cases = [
     [incorrectGuard, /平台守卫对 darwin 判定有误/],
     [incorrectName, /要挂内核的 skill-filesystem/],
-    [[...sourceRows, { id: 'extra', name: PACKAGE_NAME }], /只插入约定的三条配置行/],
+    [[...sourceRows, { id: 'skill-kimi-cu-macos', name: '@deepseek-ai/dsh-skill-filesystem' }], /只插入约定的两条配置行/],
   ];
   for (const [rows, expected] of cases) {
     assert.throws(() => validatePatch(parseEntryYaml(stringifyEntryYaml([{ insert: rows }]))), expected);
@@ -206,7 +200,7 @@ function evaluateExpression(expression, baseUrl, processScope = process) {
 
 const contractLabels = [
   'patch 能被内核装载时用的那份 YAML 方言读懂',
-  '两条技能行的 config 通过内核 skill-filesystem 的真 Config schema，表达式落回对应目录',
+  'Windows 技能行的 config 通过内核 skill-filesystem 的 Config schema，表达式落回对应目录',
 ];
 
 function localKernel() {
@@ -240,17 +234,15 @@ if (kernel !== undefined && dirs !== undefined) {
     assert.deepEqual(parseInstalledYaml(patchText), patchEntries);
   });
 
-  await test('两条技能行的 config 通过内核 skill-filesystem 的真 Config schema，表达式落回对应目录', async () => {
+  await test(contractLabels[1], async () => {
     const { Config } = await import(pathToFileURL(join(dirs.skills, 'lib/index.js')).href);
     const rows = patchEntries.flatMap(({ insert }) => insert);
-    for (const [id, { dir }] of Object.entries(SKILL_ROWS)) {
-      const row = rows.find((entry) => entry.id === id);
-      const fromPackage = evaluateExpression(row.config.customSkillDirs[0].__jsExpr, baseUrl);
-      const resolved = Config({ ...row.config, customSkillDirs: [fromPackage] });
-      assert.equal(resolved.providerName, 'kimi-cu');
-      assert.equal(resolved.includeDefaultRoots, false);
-      assert.deepEqual(resolved.customSkillDirs.map((entry) => resolve(entry)), [resolve(join(packageDir, 'skills', dir))]);
-    }
+    const { config } = rows.find(({ id }) => id === WINDOWS_SKILL_ROW);
+    const fromPackage = evaluateExpression(config.customSkillDirs[0].__jsExpr, baseUrl);
+    const resolved = Config({ ...config, customSkillDirs: [fromPackage] });
+    assert.equal(resolved.providerName, 'kimi-cu');
+    assert.equal(resolved.includeDefaultRoots, false);
+    assert.deepEqual(resolved.customSkillDirs.map((entry) => resolve(entry)), [resolve(join(packageDir, 'skills', 'windows'))]);
   });
 }
 

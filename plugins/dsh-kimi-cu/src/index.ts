@@ -6,6 +6,7 @@ import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection';
 import type { KimiCuStatus } from './shared/status.ts';
 
 import { createStatusRoute } from './server/router.ts';
+import { createMacosSkillProvider } from './server/macos-skill.ts';
 import { createMcpConnection, type ComputerUse, type McpManager } from './server/mcp.ts';
 import { toPlatform } from './server/resolve.ts';
 import { defaultStatusDetector, type StatusDetector } from './server/status.ts';
@@ -23,6 +24,15 @@ type Detector = (refresh?: boolean) => Promise<KimiCuStatus>;
 
 export function apply(ctx: Context, options?: { detect?: StatusDetector }): void {
   const detectBase = options?.detect ?? defaultStatusDetector();
+
+  if (process.platform === 'darwin') {
+    ctx.inject(['skills'], (injected) => {
+      const { skills } = injected as Context & {
+        skills: { registerProvider(create: (control: { signal: AbortSignal }) => ReturnType<typeof createMacosSkillProvider>): () => void };
+      };
+      return skills.registerProvider(({ signal }) => createMacosSkillProvider(signal, (message) => ctx.logger.warn(message)));
+    });
+  }
 
   const mcp = createMcpConnection((message) => ctx.logger.warn(message));
   const detect: Detector = async (refresh) => {

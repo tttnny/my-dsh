@@ -2,15 +2,6 @@
     - id: dsh-kimi-cu
       name: '@lynn123411/dsh-kimi-cu'
 
-    - id: skill-kimi-cu-macos
-      name: '@deepseek-ai/dsh-skill-filesystem'
-      disabled: !!js process.platform !== 'darwin'
-      config:
-        providerName: kimi-cu
-        includeDefaultRoots: false
-        customSkillDirs:
-          - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@lynn123411/dsh-kimi-cu/package.json')), 'skills', 'macos')
-
     - id: skill-kimi-cu-windows
       name: '@deepseek-ai/dsh-skill-filesystem'
       disabled: !!js process.platform !== 'win32'

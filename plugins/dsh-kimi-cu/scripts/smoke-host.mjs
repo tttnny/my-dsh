@@ -48,7 +48,8 @@ await test('导出的行身份与 patch 里那条根层行同名', () => {
   assert.deepEqual(plugin.inject, ['tools']);
 });
 
-await test('工具注册得上，refresh 参数是可选布尔', () => {
+await test('缺少 skills 服务时仍注册工具，refresh 参数是可选布尔', () => {
+  assert.equal(ctx.get('skills'), undefined);
   assert.ok(tool !== undefined, '工具没注册上');
   assert.equal(tool.name, 'kimi_cu_status');
   assert.equal(tool.parameters.properties.refresh.type, 'boolean');
@@ -85,12 +86,11 @@ await test('更新路由路径固定', () => {
   assert.equal(UPDATE_ROUTE_PATH, '/api/dsh-kimi-cu/update');
 });
 
-await test('patch 有三行，根层行 id 与包名对得上', () => {
+await test('patch 有根层行与 Windows 技能行，id 与包名对得上', () => {
   const patches = parseEntryYaml(readFileSync(join(root, 'cordis.patch.yml'), 'utf8'));
   const rows = patches.flatMap((patch) => patch.insert ?? []);
   assert.deepEqual(rows.map(({ id, name }) => [id, name]), [
     [plugin.name, pkgName],
-    ['skill-kimi-cu-macos', '@deepseek-ai/dsh-skill-filesystem'],
     ['skill-kimi-cu-windows', '@deepseek-ai/dsh-skill-filesystem'],
   ]);
 });
