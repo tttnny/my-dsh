@@ -53,13 +53,29 @@ let configValue = {
   sessionOverrides: {},
 };
 const writes = [];
+const bodySnapshots = [];
 const listeners = new Set();
 let configStatus = 'ready';
 let setDelay = 0;
 let inFlight = 0;
 let maxInFlight = 0;
+let revision = 0;
+let hostRevision = 0;
+let rejectMutation = false;
+let mutationGate;
+const bodyFields = ({ collapsible, bodyExpandedByDefault }) => [collapsible, bodyExpandedByDefault];
+const bodyOps = (collapsible, bodyExpandedByDefault) => [
+  { op: 'set', path: ['collapsible'], value: collapsible },
+  { op: 'set', path: ['bodyExpandedByDefault'], value: bodyExpandedByDefault },
+];
+function publish(next) {
+  configValue = next;
+  revision = ++hostRevision;
+  bodySnapshots.push(bodyFields(next));
+  for (const listener of listeners) listener();
+}
 const form = {
-  getSnapshot: () => ({ status: configStatus, value: configStatus === 'ready' ? configValue : undefined }),
+  getSnapshot: () => ({ status: configStatus, value: configStatus === 'ready' ? configValue : undefined, revision }),
   subscribe: (listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
@@ -69,10 +85,26 @@ const form = {
     maxInFlight = Math.max(maxInFlight, inFlight);
     if (setDelay > 0) await new Promise((resolve) => { setTimeout(resolve, setDelay); });
     writes.push([field, value]);
-    configValue = { ...configValue, [field]: value };
+    publish({ ...configValue, [field]: value });
     inFlight -= 1;
-    for (const listener of listeners) listener();
     return true;
+  },
+  mutate: async (ops, expectedRevision = revision) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    writes.push({ ops, expectedRevision });
+    if (setDelay > 0) await new Promise((resolve) => { setTimeout(resolve, setDelay); });
+    await mutationGate;
+    try {
+      if (rejectMutation || expectedRevision !== hostRevision) {
+        revision = hostRevision;
+        return false;
+      }
+      publish({ ...configValue, ...Object.fromEntries(ops.map(({ path, value }) => [path[0], value])) });
+      return true;
+    } finally {
+      inFlight -= 1;
+    }
   },
 };
 
@@ -171,9 +203,13 @@ function reset(value = {}) {
     ...value,
   };
   writes.length = 0;
+  bodySnapshots.length = 0;
   configStatus = 'ready';
   setDelay = 0;
   maxInFlight = 0;
+  revision = hostRevision = 1;
+  rejectMutation = false;
+  mutationGate = undefined;
 }
 
 function renderCard({ meta = { title: '标题', message: '正文' }, ...props } = {}) {
@@ -343,7 +379,7 @@ await test('配置卡：切到默认展开两个字段一起写', async () => {
   renderConfigCard();
   click(pillOf('正文显示', '默认展开'));
   await flush();
-  assert.deepEqual(writes, [['collapsible', true], ['bodyExpandedByDefault', true]]);
+  assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
 });
 
 await test('配置卡：切到始终展开两个字段一起写', async () => {
@@ -351,15 +387,70 @@ await test('配置卡：切到始终展开两个字段一起写', async () => {
   renderConfigCard();
   click(pillOf('正文显示', '始终展开'));
   await flush();
-  assert.deepEqual(writes, [['collapsible', false], ['bodyExpandedByDefault', false]]);
+  assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
 });
 
-await test('配置卡：从始终展开切到默认展开，两个字段按顺序写', async () => {
+await test('配置卡：从始终展开切到默认展开时只发布一次配置', async () => {
   reset({ collapsible: false });
   renderConfigCard();
   click(pillOf('正文显示', '默认展开'));
   await flush();
-  assert.deepEqual(writes, [['collapsible', true], ['bodyExpandedByDefault', true]]);
+  assert.deepEqual(bodySnapshots, [[true, true]]);
+});
+
+await test('配置卡：宿主拒绝正文显示变更时保留两个原值，也能重试同一选项', async () => {
+  reset({ bodyExpandedByDefault: true });
+  rejectMutation = true;
+  renderConfigCard();
+  click(pillOf('正文显示', '始终展开'));
+  await flush();
+  assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
+  assert.deepEqual(bodyFields(configValue), [true, true]);
+  assert.deepEqual(bodySnapshots, []);
+  assert.equal(pillOf('正文显示', '默认展开').getAttribute('aria-pressed'), 'true');
+  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+
+  rejectMutation = false;
+  click(pillOf('正文显示', '始终展开'));
+  await flush();
+  assert.deepEqual(bodySnapshots, [[false, false]]);
+  assert.equal(container.querySelector('[role="status"]'), null);
+});
+
+await test('配置卡：正文显示变更遇到修订号冲突时保留宿主两字段', async () => {
+  reset({ bodyExpandedByDefault: true });
+  hostRevision += 1;
+  renderConfigCard();
+  click(pillOf('正文显示', '始终展开'));
+  await flush();
+  assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
+  assert.deepEqual(bodyFields(configValue), [true, true]);
+  assert.deepEqual(bodySnapshots, []);
+  assert.equal(pillOf('正文显示', '默认展开').getAttribute('aria-pressed'), 'true');
+  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+});
+
+await test('配置卡：快速点过三种正文显示，每次用新的修订号提交整组字段', async () => {
+  reset();
+  const resume = Promise.withResolvers();
+  mutationGate = resume.promise;
+  renderConfigCard();
+  click(pillOf('正文显示', '默认展开'));
+  click(pillOf('正文显示', '始终展开'));
+  click(pillOf('正文显示', '默认收起'));
+  await flush();
+  assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
+  assert.deepEqual(bodySnapshots, []);
+  resume.resolve();
+  await flush();
+  assert.deepEqual(writes, [
+    { ops: bodyOps(true, true), expectedRevision: 1 },
+    { ops: bodyOps(false, false), expectedRevision: 2 },
+    { ops: bodyOps(true, false), expectedRevision: 3 },
+  ]);
+  assert.deepEqual(bodySnapshots, [[true, true], [false, false], [true, false]]);
+  assert.equal(maxInFlight, 1);
+  assert.equal(pillOf('正文显示', '默认收起').getAttribute('aria-pressed'), 'true');
 });
 
 await test('配置卡：写入排成一条队列，不并行', async () => {

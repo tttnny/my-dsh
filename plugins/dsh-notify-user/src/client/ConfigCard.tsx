@@ -76,24 +76,20 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   const [config, setConfig] = useState(() => readConfig(form));
   const [text, setText] = useState<string>(() => String(readConfig(form)?.nudgeAfter ?? DEFAULT_NUDGE_AFTER));
   const [error, setError] = useState<string | null>(null);
+  const [bodyModeDraft, setBodyModeDraft] = useState<{ mode: BodyMode }>();
   const draftRef = useRef(text);
   const committedRef = useRef(config?.nudgeAfter);
 
   const queueRef = useRef<Promise<void>>(Promise.resolve());
-  const enqueue = (pairs: readonly (readonly [string, unknown])[]): void => {
+  const enqueue = (operation: () => Promise<boolean>): Promise<void> => {
     queueRef.current = queueRef.current.then(async () => {
       try {
-        for (const [field, value] of pairs) {
-          if (!await form.set(field, value)) {
-            setError(t('config.write.failed'));
-            return;
-          }
-        }
-        setError(null);
+        setError(await operation() ? null : t('config.write.failed'));
       } catch {
         setError(t('config.write.failed'));
       }
     });
+    return queueRef.current;
   };
 
   useEffect(() => {
@@ -112,7 +108,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     const parsed = Number(draftRef.current);
     if (!Number.isFinite(parsed)) return;
     const next = Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(parsed)));
-    if (next !== committedRef.current) enqueue([['nudgeAfter', next]]);
+    if (next !== committedRef.current) void enqueue(() => form.set('nudgeAfter', next));
   }, [form]);
 
   if (config === undefined) {
@@ -123,17 +119,20 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     );
   }
 
-  const bodyMode = bodyModeOf(config);
+  const bodyMode = bodyModeDraft?.mode ?? bodyModeOf(config);
   const drawsCard = !(config.summaryOnly && config.summaryRender === 'prose');
 
-  const write = (field: string, value: unknown): void => { enqueue([[field, value]]); };
+  const write = (field: string, value: unknown): void => { void enqueue(() => form.set(field, value)); };
 
   const chooseBodyMode = (mode: BodyMode): void => {
-    if (mode === bodyMode) return;
-    const collapsible = mode !== 'always';
-    const bodyExpandedByDefault = mode === 'expanded';
-    setConfig({ ...config, collapsible, bodyExpandedByDefault });
-    enqueue([['collapsible', collapsible], ['bodyExpandedByDefault', bodyExpandedByDefault]]);
+    const draft = { mode };
+    setBodyModeDraft(draft);
+    void enqueue(() => form.mutate([
+      { op: 'set', path: ['collapsible'], value: mode !== 'always' },
+      { op: 'set', path: ['bodyExpandedByDefault'], value: mode === 'expanded' },
+    ])).then(() => {
+      setBodyModeDraft((current) => current === draft ? undefined : current);
+    });
   };
 
   const commitThreshold = (): void => {

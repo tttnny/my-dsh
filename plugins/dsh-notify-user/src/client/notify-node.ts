@@ -9,7 +9,7 @@ import { failureOf, parseArgs, parseUpdate, type NotifyCardData, type Update } f
 
 export const NOTIFY_NODE_KIND = 'notify-user';
 
-const MAX_REMEMBERED_CALLS = 4096;
+const MAX_COMPLETED_CALLS = 4096;
 
 interface NotifyNodeState extends NotifyCardData {
   readonly anchorSeq?: number;
@@ -72,7 +72,8 @@ function fallbackState(context: ConversationNodeContext<NotifyNodeState>): Notif
 }
 
 export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeState> {
-  const calls = new Set<string>();
+  const pendingCalls = new Set<string>();
+  const completedCalls = new Set<string>();
 
   return {
     kind: NOTIFY_NODE_KIND,
@@ -83,17 +84,22 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
         case 'tool/call': {
           if (event.data.name !== NOTIFY_TOOL_NAME) return null;
           const callId = String(event.data.callId);
-          if (calls.size >= MAX_REMEMBERED_CALLS) {
-            const oldest = calls.values().next().value;
-            if (oldest !== undefined) calls.delete(oldest);
-          }
-          calls.add(callId);
+          if (!completedCalls.has(callId)) pendingCalls.add(callId);
           return { id: callId, role: 'start', exclusive: true };
         }
         case 'tool/result': {
           if (event.surfaceOp !== 'append') return null;
           const callId = String(event.data.message.source.callId);
-          return calls.has(callId) ? { id: callId, role: 'update', exclusive: true } : null;
+          if (pendingCalls.delete(callId)) {
+            completedCalls.add(callId);
+            if (completedCalls.size > MAX_COMPLETED_CALLS) {
+              const oldest = completedCalls.values().next().value;
+              if (oldest !== undefined) completedCalls.delete(oldest);
+            }
+          } else if (!completedCalls.has(callId)) {
+            return null;
+          }
+          return { id: callId, role: 'update', exclusive: true };
         }
         case 'assistant/live-chunk': {
           const chunk = event.data.chunk;

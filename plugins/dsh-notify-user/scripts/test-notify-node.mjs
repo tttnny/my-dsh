@@ -209,6 +209,32 @@ test('替换写法的结果不认领', () => {
   assert.equal(registered.match(resultEvent('call-1', { message: '正文' }, 11, 1100, { op: 'replace', startSeq: 1, endSeq: 2 })), null);
 });
 
+test('其他未结束调用超过 4096 条，最早的迟到结果仍落定原卡片', () => {
+  const first = callEvent('first-pending');
+  const laterCalls = Array.from({ length: 4096 }, (_, index) => callEvent(`other-pending-${index}`, {}, first.seq + index + 1));
+  const last = resultEvent('first-pending', { message: '迟到正文' }, laterCalls.at(-1).seq + 1);
+  const contexts = feed(registered, [first, ...laterCalls, last]);
+  const node = registered.buildViewNode(contexts.get('notify-user:first-pending'));
+  assert.equal(node.anchorSeq, first.seq);
+  assert.deepEqual(node.data, { message: '迟到正文', time: first.time, settled: true });
+});
+
+test('清理最早完成的调用，近期完成的结果仍可重放，未见调用由宿主处理', () => {
+  const first = 'first-completed';
+  registered.match(callEvent(first));
+  assert.ok(registered.match(resultEvent(first)));
+  registered.match(callEvent(first));
+  for (let index = 0; index < 4096; index += 1) {
+    const callId = `other-completed-${index}`;
+    registered.match(callEvent(callId));
+    assert.ok(registered.match(resultEvent(callId)));
+  }
+  assert.equal(registered.match(resultEvent(first)), null);
+  assert.deepEqual(registered.match(resultEvent('other-completed-4095')),
+    { id: 'other-completed-4095', role: 'update', exclusive: true });
+  assert.equal(registered.match(resultEvent('outside-window')), null);
+});
+
 test('节点站在步骤组外，位置是 process', () => {
   const contexts = feed(registered, [callEvent('call-1')]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':call-1'));

@@ -1,4 +1,4 @@
-
+import type { ConfigForm as HostConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import {
   CARD_PLACEMENTS,
   DEFAULT_BODY_EXPANDED_BY_DEFAULT,
@@ -43,20 +43,11 @@ export const BUNDLE_CONFIG_SLOT = 'plugins.bundle.config';
 
 export const MODEL_OPTIONS_SLOT = 'conversation.input.model.options';
 
-export interface ConfigFormSnapshot {
-  status: 'loading' | 'ready' | 'unavailable';
-  value?: unknown;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export interface ConfigForm {
-  getSnapshot(): ConfigFormSnapshot;
-  subscribe(listener: () => void): () => void;
-  set(field: string, value: unknown): Promise<boolean>;
-}
+export type ConfigForm = Pick<HostConfigForm<unknown>, 'getSnapshot' | 'subscribe' | 'set' | 'mutate'>;
 
 export interface ClientConfig {
   nudgeAfter: number;
