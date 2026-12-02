@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { repoRoot } from './lib/repo.mjs'
 
@@ -57,16 +58,57 @@ function identityOf(file) {
   }
 }
 
-function pathsIn(command, root) {
+const shellWord = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\;&|<>()])+/gu
+const quotedPart = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])/gu
+const sourceExtension = /\.(?:ts|tsx|js|mjs|mts|cts|json|md|css|yml|yaml|sh)$/u
+const buildPath = /^(?:lib|(?:plugins|presets)\/[^/]+\/lib)\//u
+
+function inside(rel) {
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
+function trackedLib() {
+  try {
+    const paths = execFileSync('git', ['ls-files', '-z', '--',
+      'lib', ':(glob)plugins/*/lib/**', ':(glob)presets/*/lib/**'],
+    { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    return new Set(paths.split('\0'))
+  } catch {
+    return new Set()
+  }
+}
+
+function repoFile(path, mustExist = false) {
+  const rel = relative(root, path)
+  if (!inside(rel) || /^(?:tmp|node_modules)\//u.test(rel)) return undefined
+  try {
+    if (!inside(relative(realRoot, realpathSync(path)))) return undefined
+  } catch (error) {
+    if (mustExist || error.code !== 'ENOENT') return undefined
+  }
+  if (buildPath.test(rel)) {
+    tracked ??= trackedLib()
+    if (!tracked.has(rel)) return undefined
+  }
+  return rel
+}
+
+function unquote(word) {
+  return word.replace(quotedPart, (_part, single, double, escaped) => {
+    if (double !== undefined) {
+      return double.replace(/\\([$`"\\\n])/gu, (_escape, char) => char === '\n' ? '' : char)
+    }
+    return single ?? (escaped === '\n' ? '' : escaped)
+  })
+}
+
+function pathsIn(command, cwd) {
   const found = new Set()
-  for (const match of command.matchAll(/(?<![\w.$])((?:\.{0,2}\/)?[\w@-]+(?:\/[\w@.-]+)*\.(?:ts|tsx|js|mjs|mts|cts|json|md|css|yml|yaml|sh))\b/g)) {
-    const token = match[1]
-    const rel = relative(root, resolve(root, token))
-    if (rel.startsWith('..') || rel === '') continue
-    if (rel.startsWith('node_modules/') || rel.startsWith('tmp/') || rel.startsWith('.')) continue
-    if (!existsSync(resolve(root, rel))) continue
-    if (rel.startsWith('lib/')) continue
-    found.add(rel)
+  for (const [word] of command.matchAll(shellWord)) {
+    const path = unquote(word.replace(/^(?:--?[\w-]+|[A-Za-z_]\w*)=/u, ''))
+    if (!sourceExtension.test(path)) continue
+    const rel = repoFile(resolve(cwd, path), true)
+    if (rel !== undefined && !rel.startsWith('.')) found.add(rel)
   }
   return [...found]
 }
@@ -79,6 +121,8 @@ const wanted = args.find((arg, index) => !arg.startsWith('--')
   && (sinceIndex < 0 || index !== sinceIndex + 1))
 
 const root = repoRoot(import.meta.dirname)
+const realRoot = realpathSync(root)
+let tracked
 const dir = sessionDirOf(root)
 if (dir === undefined) {
   console.error(`session-changes: 找不到 ${root} 对应的会话目录`)
@@ -134,16 +178,16 @@ for (const session of included) {
     if (name === 'bash') {
       const command = String(parsed.command ?? '')
       commands.push(command.split('\n')[0])
-      for (const path of pathsIn(command, root)) files.add(path)
+      const cwd = typeof parsed.workdir === 'string' ? resolve(root, parsed.workdir) : root
+      for (const path of pathsIn(command, cwd)) files.add(path)
       for (const match of command.matchAll(/git\s+(?:-c\s+\S+\s+)?commit\s+[^|;&]*?-m\s+(['"])([\s\S]*?)\1/g)) {
         commits.push(match[2].split('\n')[0])
       }
-    } else if (name === 'edit' || name === 'write' || name === 'read') {
+    } else if (name === 'edit' || name === 'write') {
       const path = String(parsed.file_path ?? '')
       if (path === '') continue
-      const rel = relative(root, path.startsWith('/') ? path : resolve(root, path))
-      if (rel.startsWith('..') || rel.startsWith('tmp/') || rel.startsWith('node_modules/')) continue
-      if (name !== 'read') files.add(rel)
+      const rel = repoFile(resolve(root, path))
+      if (rel !== undefined) files.add(rel)
     }
   }
   report.sessions.push({

@@ -2,7 +2,9 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
+import { findPresetPatchConfig, loadPresetYamlParser, parsePresetYaml, presetPlugin } from './lib/preset-yaml.mjs';
 import { currentKernel, dshHome, repoRoot } from './lib/repo.mjs';
 
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
@@ -37,6 +39,14 @@ try {
   process.exit(0);
 }
 
+let parseEntryYaml;
+try {
+  parseEntryYaml = await loadPresetYamlParser(root, kernel);
+} catch (error) {
+  console.error(`preset-compose: 载入内核的 YAML 解析器失败：${error.message}`);
+  process.exit(2);
+}
+
 const tempHome = join(root, 'tmp/preset-compose/home');
 const tempProfile = join(tempHome, 'profiles', profile);
 mkdirSync(tempProfile, { recursive: true });
@@ -53,7 +63,6 @@ function compose(id) {
   const dir = join(root, 'presets', id);
   const patch = join(dir, `${id}.patch.yml`);
   if (!existsSync(patch)) return { id, ok: false, reason: `缺 ${id}.patch.yml` };
-  const declaredOrder = /^\s*order:\s*(\d+)\s*$/m.exec(readFileSync(patch, 'utf8'))?.[1];
 
   const run = spawnSync(kernel.bin, ['--profile', profile, '--patch', patch, '--dump-config'], {
     env: { ...process.env, DSH_HOME: tempHome },
@@ -72,24 +81,34 @@ function compose(id) {
     return { id, ok: false, reason: `--dump-config 退出码 ${status}`, stderr: stderr.trim(), dumpPath };
   }
 
-  const lines = stdout.split('\n');
-  const at = lines.indexOf(`- id: preset-${id}`);
-  if (at === -1) return { id, ok: false, reason: `组合树里没有 preset-${id} 行（没有哪条 bundle 组合出它）`, stderr: stderr.trim(), dumpPath };
-  let end = at + 1;
-  while (end < lines.length && !/^(- |# )/.test(lines[end])) end += 1;
-  const block = lines.slice(at, end).join('\n');
-  const problems = [];
-  if (!/^\s{2}name: '@deepseek-ai\/dsh-agent-preset'$/m.test(block)) problems.push('这一行不是 @deepseek-ai/dsh-agent-preset');
-  const configId = /^\s{4}id:\s*(\S+)\s*$/m.exec(block)?.[1];
-  if (configId !== id) problems.push(`config.id 是 ${JSON.stringify(configId)}，与目录名 ${id} 不一致`);
-  const order = /^\s{4}order:\s*(\d+)\s*$/m.exec(block)?.[1];
-  if (declaredOrder !== undefined && order !== declaredOrder) {
-    problems.push(`组合出来的 order 是 ${order}，patch 里写的是 ${declaredOrder}`);
+  let entries;
+  let declaredConfig;
+  try {
+    entries = parsePresetYaml(parseEntryYaml, stdout, dumpPath);
+    declaredConfig = findPresetPatchConfig(parsePresetYaml(parseEntryYaml, readFileSync(patch, 'utf8'), patch), id);
+  } catch (error) {
+    return { id, ok: false, reason: error.message, stderr: stderr.trim(), dumpPath };
   }
-  const rows = [...block.matchAll(/^\s{6}- id:\s*(\S+)\s*$/gm)].map((match) => match[1]);
+  const entry = Array.isArray(entries) ? entries.find((row) => row?.id === `preset-${id}`) : undefined;
+  if (entry === undefined) return { id, ok: false, reason: `组合树里没有 preset-${id} 行（没有哪条 bundle 组合出它）`, stderr: stderr.trim(), dumpPath };
+
+  const problems = [];
+  const { config } = entry;
+  if (entry.name !== presetPlugin) problems.push(`这一行不是 ${presetPlugin}`);
+  if (config?.id !== id) problems.push(`config.id 是 ${JSON.stringify(config?.id)}，与目录名 ${id} 不一致`);
+  const declaredOrder = declaredConfig?.order;
+  const order = config?.order;
+  if (declaredConfig === undefined) {
+    problems.push(`patch 里没有声明 config.id 为 ${id} 的 ${presetPlugin}`);
+  } else if (declaredOrder !== undefined && !isDeepStrictEqual(order, declaredOrder)) {
+    problems.push(`组合出来的 order 是 ${JSON.stringify(order)}，patch 里写的是 ${JSON.stringify(declaredOrder)}`);
+  }
+  const rows = Array.isArray(config?.plugins)
+    ? config.plugins.map((row) => row?.id).filter((rowId) => typeof rowId === 'string' && rowId !== '')
+    : [];
   if (rows.length === 0) problems.push('config.plugins 里一行都没有');
 
-  return { id, ok: problems.length === 0, reason: problems.join('；'), rows, order, stderr: stderr.trim(), dumpPath };
+  return { id, ok: problems.length === 0, reason: problems.join('；'), rows, order: typeof order === 'number' ? String(order) : undefined, stderr: stderr.trim(), dumpPath };
 }
 
 const presetIds = ids ?? readdirSync(join(root, 'presets'), { withFileTypes: true })

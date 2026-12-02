@@ -160,6 +160,9 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
     runCheck('（环境诊断脱敏）', 'test-dsh-env.mjs', ['--test']);
     runCheck('（客户端清单解析）', 'test-client-bundles.mjs', ['--test']);
     runCheck('（检查范围）', 'test-check-scope.mjs', ['--test']);
+    runCheck('（工具面台账回归）', 'test-ledger-tools.mjs', ['--test']);
+    runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);
+    runCheck('（会话改动回顾）', 'test-session-changes.mjs', ['--test']);
 
     const queue = selected.entries();
     const checked = new Array(selected.length);
@@ -181,10 +184,12 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
     if (selected.some(({ rel }) => rel === commentParserPackage)
         && existsSync(join(root, commentParserPackage, 'node_modules'))) {
       runCheck('（注释规则自检）', 'comments.test.mjs', ['--test']);
+      runCheck('（组合与市场索引 YAML）', 'test-preset-yaml.mjs', ['--test']);
     }
-    runCheck('（仓库台账）', 'assert-ledger.mjs');
+    const packagePaths = selected.map(({ rel }) => rel).join(',');
+    runCheck('（仓库台账）', 'assert-ledger.mjs', [], scoped ? ['--tool-packages', packagePaths] : []);
     if (!scoped || selected.length > 0) {
-      const args = scoped ? ['--packages', selected.map(({ rel }) => rel).join(',')] : [];
+      const args = scoped ? ['--packages', packagePaths] : [];
       runCheck('（产物新鲜度）', 'assert-artifacts.mjs', [], args);
     }
     return summarize(results, json);

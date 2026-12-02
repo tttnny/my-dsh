@@ -60,22 +60,18 @@ const tracked = git(['ls-files', '--error-unmatch', '--', repoPath]);
 const dirty = git(['status', '--porcelain', '--', repoPath]);
 const clean = tracked.status === 0 && dirty.stdout.trim() === '';
 
-const before = readFileSync(target, 'utf8');
+const original = readFileSync(target);
+const before = original.toString('utf8');
 const occurrences = before.split(args.from).length - 1;
 if (occurrences === 0) stop(`${repoPath} 里找不到要替换的文本（注意换行与缩进）`);
 if (occurrences > 1) stop(`${repoPath} 里命中 ${occurrences} 处；--from 要把上下文写长一点，恰好命中一处`);
 
 if (dryRun) {
   console.log(`mutate: ${repoPath} 命中 1 处；--dry-run 不改文件`);
-  if (!clean) console.log('mutate: 这个文件现在不干净，实跑时会用一份临时副本兜底还原');
   process.exit(0);
 }
 
-if (!clean) {
-  console.log(`mutate: ${repoPath} 现在不干净，还原靠内存里的原文兜底`);
-}
-
-const mutated = before.replace(args.from, args.to);
+const mutated = Buffer.from(before.replace(args.from, args.to));
 writeFileSync(target, mutated);
 console.log(`mutate: ${repoPath}`);
 console.log(`  - ${JSON.stringify(args.from)}`);
@@ -101,31 +97,25 @@ try {
 } finally {
   if (args.keep === true) {
     console.log(`mutate: --keep，${repoPath} 保持变异；还原：用编辑器改回原文（这份文件没有可用的 git 还原点）`);
-  } else if (!clean) {
-    writeFileSync(target, before);
-    const after = readFileSync(target, 'utf8');
-    if (after !== before) {
-      console.error(`mutate: 还原后内容与原来不一致：${repoPath}`);
-      process.exit(2);
-    }
-    console.log(`mutate: 已按原文写回 ${repoPath}（命令退出码 ${commandStatus}）`);
   } else {
-    const restored = git(['checkout', '--', repoPath]);
-    if (restored.status !== 0) {
-      console.error(`mutate: 还原失败！${repoPath} 还停在变异状态；手工跑 git checkout -- ${repoPath}`);
-      console.error(restored.stderr.trim());
-      process.exit(2);
+    let current;
+    try {
+      current = readFileSync(target);
+    } catch (error) {
+      stop(`还原冲突：${repoPath} 无法读取，保留现状（${error.code ?? error.message}）`);
     }
-    const after = readFileSync(target, 'utf8');
-    if (after !== before) {
-      console.error(`mutate: 还原后内容与原来不一致：${repoPath}`);
-      process.exit(2);
+    if (!mutated.equals(current)) {
+      stop(`还原冲突：${repoPath} 在验证期间被改写，已保留当前内容`);
     }
-    const status = git(['status', '--porcelain']);
-    const others = status.stdout.split('\n').filter((line) => line !== '' && !line.endsWith(` ${repoPath}`));
-    if (others.length > 0) {
-      console.log('mutate: 注意，工作区还有别的改动：');
-      for (const line of others) console.log(`  ${line}`);
+    writeFileSync(target, original);
+    if (!readFileSync(target).equals(original)) stop(`还原后内容与原来不一致：${repoPath}`);
+    if (clean) {
+      const status = git(['status', '--porcelain']);
+      const others = status.stdout.split('\n').filter((line) => line !== '' && !line.endsWith(` ${repoPath}`));
+      if (others.length > 0) {
+        console.log('mutate: 注意，工作区还有别的改动：');
+        for (const line of others) console.log(`  ${line}`);
+      }
     }
     console.log(`mutate: 已还原 ${repoPath}（命令退出码 ${commandStatus}）`);
   }

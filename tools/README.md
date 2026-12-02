@@ -17,7 +17,7 @@
 | 在每个声明了依赖的包目录冻结安装（要联网） | `node tools/install-dependencies.mjs` |
 | 按 CI 的方式重跑安装与 check（要联网）；适用条件见 [plugins.md](../docs/rules/plugins.md)「仓库级 check 与 CI」 | `npm run check:reproduce-ci -- [--keep]` |
 | 发布前挑包：列出本地版本 registry 上还没有的包，并说明哪些包发不了（版本没改、缺 `publishConfig.access`）；Actions 的 `publish` 工作流第一步就是它 | `node tools/publish-plan.mjs [--packages <包名或目录>] [--dry-run] [--json]` |
-| 生成插件索引（DSH「发现」页的索引源）：从 npm registry 取本仓各包已发布的版本，连同图标写到输出目录 | `node tools/market-index.mjs [--out <目录>] [--url <索引 URL>] [--registry <registry>] [--expected '<JSON>'] [--json]` |
+| 生成插件索引（DSH「发现」页的索引源）：从 npm registry 取本仓各包已发布的版本，连同图标写到输出目录。读取 preset 展示文字时借用 `dsh-model-submenu` 已装依赖或本机 DSH 的 Include 解析器 | `node tools/market-index.mjs [--out <目录>] [--url <索引 URL>] [--registry <registry>] [--expected '<JSON>'] [--json]` |
 | 变异测试：改一处、跑一条命令、默认还原（未提交的文件也能用） | `node tools/mutate.mjs --file <f> --from <旧> --to <新> -- <命令>`（另有 `--dry-run` 只数命中、`--keep` 留下变异） |
 | 宿主装载冒烟，加 `--serve` 保留隔离实例供浏览器验收 | `node tools/host-smoke.mjs [--compose-only \| --serve]` |
 | preset 的组合解析（`--dump-config`） | `node tools/preset-compose.mjs <id \| --all>` |

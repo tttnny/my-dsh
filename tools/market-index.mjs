@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { findPresetPatchConfig, loadPresetYamlParser, parsePresetYaml } from './lib/preset-yaml.mjs';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 
 const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u;
@@ -86,37 +87,25 @@ function readLocale(dir) {
   return { title: finish(texts.title), description: finish(texts.description) };
 }
 
-function unquote(text) {
-  const trimmed = text.trim();
-  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1).replaceAll("''", "'");
-  }
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed.slice(1, -1);
-  return trimmed;
-}
+let presetYamlParser;
 
-function readPresetDisplay(dir, pkg) {
+async function readPresetDisplay(dir, pkg) {
   const patch = pkg.dsh?.bundle?.patch;
-  if (typeof patch !== 'string') return {};
-  const path = join(dir, patch);
-  if (!existsSync(path)) return {};
-  const lines = readFileSync(path, 'utf8').split('\n');
-  const anchor = lines.findIndex((line) => line.includes('@deepseek-ai/dsh-agent-preset'));
-  if (anchor === -1) return {};
-  const configAt = lines.findIndex((line, index) => index > anchor && /^\s*config:\s*$/u.test(line));
-  if (configAt === -1) return {};
-  const indentOf = (line) => line.length - line.trimStart().length;
-  const configIndent = indentOf(lines[configAt]);
-  const out = {};
-  for (const line of lines.slice(configAt + 1)) {
-    if (line.trim() === '') continue;
-    if (indentOf(line) <= configIndent) break;
-    const match = /^\s*(name|description):\s*(.+)$/u.exec(line);
-    if (match === null) continue;
-    const key = match[1] === 'name' ? 'title' : 'description';
-    if (out[key] === undefined) out[key] = unquote(match[2]);
+  const patches = Array.isArray(patch) ? patch : [patch];
+  const id = basename(dir);
+  for (const filename of patches) {
+    if (typeof filename !== 'string') continue;
+    const path = join(dir, filename);
+    if (!existsSync(path)) continue;
+    const parseEntryYaml = await (presetYamlParser ??= loadPresetYamlParser(root));
+    const config = findPresetPatchConfig(parsePresetYaml(parseEntryYaml, readFileSync(path, 'utf8'), path), id);
+    if (config === undefined) continue;
+    return {
+      title: typeof config.name === 'string' ? config.name : undefined,
+      description: typeof config.description === 'string' ? config.description : undefined,
+    };
   }
-  return out;
+  return {};
 }
 
 function toRepository(value) {
@@ -215,7 +204,7 @@ async function buildEntry(info, targets) {
   if (versions.length === 0) throw new Error(`${name} 在 ${registry} 上没有可列的版本：一个声明了 dsh.bundle 的发布版本都没有`);
 
   const locale = readLocale(dir);
-  const preset = kind === 'preset' ? readPresetDisplay(dir, pkg) : {};
+  const preset = kind === 'preset' ? await readPresetDisplay(dir, pkg) : {};
   const title = locale.title ?? preset.title;
   const description = locale.description ?? preset.description;
 

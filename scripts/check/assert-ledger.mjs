@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { firstDifference, loadCopies, normalize } from '../../tools/lib/preset-copies.mjs';
 import {
@@ -29,81 +30,80 @@ function cnNumber(text) {
   return digits[text];
 }
 
-function toolShapeOf(entry) {
-  const bundle = join(entry.dir, 'lib', 'index.js');
-  if (!existsSync(bundle)) return undefined;
-  let source;
-  try {
-    source = readFileSync(bundle, 'utf8');
-  } catch {
-    return undefined;
-  }
-  const defineAt = source.indexOf('defineTool(');
-  if (defineAt === -1) return undefined;
-  const toolSource = source.slice(defineAt);
-  const parametersAt = toolSource.indexOf('parameters: {');
-  if (parametersAt === -1) return undefined;
-  const body = toolSource.slice(parametersAt + 'parameters: {'.length);
-  const parameters = body.slice(0, balancedAt(body));
-
-  let fields = topLevelKeys(parameters).length;
-  for (const match of parameters.matchAll(/\bproperties:\s*\{/g)) {
-    const blockBody = parameters.slice(match.index + match[0].length);
-    fields += topLevelKeys(blockBody.slice(0, balancedAt(blockBody))).length;
-  }
-  let descriptions = 0;
-  for (const match of toolSource.matchAll(/\bdescription\s*:/g)) {
-    const rest = toolSource.slice(match.index + match[0].length).replace(/^\s+/, '');
-    if (!rest.startsWith('{')) descriptions += 1;
-  }
-  return fields === 0 ? undefined : { fields, descriptions };
-}
-
-function balancedAt(body) {
-  let depth = 1;
-  let index = 0;
-  while (index < body.length) {
-    const char = body[index];
-    if (char === '{') depth += 1;
-    else if (char === '}') {
-      depth -= 1;
-      if (depth === 0) return index;
-    } else if (char === '"' || char === "'") {
-      const quote = char;
-      index += 1;
-      while (index < body.length && body[index] !== quote) index += body[index] === '\\' ? 2 : 1;
-    }
-    index += 1;
-  }
-  return body.length;
-}
-
-function topLevelKeys(body) {
-  const keys = [];
-  let depth = 0;
-  let index = 0;
-  while (index < body.length) {
-    const char = body[index];
-    if (char === '{') {
-      depth += 1;
-    } else if (char === '}') {
-      if (depth === 0) return keys;
-      depth -= 1;
-    } else if (char === '"' || char === "'") {
-      const quote = char;
-      index += 1;
-      while (index < body.length && body[index] !== quote) index += body[index] === '\\' ? 2 : 1;
-    } else if (depth === 0 && /[A-Za-z_$]/.test(char)) {
-      const match = /^([A-Za-z_$][\w$]*)\s*:/.exec(body.slice(index));
-      if (match !== null) {
-        keys.push(match[1]);
-        index += match[0].length;
-        continue;
+function documentedTools(entry) {
+  const claims = [];
+  for (const name of ['README.md', 'DETAILS.md']) {
+    const path = join(entry.dir, name);
+    if (!existsSync(path)) continue;
+    for (const [lineNumber, line] of readFileSync(path, 'utf8').split('\n').entries()) {
+      for (const match of line.matchAll(/([一二三四五六七八九十\d]+)个字段[、，]\s*([一二三四五六七八九十\d]+)条描述/g)) {
+        const tool = /`([^`\s]+)`\s*的工具面是\s*$/u.exec(line.slice(0, match.index))?.[1];
+        const file = `${entry.rel}/${name}:${lineNumber + 1}`;
+        if (tool === undefined) {
+          fail(file, `「${match[0]}」缺工具名，请写成「\`工具名\` 的工具面是${match[0]}」`);
+          continue;
+        }
+        claims.push({ file, tool, raw: match[0], fields: cnNumber(match[1]), descriptions: cnNumber(match[2]) });
       }
     }
-    index += 1;
   }
-  return keys;
+  return claims;
+}
+
+async function registeredTools(bundle) {
+  if (!existsSync(bundle)) throw new Error('缺构建产物，请先在包目录运行 pnpm check');
+  const plugin = await import(pathToFileURL(bundle).href);
+  const apply = plugin.apply ?? plugin.default?.apply;
+  if (typeof apply !== 'function') throw new Error('插件入口没有导出 apply');
+
+  const definitions = new Set();
+  const tools = {
+    register(tool) {
+      definitions.add(tool);
+      return () => definitions.delete(tool);
+    },
+  };
+  const dispose = () => {};
+  const ctx = {
+    tools,
+    get: (service) => service === 'tools' ? tools : undefined,
+    inject(services, callback) {
+      if (services.every((service) => service === 'tools')) return callback(ctx);
+      return dispose;
+    },
+    effect: (callback) => callback(),
+    on: () => dispose,
+  };
+  await apply(ctx, {});
+  return [...definitions];
+}
+
+function schemaShape(schema) {
+  if (schema === undefined) return { fields: 0, descriptions: 0 };
+  const properties = Object.values(schema.properties ?? {});
+  let fields = properties.length;
+  let descriptions = Number(typeof schema.description === 'string');
+  for (const child of [...properties, schema.items, ...(schema.oneOf ?? [])]) {
+    const shape = schemaShape(child);
+    fields += shape.fields;
+    descriptions += shape.descriptions;
+  }
+  return { fields, descriptions };
+}
+
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function toolShapeOf(definitions, name) {
+  const matches = definitions.filter((tool) => tool?.name === name);
+  if (matches.length === 0) throw new Error('未注册此工具');
+  if (matches.length > 1) throw new Error('同名工具注册了多次');
+  const [tool] = matches;
+  if (typeof tool.description !== 'string' || !isRecord(tool.parameters) || !isRecord(tool.output?.schema)) {
+    throw new Error('注册的工具缺描述、输入 schema 或输出 schema');
+  }
+  const input = schemaShape(tool.parameters);
+  const output = schemaShape(tool.output.schema);
+  return { fields: input.fields, descriptions: 1 + input.descriptions + output.descriptions };
 }
 
 function parseArgs(argv) {
@@ -518,25 +518,30 @@ if (!existsSync(copiesPath)) {
   }
 }
 
+const toolScope = typeof args['tool-packages'] === 'string' ? new Set(args['tool-packages'].split(',')) : undefined;
 for (const entry of args['source-only'] ? [] : pluginPackages) {
-  const claimed = [];
-  for (const name of ['README.md', 'DETAILS.md']) {
-    const path = join(entry.dir, name);
-    if (!existsSync(path)) continue;
-    const text = readFileSync(path, 'utf8');
-    for (const match of text.matchAll(/([一二三四五六七八九十\d]+)个字段[、，]\s*([一二三四五六七八九十\d]+)条描述/g)) {
-      claimed.push({ name, raw: match[0], fields: cnNumber(match[1]), descriptions: cnNumber(match[2]) });
-    }
+  if (toolScope !== undefined && !toolScope.has(entry.rel)) continue;
+  const claims = documentedTools(entry);
+  if (claims.length === 0) continue;
+  const bundle = entry.pkg.main ?? 'lib/index.js';
+  let definitions;
+  try {
+    definitions = await registeredTools(join(entry.dir, bundle));
+  } catch (error) {
+    for (const claim of claims) fail(claim.file, `无法读取 ${claim.tool} 的定义（${bundle}）：${error.message}`);
+    continue;
   }
-  if (claimed.length === 0) continue;
-  const shape = toolShapeOf(entry);
-  if (shape === undefined) continue;
-  for (const claim of claimed) {
-    if (claim.fields !== shape.fields || claim.descriptions !== shape.descriptions) {
-      fail(
-        `${entry.rel}/${claim.name}`,
-        `写的「${claim.raw}」与工具面不符：实际是 ${shape.fields} 个字段、${shape.descriptions} 条描述（数字从源码数出来，改了 schema 就同步改这句）`,
-      );
+  for (const claim of claims) {
+    try {
+      const shape = toolShapeOf(definitions, claim.tool);
+      if (claim.fields !== shape.fields || claim.descriptions !== shape.descriptions) {
+        fail(
+          claim.file,
+          `${claim.tool} 写的「${claim.raw}」与实际注册不符：实际是 ${shape.fields} 个字段、${shape.descriptions} 条描述`,
+        );
+      }
+    } catch (error) {
+      fail(claim.file, `无法读取 ${claim.tool} 的定义（${bundle}）：${error.message}`);
     }
   }
 }

@@ -59,7 +59,7 @@ Host HTTP 路由默认要求认证。直接注册到 Web Server 的路由使用�
 
 **内核基线**由 `node tools/dsh-baseline.mjs --check` 比较在用内核与包声明。提交钩子只检查改动包，见[提交闸门](#提交闸门)。
 
-跨文件一致性由 `node scripts/check/assert-ledger.mjs` 检查，编号见[台账判据](#台账判据)。改工具 schema 时，同步 `README.md` 中写死的字段数与描述条数；数字以实际注册的工具定义为准。
+跨文件一致性由 `node scripts/check/assert-ledger.mjs` 检查，编号见[台账判据](#台账判据)。文档用「`工具名` 的工具面是八个字段、十一条描述」把数字与具体工具绑定。完整检查在构建后从实际注册的工具定义数输入字段和描述，描述包含工具自述以及输入和输出 schema 的描述。
 
 跨包改动和文档检查按[仓库级 check 与 CI](#仓库级-check-与-ci)选择检查范围。
 
