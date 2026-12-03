@@ -17,7 +17,6 @@ import {
   routeKey,
   splitRouteKey,
   SETTINGS_NAMESPACE,
-  ALLOWED_MODELS_NAMESPACE,
 } from '../src/client/settings/store.ts';
 import { judgeKeyRef, JUDGE_API_KEY_REF } from '../src/server/credentials.ts';
 
@@ -107,20 +106,6 @@ function makeStore(options = {}) {
   const store = new DispatchCardStore();
   store.attach({
     form: host.form,
-    allowedForm: {
-      getSnapshot: () => ({
-        status: 'ready',
-        writable: true,
-        value: {
-          allowedModels: [
-            { provider: 'd1api', model: 'deepseek-v4.1-flash' },
-            { provider: 'a6api', model: 'kimi-k3' },
-          ],
-        },
-      }),
-      subscribe: () => () => {},
-      mutate: async () => true,
-    },
     session: {
       modelCatalog: async () => ({
         ok: true,
@@ -149,7 +134,7 @@ function makeStore(options = {}) {
       }),
     },
     remote: {
-      log: async () => [],
+      log: async () => ({ entries: [], recovered: false }),
       preview: async () => '{}',
       probe: async () => ({ ok: true, latencyMs: 1 }),
     },
@@ -208,13 +193,11 @@ await test('离开页面或改日志总开关都不会重试之前失败的正�
   assert.equal(store.getState().committed.logDetails, true, '只有就地重试才提交失败的改动');
 });
 
-await test('较晚返回的旧模型目录不会覆盖当前允许的模型', async () => {
-  const allowed = makeForm({ allowedModels: [{ provider: 'p', model: 'old' }] });
+await test('较晚返回的旧目录不会覆盖刚读到的模型目录', async () => {
   const requests = [];
   const store = new DispatchCardStore();
   store.attach({
     form: null,
-    allowedForm: allowed.form,
     session: { modelCatalog: () => {
       const request = Promise.withResolvers();
       requests.push(request);
@@ -224,15 +207,16 @@ await test('较晚返回的旧模型目录不会覆盖当前允许的模型', as
     credentials: null,
     t: (key) => key,
   });
-  allowed.push({ allowedModels: [{ provider: 'p', model: 'new' }] });
+  const first = store.loadModels();
+  const second = store.loadModels();
   assert.equal(requests.length, 2);
-  requests[1].resolve({ ok: true, value: { groups: [{ id: 'p', models: [{ id: 'new', name: 'New model' }] }] } });
-  await requests[1].promise;
-  requests[0].resolve({ ok: false });
-  await requests[0].promise;
-  const { models, catalogRead } = store.getState();
+  requests[1].resolve({ ok: true, value: { groups: [{ id: 'p', name: 'Provider P', models: [{ id: 'new', name: 'New model' }] }] } });
+  await second;
+  requests[0].resolve({ ok: true, value: { groups: [{ id: 'p', name: 'Provider P', models: [{ id: 'old', name: 'Old model' }] }] } });
+  await first;
+  const { models, catalogStatus } = store.getState();
   assert.deepEqual(models.map(({ model, label }) => [model, label]), [['new', 'New model']]);
-  assert.equal(catalogRead, true);
+  assert.equal(catalogStatus, 'ready');
 });
 
 await test('连续两次提交合并成一次写，写的是最新值', async () => {
@@ -302,15 +286,15 @@ await test('没填完的行照常写入，页面只在行上提示', async () =>
 
 await test('描述为空或与别的行重复时各给一句提示，但不拦写', async () => {
   const { store, host } = makeStore();
-  store.cell(0, 'description', '');
+  store.describeRow(0, '');
   await store.commit('rows');
   assert.equal(host.writes.length, 1, '描述空着也照写');
   const hints = (index) => rowHints(store.getState().rows, index, (key) => key);
   assert.deepEqual(hints(0), ['rows.hintNoDescription']);
 
-  store.cell(0, 'description', '机械修改');
+  store.describeRow(0, '机械修改');
   store.addRow();
-  store.cell(1, 'description', '机械修改');
+  store.describeRow(1, '机械修改');
   await store.commit('rows');
   assert.deepEqual(hints(1), ['rows.incomplete', 'rows.hintDuplicateDescription']);
 });
@@ -537,7 +521,6 @@ await test('页面没有凭据通道时，密钥格标成不可用', async () =>
   const store = new DispatchCardStore();
   store.attach({
     form: host.form,
-    allowedForm: null,
     session: null,
     remote: null,
     credentials: null,
@@ -557,19 +540,17 @@ await test('宿主说不可写时，提交什么也不做', async () => {
 
 await test('换成不声明这个强度的模型时，强度跟着清掉', async () => {
   const { store } = makeStore();
-  await new Promise((tick) => setTimeout(tick, 0));
-  store.cell(0, 'effort', 'max');
-  store.cell(0, 'provider', 'a6api');
-  store.cell(0, 'model', 'kimi-k3');
+  await store.loadModels();
+  store.chooseEffort(0, 'max');
+  store.chooseModel(0, 'a6api', 'kimi-k3');
   assert.equal(store.getState().rows[0].effort, '', 'kimi-k3 没有 max，留着它写出去就会带上跑不了的强度');
 });
 
 await test('换成声明同样强度的模型时，强度保留', async () => {
   const { store } = makeStore();
-  await new Promise((tick) => setTimeout(tick, 0));
-  store.cell(0, 'effort', 'low');
-  store.cell(0, 'provider', 'a6api');
-  store.cell(0, 'model', 'kimi-k3');
+  await store.loadModels();
+  store.chooseEffort(0, 'low');
+  store.chooseModel(0, 'a6api', 'kimi-k3');
   assert.equal(store.getState().rows[0].effort, 'low');
 });
 
@@ -606,16 +587,15 @@ await test('路由键能原样拆回来（分隔符不会撞进 id）', () => {
   assert.deepEqual(splitRouteKey('没有分隔符'), { provider: '', model: '' });
 });
 
-await test('模型选项只列宿主允许的路由，并带上它声明的强度', () => {
-  const options = buildModelOptions(
-    [{ provider: 'd1api', model: 'deepseek-v4.1-flash' }, { provider: 'ghost', model: 'gone' }],
-    [{ id: 'd1api', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', reasoning: { efforts: [{ id: 'low' }] } }] }],
-  );
-  assert.deepEqual(options.map((option) => option.provider), ['d1api', 'ghost']);
-  assert.equal(options[0].label, 'DeepSeek V4.1 Flash');
-  assert.deepEqual(options[0].efforts, ['low']);
-  assert.deepEqual(options[1].efforts, [], '目录里已经没有了也照样能选，只是没有强度可选');
-  assert.deepEqual(options.map((option) => option.catalogued), [true, false]);
+await test('模型目录保留全部供应商、模型显示名和各自声明的强度', () => {
+  const options = buildModelOptions([
+    { id: 'd1api', name: 'D1 API', models: [{ id: 'flash', name: 'DeepSeek Flash', reasoning: { efforts: [{ id: 'low' }] } }] },
+    { id: 'a6api', name: 'A6 API', models: [{ id: 'flash', name: 'DeepSeek Flash' }] },
+  ]);
+  assert.deepEqual(options, [
+    { provider: 'd1api', providerName: 'D1 API', model: 'flash', label: 'DeepSeek Flash', efforts: ['low'] },
+    { provider: 'a6api', providerName: 'A6 API', model: 'flash', label: 'DeepSeek Flash', efforts: [] },
+  ]);
 });
 
 await test('存下来的行读得回来，缺字段当空串', () => {
@@ -726,25 +706,27 @@ await test('导入认得缺字段与多出来的字段', () => {
 
 await test('命名空间与包名是两个字面量，各自写在各自的地方', () => {
   assert.equal(SETTINGS_NAMESPACE, 'dsh-subagent-judge-dispatch');
-  assert.equal(ALLOWED_MODELS_NAMESPACE, 'subagent-model-selection-settings');
 });
 
 await test('日志读取失败保留旧列表，重试成功后更新', async () => {
   const original = globalThis.fetch;
-  let response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 1 }] }));
+  let response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 1 }], recovered: true }));
   globalThis.fetch = async () => response;
   try {
     const store = new DispatchCardStore();
-    store.attach({ form: null, allowedForm: null, session: null, remote: createDispatchRemote(), credentials: null, t: x => x });
+    store.attach({ form: null, session: null, remote: createDispatchRemote(), credentials: null, t: x => x });
     await store.refreshLog();
+    assert.equal(store.getState().logRecovered, true);
     response = new Response('failed', { status: 500 });
     await store.refreshLog();
     assert.equal(store.getState().logFailed, true);
     assert.equal(store.getState().log[0].typeId, 1);
+    assert.equal(store.getState().logRecovered, true);
     response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 2 }] }));
     await store.refreshLog();
     assert.equal(store.getState().logFailed, false);
     assert.equal(store.getState().log[0].typeId, 2);
+    assert.equal(store.getState().logRecovered, false);
   } finally { globalThis.fetch = original; }
 });
 
@@ -761,7 +743,7 @@ await test('类型标识在排序后保持不变', async () => {
 await test('导入相同规则的新顺序时保留已有的标识', async () => {
   const { store } = makeStore();
   store.addRow();
-  store.cell(1, 'description', '自定义兜底');
+  store.describeRow(1, '自定义兜底');
   await store.commit('rows');
   const originals = store.getState().rows;
   const parsed = parseRowsJson(exportRowsJson([...originals].reverse()));

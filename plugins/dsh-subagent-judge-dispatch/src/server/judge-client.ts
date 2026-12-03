@@ -12,9 +12,25 @@ export interface JudgeEndpoint {
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
+class JudgeHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Judge endpoint returned HTTP ${status}`);
+    this.status = status;
+  }
+}
+
+function probeHttpReason(status: number) {
+  if (status === 401 || status === 403) return 'authentication';
+  if (status === 429) return 'rate-limited';
+  if (status >= 500) return 'server-error';
+  return 'http-error';
+}
+
 async function requestJudge(
   budget: JudgeBudget, endpoint: JudgeEndpoint, body: unknown, fetchImpl: FetchLike,
-): Promise<unknown> {
+): Promise<{ payload: unknown; status: number }> {
   return budget.run(async (signal) => {
     const response = await fetchImpl(endpoint.url.trim(), {
       method: 'POST',
@@ -27,8 +43,15 @@ async function requestJudge(
       signal,
     });
     signal.throwIfAborted();
-    if (!response.ok) throw new Error('Judge endpoint failed');
-    return response.json();
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new JudgeHttpError(response.status);
+    }
+    const payload: unknown = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return undefined;
+      throw error;
+    });
+    return { payload, status: response.status };
   });
 }
 
@@ -40,11 +63,14 @@ export async function probeJudge(
   }
   const budget = sharedBudget ?? new JudgeBudget();
   try {
-    const payload = await requestJudge(budget, endpoint, buildProbeRequest(endpoint.model.trim()), fetchImpl);
-    return Number(readChoice(payload)) === Number(PROBE_OPTION_ID)
+    const { payload, status } = await requestJudge(budget, endpoint, buildProbeRequest(endpoint.model.trim()), fetchImpl);
+    return readChoice(payload) === PROBE_OPTION_ID
       ? { ok: true, latencyMs: budget.elapsed() }
-      : { ok: false, latencyMs: budget.elapsed(), reason: 'unmatched' };
-  } catch {
+      : { ok: false, latencyMs: budget.elapsed(), reason: 'unmatched', httpStatus: status };
+  } catch (error) {
+    if (error instanceof JudgeHttpError && !budget.expired()) {
+      return { ok: false, latencyMs: budget.elapsed(), reason: probeHttpReason(error.status), httpStatus: error.status };
+    }
     return { ok: false, latencyMs: budget.elapsed(), reason: budget.expired() ? 'timeout' : 'unreachable' };
   } finally {
     if (sharedBudget === undefined) budget.dispose();
@@ -65,7 +91,7 @@ export async function judgeTaskType(
     }
     budget.check();
     metrics = { judgeModel: model, optionCount: offered.length, subjectLength: subject.length };
-    const payload = await requestJudge(budget, endpoint, buildJudgeRequest(offered, model, subject), fetchImpl);
+    const { payload } = await requestJudge(budget, endpoint, buildJudgeRequest(offered, model, subject), fetchImpl);
     const decision = readJudgeAnswer(payload, offered);
     const latencyMs = budget.elapsed();
     if (decision.kind === 'row') return { kind: 'matched', row: decision.row, latencyMs, metrics };

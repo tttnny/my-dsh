@@ -2,11 +2,10 @@
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import {
   KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
-  type ProbeResult, type SampleResult,
+  type LogResult, type ProbeResult, type SampleResult,
 } from '../contract.ts';
 import type { JudgeSubject } from './judge-policy.ts';
 import { LOG_PAGE_LIMIT } from './log-store.ts';
-import type { LogEntry } from './types.ts';
 
 export { LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH } from '../contract.ts';
 
@@ -18,8 +17,8 @@ function sendJson(status: number, body: unknown): Response {
 }
 
 export interface DispatchRouteFace {
-  log(): LogEntry[] | Promise<LogEntry[]>;
-  preview(subject?: JudgeSubject): string;
+  log(): LogResult | Promise<LogResult>;
+  preview(subject: JudgeSubject | undefined, signal: AbortSignal): string | Promise<string>;
   probe(signal: AbortSignal): Promise<ProbeResult>;
   keyConfigured(): Promise<boolean>;
   sample(subject: JudgeSubject, signal: AbortSignal, expectedOrigin?: string): Promise<SampleResult>;
@@ -41,7 +40,8 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
     requestBody: 'buffered',
     fetch: async () => {
       try {
-        return sendJson(200, { ok: true, entries: (await face.log()).slice(0, LOG_PAGE_LIMIT) });
+        const { entries, recovered } = await face.log();
+        return sendJson(200, { ok: true, entries: entries.slice(0, LOG_PAGE_LIMIT), recovered });
       } catch (err) {
         return sendJson(500, { ok: false, error: describe(err) });
       }
@@ -56,7 +56,7 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
       try {
         const input = request.method === 'POST' ? await readSubject(request) : undefined;
         if (request.method === 'POST' && input === undefined) return sendJson(400, { ok: false });
-        return sendJson(200, { ok: true, preview: face.preview(input?.subject) });
+        return sendJson(200, { ok: true, preview: await face.preview(input?.subject, request.signal) });
       } catch (err) {
         return sendJson(500, { ok: false, error: describe(err) });
       }

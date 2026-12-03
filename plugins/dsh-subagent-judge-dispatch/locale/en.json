@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Judge-based Subagent Dispatch",
-    "description": "Choose subagent models and reasoning effort by task. Enable model selection and add allowed models in Plugins → Built-in plugin settings → Subagent, then add a judgement service and rules in Settings here. Use Try a sample task to see how the rules apply to your example. For tasks that need judging, the service receives the label, text and eligible rules. If no rule matches or validation fails, the original model stays. Log shows actual dispatch results and timings, and saves a limited amount of task text by default. You can turn off task text in Log.",
+    "description": "Choose subagent models and reasoning effort by task. Add a judgement service and rules in Settings, then choose models from the DSH catalog. For tasks that need judging, the service receives the label, text and eligible rules. Try a sample task to check your setup. If no rule matches or validation fails, the original model stays. Log shows dispatch results and timings. It saves a limited amount of task text by default, which you can turn off in Log.",
     "detail": "docs/DETAIL.md"
   }
 }

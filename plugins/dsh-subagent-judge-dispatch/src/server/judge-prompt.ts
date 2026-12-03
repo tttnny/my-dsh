@@ -146,14 +146,10 @@ export function readChoice(payload: unknown): string | undefined {
       ? (answers as Record<string, unknown>)[QUESTION_KEY]
       : undefined;
   const candidate = fromAnswers ?? body[QUESTION_KEY];
-  if (typeof candidate === 'object' && candidate !== null) {
-    const choice = (candidate as Record<string, unknown>).choice;
-    if (typeof choice === 'string' && choice.trim() !== '') return choice.trim();
-    if (typeof choice === 'number' && Number.isFinite(choice)) return String(choice);
-    return undefined;
-  }
-  if (typeof candidate === 'string' && candidate.trim() !== '') return candidate.trim();
-  if (typeof candidate === 'number' && Number.isFinite(candidate)) return String(candidate);
+  const choice = typeof candidate === 'object' && candidate !== null
+    ? (candidate as Record<string, unknown>).choice : candidate;
+  if (typeof choice === 'string' && choice.trim() !== '') return choice;
+  if (typeof choice === 'number' && Number.isFinite(choice)) return String(choice);
   return undefined;
 }
 
@@ -161,8 +157,6 @@ export function readJudgeAnswer(payload: unknown, rows: readonly TypeRow[]): Jud
   const choice = readChoice(payload);
   if (choice === undefined) return { kind: 'empty' };
   if (choice === NONE_OPTION_ID) return { kind: 'none' };
-  const wanted = Number(choice);
-  if (!Number.isFinite(wanted)) return { kind: 'unmatched' };
-  const row = rows.find((candidate) => candidate.id === wanted && isOfferedRow(candidate));
+  const row = rows.find((candidate) => String(candidate.id) === choice && isOfferedRow(candidate));
   return row === undefined ? { kind: 'unmatched' } : { kind: 'row', row };
 }

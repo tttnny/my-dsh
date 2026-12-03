@@ -34,7 +34,6 @@ export { en, zh } from './locales.ts';
 export const __dictionaries = { en, zh };
 export { JudgeDispatchPanel, injectCardStyles, setupSettingsUi } from './settings/ui.tsx';
 export {
-  ALLOWED_MODELS_NAMESPACE,
   buildModelOptions,
   createDispatchRemote,
   describeChoice,

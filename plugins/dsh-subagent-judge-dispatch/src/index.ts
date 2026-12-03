@@ -14,7 +14,7 @@ import {
 import { JudgeBudget } from './server/judge-budget.ts';
 import { probeJudge } from './server/judge-client.ts';
 import { createJudgeCredentials } from './server/judge-credentials.ts';
-import { createJudgePolicy } from './server/judge-policy.ts';
+import { createJudgePolicy, type JudgeLlm } from './server/judge-policy.ts';
 import { buildJudgeRequest, buildPreview, composeJudgeSubject, formatJudgeRequest } from './server/judge-prompt.ts';
 import { LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
@@ -37,8 +37,7 @@ interface HostContext {
   settings: SettingsLike;
   fiber: unknown;
   get(name: 'sessionPersistence'): { stat(id: string): Promise<{ header: SessionHeaderLike } | undefined> } | undefined;
-  get(name: 'subagentModelSelection'): { allowedRoutes(): readonly ModelRoute[] | undefined } | undefined;
-  get(name: 'llm'): { resolveCallConfig(selection: RouteSelection, signal?: AbortSignal): Promise<unknown> } | undefined;
+  get(name: 'llm'): JudgeLlm | undefined;
   on(event: string, listener: (...args: any[]) => unknown): () => void;
   effect(factory: () => void | (() => void | Promise<void>), label?: string): unknown;
   inject(names: string[] | string, callback: (ctx: HostContext) => void | (() => void)): void;
@@ -91,11 +90,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   const credentials = createJudgeCredentials(ctx.credentials, config.endpointUrl.get());
   const policy = createJudgePolicy({
     refs: config,
-    allowedRoutes: () => ctx.get('subagentModelSelection')?.allowedRoutes(),
-    routeValidator: () => {
-      const llm = ctx.get('llm');
-      return llm?.resolveCallConfig.bind(llm);
-    },
+    llm: () => ctx.get('llm'),
     resolveKey: credentials.resolve,
   });
 
@@ -122,11 +117,14 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     let rootId: string | undefined;
     let taskText: string | undefined;
     let stage: DispatchLogStage = 'eligibility';
+    const hasOverrides = (settings: ReturnType<typeof policy.settings>) => Object.keys(settings.sessionOverrides ?? {}).length > 0;
+    const dispatchEnabled = (settings: ReturnType<typeof policy.settings>) =>
+      (rootId !== undefined || !hasOverrides(settings)) && enabledFor(settings.sessionOverrides, settings.enabled, rootId);
     const finish = (
       status: DispatchLogStatus, reason?: DispatchLogReason, matched?: TypeRow, metrics?: JudgeMetrics, selected?: RouteSelection,
     ) => {
       const now = policy.settings();
-      if (cancellation.aborted || !now.logEnabled || !enabledFor(now.sessionOverrides, now.enabled, rootId)) return;
+      if (cancellation.aborted || !now.logEnabled || !dispatchEnabled(now)) return;
       log.append(buildEntry({
         route: selected ?? agent.model.current(), status, stage, reason, matched, metrics,
         taskText: now.logDetails ? taskText : undefined, details: now.logDetails,
@@ -136,19 +134,19 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
 
     try {
       let settings = policy.settings();
-      const hasOverrides = Object.keys(settings.sessionOverrides ?? {}).length > 0;
-      if (!hasOverrides && !settings.enabled) return;
+      const resolveRoot = hasOverrides(settings);
+      if (!resolveRoot && !settings.enabled) return;
       if (resumed && hasRecordedRoute(agent.session, resumed)) return;
       const lookup = (id: string) => ctx.sessions.get(id) as SessionLike | undefined;
       const parentId = agent.session.header.parentSession;
-      if (hasOverrides && parentId) {
+      if (resolveRoot && parentId) {
         rootId = await budget.run(() => resolveRootSessionId(parentId, async (id) => {
           budget.check();
           return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id))?.header;
         }));
         settings = policy.settings();
       }
-      if (judged.has(agent.id) || !enabledFor(settings.sessionOverrides, settings.enabled, rootId)) return;
+      if (judged.has(agent.id) || !dispatchEnabled(settings)) return;
 
       const plan = policy.prepare(settings);
       timings.eligibility = budget.elapsed();
@@ -161,14 +159,11 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       if (task === undefined) {
         return finish('skipped', hasRecordedRoute(agent.session, resumed) ? 'recorded-route' : 'unidentified-task');
       }
-      if (task.explicitRoute) return finish('skipped', 'explicit-route');
       judged.add(agent.id);
       taskText = task.text;
 
       const checkTask = (): DispatchLogReason | undefined => {
-        const current = policy.settings();
-        if ((rootId === undefined && !hasOverrides && Object.keys(current.sessionOverrides ?? {}).length > 0)
-          || !enabledFor(current.sessionOverrides, current.enabled, rootId)) return 'settings-changed';
+        if (!dispatchEnabled(policy.settings())) return 'settings-changed';
         if (hasRecordedRoute(agent.session, resumed)) return 'recorded-route';
       };
       stage = 'judge';
@@ -183,9 +178,9 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       const { row, route } = result.match;
       let reason: DispatchLogReason | undefined;
       try {
+        reason = await policy.checkFinalRoute(plan, route, budget, checkTask);
         budget.check();
-        reason = policy.planIsCurrent(plan) ? checkTask() : 'settings-changed';
-        if (reason === undefined && !policy.isAllowed(route)) reason = 'unavailable-route';
+        reason ??= policy.planIsCurrent(plan) ? checkTask() : 'settings-changed';
         if (reason === undefined) agent.model.select(route);
       } catch {
         reason = budget.expired() ? 'timeout' : 'unavailable-route';
@@ -204,12 +199,17 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
 
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
-      log: () => log.readLatest(),
-      preview: (subject) => {
-        const rows = policy.previewRows();
-        const model = policy.settings().judgeModel;
-        return subject === undefined ? buildPreview(rows, model)
-          : formatJudgeRequest(buildJudgeRequest(rows, model, composeJudgeSubject(subject.label, subject.text)));
+      log: () => log.readLatestWithRecovery(),
+      preview: async (subject, signal) => {
+        const snapshot = policy.settings();
+        const budget = new JudgeBudget(cancelWith(signal));
+        try {
+          const rows = await policy.previewRows(snapshot, budget);
+          return subject === undefined ? buildPreview(rows, snapshot.judgeModel)
+            : formatJudgeRequest(buildJudgeRequest(rows, snapshot.judgeModel, composeJudgeSubject(subject.label, subject.text)));
+        } finally {
+          budget.dispose();
+        }
       },
       keyConfigured: () => credentials.configured(policy.settings().endpointUrl),
       probe: async (signal): Promise<ProbeResult> => {
@@ -220,11 +220,11 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
           const apiKey = await budget.run(() => credentials.resolve(snapshot.endpointUrl));
           const current = policy.settings();
           if (current.endpointUrl !== snapshot.endpointUrl || current.judgeModel !== snapshot.judgeModel) {
-            return { ok: false, reason: 'unconfigured', latencyMs: budget.elapsed() };
+            return { ok: false, reason: 'settings-changed', latencyMs: budget.elapsed() };
           }
           return await probeJudge({ url: snapshot.endpointUrl, model: snapshot.judgeModel, apiKey }, fetch, budget);
         } catch {
-          return { ok: false, reason: budget.expired() ? 'timeout' : 'unreachable', latencyMs: budget.elapsed() };
+          return { ok: false, reason: budget.expired() ? 'timeout' : 'credentials-unavailable', latencyMs: budget.elapsed() };
         } finally {
           budget.dispose();
         }
@@ -239,7 +239,13 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
         const budget = new JudgeBudget(cancelWith(signal));
         try {
           const result = await policy.evaluate(plan, task, budget, {});
-          if (result.kind === 'ready') return { ok: true, typeId: result.match.row.id, route: result.match.route, valid: true };
+          if (result.kind === 'ready') {
+            const { row, route } = result.match;
+            const reason = await policy.checkFinalRoute(plan, route, budget)
+              ?? (policy.planIsCurrent(plan) ? undefined : 'settings-changed');
+            return reason === undefined ? { ok: true, typeId: row.id, route, valid: true }
+              : { ok: false, reason, typeId: row.id, route, valid: false };
+          }
           return {
             ok: false, reason: result.reason,
             ...result.match && { typeId: result.match.row.id, route: result.match.route, valid: false },

@@ -10,6 +10,7 @@ export interface LogPanelProps {
   loaded: boolean;
   failed: boolean;
   loading: boolean;
+  recovered: boolean;
   onRefresh: () => void;
   t: PropsLocale<typeof NS>['t'];
 }
@@ -137,7 +138,7 @@ function LogDetails({ entry, t }: { entry: LogRow; t: Translate }): React.ReactE
   );
 }
 
-export function LogPanel({ entries, loaded, failed, loading, onRefresh, t }: LogPanelProps): React.ReactElement {
+export function LogPanel({ entries, loaded, failed, loading, recovered, onRefresh, t }: LogPanelProps): React.ReactElement {
   const [filter, setFilter] = React.useState<OutcomeFilter>('all');
   const [detail, setDetail] = React.useState<LogRow | null>(null);
   const [copyResult, setCopyResult] = React.useState<'copied' | 'failed' | null>(null);
@@ -190,6 +191,9 @@ export function LogPanel({ entries, loaded, failed, loading, onRefresh, t }: Log
           {copyResult === 'copied' ? t('log.analysisCopied') : copyResult === 'failed' ? t('log.analysisCopyFailed') : ''}
         </span>
       </div>
+      {recovered && (
+        <p className="dsh-judge-log-warning" role="status">{t('log.recovered')}</p>
+      )}
       {failed && !loading && (
         <p className="dsh-judge-log-error" role="alert">
           {t(entries.length === 0 ? 'log.loadFailed' : 'log.refreshFailed')}
@@ -284,12 +288,13 @@ export const LOG_PANEL_CSS = `
 .dsh-judge-log-toolbar { justify-content: space-between; gap: 8px 12px; }
 .dsh-judge-log-actions { gap: 6px; }
 .dsh-judge-log-filter[aria-pressed="true"] { color: var(--dsw-alias-label-primary); }
-.dsh-judge-log-caption, .dsh-judge-log-message, .dsh-judge-log-error {
+.dsh-judge-log-caption, .dsh-judge-log-message, .dsh-judge-log-error, .dsh-judge-log-warning {
   margin: 10px 0 0;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xs-13);
 }
 .dsh-judge-log-error { color: var(--dsw-alias-state-error-primary); }
+.dsh-judge-log-warning { color: var(--dsw-alias-state-warn-primary); }
 .dsh-judge-log-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .dsh-judge-log-copy-status[data-result='copied'] { color: var(--dsw-alias-state-success-primary); }
 .dsh-judge-log-copy-status[data-result='failed'] { color: var(--dsw-alias-state-error-primary); }

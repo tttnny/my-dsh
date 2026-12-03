@@ -43,7 +43,9 @@ export type ProbeOutcome =
   | {
     ok: false;
     latencyMs: number;
-    reason: 'unconfigured' | 'unreachable' | 'timeout' | 'unmatched';
+    reason: 'unconfigured' | 'unreachable' | 'timeout' | 'unmatched'
+      | 'credentials-unavailable' | 'settings-changed' | 'authentication' | 'rate-limited' | 'server-error' | 'http-error';
+    httpStatus?: number;
   };
 
 export type DispatchLogStatus = 'skipped' | 'kept' | 'applied';

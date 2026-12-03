@@ -6,18 +6,16 @@ import { composeJudgeSubject, selectableRows } from './judge-prompt.ts';
 import type { DispatchLogReason, JudgeMetrics, PhaseTimings, TypeRow } from './types.ts';
 
 type JudgeSettings = ReturnType<typeof readConfigState>;
-type JudgePlanFailure = 'unconfigured' | 'no-authorized-route';
 
-interface ModelRoute {
-  provider: string;
-  model: string;
+export interface JudgeLlm {
+  isModelInCatalog(provider: string, model: string): Promise<boolean>;
+  resolveCallConfig(route: RouteRewrite, signal: AbortSignal): Promise<unknown>;
 }
 
 interface JudgePlan {
   url: string;
   model: string;
   rules: readonly TypeRow[];
-  candidates: readonly TypeRow[];
 }
 
 type Match = { row: TypeRow; route: RouteRewrite; resolvedEffort?: string };
@@ -35,8 +33,7 @@ export interface JudgeSubject {
 
 interface JudgePolicyOptions {
   refs: PluginConfigRefs;
-  allowedRoutes(): readonly ModelRoute[] | undefined;
-  routeValidator(): ((route: RouteRewrite, signal: AbortSignal) => Promise<unknown>) | undefined;
+  llm(): JudgeLlm | undefined;
   resolveKey(endpoint: string): Promise<string>;
 }
 
@@ -60,31 +57,42 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     return rules;
   }
 
-  function allowedRoutes(): readonly ModelRoute[] {
+  async function isInCatalog(route: RouteRewrite, budget: JudgeBudget): Promise<boolean> {
     try {
-      return options.routeValidator() === undefined ? [] : options.allowedRoutes() ?? [];
+      return await budget.run(async () => {
+        const llm = options.llm();
+        if (llm === undefined) return false;
+        const listed = await llm.isModelInCatalog(route.provider, route.model);
+        return listed === true && options.llm() === llm;
+      });
     } catch {
-      return [];
+      budget.check();
+      return false;
     }
   }
 
-  const matches = (left: ModelRoute, right: ModelRoute) => left.provider === right.provider && left.model === right.model;
-  const isAllowed = (route: ModelRoute) => allowedRoutes().some((pair) => matches(pair, route));
-  const eligibleRows = (rows: readonly TypeRow[]) => {
-    const allowed = allowedRoutes();
-    return rows.filter((row) => allowed.some((pair) => pair.provider === row.provider.trim() && pair.model === row.model.trim()));
-  };
+  async function eligibleRows(rows: readonly TypeRow[], budget: JudgeBudget): Promise<TypeRow[]> {
+    const lookups = new Map<string, Promise<boolean>>();
+    const available = await Promise.all(rows.map((row) => {
+      const route = { provider: row.provider.trim(), model: row.model.trim() };
+      const key = JSON.stringify([route.provider, route.model]);
+      const existing = lookups.get(key);
+      if (existing !== undefined) return existing;
+      const lookup = isInCatalog(route, budget);
+      lookups.set(key, lookup);
+      return lookup;
+    }));
+    return rows.filter((_row, index) => available[index]);
+  }
 
-  function prepare(snapshot: JudgeSettings): JudgePlan | JudgePlanFailure {
+  function prepare(snapshot: JudgeSettings): JudgePlan | 'unconfigured' {
     if (!snapshot.endpointUrl || !snapshot.judgeModel) return 'unconfigured';
     const rows = currentRules();
     if (rows.length === 0) return 'unconfigured';
-    const candidates = eligibleRows(rows);
-    return candidates.length === 0 ? 'no-authorized-route' : {
+    return {
       url: snapshot.endpointUrl,
       model: snapshot.judgeModel,
       rules: rows,
-      candidates,
     };
   }
 
@@ -93,39 +101,65 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     return snapshot.endpointUrl === plan.url && snapshot.judgeModel === plan.model && currentRules() === plan.rules;
   }
 
+  async function previewRows(snapshot: JudgeSettings, budget: JudgeBudget): Promise<TypeRow[]> {
+    const plan = { url: snapshot.endpointUrl, model: snapshot.judgeModel, rules: currentRules() };
+    const rows = await eligibleRows(plan.rules, budget);
+    budget.check();
+    if (!planIsCurrent(plan)) throw new Error('Judgement settings changed while preparing the preview');
+    return rows;
+  }
+
+  async function checkFinalRoute(
+    plan: JudgePlan, route: RouteRewrite, budget: JudgeBudget,
+    checkTask: () => DispatchLogReason | undefined = () => undefined,
+  ): Promise<DispatchLogReason | undefined> {
+    const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
+    try {
+      const changed = stale();
+      if (changed !== undefined) return changed;
+      const listed = await isInCatalog(route, budget);
+      return stale() ?? (listed ? undefined : 'unavailable-route');
+    } catch {
+      return budget.expired() ? 'timeout' : 'unavailable-route';
+    }
+  }
+
   async function evaluate(
     plan: JudgePlan, subject: JudgeSubject, budget: JudgeBudget, timings: PhaseTimings,
     checkTask: () => DispatchLogReason | undefined = () => undefined,
   ): Promise<JudgeResult> {
+    const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
     const judgeStarted = performance.now();
-    let apiKey: string;
-    try {
-      apiKey = await budget.run(() => options.resolveKey(plan.url));
-    } catch {
-      timings.judge = Math.round(performance.now() - judgeStarted);
-      return { kind: 'keep', stage: 'judge', reason: budget.expired() ? 'timeout' : 'credentials-unavailable' };
-    }
-
-    const changed = planIsCurrent(plan) ? checkTask() : 'settings-changed';
-    const candidates = changed === undefined ? eligibleRows(plan.candidates) : [];
-    if (candidates.length === 0) {
-      timings.judge = Math.round(performance.now() - judgeStarted);
-      return { kind: 'keep', stage: 'judge', reason: changed ?? 'no-authorized-route' };
-    }
-
+    let outcome;
     let rejectedBeforeSend: DispatchLogReason | undefined;
-    const outcome = await judgeTaskType(
-      { url: plan.url, model: plan.model, apiKey }, candidates,
-      composeJudgeSubject(subject.label, subject.text), (url, init) => {
-        rejectedBeforeSend = planIsCurrent(plan) ? checkTask() : 'settings-changed';
-        if (rejectedBeforeSend === undefined && eligibleRows(candidates).length !== candidates.length) {
-          rejectedBeforeSend = 'no-authorized-route';
-        }
-        if (rejectedBeforeSend !== undefined) throw new Error('Judgement changed before sending');
-        return fetch(url, init);
-      }, budget,
-    );
-    timings.judge = Math.round(performance.now() - judgeStarted);
+    try {
+      let apiKey: string;
+      try {
+        apiKey = await budget.run(() => options.resolveKey(plan.url));
+      } catch {
+        return { kind: 'keep', stage: 'judge', reason: budget.expired() ? 'timeout' : 'credentials-unavailable' };
+      }
+      const changed = stale();
+      if (changed !== undefined) return { kind: 'keep', stage: 'judge', reason: changed };
+      const candidates = await eligibleRows(plan.rules, budget);
+      const changedAfterLookup = stale();
+      if (changedAfterLookup !== undefined || candidates.length === 0) {
+        return { kind: 'keep', stage: 'judge', reason: changedAfterLookup ?? 'no-authorized-route' };
+      }
+      outcome = await judgeTaskType(
+        { url: plan.url, model: plan.model, apiKey }, candidates,
+        composeJudgeSubject(subject.label, subject.text), (url, init) => {
+          rejectedBeforeSend = stale();
+          if (rejectedBeforeSend !== undefined) throw new Error('Judgement changed before sending');
+          budget.check();
+          return fetch(url, init);
+        }, budget,
+      );
+    } catch {
+      return { kind: 'keep', stage: 'judge', reason: budget.expired() ? 'timeout' : 'no-authorized-route' };
+    } finally {
+      timings.judge = Math.round(performance.now() - judgeStarted);
+    }
     const decision = decideRewrite(outcome);
     const metrics = outcome.metrics;
     if (outcome.kind !== 'matched' || decision.kind !== 'rewrite') {
@@ -135,19 +169,23 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     const match = { row: outcome.row, route: decision.rewrite };
     const preflightStarted = performance.now();
     try {
-      const changed = planIsCurrent(plan) ? checkTask() : 'settings-changed';
+      const changed = stale();
       if (changed !== undefined) return { kind: 'keep', stage: 'preflight', reason: changed, match, metrics };
-      const validate = options.routeValidator();
-      if (validate === undefined || !isAllowed(match.route)) {
+      const llm = options.llm();
+      if (llm === undefined || !await isInCatalog(match.route, budget)) {
         return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
       }
-      const resolved = await budget.run((signal) => validate(match.route, signal));
-      if (!isAllowed(match.route)) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
-      const changedAfterValidation = planIsCurrent(plan) ? checkTask() : 'settings-changed';
+      const changedAfterLookup = stale();
+      if (changedAfterLookup !== undefined) {
+        return { kind: 'keep', stage: 'preflight', reason: changedAfterLookup, match, metrics };
+      }
+      if (options.llm() !== llm) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
+      const resolved = await budget.run((signal) => llm.resolveCallConfig(match.route, signal));
+      const changedAfterValidation = stale();
       if (changedAfterValidation !== undefined) {
         return { kind: 'keep', stage: 'preflight', reason: changedAfterValidation, match, metrics };
       }
-      budget.check();
+      if (options.llm() !== llm) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
       const effort = (resolved as { reasoningEffort?: unknown } | undefined)?.reasoningEffort;
       return { kind: 'ready', match: { ...match, resolvedEffort: typeof effort === 'string' ? effort : match.route.reasoningEffort }, metrics };
     } catch {
@@ -157,5 +195,5 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     }
   }
 
-  return { settings, prepare, evaluate, planIsCurrent, isAllowed, previewRows: () => eligibleRows(currentRules()) };
+  return { settings, prepare, evaluate, planIsCurrent, checkFinalRoute, previewRows };
 }

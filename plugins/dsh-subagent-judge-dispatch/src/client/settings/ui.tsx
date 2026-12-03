@@ -7,9 +7,9 @@ import { LogPanel, LOG_PANEL_CSS } from './LogPanel.tsx';
 import { RulesList, RULES_LIST_CSS, ruleModelProblem } from './RulesList.tsx';
 import { BUNDLE_CONFIG_KEY, BUNDLE_CONFIG_SLOT, setupPluginPage } from './plugin-page.ts';
 import {
-  ALLOWED_MODELS_NAMESPACE, createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson,
+  createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson,
   parseJudgeJson, parseRowsJson, planRowsImport, SETTINGS_NAMESPACE,
-  type CredentialsRemoteLike, type JudgeConfigDraft, type PageState, type Section, type TypeRowDraft,
+  type CredentialsRemoteLike, type JudgeConfigDraft, type PageState, type Section, type SessionRemoteLike, type TypeRowDraft,
 } from './store.ts';
 
 const CARD_CSS = `
@@ -171,6 +171,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const previewButton = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => () => { void dispatchCardStore.flush(); }, []);
+  useEffect(() => { void dispatchCardStore.loadModels(); }, []);
   useEffect(() => { if (tab === 'log') void dispatchCardStore.refreshLog(); }, [tab]);
 
   const reasonText = (reason?: string) => t(`reason.${reason ?? 'other'}` as never) || t('reason.unknown');
@@ -178,17 +179,16 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const savedOrigin = judgeOrigin(state.committed.endpointUrl);
   const keyConfigured = origin === savedOrigin && state.key.configured;
   const destination = (site?: string) => site === undefined ? t('sample.destinationMissing') : t('sample.destination').replace('{origin}', site);
-  const usableCount = state.modelAuthorization === 'enabled' ? state.committed.rows.filter(row =>
+  const usableCount = state.catalogStatus === 'ready' ? state.committed.rows.filter(row =>
     dispatchCardStore.rowUsable(row) && ruleModelProblem(state, row) === undefined).length : 0;
   const issues = [];
   if (!state.available) issues.push(t('ready.loading'));
   else {
     if (!savedOrigin) issues.push(t('ready.address'));
     if (!state.committed.judgeModel.trim()) issues.push(t('ready.model'));
-    if (state.modelAuthorization !== 'enabled') issues.push(t(`ready.authorization.${state.modelAuthorization}`));
-    else if (usableCount === 0) issues.push(t('ready.rules'));
+    if (state.catalogStatus === 'ready' && usableCount === 0) issues.push(t('ready.rules'));
   }
-  const setupReady = issues.length === 0;
+  const setupReady = issues.length === 0 && state.catalogStatus === 'ready';
   const count = t('ready.count').replace('{used}', String(usableCount)).replace('{total}', String(state.committed.rows.length));
   const probeStale = probe !== null && (connectionDirty(state) || probe.revision !== state.connectionRevision);
   const result = sampleResult?.input === sample && sampleResult.revision === state.connectionRevision
@@ -296,7 +296,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
       <section className="dsh-judge-section" aria-label={t('ready.label')}>
         <div className="dsh-judge-status" data-ready={setupReady && state.committed.enabled}>
           <strong>{t(!setupReady ? 'ready.needsSetup' : state.committed.enabled ? 'ready.ready' : 'ready.off')}</strong>
-          {state.modelAuthorization !== 'unknown' && <span className="dsh-judge-desc">{count}</span>}
+          {state.available && state.catalogStatus === 'ready' && <span className="dsh-judge-desc">{count}</span>}
         </div>
         {issues.map(issue => <p key={issue} className="dsh-judge-desc">{issue}</p>)}
         {state.available && !state.writable && <p className="dsh-judge-desc">{t('ready.readOnly')}</p>}
@@ -344,6 +344,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
             {probe === null ? t('judge.notTested') : probeStale ? t('judge.testStale') : probe.result.ok
               ? t('judge.probeOk').replace('{latency}', String(probe.result.latencyMs))
               : t('judge.probeFail').replace('{reason}', reasonText(probe.result.reason))}
+            {probe && !probeStale && !probe.result.ok && probe.result.httpStatus !== undefined
+              && t('judge.probeHttpStatus').replace('{status}', String(probe.result.httpStatus))}
             {probe && !probeStale && <> · <time dateTime={new Date(probe.at).toISOString()}>{new Date(probe.at).toLocaleTimeString()}</time></>}
           </span>}
         </div>
@@ -359,6 +361,13 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
             {transfer('rows')}
           </div>
         </div>
+        {state.catalogStatus !== 'ready' ? (
+          <div className="dsh-judge-feedback">
+            <span className="dsh-judge-desc" role="status">{t(state.catalogStatus === 'loading' ? 'rows.catalogLoading' : 'rows.catalogUnavailable')}</span>
+            {state.catalogStatus === 'unavailable' && <Button size="sm" variant="outline"
+              onClick={() => void dispatchCardStore.loadModels()}>{t('rows.catalogRetry')}</Button>}
+          </div>
+        ) : state.models.length === 0 && <p className="dsh-judge-desc">{t('rows.catalogEmpty')}</p>}
         {state.rows.length === 0 ? <p className="dsh-judge-desc">{t('rows.empty')}</p> : <RulesList state={state} t={t} />}
         {copied('rows')}
         {saveFeedback(state, 'rows', t)}
@@ -401,7 +410,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
       ]} value={tab} onChange={next => { void dispatchCardStore.flush(); setTab(next); }} label={t('tab.design')} />
       <div className="dsh-judge-panel" role="tabpanel" id={`judge-panel-${tab}`} aria-labelledby={`judge-tab-${tab}`}>
         {tab === 'design' ? settings : <>
-          <LogPanel entries={state.log} loading={state.logLoading} loaded={state.logLoaded} failed={state.logFailed}
+          <LogPanel entries={state.log} recovered={state.logRecovered} loading={state.logLoading} loaded={state.logLoaded} failed={state.logFailed}
             t={t} onRefresh={() => void dispatchCardStore.refreshLog()} />
           <section className="dsh-judge-section" aria-labelledby="judge-log-settings-title">
             <h3 className="dsh-judge-title" id="judge-log-settings-title">{t('switch.logSettings')}</h3>
@@ -471,7 +480,7 @@ interface ClientContextLike {
     whileServed(namespaces: readonly string[], register: (served: ReadonlySet<string>) => () => void): () => void;
   };
   locale?: any;
-  remote?: { session?: any; credentials?: CredentialsRemoteLike };
+  remote?: { session?: SessionRemoteLike; credentials?: CredentialsRemoteLike };
 }
 
 export function setupSettingsUi(ctx: ClientContextLike): void {
@@ -480,7 +489,6 @@ export function setupSettingsUi(ctx: ClientContextLike): void {
   try {
     dispatchCardStore.attach({
       form: ctx.configForms.get(SETTINGS_NAMESPACE),
-      allowedForm: ctx.configForms.get(ALLOWED_MODELS_NAMESPACE),
       session: ctx.remote?.session ?? null,
       remote: createDispatchRemote(),
       credentials: ctx.remote?.credentials ?? null,

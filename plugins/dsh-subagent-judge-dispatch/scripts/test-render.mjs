@@ -115,7 +115,7 @@ const primitives = primitivesStub({
       item.label,
     )),
   ),
-  Menu: ({ anchor, open, items = [], onSelect }) => createElement(
+  Menu: ({ anchor, open, items = [], footer = [], onSelect, search }) => createElement(
     'div',
     { className: 'menu-stub' },
     anchor,
@@ -123,11 +123,22 @@ const primitives = primitivesStub({
       ? createElement(
         'div',
         { role: 'menu' },
-        items.filter((item) => item.type !== 'label').map((item) => createElement(
-          'button',
-          { key: item.id, type: 'button', onClick: () => onSelect?.(item.id) },
-          item.label,
-        )),
+        search && createElement('input', {
+          'aria-label': search.label,
+          value: search.value,
+          onChange: event => search.onChange(event.target.value),
+        }),
+        search?.clearLabel !== undefined && createElement('button', {
+          type: 'button', 'aria-label': search.clearLabel, onClick: () => search.onChange(''),
+        }),
+        items.map((item) => item.type === 'label'
+          ? createElement('div', { key: item.id, 'data-group-heading': '' }, item.text)
+          : item.type === 'separator' ? createElement('hr', { key: item.id })
+            : createElement('button', { key: item.id, type: 'button', role: 'menuitem', onClick: () => onSelect?.(item.id) }, item.label)),
+        search && items.length === 0 && createElement('p', null, search.emptyMessage),
+        footer.map((entry) => createElement('button', {
+          key: entry.id, type: 'button', role: 'menuitem', 'data-menu-footer': '', onClick: () => onSelect?.(entry.id),
+        }, entry.label)),
       )
       : null,
   ),
@@ -136,24 +147,6 @@ const primitives = primitivesStub({
 const exported = await loadClientBundle({ root, primitives });
 
 let hostBase = {};
-let allowed = {
-  enabled: true,
-  allowedModels: [
-    { provider: 'magpie', model: 'deepseek/deepseek-flash' },
-    { provider: 'magpie', model: 'plain' },
-    { provider: 'magpie', model: 'unlisted' },
-    { provider: 'a6api', model: 'kimi-k3' },
-  ],
-};
-const allowedListeners = new Set();
-function publishAllowed(patch) {
-  allowed = { ...allowed, ...patch };
-  for (const listener of allowedListeners) listener();
-}
-const allowedForm = {
-  getSnapshot: () => ({ status: 'ready', value: allowed, writable: false }),
-  subscribe: listener => { allowedListeners.add(listener); return () => allowedListeners.delete(listener); },
-};
 let hostUser = {
   logEnabled: true,
   endpointUrl: 'http://127.0.0.1:3425',
@@ -225,7 +218,10 @@ const ctx = {
     register: (options, component) => { registrations.push({ options, component }); return () => {} },
   },
   configForms: {
-    get: name => name === 'subagent-model-selection-settings' ? allowedForm : hostForm,
+    get: name => {
+      assert.equal(name, 'dsh-subagent-judge-dispatch');
+      return hostForm;
+    },
     whileServed: (_namespaces, register) => register(new Set()),
   },
   remote: {
@@ -236,6 +232,7 @@ const ctx = {
       ] },
       { id: 'a6api', name: 'A6 API', models: [
         { id: 'kimi-k3', name: 'Kimi', reasoning: { efforts: [{ id: 'high' }] } },
+        { id: 'proxy/flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'high' }] } },
       ] },
     ] } }) },
     credentials: {
@@ -251,11 +248,12 @@ const seat = registrations.find((entry) => entry.options.name === 'plugins.bundl
 assert.ok(seat !== undefined, '配置卡片没有注册');
 
 let logResponse = async () => new Response(JSON.stringify({ ok: true, entries: ENTRIES }), { status: 200 });
+let probeResponse = { ok: true, latencyMs: 7 };
 let sampleResponse = { ok: true, route: { model: 'fake-model', provider: 'sample-provider' }, typeId: 1 };
 const serviceCalls = [];
 globalThis.fetch = async (url, init) => {
   if (String(url).endsWith('/log')) return logResponse();
-  if (String(url).endsWith('/probe')) return Response.json({ ok: true, latencyMs: 7 });
+  if (String(url).endsWith('/probe')) return Response.json(probeResponse);
   if (String(url).endsWith('/preview') || String(url).endsWith('/sample')) {
     const input = init?.body ? JSON.parse(init.body) : {};
     serviceCalls.push({ url, input });
@@ -346,12 +344,8 @@ await test('配置、规则与试判各有对应操作，继续自动保存', ()
   assert.ok(judgeSection().textContent.includes(zh['write.saved']));
 });
 
-await test('页首先提示官方授权没开，开启后显示实际可用规则数', async () => {
+await test('没读取官方授权也能按 DSH 模型目录显示可用规则数', () => {
   const status = () => container.querySelector(`[aria-label="${zh['ready.label']}"]`).textContent;
-  await act(async () => { publishAllowed({ enabled: false }); });
-  assert.ok(status().includes(zh['ready.authorization.disabled']));
-  assert.ok(buttonIn(sampleSection(), zh['sample.send']).disabled);
-  await act(async () => { publishAllowed({ enabled: true }); });
   assert.ok(status().includes(zh['ready.ready']));
   assert.ok(status().includes('1 条规则中有 1 条可用'));
 });
@@ -379,6 +373,18 @@ await test('试通结果放在按钮旁，修改连接后标记过期', async ()
   await type(input, 'next-judge');
   assert.ok(judgeSection().textContent.includes(zh['judge.testStale']));
   await type(input, 'bailian-decision/decision-model-preview');
+});
+
+await test('试通失败时显示本地化原因和上游 HTTP 状态', async () => {
+  const original = probeResponse;
+  try {
+    probeResponse = { ok: false, latencyMs: 17, reason: 'rate-limited', httpStatus: 429 };
+    await click(buttonIn(judgeSection(), zh['judge.probe']));
+    assert.ok(judgeSection().textContent.includes(zh['reason.rate-limited']));
+    assert.match(judgeSection().textContent, /HTTP 429/);
+  } finally {
+    probeResponse = original;
+  }
 });
 
 await test('样例先预览同一份正文与标签，点击发送才试判', async () => {
@@ -606,6 +612,55 @@ await test('粘进来的不是清单时说清楚是哪一种问题', async () =>
   assert.equal(container.querySelector('textarea.dsh-judge-paste'), null, '取消之后弹窗关掉');
 });
 
+await test('模型菜单按供应商分组，可以按名称或 ID 筛选并保存同名模型的实际路线', async () => {
+  const row = () => rowsSection().querySelector('.dsh-judge-rule');
+  const trigger = () => row().querySelector('.dsh-judge-rule-model');
+  const groups = () => [...row().querySelectorAll('[data-group-heading]')].map(group => group.textContent);
+  const models = () => [...row().querySelectorAll('[role=menuitem]:not([data-menu-footer])')].map(model => model.textContent);
+  const originalRows = hostUser.rows;
+  const before = writes.length;
+  try {
+    await click(trigger());
+    const search = row().querySelector(`[aria-label="${zh['rows.modelSearch']}"]`);
+    assert.ok(search);
+    assert.equal(row().querySelector(`button[aria-label="${zh['rows.modelSearchClear']}"]`), null);
+    assert.equal(row().querySelector('[data-menu-footer]'), null);
+    assert.deepEqual(groups(), ['Magpie', 'A6 API']);
+    assert.deepEqual(models(), ['DeepSeek', 'Plain model', 'Kimi', 'DeepSeek']);
+
+    await type(search, 'deepseek');
+    assert.deepEqual(groups(), ['Magpie', 'A6 API']);
+    assert.deepEqual(models(), ['DeepSeek', 'DeepSeek']);
+    await type(search, 'does not exist');
+    assert.deepEqual(groups(), []);
+    assert.ok(row().textContent.includes(zh['rows.modelSearchEmpty']));
+    const clear = row().querySelector('[data-menu-footer]');
+    assert.equal(clear?.textContent, zh['rows.modelSearchClear']);
+    await click(clear);
+    assert.equal(trigger().getAttribute('aria-expanded'), 'true');
+    assert.equal(search.value, '');
+    assert.equal(row().querySelector('[data-menu-footer]'), null);
+    assert.deepEqual(groups(), ['Magpie', 'A6 API']);
+    await type(search, 'A6 API');
+    assert.deepEqual(groups(), ['A6 API']);
+    assert.deepEqual(models(), ['Kimi', 'DeepSeek']);
+    await type(search, 'a6api proxy/flash');
+    assert.deepEqual(groups(), ['A6 API']);
+    assert.deepEqual(models(), ['DeepSeek']);
+    assert.equal(writes.length, before, '搜索不会写入规则');
+    await click(buttonIn(row(), 'DeepSeek'));
+    assert.equal(writes.length, before + 1);
+    assert.equal(hostForm.getSnapshot().value.rows[0].provider, 'a6api');
+    assert.equal(hostForm.getSnapshot().value.rows[0].model, 'proxy/flash');
+    assert.match(trigger().textContent, /DeepSeek · A6 API/);
+    await click(trigger());
+    assert.deepEqual(groups(), ['Magpie', 'A6 API']);
+    await click(trigger());
+  } finally {
+    await act(async () => { hostUser = { ...hostUser, rows: originalRows }; publishHost(); });
+  }
+});
+
 await test('强度菜单将模型默认与适配器的 default 档位分开，非推理模型也能选择默认', async () => {
   const firstRow = () => container.querySelector('.dsh-judge-rule');
   const field = () => firstRow().querySelector('button.dsh-judge-rule-effort');
@@ -627,7 +682,7 @@ await test('强度菜单将模型默认与适配器的 default 档位分开，�
   assert.equal(value(), 'default');
 
   await click(firstRow().querySelector('.dsh-judge-rule-model'));
-  await click(buttonIn(firstRow(), 'magpie/plain'));
+  await click(buttonIn(firstRow(), 'Plain model'));
   assert.equal(saved().model, 'plain');
   assert.ok(firstRow().textContent.includes(zh['rows.hintNoEffort']), '未选强度时说明原因');
   assert.equal(firstRow().querySelector('.dsh-judge-rule-number'), null);
@@ -636,7 +691,7 @@ await test('强度菜单将模型默认与适配器的 default 档位分开，�
   assert.equal(firstRow().querySelector('.dsh-judge-rule-number')?.textContent, '类型 1');
 });
 
-await test('模型目录缺少该路线时还能手填强度或选择模型默认', async () => {
+await test('目录缺少已保存路线时保留其模型和强度，仍可选择替代模型', async () => {
   const firstRow = () => container.querySelector('.dsh-judge-rule');
   const field = () => firstRow().querySelector('input.dsh-judge-rule-effort');
   const saved = () => hostForm.getSnapshot().value.rows[0];
@@ -645,18 +700,29 @@ await test('模型目录缺少该路线时还能手填强度或选择模型默�
     await click(buttonIn(field().closest('.dsh-judge-rule-field'), label));
   };
 
-  await click(firstRow().querySelector('.dsh-judge-rule-model'));
-  await click(buttonIn(firstRow(), 'magpie/unlisted'));
-  assert.equal(saved().useDefaultEffort, true, '换模型后继续使用该模型的默认值');
+  await act(async () => {
+    hostUser = { ...hostUser, rows: [{ ...hostUser.rows[0], provider: 'retired-provider', model: 'retired-model' }] };
+    publishHost();
+  });
+  assert.match(firstRow().querySelector('.dsh-judge-rule-model').textContent, /retired-model · retired-provider/);
+  assert.ok(firstRow().textContent.includes(zh['rows.hintModelUnavailable']));
+  assert.equal(saved().useDefaultEffort, true);
   assert.equal(field().readOnly, true);
   await choose(zh['rows.effortPlaceholder']);
   assert.equal(field().readOnly, false);
   await type(field(), 'catalogue-unknown-effort');
   await act(async () => { field().dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })); });
+  assert.equal(saved().provider, 'retired-provider');
+  assert.equal(saved().model, 'retired-model');
   assert.equal(saved().effort, 'catalogue-unknown-effort');
   assert.equal(firstRow().textContent.includes(zh['rows.hintEffortUnavailable']), false);
   await choose(zh['rows.useDefaultEffort']);
   assert.equal(saved().useDefaultEffort, true);
+  await click(firstRow().querySelector('.dsh-judge-rule-model'));
+  assert.doesNotMatch(firstRow().querySelector('[role=menu]').textContent, /retired-model/);
+  await click(buttonIn(firstRow(), 'Plain model'));
+  assert.equal(saved().model, 'plain');
+  assert.equal(saved().useDefaultEffort, true, '换模型后继续使用该模型的默认值');
 });
 
 const logPanel = () => container.querySelector('.dsh-judge-log-panel');
@@ -665,11 +731,11 @@ const logDialog = () => document.querySelector('[role="dialog"]');
 const logFact = (key) => [...logDialog().querySelectorAll('.dsh-judge-log-facts > div')]
   .find((section) => section.querySelector('dt').textContent === zh[key])?.querySelector('dd');
 const formatMs = (value) => zh.ms.replace('{value}', String(value));
-const logOk = (entries) => new Response(JSON.stringify({ ok: true, entries }), { status: 200 });
+const logOk = (entries, recovered = false) => new Response(JSON.stringify({ ok: true, entries, recovered }), { status: 200 });
 const appliedTypeKey = '74346857-f5d9-4e48-8e57-f5fce934ae80';
 const keptTypeKey = '866a58f2-9781-4dac-bf42-49f24e926732';
 
-await test('日志首次读取时给出状态，读到后显示最近 10 条的范围', async () => {
+await test('日志首次读取时给出状态，读到后显示最近 10 条的范围和恢复提示', async () => {
   const pending = Promise.withResolvers();
   logResponse = () => pending.promise;
   await click([...container.querySelectorAll('[role="tab"]')].find((node) => node.textContent === zh['tab.log']));
@@ -679,8 +745,9 @@ await test('日志首次读取时给出状态，读到后显示最近 10 条的�
     { ...ENTRIES[0], typeKey: appliedTypeKey },
     { ...ENTRIES[1], matchedTypeKey: keptTypeKey },
     ...ENTRIES.slice(2),
-  ])));
+  ], true)));
   assert.ok(logPanel().textContent.includes('最近 10 条'));
+  assert.equal(logPanel().querySelector('.dsh-judge-log-warning[role=status]')?.textContent, zh['log.recovered']);
   assert.equal(logRows().length, ENTRIES.length);
   assert.equal(buttonIn(logPanel(), zh['log.refresh'])?.disabled, false);
   assert.ok(buttonIn(logPanel(), zh['log.copyAnalysis']));

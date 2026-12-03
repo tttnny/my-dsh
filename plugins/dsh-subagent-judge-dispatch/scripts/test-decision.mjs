@@ -99,7 +99,7 @@ const routeJudgeEndpoint = { url: 'http://judge.invalid', model: 'judge-x', apiK
 
 function routeFor(path, overrides = {}) {
   const route = createFetchRoutes({
-    log: () => [],
+    log: () => ({ entries: [], recovered: false }),
     preview: () => buildPreview([], routeJudgeEndpoint.model),
     probe: async () => ({ ok: false, latencyMs: 0, reason: 'unconfigured' }),
     keyConfigured: async () => false,
@@ -364,7 +364,7 @@ await test('答复读取：三种形状都认', () => {
   assert.equal(readChoice({ task_type: { choice: '3' } }), '3');
   assert.equal(readChoice({ task_type: '3' }), '3');
   assert.equal(readChoice({ answers: { task_type: { choice: 3 } } }), '3');
-  assert.equal(readChoice({ answers: { task_type: { choice: '  2  ' } } }), '2');
+  assert.equal(readChoice({ answers: { task_type: { choice: '  2  ' } } }), '  2  ');
 });
 
 await test('答复读取：空值和无效形状算没有答复', () => {
@@ -388,6 +388,9 @@ await test('答复匹配：编号对上清单才算选中', () => {
   const rows = [row({ id: 1 }), row({ id: 0, enabled: false }), selected];
   for (const choice of ['3', 3]) {
     assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice } } }, rows), { kind: 'row', row: selected });
+  }
+  for (const choice of ['03', '+3', ' 3 ', '3.0', '3e0', '0x3', '0b11', ' none ']) {
+    assert.equal(readJudgeAnswer({ task_type: choice }, rows).kind, 'unmatched', `不能把 ${JSON.stringify(choice)} 当成规范编号`);
   }
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, rows).kind, 'unmatched');
   assert.equal(readJudgeAnswer({ task_type: 0 }, rows).kind, 'unmatched');
@@ -549,8 +552,10 @@ await test('日志：换了进程也读得回来', async () => {
   assert.deepEqual(second.list(), appended);
 });
 
-await test('日志：多个进程从同一个初始快照追加时写入只保留最新记录', async () => {
+await test('日志：多个进程竞争恢复时只保留一份损坏备份，继续写入并保留最新记录', async () => {
   const file = join(tmpHome, 'shared.json');
+  const damaged = Buffer.from([0x7b, 0xff]);
+  await fs.writeFile(file, damaged);
   const url = new URL('../src/server/log-store.ts', import.meta.url).href;
   const writer = [
     `import { LogStore } from ${JSON.stringify(url)};`,
@@ -583,9 +588,15 @@ await test('日志：多个进程从同一个初始快照追加时写入只保�
     for (const { child } of workers) child.stdin.end('go');
     for (const { closed } of workers) assert.deepEqual(await closed, [0, null]);
     const reader = new LogStore(file);
-    const entries = await reader.readLatest();
+    const { entries, recovered } = await reader.readLatestWithRecovery();
+    assert.equal(recovered, true);
     assert.deepEqual(entries.map(({ at }) => at), Array.from({ length: LOG_KEEP }, (_, index) => 240 - index));
     assert.equal(new Set(entries.map(({ id }) => id)).size, LOG_KEEP);
+    const backups = (await fs.readdir(tmpHome)).filter((name) => name.startsWith('shared.json.corrupt-'));
+    assert.equal(backups.length, 1);
+    const backup = join(tmpHome, backups[0]);
+    assert.deepEqual(await fs.readFile(backup), damaged);
+    assert.equal((await fs.stat(backup)).mode & 0o077, 0);
   } finally {
     for (const { child } of workers) child.stdin.end();
     await Promise.allSettled(workers.map(({ closed }) => closed));
@@ -789,16 +800,11 @@ await test('日志：文件大小按实际序列化字节限制，优先保留�
   assert.deepEqual(store.list(), persisted);
 });
 
-await test('日志：文件缺失或残缺都不抛，从空日志起步', async () => {
+await test('日志：缺失文件从空日志起步，数组内的旧记录仍能读取', async () => {
   const missing = newLog('missing.json');
   await missing.init();
   assert.deepEqual(missing.list(), []);
-
-  const broken = join(tmpHome, 'broken.json');
-  await fs.writeFile(broken, '{不是 JSON', 'utf-8');
-  const store = new LogStore(broken);
-  await store.init();
-  assert.deepEqual(store.list(), []);
+  assert.deepEqual(await missing.readLatestWithRecovery(), { entries: [], recovered: false });
 
   const partial = join(tmpHome, 'partial.json');
   await fs.writeFile(partial, JSON.stringify([{ typeId: 3, model: 'm' }, null, 'x']), 'utf-8');
@@ -807,6 +813,76 @@ await test('日志：文件缺失或残缺都不抛，从空日志起步', async
   assert.equal(partialStore.list().length, 1);
   assert.equal(partialStore.list()[0].typeId, 3);
   assert.equal(partialStore.list()[0].provider, '');
+});
+
+await test('日志：刷新发现 JSON 损坏时重建空日志，追加遇到错误格式时也会恢复', async () => {
+  const file = join(tmpHome, 'broken.json');
+  const malformed = '{不是 JSON';
+  const wrongFormat = '{"records":[]}';
+  await fs.writeFile(file, malformed);
+  const store = new LogStore(file);
+  assert.deepEqual(await store.readLatestWithRecovery(), { entries: [], recovered: true });
+  assert.equal(await fs.readFile(file, 'utf8'), '[]');
+
+  await fs.writeFile(file, wrongFormat);
+  store.append(entryAt(1));
+  await store.flush();
+  const { entries, recovered } = await new LogStore(file).readLatestWithRecovery();
+  assert.equal(recovered, true);
+  assert.deepEqual(entries.map(withoutId), [entryAt(1)]);
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), entries);
+  const backups = (await fs.readdir(tmpHome)).filter(name => name.startsWith('broken.json.corrupt-'));
+  assert.equal(backups.length, 2);
+  const contents = await Promise.all(backups.map(name => fs.readFile(join(tmpHome, name), 'utf8')));
+  assert.deepEqual(new Set(contents), new Set([malformed, wrongFormat]));
+});
+
+await test('日志：权限错误继续报错，重试损坏恢复时复用原备份', async () => {
+  const file = join(tmpHome, 'recover-retry.json');
+  const damaged = '{不完整';
+  await fs.writeFile(file, damaged);
+  const store = new LogStore(file);
+  const readFile = fs.readFile;
+  const rename = fs.rename;
+  const denied = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+  fsPromises.readFile = async (target, ...args) => {
+    if (target === file) throw denied;
+    return readFile(target, ...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(store.readLatestWithRecovery(), { code: 'EACCES' });
+    assert.equal((await fs.readdir(tmpHome)).some(name => name.startsWith('recover-retry.json.corrupt-')), false);
+  } finally {
+    fsPromises.readFile = readFile;
+    syncBuiltinESMExports();
+  }
+
+  let failBackup = true;
+  fsPromises.rename = async (from, to) => {
+    if (failBackup ? to.startsWith(`${file}.corrupt-`) : to === file) throw denied;
+    await rename(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(store.readLatestWithRecovery(), { code: 'EACCES' });
+    assert.equal(await fs.readFile(file, 'utf8'), damaged);
+    assert.equal((await fs.readdir(tmpHome)).some(name => name.startsWith('recover-retry.json.corrupt-')), false);
+
+    failBackup = false;
+    await assert.rejects(store.readLatestWithRecovery(), { code: 'EACCES' });
+    assert.equal(await fs.readFile(file, 'utf8'), damaged);
+    const backups = (await fs.readdir(tmpHome)).filter(name => name.startsWith('recover-retry.json.corrupt-'));
+    assert.equal(backups.length, 1);
+    assert.equal(await fs.readFile(join(tmpHome, backups[0]), 'utf8'), damaged);
+  } finally {
+    fsPromises.rename = rename;
+    syncBuiltinESMExports();
+  }
+
+  assert.deepEqual(await store.readLatestWithRecovery(), { entries: [], recovered: true });
+  assert.equal(await fs.readFile(file, 'utf8'), '[]');
+  assert.equal((await fs.readdir(tmpHome)).filter(name => name.startsWith('recover-retry.json.corrupt-')).length, 1);
 });
 
 await test('日志：读出来的副本改不动内部记录', async () => {
@@ -911,13 +987,14 @@ await test('连通性检查：一条类型都没有，照样能测出这个模�
   assert.deepEqual(Object.keys(criteria), ['1']);
 });
 
-await test('连通性检查：端点答非 200 时给出 unreachable', async () => {
-  const outcome = await probeJudge(
-    { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
-    async () => new Response('nope', { status: 502 }),
-  );
-  assert.equal(outcome.ok, false);
-  assert.equal(outcome.reason, 'unreachable');
+await test('连通性检查：HTTP 失败按原因分类并保留状态码', async () => {
+  for (const [status, reason] of [[401, 'authentication'], [403, 'authentication'], [429, 'rate-limited'],
+    [502, 'server-error'], [404, 'http-error']]) {
+    const outcome = await probeJudge(routeJudgeEndpoint, async () => new Response('nope', { status }));
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.reason, reason);
+    assert.equal(outcome.httpStatus, status);
+  }
 });
 
 await test('连通性检查：连不上时给出 unreachable，而不是抛出去', async () => {
@@ -946,14 +1023,22 @@ await test('连通性检查：地址或模型没填时给出 unconfigured', asyn
 });
 
 await test('连通性检查：答复其他编号或 none 时给出 unmatched', async () => {
-  for (const choice of ['7', NONE_OPTION_ID]) {
+  for (const choice of ['7', NONE_OPTION_ID, '01', '0x1', '1e0']) {
     const outcome = await probeJudge(
       { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
       async () => Response.json({ answers: { task_type: { choice } } }),
     );
     assert.equal(outcome.ok, false);
     assert.equal(outcome.reason, 'unmatched');
+    assert.equal(outcome.httpStatus, 200);
   }
+});
+
+await test('连通性检查：不是 JSON 的成功响应也保留 HTTP 状态码', async () => {
+  const outcome = await probeJudge(routeJudgeEndpoint, async () => new Response('<html>'));
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.reason, 'unmatched');
+  assert.equal(outcome.httpStatus, 200);
 });
 
 await test('连通性检查的请求体：只带模型，任务正文是那一段固定说明', () => {
@@ -997,18 +1082,21 @@ await test('日志路由：磁盘还没读完时也要等，不能报成空日�
   const route = routeFor(LOG_ROUTE_PATH, {
     log: async () => {
       await gate;
-      return [entryAt(1)];
+      return { entries: [entryAt(1)], recovered: true };
     },
   });
   const pending = route.fetch(new Request(`http://host${LOG_ROUTE_PATH}`), {});
   release();
   const body = await (await pending).json();
   assert.equal(body.entries.length, 1, '等到了那条记录，而不是空数组');
+  assert.equal(body.recovered, true);
 });
 
 await test('日志路由：接口只回最近 10 条，不是文件里的全部', async () => {
   const route = routeFor(LOG_ROUTE_PATH, {
-    log: () => Array.from({ length: 40 }, (_unused, index) => entryAt(40 - index)),
+    log: () => ({
+      entries: Array.from({ length: 40 }, (_unused, index) => entryAt(40 - index)), recovered: false,
+    }),
   });
   const response = await route.fetch(new Request(`http://host${LOG_ROUTE_PATH}`), {});
   const body = await response.json();

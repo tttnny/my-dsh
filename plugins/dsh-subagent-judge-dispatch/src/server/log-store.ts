@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';
@@ -19,6 +19,8 @@ const REASONS: readonly DispatchLogReason[] = [
 const STATUSES: readonly DispatchLogStatus[] = ['skipped', 'kept', 'applied'];
 const STAGES: readonly DispatchLogStage[] = ['eligibility', 'task', 'judge', 'preflight', 'apply'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BACKUP_HASH = /^[0-9a-f]{64}$/;
+const LOG_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const ROUTE_MAX_BYTES = 512;
 const EFFORT_MAX_BYTES = 128;
 
@@ -145,13 +147,15 @@ export class LogStore {
   private writing: Promise<void> = Promise.resolve();
 
   private readonly filePath: string;
+  private readonly backupPrefix: string;
 
   constructor(filePath = dshHomePath('dsh-subagent-judge-dispatch', 'judgements.json')) {
     this.filePath = filePath;
+    this.backupPrefix = `${filePath}.corrupt-`;
   }
 
   init(): Promise<void> {
-    this.loading ??= this.readDisk().then((entries) => {
+    this.loading ??= this.readRecovering().then((entries) => {
       this.entries = entries;
     }).catch(() => {});
     return this.loading;
@@ -183,11 +187,20 @@ export class LogStore {
     return this.snapshot(this.entries);
   }
 
-  async readLatest(): Promise<LogEntry[]> {
+  readLatest(): Promise<LogEntry[]> {
+    return this.readLatestSnapshot(false).then(({ entries }) => entries);
+  }
+
+  readLatestWithRecovery(): Promise<{ entries: LogEntry[]; recovered: boolean }> {
+    return this.readLatestSnapshot(true);
+  }
+
+  private async readLatestSnapshot(includeRecovery: boolean): Promise<{ entries: LogEntry[]; recovered: boolean }> {
     while (true) {
       const previous = this.entries;
-      const disk = await this.readDisk();
-      if (this.entries === previous) return this.snapshot(disk);
+      const disk = await this.readRecovering();
+      const recovered = includeRecovery && await this.hasBackup();
+      if (this.entries === previous) return { entries: this.snapshot(disk), recovered };
     }
   }
 
@@ -200,13 +213,49 @@ export class LogStore {
     await this.writing;
   }
 
-  private async readDisk(): Promise<LogEntry[]> {
+  private async readDisk(): Promise<LogEntry[] | Buffer> {
+    let bytes: Buffer;
     try {
-      const parsed: unknown = JSON.parse(await fs.readFile(this.filePath, 'utf8'));
-      if (!Array.isArray(parsed)) throw new Error('Invalid log format');
-      return newest(parsed.map(readEntry).filter((entry): entry is LogEntry => entry !== undefined));
+      bytes = await fs.readFile(this.filePath);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(LOG_DECODER.decode(bytes));
+    } catch {
+      return bytes;
+    }
+    if (!Array.isArray(parsed)) return bytes;
+    return newest(parsed.map(readEntry).filter((entry): entry is LogEntry => entry !== undefined));
+  }
+
+  private async readRecovering(): Promise<LogEntry[]> {
+    const stored = await this.readDisk();
+    if (Array.isArray(stored)) return stored;
+    return withFileLock(this.filePath, async () => {
+      const latest = await this.readDisk();
+      if (Array.isArray(latest)) return latest;
+      await this.backUp(latest);
+      await writeFileAtomic(this.filePath, '[]', { mode: 0o600 });
+      return [];
+    });
+  }
+
+  private async backUp(bytes: Buffer): Promise<void> {
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    await writeFileAtomic(`${this.backupPrefix}${hash}`, bytes, { mode: 0o600 });
+  }
+
+  private async hasBackup(): Promise<boolean> {
+    const prefix = path.basename(this.backupPrefix);
+    try {
+      const files = await fs.readdir(path.dirname(this.filePath), { withFileTypes: true });
+      return files.some((file) => file.name.startsWith(prefix)
+        && BACKUP_HASH.test(file.name.slice(prefix.length)) && file.isFile());
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw error;
     }
   }
@@ -216,9 +265,11 @@ export class LogStore {
     await this.loading;
     await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
     await withFileLock(this.filePath, async () => {
-      const stored = await this.readDisk();
+      const disk = await this.readDisk();
+      const stored = Array.isArray(disk) ? disk : [];
       const batch = this.pending.slice();
       const retained = retainForWrite(newest([...batch, ...stored]));
+      if (!Array.isArray(disk)) await this.backUp(disk);
       await writeFileAtomic(this.filePath, retained.file, { mode: 0o600 });
       const written = new Set(batch.map(({ id }) => id));
       this.pending = this.pending.filter(({ id }) => !written.has(id));

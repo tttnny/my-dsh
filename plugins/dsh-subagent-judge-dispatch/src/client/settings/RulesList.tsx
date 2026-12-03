@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { JudgeDispatchLocaleKey } from '../locales.ts';
 import { numberTypeRows } from '../../server/judge-prompt.ts';
-import { dispatchCardStore, routeKey, rowHints, splitRouteKey, type PageState, type TypeRowDraft } from './store.ts';
+import { dispatchCardStore, routeKey, rowHints, splitRouteKey, type ModelOption, type PageState, type TypeRowDraft } from './store.ts';
 
 export const RULES_LIST_CSS = `
 .dsh-judge-rules { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; list-style: none; }
@@ -71,7 +71,37 @@ export const RULES_LIST_CSS = `
 
 type Translate = (key: JudgeDispatchLocaleKey) => string;
 type Direction = 'up' | 'down';
-type RuleModelProblem = 'model-not-allowed' | 'effort-not-supported';
+type RuleModelProblem = 'model-unavailable' | 'effort-not-supported';
+const CLEAR_MODEL_SEARCH = 'clear-model-search';
+
+function providerLabel(option: ModelOption, models: readonly ModelOption[]): string {
+  const duplicate = models.some(item => item.provider !== option.provider && item.providerName === option.providerName);
+  return duplicate ? `${option.providerName} (${option.provider})` : option.providerName;
+}
+
+function modelLabel(option: ModelOption, models: readonly ModelOption[]): string {
+  const duplicate = models.some(item => item.provider === option.provider && item.model !== option.model && item.label === option.label);
+  return duplicate ? `${option.label} (${option.model})` : option.label;
+}
+
+function modelMenuItems(models: readonly ModelOption[], query: string): MenuEntry[] {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  const groups = new Map<string, ModelOption[]>();
+  for (const option of models) {
+    const searchable = [option.label, option.model, option.providerName, option.provider].join(' ').toLowerCase();
+    if (!words.every(word => searchable.includes(word))) continue;
+    const group = groups.get(option.provider) ?? [];
+    group.push(option);
+    groups.set(option.provider, group);
+  }
+  return Array.from(groups, ([provider, options]): MenuEntry[] => [
+    { type: 'label', id: `provider:${provider}`, text: providerLabel(options[0], models) },
+    ...options.map(option => ({
+      id: routeKey(provider, option.model),
+      label: <span title={`${option.provider}/${option.model}`}>{modelLabel(option, models)}</span>,
+    })),
+  ]).flat();
+}
 
 function readRuleModel(state: PageState, row: TypeRowDraft) {
   const provider = row.provider.trim();
@@ -80,10 +110,10 @@ function readRuleModel(state: PageState, row: TypeRowDraft) {
   const modelChosen = provider !== '' && model !== '';
   const effortChosen = row.useDefaultEffort === true || effort !== '';
   const option = state.models.find((item) => item.provider === provider && item.model === model);
-  const efforts = option?.catalogued === true ? option.efforts : undefined;
+  const efforts = option?.efforts;
   let problem: RuleModelProblem | undefined;
-  if (modelChosen && state.modelAuthorization === 'enabled' && option === undefined) {
-    problem = 'model-not-allowed';
+  if (modelChosen && state.catalogStatus === 'ready' && option === undefined) {
+    problem = 'model-unavailable';
   } else if (row.useDefaultEffort !== true && effort !== '' && efforts !== undefined && !efforts.includes(effort)) {
     problem = 'effort-not-supported';
   }
@@ -108,17 +138,19 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
 }) {
   const [editingDescription, setEditingDescription] = useState(false);
   const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
+  const [modelQuery, setModelQuery] = useState('');
   const editorId = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
   const description = draft.description.trim();
   const { provider, model, effort, modelChosen, effortChosen, option, efforts, problem } = readRuleModel(state, draft);
   const modelText = model === '' ? t('rows.modelPlaceholder')
-    : [option?.label || model, provider].filter(Boolean).join(' · ');
+    : option === undefined ? [model, provider].filter(Boolean).join(' · ')
+      : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
   const effortText = draft.useDefaultEffort === true ? t('rows.effortDefault') : draft.effort;
   const hints = rowHints(state.rows, index, (key) => key === 'rows.hintDuplicateDescription' ? t(key) : '').filter(Boolean);
   if (!modelChosen) hints.push(t('rows.hintNoModel'));
   if (!effortChosen) hints.push(t('rows.hintNoEffort'));
-  if (problem === 'model-not-allowed') hints.push(t('rows.hintModelNotAllowed'));
+  if (problem === 'model-unavailable') hints.push(t('rows.hintModelUnavailable'));
   if (problem === 'effort-not-supported') hints.push(t('rows.hintEffortUnavailable'));
 
   useLayoutEffect(() => {
@@ -185,7 +217,7 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
             value={draft.description}
             placeholder={t('rows.descriptionPlaceholder')}
             aria-label={`${t('rows.colDescription')} ${position}`}
-            onChange={(event) => dispatchCardStore.cell(index, 'description', event.target.value)}
+            onChange={(event) => dispatchCardStore.describeRow(index, event.target.value)}
             onBlur={commitRows}
           />
           {draft.stableId && <span className="dsh-judge-rule-id">{t('rows.stableId').replace('{id}', () => draft.stableId ?? '')}</span>}
@@ -202,21 +234,33 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
               <Button className="dsh-judge-rule-choice dsh-judge-rule-model" variant="outline" size="sm"
                 disabled={!state.writable || state.models.length === 0}
                 aria-label={`${t('rows.colModel')} ${position} · ${modelText}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
-                onClick={() => setOpenMenu(modelMenuOpen ? null : 'model')}>
+                onClick={() => {
+                  setModelQuery('');
+                  setOpenMenu(modelMenuOpen ? null : 'model');
+                }}>
                 <span className="dsh-judge-rule-choice-value">{modelText}</span><span aria-hidden="true">▾</span>
               </Button>
             )}
-            items={state.models.map(({ provider, model }) => ({ id: routeKey(provider, model), label: `${provider}/${model}` }))}
+            items={modelMenuOpen ? modelMenuItems(state.models, modelQuery) : []}
+            footer={modelQuery === '' ? undefined : [{ id: CLEAR_MODEL_SEARCH, label: t('rows.modelSearchClear') }]}
             selectedId={modelChosen ? routeKey(provider, model) : undefined}
             onSelect={(id) => {
+              if (id === CLEAR_MODEL_SEARCH) {
+                setModelQuery('');
+                return;
+              }
               const picked = splitRouteKey(id);
-              dispatchCardStore.cell(index, 'provider', picked.provider);
-              dispatchCardStore.cell(index, 'model', picked.model);
+              dispatchCardStore.chooseModel(index, picked.provider, picked.model);
               closeMenu();
               commitRows();
             }}
             onClose={closeMenu}
-            autoFocus
+            search={{
+              label: t('rows.modelSearch'), emptyMessage: t('rows.modelSearchEmpty'),
+              value: modelQuery, onChange: setModelQuery, skipAutoFocusOnTouch: true,
+            }}
+            maxVisibleRows={8}
+            minWidthFromAnchor
             portal
           />
         </div>

@@ -109,7 +109,7 @@ const INHERITED = { provider: 'magpie', model: 'future/deepseek-v4.1-flash', rea
 function modelFace(inherited = INHERITED) {
   const face = {
     selected: undefined,
-    current: () => inherited,
+    current: () => face.selected ?? inherited,
     select: (selection) => { face.selected = selection },
   };
   return face;
@@ -159,16 +159,16 @@ function forkedChildAgent(id = 'child-fork') {
   };
 }
 
-function freshChildAgent(id = 'child-fresh', label = '跑一下测试') {
+function freshChildAgent(id = 'child-fresh', label = '跑一下测试', initial = INHERITED) {
   return {
     id,
     options: { subagentDepth: 1 },
-    model: modelFace(),
+    model: modelFace(initial),
     session: {
       header: { id, parentSession: 'session-main', delegationDepth: 1 },
       snapshotEvents: () => [
         { type: 'subagent/descriptor', data: { version: 3, mode: 'one-shot', provider: 'in-process', label } },
-        { type: 'model/selection', data: INHERITED },
+        { type: 'model/selection', data: initial },
       ],
     },
   };
@@ -243,11 +243,11 @@ function mount(configOverrides = {}, options = {}) {
       return session ?? { header: { id }, snapshotEvents: () => [] };
     },
   };
-  ctx.provide('subagentModelSelection', { allowedRoutes: options.allowedRoutes ?? (() => [
-    { provider: 'd1api', model: 'deepseek-v4.1-flash' },
-    { provider: 'a6api', model: 'kimi-k3' },
-  ]) });
-  ctx.provide('llm', { resolveCallConfig: options.preflight ?? (async () => {}) });
+  if (options.llm !== false) ctx.provide('llm', {
+    isModelInCatalog: options.isModelInCatalog ?? (async (provider, model) =>
+      (provider === 'd1api' && model === 'deepseek-v4.1-flash') || (provider === 'a6api' && model === 'kimi-k3')),
+    resolveCallConfig: options.preflight ?? (async () => {}),
+  });
   if (options.storedHeaders) {
     ctx.provide('sessionPersistence', {
       stat: async (id) => options.storedHeaders[id] && { header: options.storedHeaders[id] },
@@ -324,7 +324,7 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     }))).json();
     assert.deepEqual(outdated, { ok: false, reason: 'settings-changed' });
     assert.equal(requests, 1, '页面显示的服务站点改变后不能发样例');
-    const refused = mount({}, { allowedRoutes: () => [] });
+    const refused = mount({}, { isModelInCatalog: async () => false });
     await new Promise(resolveTick => setTimeout(resolveTick, 0));
     const refusedRoute = refused.routes.find(item => item.path.endsWith('/sample'));
     const refusedResult = await (await refusedRoute.fetch(new Request('http://localhost/sample', {
@@ -549,7 +549,7 @@ await test('根会话的选择作用于直接和嵌套派工，切回默认值�
   const sessionOverrides = { 'session-main': false, 'child-parent': true };
   const mounted = mount({ sessionOverrides }, {
     otherSessions: { 'child-parent': parent },
-    storedHeaders: { 'child-dormant': { parentSession: 'session-main', origin: 'subagent' } },
+    storedHeaders: { 'child-dormant': { id: 'child-dormant', parentSession: 'session-main', origin: 'subagent' } },
   });
   const nested = childAgent('child-nested');
   nested.session.header = { id: nested.id, parentSession: 'child-parent', delegationDepth: 2 };
@@ -585,6 +585,25 @@ await test('普通分叉会话的派工使用它自己的开关', async () => {
   child.session.snapshotEvents = () => childEvents;
   child.session.header.parentSession = 'session-fork';
   assert.equal((await judgeOnce(configured, child, answer('2')))?.model, 'kimi-k3');
+});
+
+await test('存在会话开关时找不到真正的根会话，不发送派工正文也不记日志', async () => {
+  const parent = childAgent('child-parent');
+  parent.session.header.parentSession = 'missing-root';
+  const mounted = mount({ sessionOverrides: { 'another-root': true } }, {
+    otherSessions: { 'child-parent': parent.session },
+  });
+  const nested = childAgent('child-unresolved-root');
+  nested.session.header.parentSession = parent.id;
+  const fetchJudge = mock.fn(answer('2'));
+  const dispatch = () => judgeOnce(mounted.handlers, nested, fetchJudge, 'startup');
+  assert.equal(await dispatch(), undefined);
+  assert.equal(fetchJudge.mock.callCount(), 0);
+  const log = mounted.routes.find((route) => route.path.endsWith('/log'));
+  assert.deepEqual((await (await log.fetch()).json()).entries, []);
+  mounted.config.sessionOverrides = { get: () => ({}) };
+  assert.equal((await dispatch())?.model, 'kimi-k3');
+  assert.equal(fetchJudge.mock.callCount(), 1);
 });
 
 await test('清单里没有填全的行时不判断', async () => {
@@ -881,23 +900,35 @@ await test('已恢复的初始任务必须来自直接父会话，且父日志�
   assert.equal((await judgeOnce(mount().handlers, agent, answer('2')))?.model, 'kimi-k3');
 });
 
-await test('直调与程序化派工中的明确路线优先，包括只明确选择模型的情况', async () => {
-  const args = { description: '跑一下测试', prompt: '把测试跑一遍', provider: INHERITED.provider, model: INHERITED.model };
-  const callers = [parentWithCalls([args]), parentWithPtcCalls([args])];
+await test('新派工的规则可改写父代理指定的路线，判不成或恢复时保留初始选择', async () => {
+  const explicit = { provider: 'explicit', model: 'initial-model', reasoningEffort: 'medium' };
+  const task = { description: '跑一下测试', prompt: '把测试跑一遍' };
+  const callers = [
+    parentWithCalls([{ ...task, provider: explicit.provider, model: explicit.model, reasoning_effort: explicit.reasoningEffort }]),
+    parentWithPtcCalls([{ ...task, model: explicit.model }]),
+  ];
   for (const parentSession of callers) {
     const { handlers } = mount({}, { parentSession });
-    await assertNotJudged(handlers, freshChildAgent());
+    const child = (id) => freshChildAgent(id, task.description, explicit);
+    const matched = child('child-explicit-match');
+    assert.equal((await judgeOnce(handlers, matched, answer('2')))?.model, 'kimi-k3');
+    const kept = child('child-explicit-kept');
+    assert.equal(await judgeOnce(handlers, kept, answer(NONE_OPTION_ID)), undefined);
+    assert.deepEqual(kept.model.current(), explicit);
+    const resumed = child('child-explicit-resume');
+    const fetchJudge = mock.fn(answer('2'));
+    assert.equal(await judgeOnce(handlers, resumed, fetchJudge, 'resume'), undefined);
+    assert.deepEqual(resumed.model.current(), explicit);
+    assert.equal(fetchJudge.mock.callCount(), 0);
   }
-  const resumed = childAgent('child-explicit-resume');
-  resumed.testDelegation = args;
-  await assertNotJudged(mount().handlers, resumed);
 });
 
-await test('改写前核对实时允许名单、供应商和模型支持的推理等级', async () => {
+await test('改写前核对实时模型目录、供应商和模型支持的推理等级', async () => {
   const selected = { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' };
   const candidates = [
-    { allowedRoutes: () => undefined },
-    { allowedRoutes: () => [{ provider: 'other', model: selected.model }] },
+    { llm: false },
+    { isModelInCatalog: async (provider, model) => provider === 'other' && model === selected.model },
+    { isModelInCatalog: async () => { throw new Error('catalog failed'); } },
     { preflight: async (route) => {
       assert.deepEqual(route, selected);
       throw new Error('unsupported reasoning effort');
@@ -913,17 +944,28 @@ await test('改写前核对实时允许名单、供应商和模型支持的推�
     assert.equal(result, undefined);
     const route = mounted.routes.find((item) => item.path.endsWith('/log'));
     const body = await (await route.fetch(new Request('http://host/api/log'), {})).json();
-    assert.equal(sent, index < 2 ? 0 : 1);
-    assert.equal(body.entries[0]?.reason, index < 2 ? 'no-authorized-route' : 'unavailable-route');
+    assert.equal(sent, index < 3 ? 0 : 1);
+    assert.equal(body.entries[0]?.reason, index < 3 ? 'no-authorized-route' : 'unavailable-route');
     assert.equal(body.entries[0]?.model, INHERITED.model);
   }
 
-  let routes = [selected];
+  let listed = true;
+  const resolve = mock.fn(async (route) => {
+    assert.deepEqual(route, selected);
+    listed = false;
+  });
   const mounted = mount({}, {
-    allowedRoutes: () => routes,
-    preflight: async (route) => { assert.deepEqual(route, selected); routes = []; },
+    isModelInCatalog: async (provider, model) => listed && provider === selected.provider && model === selected.model,
+    preflight: resolve,
   });
   assert.equal(await judgeOnce(mounted.handlers, childAgent('child-revoked'), answer('2')), undefined);
+  assert.equal(resolve.mock.callCount(), 1);
+  listed = true;
+  assert.equal(await judgeOnce(mounted.handlers, childAgent('child-removed-before-preflight'), async () => {
+    listed = false;
+    return answer(2)();
+  }), undefined);
+  assert.equal(resolve.mock.callCount(), 1);
 });
 
 await test('判断和预检共用 5 秒，忽略中止的预检迟到后不改写也不追加日志', async () => {
@@ -979,25 +1021,30 @@ await test('判断和预检共用 5 秒，忽略中止的预检迟到后不改�
   }
 });
 
-await test('真实 Cordis 插件作用域能读取宿主的可选模型服务', async () => {
+await test('真实 Cordis 插件作用域能使用内置派工清单之外的目录模型', async () => {
   freshHome();
   const ctx = new Context();
   const agent = freshChildAgent('child-real-scope');
   const parent = parentWithCalls([{ description: '跑一下测试', prompt: '把测试跑一遍' }]);
   ctx.provide('credentials', testCredentials());
   ctx.provide('sessions', { get: () => parent });
-  const modelRoute = { provider: 'a6api', model: 'kimi-k3' };
-  ctx.provide('subagentModelSelection', { allowedRoutes: () => [modelRoute] });
+  const modelRoute = { provider: 'custom', model: 'project-model' };
+  ctx.provide('subagentModelSelection', { allowedRoutes: () => [] });
   let resolved;
-  ctx.provide('llm', { resolveCallConfig: async (route) => { resolved = route; } });
+  ctx.provide('llm', {
+    isModelInCatalog: async (provider, model) => provider === modelRoute.provider && model === modelRoute.model,
+    resolveCallConfig: async (route) => { resolved = route; },
+  });
   await ctx.plugin({
     name: plugin.name,
     inject: plugin.inject,
-    apply(scope) { plugin.apply(scope, makeConfig({ logEnabled: false })); },
+    apply(scope) {
+      plugin.apply(scope, makeConfig({ logEnabled: false, rows: [{ ...modelRoute, description: '评审', effort: 'high' }] }));
+    },
   });
   await new Promise((resolveTick) => setTimeout(resolveTick, 0));
   const saved = globalThis.fetch;
-  globalThis.fetch = answer('2');
+  globalThis.fetch = answer(1);
   try {
     await ctx.serial('agent/created', { agent, source: 'startup' });
     assert.deepEqual(resolved, { ...modelRoute, reasoningEffort: 'high' });
@@ -1038,21 +1085,75 @@ await test('等待答复时禁用旧规则，另一条还开着也不能写入�
   assert.equal(typeof entry.phaseTimingsMs.judge, 'number');
 });
 
-await test('等密钥时撤销允许列表，此次任务正文不再发出', async () => {
+await test('等密钥时从模型目录撤下路线，此次任务正文不再发出', async () => {
   const pending = Promise.withResolvers();
   const started = Promise.withResolvers();
-  let allowed = [{ provider: 'a6api', model: 'kimi-k3' }];
+  let listed = true;
   const credentials = testCredentials();
   credentials.resolve = async () => {
     started.resolve();
     return pending.promise;
   };
-  const mounted = mount({}, { credentials, allowedRoutes: () => allowed });
+  const mounted = mount({}, { credentials, isModelInCatalog: async () => listed });
   const running = assertNotJudged(mounted.handlers, childAgent('child-revoked-before-send'));
   await started.promise;
-  allowed = [];
+  listed = false;
   pending.resolve({ value: 'key' });
   await running;
+});
+
+await test('等待模型目录时有新的选择记录，不向判断端点发送任务', async () => {
+  const lookup = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const mounted = mount({}, { isModelInCatalog: async () => {
+    started.resolve();
+    return lookup.promise;
+  } });
+  const agent = childAgent('child-pre-send-stale');
+  const events = agent.session.snapshotEvents();
+  agent.session.snapshotEvents = () => events;
+  const fetchJudge = mock.fn(answer('2'));
+  const dispatch = judgeOnce(mounted.handlers, agent, fetchJudge);
+  await started.promise;
+  events.push({ type: 'model/selection', data: { provider: 'manual', model: 'later-choice' } });
+  lookup.resolve(true);
+  assert.equal(await dispatch, undefined);
+  assert.equal(fetchJudge.mock.callCount(), 0);
+});
+
+await test('最终目录查询挂起时，启动可以中止，迟到的查询也不能改写', async () => {
+  const lookup = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let preflightFinished = false;
+  const mounted = mount({}, {
+    isModelInCatalog: async () => {
+      if (!preflightFinished) return true;
+      started.resolve();
+      return lookup.promise;
+    },
+    preflight: async () => { preflightFinished = true; },
+  });
+  await new Promise(setImmediate);
+  const agent = childAgent('child-final-cancelled');
+  const controller = new AbortController();
+  const saved = globalThis.fetch;
+  globalThis.fetch = answer('2');
+  try {
+    const dispatch = mounted.handlers[0]({ agent, source: 'resume', signal: controller.signal });
+    await started.promise;
+    controller.abort();
+    assert.equal(await Promise.race([
+      dispatch.then(() => true), new Promise((resolve) => setImmediate(() => resolve(false))),
+    ]), true);
+    lookup.resolve(true);
+    await new Promise(setImmediate);
+    assert.equal(agent.model.selected, undefined);
+    const log = mounted.routes.find((route) => route.path.endsWith('/log'));
+    assert.deepEqual((await (await log.fetch()).json()).entries, []);
+  } finally {
+    lookup.resolve(false);
+    globalThis.fetch = saved;
+  }
 });
 
 await test('判断服务可保留原模型，也可以选用模型默认强度', async () => {

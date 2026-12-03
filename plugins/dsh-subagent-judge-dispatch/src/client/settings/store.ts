@@ -2,7 +2,7 @@
 import { DEFAULT_ENABLED } from '../../enablement.ts';
 import {
   KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
-  type SampleResult,
+  type LogResult, type SampleResult,
 } from '../../contract.ts';
 import { isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
 import type { LogEntry as LogRow } from '../../server/types.ts';
@@ -23,16 +23,15 @@ export interface TypeRowDraft {
 
 export interface ModelOption {
   provider: string;
+  providerName: string;
   model: string;
   label: string;
   efforts: string[];
-  catalogued: boolean;
 }
 
 export type { LogEntry as LogRow } from '../../server/types.ts';
 
 export type Section = 'judge' | 'rows' | 'logEnabled' | 'logDetails';
-export type ModelAuthorization = 'unknown' | 'disabled' | 'invalid' | 'enabled';
 
 export interface KeyState {
   text: string;
@@ -54,8 +53,7 @@ export interface PageState {
   connectionRevision: number;
   rows: TypeRowDraft[];
   models: ModelOption[];
-  modelAuthorization: ModelAuthorization;
-  catalogRead: boolean;
+  catalogStatus: 'loading' | 'ready' | 'unavailable';
   committed: {
     enabled: boolean;
     logEnabled: boolean;
@@ -68,14 +66,13 @@ export interface PageState {
   writeErrors: Partial<Record<Section, string>>;
   key: KeyState;
   log: LogRow[];
+  logRecovered: boolean;
   logLoaded: boolean;
   logFailed: boolean;
   logLoading: boolean;
 }
 
 export { SETTINGS_NAMESPACE } from '../../enablement.ts';
-
-export const ALLOWED_MODELS_NAMESPACE = 'subagent-model-selection-settings';
 
 export type SettingsPathOpLike =
   | { op: 'set'; path: string[]; value: unknown }
@@ -91,17 +88,23 @@ export interface ConfigFormLike {
   mutate(ops: readonly SettingsPathOpLike[]): Promise<boolean>;
 }
 
+interface CatalogGroup {
+  id: string;
+  name: string;
+  models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[];
+}
+
 export interface SessionRemoteLike {
   modelCatalog(): Promise<
-    | { ok: true; value: { groups: readonly { id: string; name: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[] }[] } }
+    | { ok: true; value: { groups: readonly CatalogGroup[] } }
     | { ok: false; error: { message: string } }
   >;
 }
 
 export interface DispatchRemoteLike {
-  log(): Promise<LogRow[]>;
+  log(): Promise<LogResult>;
   preview?(task?: string, label?: string): Promise<string | null>;
-  probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string }>;
+  probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string; httpStatus?: number }>;
   keyConfigured?(): Promise<boolean>;
   sample?(task: string, label?: string, expectedOrigin?: string): Promise<SampleResult>;
 }
@@ -116,12 +119,12 @@ async function readJson(response: Response): Promise<any> {
 
 export function createDispatchRemote(): DispatchRemoteLike {
   return {
-    async log(): Promise<LogRow[]> {
+    async log() {
       const response = await fetch(LOG_ROUTE_PATH);
       if (!response.ok) throw new Error('Log request failed');
       const body = await readJson(response);
       if (body?.ok !== true || !Array.isArray(body.entries)) throw new Error('Invalid log response');
-      return body.entries as LogRow[];
+      return { entries: body.entries as LogRow[], recovered: body.recovered === true };
     },
     async preview(task = '', label = ''): Promise<string | null> {
       try {
@@ -135,7 +138,7 @@ export function createDispatchRemote(): DispatchRemoteLike {
         return null;
       }
     },
-    async probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string }> {
+    async probe() {
       try {
         const response = await fetch(PROBE_ROUTE_PATH, { method: 'POST' });
         if (!response.ok) return { ok: false, latencyMs: 0, reason: 'unreachable' };
@@ -145,6 +148,8 @@ export function createDispatchRemote(): DispatchRemoteLike {
           ok: body.ok === true,
           latencyMs: typeof body.latencyMs === 'number' ? body.latencyMs : 0,
           ...typeof body.reason === 'string' ? { reason: body.reason } : {},
+          ...Number.isInteger(body.httpStatus) && body.httpStatus >= 100 && body.httpStatus <= 599
+            ? { httpStatus: body.httpStatus } : {},
         };
       } catch {
         return { ok: false, latencyMs: 0, reason: 'unreachable' };
@@ -234,38 +239,20 @@ export function splitRouteKey(key: string): { provider: string; model: string } 
   return { provider: key.slice(0, at), model: key.slice(at + 1) };
 }
 
-export function buildModelOptions(
-  allowed: readonly { provider?: unknown; model?: unknown }[],
-  groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[] }[],
-): ModelOption[] {
-  const byRoute = new Map<string, { label: string; efforts: string[] }>();
+export function buildModelOptions(groups: readonly CatalogGroup[]): ModelOption[] {
+  const byRoute = new Map<string, ModelOption>();
   for (const group of groups) {
     for (const model of group.models) {
       byRoute.set(routeKey(group.id, model.id), {
-        label: model.name,
+        provider: group.id,
+        providerName: group.name || group.id,
+        model: model.id,
+        label: model.name || model.id,
         efforts: (model.reasoning?.efforts ?? []).map((effort) => effort.id),
       });
     }
   }
-  const options: ModelOption[] = [];
-  const seen = new Set<string>();
-  for (const entry of allowed) {
-    const provider = typeof entry?.provider === 'string' ? entry.provider : '';
-    const model = typeof entry?.model === 'string' ? entry.model : '';
-    if (provider === '' || model === '') continue;
-    const key = routeKey(provider, model);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const found = byRoute.get(key);
-    options.push({
-      provider,
-      model,
-      label: found?.label ?? model,
-      efforts: found?.efforts ?? [],
-      catalogued: found !== undefined,
-    });
-  }
-  return options;
+  return [...byRoute.values()];
 }
 
 export type RowHintKey = 'rows.incomplete' | 'rows.hintNoDescription' | 'rows.hintDuplicateDescription';
@@ -403,8 +390,7 @@ export class DispatchCardStore {
     connectionRevision: 0,
     rows: [],
     models: [],
-    modelAuthorization: 'unknown',
-    catalogRead: false,
+    catalogStatus: 'loading',
     committed: {
       enabled: DEFAULT_ENABLED,
       logEnabled: true,
@@ -417,6 +403,7 @@ export class DispatchCardStore {
     writeErrors: {},
     key: emptyKey(),
     log: [],
+    logRecovered: false,
     logLoaded: false,
     logFailed: false,
     logLoading: false,
@@ -426,7 +413,6 @@ export class DispatchCardStore {
   private queue: Promise<void> = Promise.resolve();
   private pendingOps: readonly SettingsPathOpLike[] = [];
   private form: ConfigFormLike | null = null;
-  private allowedForm: ConfigFormLike | null = null;
   private modelLoadRevision = 0;
   private logLoadRevision = 0;
   private session: SessionRemoteLike | null = null;
@@ -435,28 +421,27 @@ export class DispatchCardStore {
   private keyEndpoint = '';
   private keyStatusRevision = 0;
   private offForm: (() => void) | null = null;
-  private offAllowed: (() => void) | null = null;
   private translate: (key: string) => string = (key) => key;
 
   attach(options: {
     form: ConfigFormLike | null;
-    allowedForm: ConfigFormLike | null;
     session: SessionRemoteLike | null;
     remote: DispatchRemoteLike | null;
     credentials: CredentialsRemoteLike | null;
     t: (key: string) => string;
   }): void {
     this.offForm?.();
-    this.offAllowed?.();
     this.form = options.form;
-    this.allowedForm = options.allowedForm;
     this.session = options.session;
+    this.modelLoadRevision++;
     this.remote = options.remote;
     this.logLoadRevision++;
     this.credentials = options.credentials;
     this.translate = options.t;
     this.state = {
       ...this.state,
+      models: [],
+      catalogStatus: 'loading',
       logLoading: false,
       key: { ...this.state.key, unavailable: options.credentials === null },
     };
@@ -464,10 +449,6 @@ export class DispatchCardStore {
       this.offForm = this.form.subscribe(() => this.deriveCommitted());
       this.deriveCommitted();
     }
-    if (this.allowedForm !== null) {
-      this.offAllowed = this.allowedForm.subscribe(() => void this.loadModels());
-    }
-    void this.loadModels();
     void this.refreshKeyStatus();
   }
 
@@ -484,32 +465,17 @@ export class DispatchCardStore {
 
   async loadModels(): Promise<void> {
     const revision = ++this.modelLoadRevision;
-    const snapshot = this.allowedForm?.getSnapshot();
-    const allowedValue = snapshot?.value;
-    const allowed = Array.isArray(allowedValue?.allowedModels)
-      ? (allowedValue.allowedModels as { provider?: unknown; model?: unknown }[])
-      : [];
-    const options = buildModelOptions(allowed, []);
-    const modelAuthorization = snapshot?.status !== 'ready' || allowedValue === undefined ? 'unknown'
-      : allowedValue.enabled !== true ? 'disabled'
-        : options.length === 0 || options.length !== allowed.length ? 'invalid' : 'enabled';
-    this.state = { ...this.state, models: options, catalogRead: false, modelAuthorization };
-    this.notify();
-    let groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[] }[] = [];
-    let catalogRead = false;
-    if (this.allowedForm !== null && this.session !== null) {
-      try {
-        const response = await this.session.modelCatalog();
-        if (response.ok) {
-          groups = response.value.groups;
-          catalogRead = true;
-        }
-      } catch {
-      }
+    this.stage({ catalogStatus: 'loading', models: [] });
+    let groups: readonly CatalogGroup[] | undefined;
+    try {
+      const response = await this.session?.modelCatalog();
+      if (response?.ok) groups = response.value.groups;
+    } catch {
     }
     if (revision !== this.modelLoadRevision) return;
-    this.state = { ...this.state, models: buildModelOptions(allowed, groups), catalogRead };
-    this.notify();
+    this.stage(groups === undefined
+      ? { catalogStatus: 'unavailable' }
+      : { catalogStatus: 'ready', models: buildModelOptions(groups) });
   }
 
   async refreshKeyStatus(): Promise<void> {
@@ -596,13 +562,19 @@ export class DispatchCardStore {
     this.stage({ key: { ...this.state.key, text, failed: false, error: '' } });
   }
 
-  cell(index: number, key: 'description' | 'provider' | 'model' | 'effort', value: string): void {
-    if (key === 'effort') {
-      this.chooseEffort(index, value);
-      return;
-    }
-    const rows = this.state.rows.map((row, at) => (at === index ? { ...row, [key]: value } : row));
-    this.stage({ rows: key === 'model' ? this.reconcileEffort(rows, index) : rows });
+  describeRow(index: number, description: string): void {
+    const rows = this.state.rows.map((row, at) => at === index ? { ...row, description } : row);
+    this.stage({ rows });
+  }
+
+  chooseModel(index: number, provider: string, model: string): void {
+    const option = this.state.models.find(candidate => candidate.provider === provider && candidate.model === model);
+    if (option === undefined) return;
+    const rows = this.state.rows.map((row, at) => at === index ? {
+      ...row, provider, model,
+      effort: option.efforts.includes(row.effort) ? row.effort : '',
+    } : row);
+    this.stage({ rows });
   }
 
   chooseEffort(index: number, effort: string | undefined): void {
@@ -610,16 +582,6 @@ export class DispatchCardStore {
       ? readRow({ ...row, effort: effort ?? '', useDefaultEffort: effort === undefined })
       : row);
     this.stage({ rows });
-  }
-
-  private reconcileEffort(rows: TypeRowDraft[], index: number): TypeRowDraft[] {
-    const row = rows[index];
-    if (row === undefined) return rows;
-    const efforts = this.effortsFor(row);
-    if (efforts !== undefined && row.effort !== '' && !efforts.includes(row.effort)) {
-      return rows.map((candidate, at) => (at === index ? { ...candidate, effort: '' } : candidate));
-    }
-    return rows;
   }
 
   addRow(): void {
@@ -786,9 +748,9 @@ export class DispatchCardStore {
     this.state = { ...this.state, logLoading: true };
     this.notify();
     try {
-      const entries = await remote.log();
+      const { entries, recovered } = await remote.log();
       if (revision !== this.logLoadRevision) return;
-      this.state = { ...this.state, log: entries, logLoaded: true, logFailed: false, logLoading: false };
+      this.state = { ...this.state, log: entries, logRecovered: recovered, logLoaded: true, logFailed: false, logLoading: false };
     } catch {
       if (revision !== this.logLoadRevision) return;
       this.state = { ...this.state, logLoaded: true, logFailed: true, logLoading: false };
@@ -804,7 +766,7 @@ export class DispatchCardStore {
     }
   }
 
-  async probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string }> {
+  async probe(): ReturnType<DispatchRemoteLike['probe']> {
     if (this.remote === null) return { ok: false, latencyMs: 0, reason: 'unreachable' };
     try {
       return await this.remote.probe();
@@ -819,13 +781,6 @@ export class DispatchCardStore {
     } catch {
       return { ok: false, reason: 'unreachable' };
     }
-  }
-
-  effortsFor(row: TypeRowDraft): string[] | undefined {
-    const option = this.state.models.find(
-      (candidate) => candidate.provider === row.provider && candidate.model === row.model,
-    );
-    return option?.catalogued === true ? option.efforts : undefined;
   }
 
   rowUsable(row: TypeRowDraft): boolean {

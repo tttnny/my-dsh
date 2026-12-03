@@ -74,7 +74,6 @@ const DELEGATION_TOOLS: ReadonlySet<unknown> = new Set(['subagent', 'subagent_fo
 interface DelegatedTask {
   label: string;
   text: string;
-  explicitRoute: boolean;
 }
 
 function matchingCall(data: Record<string, unknown>, label: string): DelegatedTask | undefined {
@@ -89,7 +88,6 @@ function matchingCall(data: Record<string, unknown>, label: string): DelegatedTa
   return {
     label,
     text: call.prompt.trim(),
-    explicitRoute: call.provider !== undefined || call.model !== undefined || call.reasoning_effort !== undefined,
   };
 }
 
@@ -162,16 +160,17 @@ export function readDelegatedTask(
 export async function resolveRootSessionId(
   startId: string,
   lookup: (id: string) => SessionHeaderLike | undefined | Promise<SessionHeaderLike | undefined>,
-): Promise<string> {
+): Promise<string | undefined> {
   const seen = new Set<string>([startId]);
   let current = startId;
   for (let hop = 0; hop < 32; hop += 1) {
     const header = await lookup(current);
-    if (header === undefined || (header.origin !== 'subagent' && (header.delegationDepth ?? 0) < 1)) return current;
+    if (header?.id !== current) return undefined;
+    if (header.origin !== 'subagent' && (header.delegationDepth ?? 0) < 1) return current;
     const parent = header.parentSession;
-    if (typeof parent !== 'string' || parent === '' || seen.has(parent)) return current;
+    if (typeof parent !== 'string' || parent === '' || seen.has(parent)) return undefined;
     seen.add(parent);
     current = parent;
   }
-  return current;
+  return undefined;
 }
