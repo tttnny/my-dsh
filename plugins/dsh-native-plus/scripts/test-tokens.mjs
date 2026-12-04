@@ -150,7 +150,7 @@ test('六档的插值步长均匀，逐级之间拉得开', () => {
 });
 
 test('正文纸面与线都从宿主令牌出发', () => {
-  for (const name of ['--np-tint-weak', '--np-tint-strong', '--np-hairline', '--np-rule', '--np-inline-code-bg']) {
+  for (const name of ['--np-tint-weak', '--np-tint-strong', '--np-hairline', '--np-rule', '--np-inline-tint']) {
     assert.match(tokensCss, new RegExp(name + ': color-mix\\(in srgb, var\\(--dsw-'), name + ' 不是从宿主令牌混出来的');
   }
   assert.match(tokensCss, /--np-code-block: var\(--dsw-alias-markdown-code-block\)/);

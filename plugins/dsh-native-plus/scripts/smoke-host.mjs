@@ -9,7 +9,7 @@ import * as plugin from '../lib/index.js';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
-const { FIELDS, SWITCHES, defaultConfig } = await import('../src/client/schema.ts');
+const { SWITCHES, defaultConfig } = await import('../src/client/schema.ts');
 
 let passed = 0;
 let total = 0;
@@ -48,7 +48,7 @@ function valueOf(resolved, field) {
 
 await test('Config 的键集与字段表一一对上', () => {
   const resolved = new plugin.Config({});
-  assert.deepEqual(Object.keys(resolved).sort(), [...FIELDS, ...SWITCHES].map((field) => field.key).sort());
+  assert.deepEqual(Object.keys(resolved).sort(), SWITCHES.map((field) => field.key).sort());
 });
 
 await test('Config 的默认值与浏览器半边那份出厂配置逐字段一致', () => {
@@ -59,18 +59,11 @@ await test('Config 的默认值与浏览器半边那份出厂配置逐字段一�
   }
 });
 
-await test('每个字段都是 volatile：改值不重挂整条 loader 行', () => {
+await test('每个开关都是 volatile：改值不重挂整条 loader 行', () => {
   const resolved = new plugin.Config({});
-  assert.equal(Object.getOwnPropertySymbols(resolved.lineHeight).length, 1, 'volatile 字段应当带写入符号');
-  assert.equal(Object.getOwnPropertySymbols(resolved.paragraphGap).length, 1, '每个字段都应当带写入符号');
-});
-
-await test('Config 直接拒绝越界值：行高 1.4…2、间距 4…24', () => {
-  assert.throws(() => new plugin.Config({ lineHeight: 0.5 }), /lineHeight/);
-  assert.throws(() => new plugin.Config({ paragraphGap: 999 }), /paragraphGap/);
-  const edges = new plugin.Config({ lineHeight: 1.4, paragraphGap: 24 });
-  assert.equal(valueOf(edges, 'lineHeight'), 1.4);
-  assert.equal(valueOf(edges, 'paragraphGap'), 24);
+  for (const field of SWITCHES) {
+    assert.equal(Object.getOwnPropertySymbols(resolved[field.key]).length, 1, `${field.key} 应当带写入符号`);
+  }
 });
 
 await test('apply 登记「不要自动生成设置页」，并带上自己的 fiber', () => {

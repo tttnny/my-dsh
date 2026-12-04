@@ -1,27 +1,39 @@
 export const NS = 'nativeplus';
 
 export const en = {
-  'field.bodyDecoration': 'Conversation styling',
+  'field.headings': 'Heading decoration',
+  'field.quotes': 'Quoted blocks',
+  'field.tables': 'Tables',
+  'field.codeBlocks': 'Code blocks',
+  'field.lists': 'List markers',
+  'field.rules': 'Dividers',
+  'field.inlineCode': 'Inline code',
+  'hint.inlineCode': 'When on, the two sub-options appear below.',
+  'field.inlineCodeTint': 'Darker grey background',
+  'field.inlineCodeStroke': 'Stroke and glow',
   'field.workspaceActivity': 'Workspace activity indicator',
+  'hint.workspaceActivity': 'Shows a breathing dot on the workspace row while a session in it is running.',
   'activity.running': 'A session is running',
-  'field.lineHeight': 'Line height',
-  'hint.lineHeight': 'Line height for conversation body text.',
-  'field.paragraphGap': 'Paragraph gap',
-  'hint.paragraphGap': 'Space between two paragraphs in an answer, in pixels.',
 
   'state.unavailable': 'The Host does not serve this configuration right now.',
-  'note.scope': 'Colors are the ones DSH already ships. This plugin only changes spacing and the blue scale of headings.',
+  'note.scope': 'Colors are the ones DSH already ships. Each conversation decoration can be turned off on its own.',
 } as const;
 
 export const zh: Record<keyof typeof en, string> = {
-  'field.bodyDecoration': '正文装饰',
+  'field.headings': '标题装饰',
+  'field.quotes': '引用卡片',
+  'field.tables': '表格卡片',
+  'field.codeBlocks': '代码块',
+  'field.lists': '列表标记',
+  'field.rules': '分隔线',
+  'field.inlineCode': '行内代码',
+  'hint.inlineCode': '打开后，下面会展开两个子项。',
+  'field.inlineCodeTint': '加深灰色',
+  'field.inlineCodeStroke': '描边样式',
   'field.workspaceActivity': '工作区运行标记',
+  'hint.workspaceActivity': '工作区里有会话正在运行时，行尾显示呼吸圆点。',
   'activity.running': '有会话正在运行',
-  'field.lineHeight': '行高',
-  'hint.lineHeight': '对话正文的行高倍数。',
-  'field.paragraphGap': '段落间距',
-  'hint.paragraphGap': '一个回答里两段之间空多少像素。',
 
   'state.unavailable': '宿主当前没有提供这份配置。',
-  'note.scope': '颜色全部沿用 DSH 自带的那套。插件只改间距与标题的蓝色深浅。',
+  'note.scope': '颜色全部沿用 DSH 自带的那套。正文装饰可以逐项开关。',
 };

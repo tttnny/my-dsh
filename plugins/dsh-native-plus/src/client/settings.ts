@@ -2,10 +2,28 @@ import { defaultConfig, normalizeConfig, type Config } from './schema.ts';
 
 export const ROOT_ATTRIBUTE = 'data-native-plus';
 export const ACTIVITY_ROOT_ATTRIBUTE = 'data-np-activity';
+export const INLINE_TINT_ATTRIBUTE = 'data-np-inline-tint';
+export const INLINE_STROKE_ATTRIBUTE = 'data-np-inline-stroke';
+
+export const FEATURE_ATTRIBUTES: Readonly<Record<string, string>> = {
+  headings: 'data-np-headings',
+  quotes: 'data-np-quotes',
+  tables: 'data-np-tables',
+  codeBlocks: 'data-np-code',
+  lists: 'data-np-lists',
+  rules: 'data-np-rules',
+};
+
+export const PROJECTED_ATTRIBUTES: readonly string[] = [
+  ROOT_ATTRIBUTE,
+  ...Object.values(FEATURE_ATTRIBUTES),
+  INLINE_TINT_ATTRIBUTE,
+  INLINE_STROKE_ATTRIBUTE,
+  ACTIVITY_ROOT_ATTRIBUTE,
+];
 
 export interface Projection {
   attributes: Record<string, string | null>;
-  variables: Record<string, string | null>;
 }
 
 export type Settings = Config;
@@ -16,32 +34,22 @@ export function normalizeSettings(raw: Partial<Record<string, unknown>> | undefi
   return normalizeConfig(raw);
 }
 
-export const ROOT_VARIABLES: readonly string[] = ['--np-line-height', '--np-p-gap'];
-
 export function projectSettings(settings: Settings, enabled = true): Projection {
-  if (!enabled) {
-    const variables: Record<string, null> = {};
-    for (const name of ROOT_VARIABLES) variables[name] = null;
-    return { attributes: { [ROOT_ATTRIBUTE]: null, [ACTIVITY_ROOT_ATTRIBUTE]: null }, variables };
+  const attributes: Record<string, string | null> = {};
+  attributes[ROOT_ATTRIBUTE] = enabled ? 'on' : null;
+  for (const [key, attribute] of Object.entries(FEATURE_ATTRIBUTES)) {
+    attributes[attribute] = enabled && settings[key] === true ? 'on' : null;
   }
-
-  return {
-    attributes: { [ROOT_ATTRIBUTE]: settings.bodyDecoration ? 'on' : null, [ACTIVITY_ROOT_ATTRIBUTE]: settings.workspaceActivity ? 'on' : null },
-    variables: {
-      '--np-line-height': String(Number(settings.lineHeight)),
-      '--np-p-gap': `${Number(settings.paragraphGap)}px`,
-    },
-  };
+  attributes[INLINE_TINT_ATTRIBUTE] = enabled && settings.inlineCode === true && settings.inlineCodeTint === true ? 'on' : null;
+  attributes[INLINE_STROKE_ATTRIBUTE] = enabled && settings.inlineCode === true && settings.inlineCodeStroke === true ? 'on' : null;
+  attributes[ACTIVITY_ROOT_ATTRIBUTE] = enabled && settings.workspaceActivity === true ? 'on' : null;
+  return { attributes };
 }
 
 export function applyProjection(root: HTMLElement, projection: Projection): void {
   for (const [attribute, value] of Object.entries(projection.attributes)) {
     if (value === null) root.removeAttribute(attribute);
     else root.setAttribute(attribute, value);
-  }
-  for (const [property, value] of Object.entries(projection.variables)) {
-    if (value === null) root.style.removeProperty(property);
-    else root.style.setProperty(property, value);
   }
 }
 

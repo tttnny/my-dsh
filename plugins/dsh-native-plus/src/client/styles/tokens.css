@@ -18,7 +18,10 @@ html[data-native-plus='on'] body {
   --np-quote-fill: var(--np-tint-weak);
   --np-quote-bar: var(--dsw-alias-link);
   --np-table-head: var(--np-tint-strong);
-  --np-inline-code-bg: color-mix(in srgb, var(--dsw-alias-link) 9%, transparent);
+  --np-inline-tint: color-mix(in srgb, var(--dsw-alias-markdown-inline-code) 94%, var(--dsw-static-neutral-1000));
+  --np-inline-code-glow:
+    0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent),
+    0 2px 6px color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
   --np-code-block: var(--dsw-alias-markdown-code-block);
   --np-code-banner: var(--dsw-alias-markdown-code-block-banner);
   --np-list-marker: var(--dsw-alias-link);
@@ -27,42 +30,7 @@ html[data-native-plus='on'] body {
 html[data-native-plus='on'] body[data-ds-dark-theme] {
   --np-heading-strong: var(--dsw-static-blue-300);
   --np-heading-soft: var(--dsw-static-blue-500);
-}
-
-html[data-native-plus='on'] body {
-  --dsw-font-markdown-base:
-    var(--dsh-content-font-size, 14px) / calc(var(--dsh-content-font-size, 14px) * var(--np-line-height, 1.75))
-    var(--dsw-font-family);
-  --dsw-font-markdown-base-font-size: var(--dsh-content-font-size, 14px);
-  --dsw-font-markdown-base-line-height: calc(var(--dsh-content-font-size, 14px) * var(--np-line-height, 1.75));
-
-  --dsw-font-markdown-base-strong:
-    600 var(--dsh-content-font-size, 14px) / calc(var(--dsh-content-font-size, 14px) * var(--np-line-height, 1.75))
-    var(--dsw-font-family);
-  --dsw-font-markdown-base-strong-font-size: var(--dsh-content-font-size, 14px);
-  --dsw-font-markdown-base-strong-line-height: calc(var(--dsh-content-font-size, 14px) * var(--np-line-height, 1.75));
-
-  --dsw-font-markdown-h1:
-    700 calc(var(--dsh-content-font-size, 14px) * 1.6) / 1.3 var(--dsw-font-family);
-  --dsw-font-markdown-h1-font-size: calc(var(--dsh-content-font-size, 14px) * 1.6);
-  --dsw-font-markdown-h1-font-weight: 700;
-  --dsw-font-markdown-h1-line-height: 1.3;
-
-  --dsw-font-markdown-h2:
-    700 calc(var(--dsh-content-font-size, 14px) * 1.5) / 1.3 var(--dsw-font-family);
-  --dsw-font-markdown-h2-font-size: calc(var(--dsh-content-font-size, 14px) * 1.5);
-  --dsw-font-markdown-h2-font-weight: 700;
-  --dsw-font-markdown-h2-line-height: 1.3;
-
-  --dsw-font-markdown-h3:
-    600 calc(var(--dsh-content-font-size, 14px) * 1.35) / 1.35 var(--dsw-font-family);
-  --dsw-font-markdown-h3-font-size: calc(var(--dsh-content-font-size, 14px) * 1.35);
-  --dsw-font-markdown-h3-font-weight: 600;
-  --dsw-font-markdown-h3-line-height: 1.35;
-
-  --dsw-font-markdown-h4:
-    600 calc(var(--dsh-content-font-size, 14px) * 1.15) / 1.4 var(--dsw-font-family);
-  --dsw-font-markdown-h4-font-size: calc(var(--dsh-content-font-size, 14px) * 1.15);
-  --dsw-font-markdown-h4-font-weight: 600;
-  --dsw-font-markdown-h4-line-height: 1.4;
+  --np-inline-code-glow:
+    0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 60%, transparent),
+    0 2px 6px color-mix(in srgb, var(--dsw-static-neutral-1000) 40%, transparent);
 }

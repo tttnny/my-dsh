@@ -231,12 +231,28 @@ const pluginTags = [...document.head.querySelectorAll('style')].map((tag) => tag
 check('每张标签都带 data-plugin（卸载时按它清理）', pluginTags.every((value) => value === PKG), JSON.stringify(pluginTags));
 
 check('根元素带上了开启属性', rootElement.getAttribute('data-native-plus') === 'on', String(rootElement.getAttribute('data-native-plus')));
-check('行高写进了行内变量', rootElement.style.getPropertyValue('--np-line-height') === '1.75', rootElement.style.getPropertyValue('--np-line-height'));
-check('段距写进了行内变量', rootElement.style.getPropertyValue('--np-p-gap') === '10px', rootElement.style.getPropertyValue('--np-p-gap'));
+check('工作区运行标记属性也打开了', rootElement.getAttribute('data-np-activity') === 'on', String(rootElement.getAttribute('data-np-activity')));
+check('标题装饰默认打开', rootElement.getAttribute('data-np-headings') === 'on');
+check('行内代码加深默认打开', rootElement.getAttribute('data-np-inline-tint') === 'on');
+check('行内代码描边默认关闭', rootElement.getAttribute('data-np-inline-stroke') === null);
 
-form.push({ lineHeight: 1.9, paragraphGap: 16 });
-check('行高改动传到了行内变量', rootElement.style.getPropertyValue('--np-line-height') === '1.9', rootElement.style.getPropertyValue('--np-line-height'));
-check('段距改动传到了行内变量', rootElement.style.getPropertyValue('--np-p-gap') === '16px', rootElement.style.getPropertyValue('--np-p-gap'));
+form.push({ headings: false });
+check('关闭标题装饰只撤掉它自己的属性', rootElement.getAttribute('data-np-headings') === null
+  && rootElement.getAttribute('data-native-plus') === 'on'
+  && rootElement.getAttribute('data-np-quotes') === 'on');
+form.push({ headings: true });
+check('重新打开标题装饰恢复属性', rootElement.getAttribute('data-np-headings') === 'on');
+
+form.push({ inlineCodeStroke: true });
+check('打开描边子项', rootElement.getAttribute('data-np-inline-stroke') === 'on');
+form.push({ inlineCode: false });
+check('关闭行内代码父项后两个子项都撤掉',
+  rootElement.getAttribute('data-np-inline-tint') === null
+  && rootElement.getAttribute('data-np-inline-stroke') === null);
+form.push({ inlineCode: true, inlineCodeStroke: false });
+check('重新打开行内代码后加深回来、描边保持关闭',
+  rootElement.getAttribute('data-np-inline-tint') === 'on'
+  && rootElement.getAttribute('data-np-inline-stroke') === null);
 
 check('主题通道一次都没被碰过', paletteLayers.length === 0, paletteLayers.length + ' 层');
 
@@ -324,17 +340,25 @@ await Promise.resolve();
 check('侧边栏整体替换后标记补回来', marked('workspace:ws-running'));
 check('替换下来的侧边栏已清除标记', previousSidebar.querySelector('[data-np-running]') === null);
 
-form.push({ lineHeight: 1.75, paragraphGap: 10 });
 const beforeUnload = ['data-native-plus']
   .filter((name) => rootElement.getAttribute(name) !== null);
 check('卸载前确实写满了属性（否则下面那条是空转）', beforeUnload.length === 1, beforeUnload.join('、'));
 
 for (const dispose of ctx.effects.splice(0)) dispose();
-const PROJECTED_ATTRIBUTES = ['data-native-plus', 'data-np-activity'];
+const PROJECTED_ATTRIBUTES = [
+  'data-native-plus',
+  'data-np-headings',
+  'data-np-quotes',
+  'data-np-tables',
+  'data-np-code',
+  'data-np-lists',
+  'data-np-rules',
+  'data-np-inline-tint',
+  'data-np-inline-stroke',
+  'data-np-activity',
+];
 const leftover = PROJECTED_ATTRIBUTES.filter((name) => rootElement.getAttribute(name) !== null);
 check('卸载后根元素不留属性', leftover.length === 0, leftover.join('、'));
-const leftVars = ['--np-line-height', '--np-p-gap'].filter((name) => rootElement.style.getPropertyValue(name) !== '');
-check('卸载后根元素不留变量', leftVars.length === 0, leftVars.join('、'));
 check('卸载后样式标签全删了', document.head.querySelectorAll('style[data-plugin]').length === 0);
 check('卸载后行上的运行标记全清', document.querySelectorAll('[data-np-running]').length === 0);
 check('卸载后运行描述清除，宿主描述保留', !document.querySelector('[data-np-activity-description]')

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 import {
-  DEFAULT_SETTINGS, ROOT_ATTRIBUTE, ROOT_VARIABLES,
+  ACTIVITY_ROOT_ATTRIBUTE, DEFAULT_SETTINGS, FEATURE_ATTRIBUTES,
+  INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, PROJECTED_ATTRIBUTES, ROOT_ATTRIBUTE,
   applyProjection, clearProjection, normalizeSettings, projectSettings,
 } from '../src/client/settings.ts';
-import { FIELDS, defaultConfig } from '../src/client/schema.ts';
+import { SWITCHES, defaultConfig } from '../src/client/schema.ts';
 
 let passed = 0;
 let total = 0;
@@ -14,9 +15,9 @@ function test(label, fn) {
   try {
     fn();
     passed += 1;
-    console.log(`  ok   ${label}`);
+    console.log('  ok   ' + label);
   } catch (error) {
-    console.error(`  FAIL ${label}: ${error.message}`);
+    console.error('  FAIL ' + label + ': ' + error.message);
     throw error;
   }
 }
@@ -26,82 +27,95 @@ test('空配置落到出厂值', () => {
   assert.deepEqual(normalizeSettings({}), defaultConfig());
 });
 
-test('越界值被夹进范围，不是被丢掉', () => {
-  const low = normalizeSettings({ lineHeight: 0.2, paragraphGap: 0 });
-  assert.equal(low.lineHeight, 1.4);
-  assert.equal(low.paragraphGap, 4);
-  const high = normalizeSettings({ lineHeight: 9, paragraphGap: 999 });
-  assert.equal(high.lineHeight, 2);
-  assert.equal(high.paragraphGap, 24);
+test('不是布尔值的脏值退回出厂值', () => {
+  const dirty = normalizeSettings({ headings: 'false', inlineCodeStroke: null });
+  assert.equal(dirty.headings, DEFAULT_SETTINGS.headings);
+  assert.equal(dirty.inlineCodeStroke, DEFAULT_SETTINGS.inlineCodeStroke);
 });
 
-test('不是数字的脏值退回出厂值', () => {
-  const dirty = normalizeSettings({ lineHeight: Number.NaN, paragraphGap: null });
-  assert.equal(dirty.lineHeight, DEFAULT_SETTINGS.lineHeight);
-  assert.equal(dirty.paragraphGap, DEFAULT_SETTINGS.paragraphGap);
+test('关掉的开关原样保留', () => {
+  const off = normalizeSettings({ tables: false, inlineCode: false });
+  assert.equal(off.tables, false);
+  assert.equal(off.inlineCode, false);
 });
 
-test('投影写的就是一个根属性与两个变量，没有别的', () => {
+test('投影写的就是那一组根属性，没有别的', () => {
   const projection = projectSettings(normalizeSettings({}));
-  assert.deepEqual(Object.keys(projection.attributes), [ROOT_ATTRIBUTE, 'data-np-activity']);
-  assert.deepEqual(Object.keys(projection.variables).sort(), [...ROOT_VARIABLES].sort());
+  assert.deepEqual(Object.keys(projection).sort(), ['attributes']);
+  assert.deepEqual(Object.keys(projection.attributes).sort(), [...PROJECTED_ATTRIBUTES].sort());
   assert.equal(projection.attributes[ROOT_ATTRIBUTE], 'on');
-  assert.equal(projection.variables['--np-p-gap'], '10px');
-  assert.equal(projection.variables['--np-line-height'], '1.75');
-});
-
-test('独立开关兼容旧配置并各自生效', () => {
-  assert.equal(normalizeSettings({ lineHeight: 1.8 }).workspaceActivity, true);
-  assert.equal(normalizeSettings({ bodyDecoration: 'false' }).bodyDecoration, true);
-  const bodyOff = projectSettings(normalizeSettings({ bodyDecoration: false }));
-  assert.equal(bodyOff.attributes[ROOT_ATTRIBUTE], null);
-  assert.equal(bodyOff.attributes['data-np-activity'], 'on');
-  const activityOff = projectSettings(normalizeSettings({ workspaceActivity: false }));
-  assert.equal(activityOff.attributes[ROOT_ATTRIBUTE], 'on');
-  assert.equal(activityOff.attributes['data-np-activity'], null);
-});
-
-test('投影不产生任何颜色', () => {
-  const projection = projectSettings(normalizeSettings({}));
-  for (const [name, value] of Object.entries(projection.variables)) {
-    assert.doesNotMatch(String(value), /hsl|rgb|#|color-mix/, `${name} 写了颜色：${value}`);
+  for (const attribute of Object.values(FEATURE_ATTRIBUTES)) {
+    assert.equal(projection.attributes[attribute], 'on', attribute + ' 默认应当打开');
   }
+  assert.equal(projection.attributes[INLINE_TINT_ATTRIBUTE], 'on');
+  assert.equal(projection.attributes[INLINE_STROKE_ATTRIBUTE], null);
+  assert.equal(projection.attributes[ACTIVITY_ROOT_ATTRIBUTE], 'on');
+});
+
+test('每项装饰都能单独关掉，互不影响', () => {
+  for (const [key, attribute] of Object.entries(FEATURE_ATTRIBUTES)) {
+    const projection = projectSettings(normalizeSettings({ [key]: false }));
+    assert.equal(projection.attributes[attribute], null, key + ' 关掉后属性还在');
+    assert.equal(projection.attributes[ROOT_ATTRIBUTE], 'on', key + ' 关掉后根属性没了');
+    for (const [otherKey, otherAttribute] of Object.entries(FEATURE_ATTRIBUTES)) {
+      if (otherKey === key) continue;
+      assert.equal(projection.attributes[otherAttribute], 'on', key + ' 关掉把 ' + otherKey + ' 也关了');
+    }
+  }
+});
+
+test('行内代码的两个子项都受父开关约束', () => {
+  const strokeOn = projectSettings(normalizeSettings({ inlineCodeStroke: true }));
+  assert.equal(strokeOn.attributes[INLINE_STROKE_ATTRIBUTE], 'on');
+  assert.equal(strokeOn.attributes[INLINE_TINT_ATTRIBUTE], 'on');
+
+  const tintOff = projectSettings(normalizeSettings({ inlineCodeTint: false }));
+  assert.equal(tintOff.attributes[INLINE_TINT_ATTRIBUTE], null);
+  assert.equal(tintOff.attributes[INLINE_STROKE_ATTRIBUTE], null);
+
+  const parentOff = projectSettings(normalizeSettings({
+    inlineCode: false, inlineCodeTint: true, inlineCodeStroke: true,
+  }));
+  assert.equal(parentOff.attributes[INLINE_TINT_ATTRIBUTE], null);
+  assert.equal(parentOff.attributes[INLINE_STROKE_ATTRIBUTE], null);
+});
+
+test('侧边栏标记是另一件事', () => {
+  const off = projectSettings(normalizeSettings({ workspaceActivity: false }));
+  assert.equal(off.attributes[ACTIVITY_ROOT_ATTRIBUTE], null);
+  assert.equal(off.attributes[ROOT_ATTRIBUTE], 'on');
+  assert.equal(off.attributes[FEATURE_ATTRIBUTES.headings], 'on');
 });
 
 test('整体停用时不留任何生效痕迹', () => {
   const projection = projectSettings(normalizeSettings({}), false);
   assert.ok(Object.values(projection.attributes).every((value) => value === null));
-  assert.ok(Object.values(projection.variables).every((value) => value === null));
 });
 
 test('写到真 DOM 上再撤掉，元素上不留东西', () => {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>');
   const root = dom.window.document.documentElement;
-  applyProjection(root, projectSettings(normalizeSettings({ paragraphGap: 18 })));
+  applyProjection(root, projectSettings(normalizeSettings({})));
   assert.equal(root.getAttribute(ROOT_ATTRIBUTE), 'on');
-  assert.equal(root.style.getPropertyValue('--np-p-gap'), '18px');
+  assert.equal(root.getAttribute(FEATURE_ATTRIBUTES.tables), 'on');
   clearProjection(root);
-  assert.equal(root.getAttribute(ROOT_ATTRIBUTE), null);
-  for (const name of ROOT_VARIABLES) assert.equal(root.style.getPropertyValue(name), '', `${name} 没撤掉`);
+  for (const attribute of PROJECTED_ATTRIBUTES) {
+    assert.equal(root.getAttribute(attribute), null, attribute + ' 没撤掉');
+  }
 });
 
 test('重复投影是幂等的，不会叠出第二份', () => {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>');
   const root = dom.window.document.documentElement;
-  const projection = projectSettings(normalizeSettings({ lineHeight: 1.9 }));
+  const projection = projectSettings(normalizeSettings({}));
   applyProjection(root, projection);
   applyProjection(root, projection);
-  assert.equal(root.style.getPropertyValue('--np-line-height'), '1.9');
+  assert.equal(root.getAttribute(ROOT_ATTRIBUTE), 'on');
+  assert.equal(root.getAttribute(FEATURE_ATTRIBUTES.lists), 'on');
 });
 
-test('字段表里每个字段的默认值都在合法范围内', () => {
-  for (const field of FIELDS) {
-    assert.ok(field.default >= field.min && field.default <= field.max, `${field.key} 的默认值越界`);
-  }
-});
-
-test('配置项保持精简：字段数在预期内', () => {
-  assert.ok(FIELDS.length <= 4, `字段表长到了 ${FIELDS.length} 条`);
+test('配置项保持精简：开关数在预期内', () => {
+  assert.equal(SWITCHES.length, 10, `开关表长到了 ${SWITCHES.length} 条`);
 });
 
 console.log(`${passed}/${total} passed`);

@@ -95,20 +95,6 @@ test('规则遍历器抓得住漏挂根属性的规则，也认得关键帧（�
   assert.deepEqual(ungatedRules('@keyframes k { 0%, 100% { opacity: 0.4; } }'), []);
 });
 
-test('段落间距落在 p 的 margin 上（宿主就是用它给段落分段的）', () => {
-  const markdown = sheets['markdown.css'];
-  assert.match(
-    markdown,
-    /:where\(p\)\s*\{[^}]*margin:\s*var\(--np-p-gap/,
-    '段距没有落在 p 的 margin 上',
-  );
-  assert.doesNotMatch(
-    markdown,
-    /gap:\s*var\(--np-p-gap/,
-    '段距又写回了容器的 gap——那一层是 block，gap 不产生间距',
-  );
-});
-
 test('样式表里不写颜色，只引用 --np-* 或 --dsw-* 令牌', () => {
   const offenders = [];
   for (const file of Object.keys(sheets)) {
@@ -159,7 +145,6 @@ test('文档里写死的数字与实际一致', () => {
   const sheetsCount = (index.match(/^\s*\['[a-z]+\.css',/gm) ?? []).length;
 
   assert.ok(says(readme, fields, '个字段'), 'README 里的字段数不是 ' + fields);
-  assert.ok(says(readme, fields, '个可调项'), 'README 里的可调项数不是 ' + fields);
   assert.ok(says(readme, sheetsCount, '张样式表'), 'README 里的样式表数不是 ' + sheetsCount);
 });
 
@@ -207,6 +192,16 @@ if (source === undefined) {
       assert.notEqual(hit, undefined, '宿主源码里再也找不到 ' + anchor + '——这条锚点已失效，样式会静默不生效');
     });
   }
+
+  test('表格仍被一层 div 直接包住（表格卡片外框挂在这层 div 上）', () => {
+    const hit = findLiteral(clientDir, 'function renderTable');
+    assert.notEqual(hit, undefined, '宿主源码里找不到 renderTable，表格结构已变');
+    const text = readFileSync(join(clientDir, hit), 'utf8');
+    const start = text.indexOf('function renderTable');
+    const end = text.indexOf('function renderTableRow');
+    assert.ok(end > start, 'renderTable 与 renderTableRow 的关系变了');
+    assert.match(text.slice(start, end), /<div[\s\S]*?<table>/, '表格外面不再包一层 div，表格卡片外框会失效');
+  });
 }
 
 console.log(passed + '/' + total + ' passed');

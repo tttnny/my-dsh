@@ -25,9 +25,9 @@ export {
 export { NativePlusCard } from './card.tsx';
 export {
   applyProjection, clearProjection, DEFAULT_SETTINGS, normalizeSettings,
-  projectSettings, ROOT_ATTRIBUTE, ROOT_VARIABLES,
+  projectSettings, ROOT_ATTRIBUTE,
 } from './settings.ts';
-export { FIELDS, clampNumber, defaultConfig, normalizeConfig } from './schema.ts';
+export { SWITCHES, defaultConfig, normalizeConfig } from './schema.ts';
 export {
   ACTIVITY_ATTRIBUTE, applyActivity, runningWorkspaceKeys, watchWorkspaceActivity,
 } from './workspace-activity.ts';

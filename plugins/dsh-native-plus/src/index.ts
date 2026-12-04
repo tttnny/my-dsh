@@ -1,6 +1,6 @@
 import z from '@deepseek-ai/schemastery';
 
-import { FIELDS, SWITCHES } from './client/schema.ts';
+import { SWITCHES } from './client/schema.ts';
 
 export const name = 'dsh-native-plus';
 
@@ -10,9 +10,6 @@ export const SETTINGS_NAMESPACE = name;
 
 function buildShape(): Record<string, unknown> {
   const shape: Record<string, unknown> = {};
-  for (const field of FIELDS) {
-    shape[field.key] = z.number().step(field.step).min(field.min).max(field.max).default(field.default).volatile();
-  }
   for (const field of SWITCHES) shape[field.key] = z.boolean().default(field.default).volatile();
   return shape;
 }
