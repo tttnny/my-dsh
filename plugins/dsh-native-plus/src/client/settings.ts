@@ -12,6 +12,7 @@ export const FEATURE_ATTRIBUTES: Readonly<Record<string, string>> = {
   codeBlocks: 'data-np-code',
   lists: 'data-np-lists',
   rules: 'data-np-rules',
+  changedFiles: 'data-np-changed-files',
 };
 
 export const PROJECTED_ATTRIBUTES: readonly string[] = [

@@ -150,3 +150,8 @@ html[data-native-plus='on'][data-np-inline-stroke] [data-chat-flow-kind='assista
   border-color: var(--dsw-elevation-stroke-color);
   box-shadow: var(--np-inline-code-glow);
 }
+
+html[data-native-plus='on'][data-np-changed-files] [data-changed-files] {
+  border-color: transparent;
+  box-shadow: var(--dsw-elevation-panel);
+}

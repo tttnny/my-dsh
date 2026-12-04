@@ -233,6 +233,7 @@ check('每张标签都带 data-plugin（卸载时按它清理）', pluginTags.ev
 check('根元素带上了开启属性', rootElement.getAttribute('data-native-plus') === 'on', String(rootElement.getAttribute('data-native-plus')));
 check('工作区运行标记属性也打开了', rootElement.getAttribute('data-np-activity') === 'on', String(rootElement.getAttribute('data-np-activity')));
 check('标题装饰默认打开', rootElement.getAttribute('data-np-headings') === 'on');
+check('文件改动卡片默认打开', rootElement.getAttribute('data-np-changed-files') === 'on');
 check('行内代码加深默认打开', rootElement.getAttribute('data-np-inline-tint') === 'on');
 check('行内代码描边默认关闭', rootElement.getAttribute('data-np-inline-stroke') === null);
 
@@ -353,6 +354,7 @@ const PROJECTED_ATTRIBUTES = [
   'data-np-code',
   'data-np-lists',
   'data-np-rules',
+  'data-np-changed-files',
   'data-np-inline-tint',
   'data-np-inline-stroke',
   'data-np-activity',

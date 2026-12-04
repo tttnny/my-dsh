@@ -14,6 +14,7 @@ export const SWITCHES: readonly Toggle[] = [
   { key: 'codeBlocks', label: 'field.codeBlocks', default: true },
   { key: 'lists', label: 'field.lists', default: true },
   { key: 'rules', label: 'field.rules', default: true },
+  { key: 'changedFiles', label: 'field.changedFiles', default: true },
   { key: 'inlineCode', label: 'field.inlineCode', hint: 'hint.inlineCode', default: true },
   { key: 'inlineCodeTint', label: 'field.inlineCodeTint', default: true },
   { key: 'inlineCodeStroke', label: 'field.inlineCodeStroke', default: false },
