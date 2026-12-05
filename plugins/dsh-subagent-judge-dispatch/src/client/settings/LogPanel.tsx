@@ -65,6 +65,7 @@ function detailType(entry: LogRow, t: Translate): string {
 }
 
 function LogDetails({ entry, t }: { entry: LogRow; t: Translate }): React.ReactElement {
+  const taskText = entry.taskText?.replace(/^Timeline: tree=tree-[a-f0-9]+; tasks=[\w-]+(?:,[ \t]*[\w-]+)*\.(?:\s+|$)/, '');
   const phases = PHASES.flatMap((phase) => {
     const ms = entry.phaseTimingsMs?.[phase];
     return ms === undefined ? [] : [{ phase, ms }];
@@ -129,8 +130,8 @@ function LogDetails({ entry, t }: { entry: LogRow; t: Translate }): React.ReactE
         <div>
           <dt>{t('log.detailTask')}</dt>
           <dd className="dsh-judge-log-saved-text">
-            {entry.taskText === undefined ? t('log.detailMissing')
-              : entry.taskText.trim() === '' ? t('log.detailBlankTask') : entry.taskText}
+            {taskText === undefined ? t('log.detailMissing')
+              : taskText.trim() === '' ? t('log.detailBlankTask') : taskText}
           </dd>
         </div>
       </dl>

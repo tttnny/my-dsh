@@ -13,7 +13,7 @@ export const LOG_DESCRIPTION_MAX_BYTES = 1024;
 
 const REASONS: readonly DispatchLogReason[] = [
   'unreachable', 'timeout', 'no-match', 'unmatched', 'incomplete', 'unavailable-route',
-  'unconfigured', 'no-authorized-route', 'unidentified-task', 'explicit-route',
+  'unconfigured', 'no-authorized-route', 'catalog-unavailable', 'unidentified-task', 'explicit-route',
   'recorded-route', 'settings-changed', 'credentials-unavailable',
 ];
 const STATUSES: readonly DispatchLogStatus[] = ['skipped', 'kept', 'applied'];

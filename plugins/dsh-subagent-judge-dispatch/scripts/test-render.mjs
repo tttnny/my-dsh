@@ -19,7 +19,7 @@ const ENTRIES = [
     typeId: 3,
     matchedTypeId: 3,
     typeDescription: '执行任务并验证结果',
-    taskText: '运行测试。\n记录输出。',
+    taskText: 'Timeline: tree=tree-f9734f1c1e2a10e5; tasks=live. 运行测试。\n记录输出。',
     provider: 'magpie',
     model: 'deepseek/deepseek-flash',
     effort: 'high',
@@ -812,7 +812,7 @@ await test('详情显示当时的类型与规则标识、判断模型、正文�
   assert.equal(logFact('log.detailType')?.textContent, `当时的类型 3${ENTRIES[0].typeDescription}`);
   assert.equal(logFact('log.detailTypeKey')?.textContent, appliedTypeKey);
   assert.equal(logFact('log.detailReason')?.textContent, '匹配类型 3');
-  assert.equal(logFact('log.detailTask')?.textContent, ENTRIES[0].taskText);
+  assert.equal(logFact('log.detailTask')?.textContent, '运行测试。\n记录输出。');
   assert.equal(logFact('log.totalDuration')?.textContent, formatMs(251));
   assert.deepEqual(
     [...logFact('log.detailTimings').querySelectorAll('dt, dd')].map((node) => node.textContent),

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mock } from 'node:test';
 
-import { Context } from '@deepseek-ai/cordis';
+import { Context, symbols } from '@deepseek-ai/cordis';
 import { apply as applyConnection, ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection';
 
 import * as plugin from '../lib/index.js';
@@ -214,6 +214,12 @@ function mainAgent() {
   };
 }
 
+function defaultCatalog(provider) {
+  if (provider === 'd1api') return [{ id: 'deepseek-v4.1-flash' }];
+  if (provider === 'a6api') return [{ id: 'kimi-k3' }];
+  return [];
+}
+
 function mount(configOverrides = {}, options = {}) {
   freshHome();
   const ctx = new Context();
@@ -244,8 +250,8 @@ function mount(configOverrides = {}, options = {}) {
     },
   };
   if (options.llm !== false) ctx.provide('llm', {
-    isModelInCatalog: options.isModelInCatalog ?? (async (provider, model) =>
-      (provider === 'd1api' && model === 'deepseek-v4.1-flash') || (provider === 'a6api' && model === 'kimi-k3')),
+    ...options.trackLlm && { [symbols.tracker]: { property: 'ctx' } },
+    listModels: options.listModels ?? (async (provider) => defaultCatalog(provider)),
     resolveCallConfig: options.preflight ?? (async () => {}),
   });
   if (options.storedHeaders) {
@@ -324,7 +330,7 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     }))).json();
     assert.deepEqual(outdated, { ok: false, reason: 'settings-changed' });
     assert.equal(requests, 1, '页面显示的服务站点改变后不能发样例');
-    const refused = mount({}, { isModelInCatalog: async () => false });
+    const refused = mount({}, { listModels: async () => [] });
     await new Promise(resolveTick => setTimeout(resolveTick, 0));
     const refusedRoute = refused.routes.find(item => item.path.endsWith('/sample'));
     const refusedResult = await (await refusedRoute.fetch(new Request('http://localhost/sample', {
@@ -923,18 +929,39 @@ await test('新派工的规则可改写父代理指定的路线，判不成或�
   }
 });
 
+await test('同一模型服务的不同 Cordis 包装对象不会阻止分派', async () => {
+  const listModels = mock.fn(async () => [{ id: 'kimi-k3' }, { id: 'other-model' }]);
+  const { ctx, handlers } = mount({ rows: [
+    { description: '实现', provider: 'a6api', model: 'other-model', effort: 'low' },
+    { description: '评审', provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+  ] }, { trackLlm: true, listModels });
+  const service = ctx.get('llm');
+  assert.notEqual(ctx.get('llm'), service);
+
+  const agent = childAgent('child-wrapped-llm');
+  await judgeOnce(handlers, agent, async () => {
+    assert.equal(listModels.mock.callCount(), 1);
+    return answer('2')();
+  });
+  assert.deepEqual(agent.model.current(), { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' });
+});
+
 await test('改写前核对实时模型目录、供应商和模型支持的推理等级', async () => {
   const selected = { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' };
-  const candidates = [
-    { llm: false },
-    { isModelInCatalog: async (provider, model) => provider === 'other' && model === selected.model },
-    { isModelInCatalog: async () => { throw new Error('catalog failed'); } },
-    { preflight: async (route) => {
-      assert.deepEqual(route, selected);
-      throw new Error('unsupported reasoning effort');
-    } },
+  const cases = [
+    { options: { llm: false }, reason: 'catalog-unavailable', calls: 0 },
+    { options: { listModels: async () => [{ id: 'different-model' }] }, reason: 'no-authorized-route', calls: 0 },
+    { options: { listModels: async () => { throw Object.assign(new Error('missing provider'), { code: 'NO_ADAPTER' }); } }, reason: 'no-authorized-route', calls: 0 },
+    { options: { listModels: async () => { throw new Error('catalog failed'); } }, reason: 'catalog-unavailable', calls: 0 },
+    {
+      options: { preflight: async (route) => {
+        assert.deepEqual(route, selected);
+        throw new Error('unsupported reasoning effort');
+      } },
+      reason: 'unavailable-route', calls: 1,
+    },
   ];
-  for (const [index, options] of candidates.entries()) {
+  for (const [index, { options, reason, calls }] of cases.entries()) {
     const mounted = mount({}, options);
     let sent = 0;
     const result = await judgeOnce(mounted.handlers, childAgent(`child-blocked-${index}`), async () => {
@@ -944,8 +971,8 @@ await test('改写前核对实时模型目录、供应商和模型支持的推�
     assert.equal(result, undefined);
     const route = mounted.routes.find((item) => item.path.endsWith('/log'));
     const body = await (await route.fetch(new Request('http://host/api/log'), {})).json();
-    assert.equal(sent, index < 3 ? 0 : 1);
-    assert.equal(body.entries[0]?.reason, index < 3 ? 'no-authorized-route' : 'unavailable-route');
+    assert.equal(sent, calls);
+    assert.equal(body.entries[0]?.reason, reason);
     assert.equal(body.entries[0]?.model, INHERITED.model);
   }
 
@@ -955,7 +982,7 @@ await test('改写前核对实时模型目录、供应商和模型支持的推�
     listed = false;
   });
   const mounted = mount({}, {
-    isModelInCatalog: async (provider, model) => listed && provider === selected.provider && model === selected.model,
+    listModels: async (provider) => listed && provider === selected.provider ? [{ id: selected.model }] : [],
     preflight: resolve,
   });
   assert.equal(await judgeOnce(mounted.handlers, childAgent('child-revoked'), answer('2')), undefined);
@@ -1032,7 +1059,7 @@ await test('真实 Cordis 插件作用域能使用内置派工清单之外的目
   ctx.provide('subagentModelSelection', { allowedRoutes: () => [] });
   let resolved;
   ctx.provide('llm', {
-    isModelInCatalog: async (provider, model) => provider === modelRoute.provider && model === modelRoute.model,
+    listModels: async (provider) => provider === modelRoute.provider ? [{ id: modelRoute.model }] : [],
     resolveCallConfig: async (route) => { resolved = route; },
   });
   await ctx.plugin({
@@ -1094,7 +1121,7 @@ await test('等密钥时从模型目录撤下路线，此次任务正文不再�
     started.resolve();
     return pending.promise;
   };
-  const mounted = mount({}, { credentials, isModelInCatalog: async () => listed });
+  const mounted = mount({}, { credentials, listModels: async (provider) => listed ? defaultCatalog(provider) : [] });
   const running = assertNotJudged(mounted.handlers, childAgent('child-revoked-before-send'));
   await started.promise;
   listed = false;
@@ -1105,7 +1132,7 @@ await test('等密钥时从模型目录撤下路线，此次任务正文不再�
 await test('等待模型目录时有新的选择记录，不向判断端点发送任务', async () => {
   const lookup = Promise.withResolvers();
   const started = Promise.withResolvers();
-  const mounted = mount({}, { isModelInCatalog: async () => {
+  const mounted = mount({}, { listModels: async () => {
     started.resolve();
     return lookup.promise;
   } });
@@ -1116,7 +1143,7 @@ await test('等待模型目录时有新的选择记录，不向判断端点发�
   const dispatch = judgeOnce(mounted.handlers, agent, fetchJudge);
   await started.promise;
   events.push({ type: 'model/selection', data: { provider: 'manual', model: 'later-choice' } });
-  lookup.resolve(true);
+  lookup.resolve([{ id: 'kimi-k3' }]);
   assert.equal(await dispatch, undefined);
   assert.equal(fetchJudge.mock.callCount(), 0);
 });
@@ -1126,8 +1153,8 @@ await test('最终目录查询挂起时，启动可以中止，迟到的查询�
   const started = Promise.withResolvers();
   let preflightFinished = false;
   const mounted = mount({}, {
-    isModelInCatalog: async () => {
-      if (!preflightFinished) return true;
+    listModels: async (provider) => {
+      if (!preflightFinished) return defaultCatalog(provider);
       started.resolve();
       return lookup.promise;
     },
@@ -1145,7 +1172,7 @@ await test('最终目录查询挂起时，启动可以中止，迟到的查询�
     assert.equal(await Promise.race([
       dispatch.then(() => true), new Promise((resolve) => setImmediate(() => resolve(false))),
     ]), true);
-    lookup.resolve(true);
+    lookup.resolve([{ id: 'kimi-k3' }]);
     await new Promise(setImmediate);
     assert.equal(agent.model.selected, undefined);
     const log = mounted.routes.find((route) => route.path.endsWith('/log'));

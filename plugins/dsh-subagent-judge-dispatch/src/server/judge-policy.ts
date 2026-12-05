@@ -1,3 +1,4 @@
+import { symbols } from '@deepseek-ai/cordis';
 import { readConfigRows, readConfigState, type PluginConfigRefs, type StoredRow } from './config.ts';
 import { decideRewrite, outcomeReason, type RouteRewrite } from './dispatch.ts';
 import type { JudgeBudget } from './judge-budget.ts';
@@ -8,7 +9,7 @@ import type { DispatchLogReason, JudgeMetrics, PhaseTimings, TypeRow } from './t
 type JudgeSettings = ReturnType<typeof readConfigState>;
 
 export interface JudgeLlm {
-  isModelInCatalog(provider: string, model: string): Promise<boolean>;
+  listModels(provider: string): Promise<readonly { id: string }[]>;
   resolveCallConfig(route: RouteRewrite, signal: AbortSignal): Promise<unknown>;
 }
 
@@ -37,12 +38,17 @@ interface JudgePolicyOptions {
   resolveKey(endpoint: string): Promise<string>;
 }
 
+function serviceIdentity(llm: JudgeLlm | undefined): unknown {
+  return (llm as (JudgeLlm & { [key: symbol]: unknown }) | undefined)?.[symbols.original] ?? llm;
+}
+
 export function createJudgePolicy(options: JudgePolicyOptions) {
   let previousRows: readonly StoredRow[] | undefined;
   let previousSignature = '';
   let rules: readonly TypeRow[] = [];
 
   const settings = () => readConfigState(options.refs);
+  const isCurrentLlm = (llm: JudgeLlm) => serviceIdentity(options.llm()) === serviceIdentity(llm);
 
   function currentRules(): readonly TypeRow[] {
     const stored = options.refs.rows.get();
@@ -57,32 +63,37 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     return rules;
   }
 
-  async function isInCatalog(route: RouteRewrite, budget: JudgeBudget): Promise<boolean> {
+  async function readCatalog(provider: string, llm: JudgeLlm | undefined, budget: JudgeBudget): Promise<Set<string> | undefined> {
+    if (llm === undefined) return undefined;
     try {
-      return await budget.run(async () => {
-        const llm = options.llm();
-        if (llm === undefined) return false;
-        const listed = await llm.isModelInCatalog(route.provider, route.model);
-        return listed === true && options.llm() === llm;
-      });
-    } catch {
+      const models = await budget.run(() => llm.listModels(provider));
+      return new Set(models.map(({ id }) => id));
+    } catch (error) {
       budget.check();
-      return false;
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'NO_ADAPTER') {
+        return new Set();
+      }
+      return undefined;
     }
   }
 
-  async function eligibleRows(rows: readonly TypeRow[], budget: JudgeBudget): Promise<TypeRow[]> {
-    const lookups = new Map<string, Promise<boolean>>();
-    const available = await Promise.all(rows.map((row) => {
-      const route = { provider: row.provider.trim(), model: row.model.trim() };
-      const key = JSON.stringify([route.provider, route.model]);
-      const existing = lookups.get(key);
-      if (existing !== undefined) return existing;
-      const lookup = isInCatalog(route, budget);
-      lookups.set(key, lookup);
-      return lookup;
-    }));
-    return rows.filter((_row, index) => available[index]);
+  async function eligibleRows(rows: readonly TypeRow[], budget: JudgeBudget) {
+    const llm = options.llm();
+    const providers = new Set(rows.map((row) => row.provider.trim()));
+    const catalogs = new Map(await Promise.all(Array.from(providers, async (provider) =>
+      [provider, await readCatalog(provider, llm, budget)] as const,
+    )));
+    if (llm === undefined || !isCurrentLlm(llm)) return { rows: [], failed: providers.size > 0 };
+    return {
+      rows: rows.filter((row) => catalogs.get(row.provider.trim())?.has(row.model.trim())),
+      failed: Array.from(catalogs.values()).some((catalog) => catalog === undefined),
+    };
+  }
+
+  async function checkCatalog(route: RouteRewrite, llm: JudgeLlm | undefined, budget: JudgeBudget) {
+    const catalog = await readCatalog(route.provider, llm, budget);
+    if (llm === undefined || catalog === undefined || !isCurrentLlm(llm)) return 'catalog-unavailable';
+    return catalog.has(route.model) ? undefined : 'unavailable-route';
   }
 
   function prepare(snapshot: JudgeSettings): JudgePlan | 'unconfigured' {
@@ -103,10 +114,11 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
 
   async function previewRows(snapshot: JudgeSettings, budget: JudgeBudget): Promise<TypeRow[]> {
     const plan = { url: snapshot.endpointUrl, model: snapshot.judgeModel, rules: currentRules() };
-    const rows = await eligibleRows(plan.rules, budget);
+    const candidates = await eligibleRows(plan.rules, budget);
     budget.check();
     if (!planIsCurrent(plan)) throw new Error('Judgement settings changed while preparing the preview');
-    return rows;
+    if (candidates.failed && candidates.rows.length === 0) throw new Error('Could not read the DSH model catalog');
+    return candidates.rows;
   }
 
   async function checkFinalRoute(
@@ -117,8 +129,8 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     try {
       const changed = stale();
       if (changed !== undefined) return changed;
-      const listed = await isInCatalog(route, budget);
-      return stale() ?? (listed ? undefined : 'unavailable-route');
+      const reason = await checkCatalog(route, options.llm(), budget);
+      return stale() ?? reason;
     } catch {
       return budget.expired() ? 'timeout' : 'unavailable-route';
     }
@@ -143,11 +155,11 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
       if (changed !== undefined) return { kind: 'keep', stage: 'judge', reason: changed };
       const candidates = await eligibleRows(plan.rules, budget);
       const changedAfterLookup = stale();
-      if (changedAfterLookup !== undefined || candidates.length === 0) {
-        return { kind: 'keep', stage: 'judge', reason: changedAfterLookup ?? 'no-authorized-route' };
+      if (changedAfterLookup !== undefined || candidates.rows.length === 0) {
+        return { kind: 'keep', stage: 'judge', reason: changedAfterLookup ?? (candidates.failed ? 'catalog-unavailable' : 'no-authorized-route') };
       }
       outcome = await judgeTaskType(
-        { url: plan.url, model: plan.model, apiKey }, candidates,
+        { url: plan.url, model: plan.model, apiKey }, candidates.rows,
         composeJudgeSubject(subject.label, subject.text), (url, init) => {
           rejectedBeforeSend = stale();
           if (rejectedBeforeSend !== undefined) throw new Error('Judgement changed before sending');
@@ -156,7 +168,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
         }, budget,
       );
     } catch {
-      return { kind: 'keep', stage: 'judge', reason: budget.expired() ? 'timeout' : 'no-authorized-route' };
+      return { kind: 'keep', stage: 'judge', reason: budget.expired() ? 'timeout' : 'catalog-unavailable' };
     } finally {
       timings.judge = Math.round(performance.now() - judgeStarted);
     }
@@ -172,20 +184,22 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
       const changed = stale();
       if (changed !== undefined) return { kind: 'keep', stage: 'preflight', reason: changed, match, metrics };
       const llm = options.llm();
-      if (llm === undefined || !await isInCatalog(match.route, budget)) {
-        return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
+      if (llm === undefined) return { kind: 'keep', stage: 'preflight', reason: 'catalog-unavailable', match, metrics };
+      const catalogReason = await checkCatalog(match.route, llm, budget);
+      if (catalogReason !== undefined) {
+        return { kind: 'keep', stage: 'preflight', reason: catalogReason, match, metrics };
       }
       const changedAfterLookup = stale();
       if (changedAfterLookup !== undefined) {
         return { kind: 'keep', stage: 'preflight', reason: changedAfterLookup, match, metrics };
       }
-      if (options.llm() !== llm) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
+      if (!isCurrentLlm(llm)) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
       const resolved = await budget.run((signal) => llm.resolveCallConfig(match.route, signal));
       const changedAfterValidation = stale();
       if (changedAfterValidation !== undefined) {
         return { kind: 'keep', stage: 'preflight', reason: changedAfterValidation, match, metrics };
       }
-      if (options.llm() !== llm) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
+      if (!isCurrentLlm(llm)) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
       const effort = (resolved as { reasoningEffort?: unknown } | undefined)?.reasoningEffort;
       return { kind: 'ready', match: { ...match, resolvedEffort: typeof effort === 'string' ? effort : match.route.reasoningEffort }, metrics };
     } catch {
