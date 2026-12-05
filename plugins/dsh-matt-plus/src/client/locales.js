@@ -1,5 +1,5 @@
 
-export const NS = 'grillingForm';
+export const NS = 'mattPlus';
 
 export const zh = {
   'row.frozenSummary': '本轮已过 · {total} 题 · 已填 {answered}',
@@ -22,6 +22,13 @@ export const zh = {
   'row.copyCode': '复制',
   'row.copiedCode': '已复制',
   'row.footnotes': '脚注',
+  'card.tool': '提问表单工具',
+  'card.toolHint': '关闭后模型看不到 grilling_form；已经投出的表单照常显示与作答。',
+  'card.skill': 'grilling 技能覆盖',
+  'card.skillHint': '关闭后回落到工作区或 preset 里的 grilling 技能；implement-spec、code-review、retro 照旧。',
+  'card.unavailable': '当前 profile 不提供这组配置。',
+  'card.writeFailed': '没有写入这份配置，它可能被更高一层覆盖了。',
+  'card.note': '拨动立即生效，不需要重启。',
 };
 
 export const en = {
@@ -45,4 +52,11 @@ export const en = {
   'row.copyCode': 'Copy',
   'row.copiedCode': 'Copied',
   'row.footnotes': 'Footnotes',
+  'card.tool': 'Question form tool',
+  'card.toolHint': 'When off, the model no longer sees grilling_form; forms already shown keep displaying and accepting answers.',
+  'card.skill': 'grilling skill override',
+  'card.skillHint': 'When off, the grilling skill falls back to the workspace or preset copy; implement-spec, code-review, and retro stay.',
+  'card.unavailable': 'This profile does not serve this configuration.',
+  'card.writeFailed': 'The change was not saved; a higher configuration layer may override it.',
+  'card.note': 'Changes take effect immediately; no restart.',
 };

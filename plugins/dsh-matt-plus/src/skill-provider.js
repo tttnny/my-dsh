@@ -6,7 +6,7 @@ import { parseSkillMarkdown } from './skill-markdown.ts';
 
 export { parseSkillMarkdown };
 
-export const SKILL_PROVIDER_NAME = 'dsh-grilling-form';
+export const SKILL_PROVIDER_NAME = 'dsh-matt-plus';
 export const SKILL_RANK = 0;
 export const SKILL_SOURCE = 'plugin';
 export const SKILL_NAMES = ['grilling', 'implement-spec', 'code-review', 'retro'];

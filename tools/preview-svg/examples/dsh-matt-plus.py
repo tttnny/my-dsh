@@ -94,7 +94,7 @@ elements = [
 ]
 
 print(json.dumps({
-    "source": "tools/preview-svg/examples/dsh-grilling-form.py",
+    "source": "tools/preview-svg/examples/dsh-matt-plus.py",
     "width": 640,
     "height": 300,
     "elements": elements,

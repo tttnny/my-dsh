@@ -18,6 +18,7 @@ const PLATFORM_MODULES = [
 const HOST_EXTERNALS = [
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-tools',
+  '@deepseek-ai/schemastery',
   'yaml',
 ];
 
@@ -47,7 +48,7 @@ const clientPurity = {
 mkdirSync('lib', { recursive: true });
 
 await build({
-  entryPoints: ['src/index.js'],
+  entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,
   format: 'esm',
@@ -59,7 +60,7 @@ await build({
 });
 
 await build({
-  entryPoints: ['src/client/index.js'],
+  entryPoints: ['src/client/index.ts'],
   outfile: 'lib/client.js',
   bundle: true,
   format: 'cjs',

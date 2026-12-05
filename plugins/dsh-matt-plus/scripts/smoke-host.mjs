@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Context } from '@deepseek-ai/cordis';
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
@@ -13,6 +14,7 @@ import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope';
 
 import * as plugin from '../lib/index.js';
 import { GATE_KEY, TOOL_NAME, importBlockStart } from '../src/form-model.js';
+import { SKILL_PROVIDER_NAME } from '../src/skill-provider.js';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
@@ -37,10 +39,25 @@ function host(options = {}) {
   return ctx;
 }
 
+function configRefs(overrides = {}) {
+  const state = { formTool: true, grillingSkill: true, ...overrides };
+  return {
+    state,
+    refs: {
+      formTool: { get: () => state.formTool },
+      grillingSkill: { get: () => state.grillingSkill },
+    },
+    set(key, value) {
+      state[key] = value;
+    },
+  };
+}
+
 async function assemble(config, options) {
   const ctx = host(options);
-  await plugin.apply(ctx, config);
-  return { ctx, tool: ctx.tools.get('grilling_form') };
+  const refs = typeof config === 'object' && config !== null && 'refs' in config ? config.refs : config;
+  await plugin.apply(ctx, refs);
+  return { ctx, tool: ctx.tools.get('grilling_form'), config };
 }
 
 function gateState(ctx, session) {
@@ -112,7 +129,7 @@ const args = (questions) => JSON.stringify({ questions });
 const shape = await assemble();
 
 await test('导出的行身份与新名字一致，宿主半边只依赖工具表', async () => {
-  assert.equal(plugin.name, 'tool-grilling-form');
+  assert.equal(plugin.name, 'dsh-matt-plus');
   assert.deepEqual(plugin.inject, ['tools']);
   assert.equal(shape.tool.name, 'grilling_form');
 });
@@ -471,7 +488,7 @@ await test('复盘：预设能在代理启动前列出随包的手动入口', as
   const scope = {};
   createScope(ctx, scope);
   const list = await ctx.skills.list({ scope });
-  assert.deepEqual(list.filter((skill) => skill.provider === 'dsh-grilling-form').map((skill) => skill.name), ['retro']);
+  assert.deepEqual(list.filter((skill) => skill.provider === SKILL_PROVIDER_NAME).map((skill) => skill.name), ['retro']);
   const retro = await ctx.skills.get('retro', { scope });
   assert.deepEqual(retro.invocation, { modelInvocable: false, userInvocable: true });
   assert.equal(retro.resourceBase.path, join(root, 'skills', 'retro'));
@@ -485,7 +502,7 @@ await test('技能覆盖：agent 层注册后，四个技能以随包正文出�
   for (const name of ['grilling', 'implement-spec', 'code-review', 'retro']) {
     const summary = list.find((skill) => skill.name === name);
     assert.ok(summary, name + ' 应当在目录里');
-    assert.equal(summary.provider, 'dsh-grilling-form');
+    assert.equal(summary.provider, SKILL_PROVIDER_NAME);
     assert.equal(summary.source, 'plugin');
   }
   const grilling = await ctx.skills.get('grilling', { scope: agentKey });
@@ -505,7 +522,7 @@ await test('技能覆盖：四个随包技能都优先于预设加载的工作�
   const list = await ctx.skills.list({ scope: agentKey });
   for (const name of ['grilling', 'implement-spec', 'code-review', 'retro']) {
     const skill = list.find((entry) => entry.name === name);
-    assert.equal(skill?.provider, 'dsh-grilling-form', name);
+    assert.equal(skill?.provider, SKILL_PROVIDER_NAME, name);
     const loaded = await ctx.skills.get(name, { scope: agentKey });
     assert.equal(loaded?.path, join(root, 'skills', name, 'SKILL.md'), name);
   }
@@ -526,11 +543,11 @@ await test('技能覆盖：插件卸下时 provider 跟着退场，预设层那�
   const { agent, agentKey, presetScope } = makeAgentScope(ctx);
   presetScope.ctx.skills.registerProvider(() => fakeProvider('fake-preset', 200));
   await announceAgent(ctx, agent, agentKey);
-  assert.equal((await ctx.skills.get('code-review', { scope: agentKey })).provider, 'dsh-grilling-form');
-  assert.equal((await ctx.skills.get('retro', { scope: agentKey })).provider, 'dsh-grilling-form');
+  assert.equal((await ctx.skills.get('code-review', { scope: agentKey })).provider, SKILL_PROVIDER_NAME);
+  assert.equal((await ctx.skills.get('retro', { scope: agentKey })).provider, SKILL_PROVIDER_NAME);
   await fiber.dispose();
   const after = await ctx.skills.list({ scope: agentKey });
-  assert.equal(after.some((skill) => skill.provider === 'dsh-grilling-form'), false);
+  assert.equal(after.some((skill) => skill.provider === SKILL_PROVIDER_NAME), false);
   assert.equal(after.find((skill) => skill.name === 'code-review').provider, 'fake-preset');
   const retro = await ctx.skills.get('retro', { scope: agentKey });
   assert.equal(retro.provider, 'fake-preset');
@@ -538,33 +555,96 @@ await test('技能覆盖：插件卸下时 provider 跟着退场，预设层那�
 });
 
 
-await test('缺省 config：工具行照常注册工具', async () => {
+await test('配置：两个开关默认都开着，schema 补的是 true', async () => {
+  const config = plugin.Config({});
+  assert.equal(config.formTool.get(), true);
+  assert.equal(config.grillingSkill.get(), true);
+  assert.equal(plugin.Config({ formTool: false }).formTool.get(), false);
+});
+
+await test('缺省 config：工具照常注册；空 config 也一样', async () => {
   const omitted = await assemble(undefined);
   assert.equal(omitted.tool.name, 'grilling_form');
   const empty = await assemble({});
   assert.equal(empty.tool.name, 'grilling_form');
 });
 
-await test('这一行不接受 config：写任何键当场抛，不静默接受一个拼错的行', async () => {
+await test('拼错键当场抛，不静默接受一个什么都不做的配置', async () => {
   await assert.rejects(() => assemble({ carrrier: true }), /unknown config key\(s\) "carrrier"/);
   await assert.rejects(() => assemble({ carrier: true }), /unknown config key\(s\) "carrier"/);
   await assert.rejects(() => assemble('carrier'), /config must be an object/);
 });
 
+await test('配置：关掉工具体，grilling_form 不注册，技能覆盖照旧', async () => {
+  const { ctx, tool } = await assemble(configRefs({ formTool: false }));
+  assert.equal(tool, undefined);
+  assert.equal(ctx.tools.get('grilling_form'), undefined);
+  const { agent, agentKey } = makeAgentScope(ctx);
+  await announceAgent(ctx, agent, agentKey);
+  assert.equal((await ctx.skills.get('grilling', { scope: agentKey })).provider, SKILL_PROVIDER_NAME);
+});
+
+await test('配置：拨动工具体开关当场重注册，不重载插件', async () => {
+  const config = configRefs();
+  const { ctx } = await assemble(config);
+  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form');
+
+  config.set('formTool', false);
+  ctx.emit('loader/volatile-update', [['formTool']]);
+  assert.equal(ctx.tools.get('grilling_form'), undefined, '关掉后模型目录里不该还有它');
+
+  config.set('formTool', true);
+  ctx.emit('loader/volatile-update', [['formTool']]);
+  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form', '打开后要重新注册回来');
+
+  ctx.emit('loader/volatile-update', [['grillingSkill']]);
+  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form', '别的字段变了不动工具');
+});
+
+await test('配置：关掉 grilling 覆盖后回落到预设那份，其余三个随包技能照旧', async () => {
+  const { ctx } = await assemble(configRefs({ grillingSkill: false }));
+  const { agent, agentKey, presetScope } = makeAgentScope(ctx);
+  presetScope.ctx.skills.registerProvider(() => fakeProvider('fake-preset', 200));
+  await announceAgent(ctx, agent, agentKey);
+
+  const list = await ctx.skills.list({ scope: agentKey });
+  assert.equal(list.find((skill) => skill.name === 'grilling').provider, 'fake-preset');
+  for (const name of ['implement-spec', 'code-review', 'retro']) {
+    assert.equal(list.find((skill) => skill.name === name).provider, SKILL_PROVIDER_NAME, name);
+  }
+  assert.equal((await ctx.skills.get('grilling', { scope: agentKey })).provider, 'fake-preset');
+});
+
+await test('配置：拨动 grilling 技能开关，目录缓存当场失效并换答案', async () => {
+  const config = configRefs();
+  const { ctx } = await assemble(config);
+  const { agent, agentKey, presetScope } = makeAgentScope(ctx);
+  presetScope.ctx.skills.registerProvider(() => fakeProvider('fake-preset', 200));
+  await announceAgent(ctx, agent, agentKey);
+
+  const providerOf = async () => (await ctx.skills.list({ scope: agentKey }))
+    .find((skill) => skill.name === 'grilling').provider;
+  assert.equal(await providerOf(), SKILL_PROVIDER_NAME);
+
+  config.set('grillingSkill', false);
+  ctx.emit('loader/volatile-update', [['grillingSkill']]);
+  assert.equal(await providerOf(), 'fake-preset');
+
+  config.set('grillingSkill', true);
+  ctx.emit('loader/volatile-update', [['grillingSkill']]);
+  assert.equal(await providerOf(), SKILL_PROVIDER_NAME);
+});
+
 await test('包内 cordis.patch.yml 就是那条装配行：id 与宿主导出名同名、且不带 config', async () => {
-  const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)#.*$/, ''))
-    .filter((line) => line.trim() !== '')
-    .join('\n');
-
-  const rows = [...patch.matchAll(/-\s*id:\s*(\S+)\s*\n\s*name:\s*'([^']+)'/g)];
+  const patches = parseEntryYaml(readFileSync(join(root, 'cordis.patch.yml'), 'utf8'));
+  assert.equal(patches.length, 1, '包内 cordis.patch.yml 应当只有一条 patch 条目');
+  const rows = patches[0].insert ?? [];
   assert.equal(rows.length, 1, '包内 cordis.patch.yml 应当只有一条装配行');
-  const [, rowId, packageName] = rows[0];
+  const [row] = rows;
 
-  assert.equal(rowId, plugin.name);
-  assert.equal(packageName, pkgName);
-  assert.equal(/\bconfig\b/.test(patch), false, '装配行不该带 config');
+  assert.equal(row.id, plugin.name);
+  assert.equal(row.name, pkgName);
+  assert.equal('config' in row, false, '装配行不该带 config');
 });
 
 console.log(`${passed}/${total} passed`);

@@ -62,7 +62,7 @@
 `node tools/ui-preview.mjs` 把插件自己的组件打进独立页面拍图，不连接正在服务的实例，不改会话状态：
 
 ```bash
-node tools/ui-preview.mjs --pkg plugins/dsh-grilling-form \
+node tools/ui-preview.mjs --pkg plugins/dsh-matt-plus \
   --entry src/client/GrillingForm.jsx --mount GrillingFormTail \
   --props tmp/ui-preview-props.mjs --shot tmp/form.png
 ```

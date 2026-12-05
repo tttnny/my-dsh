@@ -18,6 +18,7 @@ globalThis.document = {
 };
 
 let buttons = [];
+let switches = [];
 const primitives = {
   IconQuestionOutlineRegular: () => null,
   IconInspectOutlineRegular: () => null,
@@ -40,6 +41,14 @@ const primitives = {
     );
   },
   Tag: ({ children }) => createElement('span', null, children),
+  Switch: (props) => {
+    switches.push(props);
+    return createElement(
+      'button',
+      { disabled: props.disabled === true, type: 'button', 'data-switch': String(props.checked) },
+      props.label,
+    );
+  },
 };
 
 const registrations = [];
@@ -60,6 +69,19 @@ globalThis.window = {
 await import(`${pathToFileURL(join(root, 'lib', 'client.js')).href}?render=${String(Date.now())}`);
 
 const forkRequests = [];
+const configWrites = [];
+const configListeners = new Set();
+const configState = { status: 'ready', value: { formTool: true, grillingSkill: true }, writable: true, revision: 3 };
+const configForm = {
+  getSnapshot: () => ({ ...configState, value: { ...configState.value } }),
+  subscribe: (listener) => { configListeners.add(listener); return () => { configListeners.delete(listener); }; },
+  set: async (field, value) => {
+    configWrites.push([field, value]);
+    configState.value = { ...configState.value, [field]: value };
+    for (const listener of configListeners) listener();
+    return true;
+  },
+};
 const ctx = {
   effect: (fn) => { fn(); return () => {}; },
   locale: { register: () => () => {} },
@@ -69,13 +91,19 @@ const ctx = {
   },
   sessions: { fork: (opts) => { forkRequests.push(opts); return Promise.resolve('child-1'); } },
   uiWorkspace: { openSession: () => {} },
+  configForms: {
+    get: () => configForm,
+    whileServed: (_namespaces, register) => register(),
+  },
 };
 exported.apply(ctx);
 
 const tail = registrations.find((entry) => entry.options.name === 'conversation.chat.turnTail');
 const row = registrations.find((entry) => entry.options.name === 'tool.call.toolview');
+const card = registrations.find((entry) => entry.options.name === 'plugins.bundle.config');
 assert.ok(tail !== undefined, '表单没有注册进 conversation.chat.turnTail');
 assert.ok(row !== undefined, '工具行没有注册进 tool.call.toolview');
+assert.ok(card !== undefined, '配置卡没有注册进 plugins.bundle.config');
 
 function translate(key, params) {
   const text = zh[key];
@@ -133,7 +161,7 @@ const settled = (text, extra = {}) => ({
   ...extra,
 });
 const turnOf = (options = {}) => ({ turn: 4, start: { seq: 3 }, end: { seq: options.endSeq ?? 8 }, ...options });
-const SESSION_KEY = 'dsh-grilling-form.sess-1';
+const SESSION_KEY = 'dsh-matt-plus.sess-1';
 
 let passed = 0;
 let total = 0;
@@ -141,6 +169,18 @@ function test(name, fn) {
   total++;
   try {
     fn();
+    console.log(`  ✓ [PASS] ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`  ✗ [FAIL] ${name}: ${err.message}`);
+    throw err;
+  }
+}
+
+async function testAsync(name, fn) {
+  total++;
+  try {
+    await fn();
     console.log(`  ✓ [PASS] ${name}`);
     passed++;
   } catch (err) {
@@ -199,12 +239,54 @@ function rowHtml(block, props = {}) {
   return { markup, buttons: [...buttons] };
 }
 
+function cardHtml(props = {}) {
+  switches = [];
+  return renderToStaticMarkup(createElement(card.component, { t: translate, form: configForm, ...props }));
+}
+
 
 test('表单注册在轮次尾部槽位（自有 id 与字典），工具行按 wire 工具名照旧注册', () => {
-  assert.equal(tail.options.id, '@lynn123411/dsh-grilling-form');
-  assert.equal(tail.options.locale, 'grillingForm');
+  assert.equal(tail.options.id, '@lynn123411/dsh-matt-plus');
+  assert.equal(tail.options.locale, 'mattPlus');
   assert.equal(row.options.key, 'grilling_form');
 });
+
+test('配置卡注册在插件页：key 是包名，字典与表单两半都在', () => {
+  assert.equal(card.options.key, '@lynn123411/dsh-matt-plus');
+  assert.equal(card.options.locale, 'mattPlus');
+  assert.equal(typeof card.options.inject, 'function');
+  assert.equal(card.options.inject().form, configForm);
+});
+
+test('配置卡：两个开关都反映这份配置，拨一下就把新值写回去', () => {
+  const markup = cardHtml();
+  assert.match(markup, /提问表单工具/);
+  assert.match(markup, /grilling 技能覆盖/);
+  assert.match(markup, /拨动立即生效/);
+  assert.deepEqual(switches.map((props) => props.checked), [true, true]);
+  assert.deepEqual(switches.map((props) => props.disabled), [false, false]);
+
+  configWrites.length = 0;
+  switches[0].onChange(false);
+  assert.deepEqual(configWrites, [['formTool', false]], '关掉工具体这一步要真的写进配置');
+  switches[1].onChange(false);
+  assert.deepEqual(configWrites.at(-1), ['grillingSkill', false]);
+});
+
+test('配置卡：配置还没就绪或不可写时开关是禁用的，值按默认开着画', () => {
+  const locked = { ...configForm, getSnapshot: () => ({ status: 'ready', value: {}, writable: false }) };
+  cardHtml({ form: locked });
+  assert.deepEqual(switches.map((props) => props.checked), [true, true]);
+  assert.deepEqual(switches.map((props) => props.disabled), [true, true]);
+});
+
+test('配置卡：宿主服务不了这份配置时只留一行说明', () => {
+  const unavailable = { ...configForm, getSnapshot: () => ({ status: 'unavailable' }) };
+  const markup = cardHtml({ form: unavailable });
+  assert.match(markup, /当前 profile 不提供这组配置/);
+  assert.equal(switches.length, 0);
+});
+
 
 test('刚投出：题号、题干、选项、推荐徽标、自填框、导入键都在；没有标题、展开正文与选项说明', () => {
   globalThis.localStorage = fakeStorage();
@@ -837,6 +919,21 @@ test('查看按钮只在槽位给了 inspect 时出现（没投出的那一轮�
   const notShown = settled(hidden);
   assert.match(rowHtml(notShown, { inspect: () => {} }).markup, /查看/);
   assert.doesNotMatch(rowHtml(notShown).markup, /查看/);
+});
+
+await testAsync('配置卡：写入被拒绝时不留下未处理的 rejection', async () => {
+  const rejections = [];
+  const collect = (reason) => { rejections.push(reason); };
+  process.on('unhandledRejection', collect);
+  try {
+    const failing = { ...configForm, set: () => Promise.reject(new Error('transport')) };
+    cardHtml({ form: failing });
+    switches[0].onChange(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(rejections, []);
+  } finally {
+    process.off('unhandledRejection', collect);
+  }
 });
 
 console.log(`${passed}/${total} passed`);

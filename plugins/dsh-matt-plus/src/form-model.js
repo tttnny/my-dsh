@@ -747,13 +747,16 @@ export function carryImport(draft, fromCallId, body, callId) {
 
 
 
+const STORAGE_PREFIX = 'dsh-matt-plus.';
+const LEGACY_STORAGE_PREFIX = 'dsh-grilling-form.';
+
 /**
  * @param {unknown} sessionId - 当前会话 id。
  * @returns {string} storage 键。
  */
 export function formStorageKey(sessionId) {
   const scope = typeof sessionId === 'string' && sessionId !== '' ? sessionId : 'unknown-session';
-  return `dsh-grilling-form.${scope}`;
+  return STORAGE_PREFIX + scope;
 }
 
 /**
@@ -778,8 +781,11 @@ function readStorage(storage, key) {
  * @returns {AnswerTable} 作答表。
  */
 export function readStoredForm(storage, key, callId) {
-  const all = readStorage(storage, key);
-  return sanitizeAnswers(all[storageCallId(callId)]);
+  const own = sanitizeAnswers(readStorage(storage, key)[storageCallId(callId)]);
+  if (Object.keys(own).length > 0) return own;
+  if (!key.startsWith(STORAGE_PREFIX)) return own;
+  const legacy = LEGACY_STORAGE_PREFIX + key.slice(STORAGE_PREFIX.length);
+  return sanitizeAnswers(readStorage(storage, legacy)[storageCallId(callId)]);
 }
 
 /**

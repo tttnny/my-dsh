@@ -4,7 +4,7 @@ DeepSeek Harness（DSH）插件与 preset 合集 my-dsh 的共用领域词汇。
 
 ## Language
 
-### 拷问表单（dsh-grilling-form 插件与 grilling 技能）
+### 拷问表单（dsh-matt-plus 插件与 grilling 技能）
 
 **轮次（round）**:
 一次完整的拷问往返：整轮问题一次投出，用户作答后这一轮过去。一轮至多一次有效的表单投出。
@@ -39,7 +39,7 @@ _Avoid_: 只读态、锁死
 _Avoid_: 描述、备注
 
 **技能覆盖（skill override）**:
-本插件启用期间，随包发布的三份技能正文（grilling / implement-spec / code-review）以 rank 0 的 provider 盖过你安装的同名技能；停用插件就回到安装的那份。覆盖是为了让工具与技能正文的接缝对得上，不改你的技能目录。
+本插件启用期间，随包发布的 grilling / implement-spec / code-review / retro 四份技能正文以 rank 0 的 provider 盖过你安装的同名技能；插件页的「grilling 技能覆盖」开关只摘掉 grilling 那一份，其余三个照旧，停用插件则四份一起退场。覆盖是为了让工具与技能正文的接缝对得上，不改你的技能目录。
 _Avoid_: 技能劫持、技能注入
 
 ### 主动汇报（dsh-notify-user 插件）

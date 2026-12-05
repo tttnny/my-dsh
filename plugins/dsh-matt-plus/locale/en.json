@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Matt Plus",
+    "description": "DSH-adapted matt skills and a grilling form: a whole round of questions lands in the conversation as one interactive form, answered through the native composer. The grilling_form tool and the grilling skill override can each be turned off on the plugin page.",
+    "detail": "docs/DETAIL.md"
+  }
+}

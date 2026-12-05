@@ -1,6 +1,6 @@
-# @lynn123411/dsh-grilling-form
+# @lynn123411/dsh-matt-plus
 
-grilling 轮的逐题拷问工具：把整轮问题作为一张可交互表单投在对话流的轮次尾部，投出即结束本轮；用户在表单里勾选、自填，点表单底部的「导入输入框」写进原生输入框草稿，再按原生发送键发出，作答随后作为下一条用户消息到达。它不出文本、不阻塞、不接管输入框。
+Matt Plus：matt-skills 的 DSH 适配版技能，加上 grilling 轮的逐题拷问工具。工具把整轮问题作为一张可交互表单投在对话流的轮次尾部，投出即结束本轮；用户在表单里勾选、自填，点表单底部的「导入输入框」写进原生输入框草稿，再按原生发送键发出，作答随后作为下一条用户消息到达。它不出文本、不阻塞、不接管输入框。
 
 ## 概述
 
@@ -24,43 +24,67 @@ grilling 轮的逐题拷问工具：把整轮问题作为一张可交互表单�
 
 **勾选与自填按会话保存**：按会话与 `callId` 存进 `localStorage`，刷新后恢复；用户把某题清空也算一条记录，不会被当成脏数据丢掉。
 
-**随包技能**：启用后，`grilling`、`implement-spec`、`code-review` 和手动调用的 `/retro` 都优先加载插件版本。停用后会恢复使用工作区里的同名技能。
+**随包技能**：启用后，`grilling`、`implement-spec`、`code-review` 和手动调用的 `/retro` 都优先加载插件版本；插件页的「grilling 技能覆盖」开关只摘掉 grilling 那一份。停用插件则四份一起退场，恢复使用工作区里的同名技能。
 
 与原生 `ask_user_question` 是两件事：原生那条在输入框上方接管作答面板，默认阻塞等答案，留给一次简单确认；本插件只负责 grilling 轮的逐题拷问。
 
 ## 安装与开关
 
 ```sh
-dsh plugin --profile web add @lynn123411/dsh-grilling-form
+dsh plugin --profile web add @lynn123411/dsh-matt-plus
 ```
 
-这条命令把包名写进 profile 的 `dependencies` 与 `dsh.profile.bundles`，包内 `cordis.patch.yml` 随之插入一条根层 `- id: tool-grilling-form` 行；这一条行同时做两件事——宿主半边在它下面注册 `grilling_form` 工具，而它本身又是 root loader entry，Web shell 据此服务本包的浏览器半边（客户端 bundle 只对 root loader 的 enabled entry 服务）。profile 侧不需要任何手写补丁。
+这条命令把包名写进 profile 的 `dependencies` 与 `dsh.profile.bundles`，包内 `cordis.patch.yml` 随之插入一条根层 `- id: dsh-matt-plus` 行；这一条行同时做两件事——宿主半边在它下面注册 `grilling_form` 工具，而它本身又是 root loader entry，Web shell 据此服务本包的浏览器半边（客户端 bundle 只对 root loader 的 enabled entry 服务）。profile 侧不需要任何手写补丁。
 
 ```yaml
 - insert:
-    - id: tool-grilling-form
-      name: '@lynn123411/dsh-grilling-form'
+    - id: dsh-matt-plus
+      name: '@lynn123411/dsh-matt-plus'
 ```
 
 工具在**根层**：注册进全局层后，profile 里每一个 preset 的 agent 都看得见它（子 scope 继承全局层；preset 自己同名的行会盖过全局那条，所以不需要幂等补丁）。代价是「所有 preset 都看得见」——preset 若要在模型可见目录里没有它，只能自己用 `ctx.tools.restrict` 把工具从本 scope 的可见集合里滤掉（或改成注册时带 `when` 条件），工具本身照旧注册。
 
-停用插件即停用工具与表单渲染；随包技能覆盖同时退场，预设层那份回来。
+插件页的两个开关可以只关其中一件（工具、或 grilling 技能覆盖）；停用整个插件才是工具、表单渲染、配置卡与四份随包技能一起退场。
 
-升级过来的 profile 若还留着旧装配那条手写的 `- id: tool-grilling-form` 行，先删掉它，再 `dsh plugin remove`：留着不影响启动（同一 id 的两行会被 loader 按 id 合成一条，包不会被挂两遍），但 `dsh plugin remove` 只摘包与 `dsh.profile.bundles` 条目、不动 profile patch，那行会在卸载后变成悬空行，下次启动报 `failed to import` / `1 entry did not activate`，管理器的 `removeBundle` 还会因它仍活着而拒删（`bundle-in-use`）。
+从改名前的 `@lynn123411/dsh-grilling-form` 换过来：先在装过它的 profile 里 `dsh plugin --profile <名字> remove @lynn123411/dsh-grilling-form`，再按上面的命令装本包。旧 profile patch 里若还留着当年手写的 `- id: tool-grilling-form` 行，删掉它：`dsh plugin remove` 只摘包与 `dsh.profile.bundles` 条目、不动 profile patch，那行会在卸载后变成悬空行，下次启动报 `failed to import` / `1 entry did not activate`，管理器的 `removeBundle` 还会因它仍活着而拒删（`bundle-in-use`）。浏览器侧记在 `dsh-grilling-form.<sessionId>` 下的勾选与自填仍读得出来，不需要手工搬。
 
 ## 配置
 
-**没有配置项**：这条装配行不写 `config`，写了当场抛（`src/index.js` 的 `assertNoConfig`），免得拼错的行静默什么都不注册。
+插件页 → 本插件详情页的配置卡有两个开关，拨动立即生效，不重载插件：
+
+| 字段 | 默认 | 关掉之后 |
+| --- | --- | --- |
+| `formTool` | 开 | 不再注册 `grilling_form`，模型目录里当场没有它；已经投出的表单照常显示与作答 |
+| `grillingSkill` | 开 | 不再覆盖 `grilling` 技能，回落到工作区或 preset 里那份；`implement-spec`、`code-review`、`retro` 三个照旧 |
+
+同一对开关也可以写进 profile patch 的那一行；不写就是 schema 的默认 `true`：
+
+```yaml
+- insert:
+    - id: dsh-matt-plus
+      name: '@lynn123411/dsh-matt-plus'
+      config:
+        formTool: false
+        grillingSkill: true
+```
+
+两个键由本行的 `Config` schema（`src/config.ts`）声明，都是 `.volatile()` 字段；拼错键当场抛（`assertKnownConfig`），不会静默接受一个什么都不做的配置。配置卡注册在宿主插件页的 `plugins.bundle.config`（key 是包名），读写的是本行的命名空间 `dsh-matt-plus`，没有保存按钮。
 
 表单本身的「可调项」全在工具入参里，由模型按每次拷问填：`questions` / `questions[].question`（必填）/ `questions[].detail` / `questions[].type` / `questions[].options` / `questions[].options[].label`（必填）/ `questions[].options[].description` / `replace`，输出 `{ ok, message }`。每条描述只说这个字段填什么——默认值、兜底与校验规则由插件自己办，不占模型的注意力。
 
-勾选与自填按会话持久化在浏览器侧：键 `dsh-grilling-form.<sessionId>`，按 `callId` 存；storage 不可用或写不进去只让这一份活在内存里。两处补充说明（题目的 `detail`、选项的 `description`）只负责显示，不参与选项身份、不进作答块，也不存进 `localStorage`。
+勾选与自填按会话持久化在浏览器侧：键 `dsh-matt-plus.<sessionId>`，按 `callId` 存；改名前的 `dsh-grilling-form.<sessionId>` 还读得出（新键里没有这条记录时回落到旧键），写一律写新键。storage 不可用或写不进去只让这一份活在内存里。两处补充说明（题目的 `detail`、选项的 `description`）只负责显示，不参与选项身份、不进作答块，也不存进 `localStorage`。
 
 ## 实现
 
 ### 装配
 
-一条 insert 行承载两个半边：宿主半边注册 `grilling_form` 工具并维护闸门，浏览器半边注册表单渲染（`conversation.chat.turnTail`）与工具行（`tool.call.toolview`，key `grilling_form`）。浏览器半边另注入了会话服务与工作台服务（`sessions` / `uiWorkspace`）用于分叉——少声明一个，整条 entry 失败、插件从页面消失。
+一条 insert 行承载两个半边：宿主半边注册 `grilling_form` 工具并维护闸门，浏览器半边注册表单渲染（`conversation.chat.turnTail`）、工具行（`tool.call.toolview`，key `grilling_form`）与插件页配置卡（`plugins.bundle.config`，key 是本包名，经 `configForms` 读写 `dsh-matt-plus` 这份配置）。浏览器半边另注入了会话服务与工作台服务（`sessions` / `uiWorkspace`）用于分叉——少声明一个，整条 entry 失败、插件从页面消失。
+
+### 配置与热切换
+
+宿主半边在 `apply` 里读配置引用（`config.formTool.get()` / `config.grillingSkill.get()`），所以拨动开关不用重载插件。`loader/volatile-update` 带来这次变了哪些路径：碰 `formTool` 就注销或重新 `ctx.tools.register` 那条工具；碰 `grillingSkill` 就对每个 agent 那份 provider 调一次 `invalidate()`，技能目录缓存当场失效，下一次读取就是新答案（拨回开也一样）。两个开关的默认值都是 `true`。
+
+`settings.configure({ auto: false })` 让宿主不要按 schema 另生成一页——本插件自己画的配置卡就是唯一的入口。缺 `settings` 服务时这层退化成不声明，配置卡因此不出现，但工具与技能照常按配置值工作。
 
 ### 工具与闸门
 
@@ -118,6 +142,8 @@ dsh plugin --profile web add @lynn123411/dsh-grilling-form
 
 预设把工作区技能挂在 preset 层，插件在 `agent/created` 时把四个技能都注册到优先级更高的 agent 层。插件比 agent 晚挂上时，会通过 `agents.list()` 补注册。发送 `/retro` 后，DSH 在 agent 启动后按名称重新查找技能。当工作区也有 `retro` 时，刚打开的会话菜单可先显示工作区的说明，实际调用会加载随包版。
 
+`grillingSkill` 关掉后，那份 provider 不再列出 `grilling`，按名取也取不到它——工作区或 preset 的同名技能照常胜出；另外三个技能不受影响。开关只让目录缓存失效（`invalidate()`），不重建 agent 层那份注册，所以拨回开不需要重新挂载 agent。
+
 缺少 `skills` 服务时，表单工具仍可用。agent 退出或插件停用时会撤销相应的技能注册，工作区版本随即恢复。
 
 首行 `---` 到下一个 `---` 之间的文件头按 YAML 读取，支持折叠描述、带引号的文字和行尾注释。`name` 必须是与目录名一致的 kebab-case 名称，`description` 必须是非空字符串。`disable-model-invocation` 和 `user-invocable` 接受 `true/false/yes/no/on/off/1/0`。文件头有误时，插件装载错误会指出源文件。
@@ -134,12 +160,16 @@ dsh plugin --profile web add @lynn123411/dsh-grilling-form
 
 投出后返回的那句说明告诉模型：表单已展示、答案会晚到、别把这次调用当成已回答、也别再把题目写一遍散文。
 
+`formTool` 关掉后这条工具连同它的自述一起从模型可见目录里消失；技能正文不在工具目录里，`grilling` 技能开关只影响技能目录。
+
 技能正文只讲方法论与问题措辞，工具用法的机械细节（字段语义、推荐约定、作答块的形态）全部以本工具自述为准——技能正文与工具自述的接缝一起验。「一轮只投一次表单、投出即结束」既是工具的运行时自述、也是技能方法论的一部分。
 
 ## 限制
 
 - **表能露在过程折叠之外，靠的是 `conversation.chat.turnTail` 这个公开槽位**：核心包一改名单就可能失效。
 - **工具在全局层**：profile 里每个 preset 的 agent 都看得见它，收窄只能由 preset 自己 `restrict`。
+- **关掉工具不等于卸掉界面**：`formTool` 关掉后不再有新表单投出，但已经投出的表单仍按原样显示与作答；要连表单渲染一起停，停用整个插件。工具关掉而 grilling 技能还开着时，技能正文改走普通对话逐题提问（见 `skills/grilling/SKILL.md`）。
+- **改名不影响旧作答**：浏览器里 `dsh-grilling-form.<会话>` 下的记录只在读时兜底，写永远写新键；旧键不会自动清理。
 - **平台没有发送前的提交钩子**：导入与否不会被拦下或提示，发送权完全在原生输入框的发送键上。
 - **历史四位记号存在歧义**：撞号或事件窗口不完整时，四位记号的旧回复不会冻结表单。草稿中有四位记号的旧块时，重新导入会生成新块。
 - **块里只许有两种行**：多一句说明就算坏块，反解退回本地那份。
@@ -149,7 +179,7 @@ dsh plugin --profile web add @lynn123411/dsh-grilling-form
 ## 验证
 
 ```sh
-cd plugins/dsh-grilling-form && pnpm check
+cd plugins/dsh-matt-plus && pnpm check
 ```
 
 `check` 是 `pnpm typecheck && pnpm test && pnpm assert:lib-untracked`；`pnpm test` 自己先构建一次，所以改了 `src/` 忘了构建也不会静默测到旧产物（一半脚本打 `src/`、另一半打构建产物 `lib/`）。
@@ -159,12 +189,12 @@ cd plugins/dsh-grilling-form && pnpm check
 - `test-form-model.mjs`：共用纯模型（题面取数与题号生成、漏写题型的兜底、题型照画出来的控件报、推荐标记剥掉、入参校验留下的三条与不再拒收的那几条、导入正文与空作答的块、块的就地替换、反解的题号认法与坏块、冻结那份与退回本地那份、推荐默认与单选收敛、按轮次定位本轮那次调用、PTC 子调用的记号取号、取代时搬的两件、闸门折叠与投影单元的收口、按会话持久化与脏数据清理）。
 - `test-form-session.mjs`：表单作答过程内壳的组合规则——推荐默认只叠在显示层、不落进 storage；勾选写穿；单选覆盖上一个；取消默认后重建会话也不勾回来；拷问作答块的新增与原地替换；空作答照导成空块；草稿状态四种；冻结按实发消息重画；被取代的表一样不可填不可导。
 - `test-skill-provider.mjs` 检查四个技能的注册、各自的资源目录，以及 `implement-spec` 和 `retro` 的手动调用策略。
-- `smoke-host.mjs`：真 cordis `Context`、真 `ToolRuntime`、真会话投影、真技能注册表；假的只有执行上下文与会话。断言导出身份、工具名、字段面只剩八个、十一条描述里没有默认与兜底、执行立即返回 `ok: true` 并标记本轮结束、留下的三条违规各是一条 `ok: false` 且不标记结束、闸门三分支、PTC 模式的两条、转向消息与别的表的记号都不解闸、没挂投影服务时退化成不拦、包内 `cordis.patch.yml` 就是那条装配行且不带 `config`、技能覆盖的四条。
-- `test-render.mjs`：用真 react 静态渲染构建出来的两个注册项，检查已填题数、历史块不因截断快照误认、无法显示提示、表单与工具行的各态、导入及分叉动作。
-- `smoke-client.mjs`：按 Web shell 的方式加载构建出来的 `lib/client.js`，用带内核 inject 守卫的假上下文断言 `inject` 表、`conversation.chat.turnTail` 的列表注册、`tool.call.toolview` 的 keyed 注册与字典，并守住 `dsg-*` class 名在 JSX 与 CSS 之间不单边漂移、画出来的控件尺寸与对齐、原生勾选框只是被藏起来而不是被删掉、单选那条圈与 `corner-shape: round` 成对。
+- `smoke-host.mjs`：真 cordis `Context`、真 `ToolRuntime`、真会话投影、真技能注册表；假的只有执行上下文与会话。断言导出身份、工具名、字段面只剩八个、十一条描述里没有默认与兜底、执行立即返回 `ok: true` 并标记本轮结束、留下的三条违规各是一条 `ok: false` 且不标记结束、闸门三分支、PTC 模式的两条、转向消息与别的表的记号都不解闸、没挂投影服务时退化成不拦、包内 `cordis.patch.yml` 就是那条装配行且不带 `config`、技能覆盖的四条。配置那组断言两个开关的默认值、关掉后的注册面、拼错键当场抛，以及 `loader/volatile-update` 之后工具当场重新注册、技能目录当场换答案。
+- `test-render.mjs`：用真 react 静态渲染构建出来的三个注册项，检查已填题数、历史块不因截断快照误认、无法显示提示、表单与工具行的各态、导入及分叉动作；配置卡那几条断言两个开关反映配置值、拨一下把新值写回去、不可写时禁用、服务不了时只剩一行说明。
+- `smoke-client.mjs`：按 Web shell 的方式加载构建出来的 `lib/client.js`，用带内核 inject 守卫的假上下文断言 `inject` 表、`conversation.chat.turnTail` 的列表注册、`tool.call.toolview` 的 keyed 注册、`plugins.bundle.config` 的 keyed 注册（key 是包名、`whileServed` 用的是插件命名空间）与字典，并守住 `dsg-*` class 名在 JSX 与 CSS 之间不单边漂移、配置卡颜色只取宿主 token、画出来的控件尺寸与对齐、原生勾选框只是被藏起来而不是被删掉、单选那条圈与 `corner-shape: round` 成对。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，`git ls-files lib` 必须为空。
 
-浏览器里验收：投出一张带三种题型的表单，它应出现在本轮尾部、不被「工作过程」折叠吞掉；推荐项默认勾上，取消后不会被勾回来；点「导入输入框」后原生输入框里出现带记号的作答块、按键变成「已导入」，按发送键后表单冻结、选项区压暗；再让模型带 `replace: true` 投一张新表，旧表应只剩一行「提问表单已被后面那张取代」。
+浏览器里验收：打开插件页 → 本插件详情页，配置卡应出现在简介之下、行列表之上，两个开关都能拨、拨完不重载插件；关掉「提问表单工具」后模型目录里不再有 `grilling_form`，关掉「grilling 技能覆盖」后技能目录回到工作区那份，拨回来都当场恢复。再投出一张带三种题型的表单，它应出现在本轮尾部、不被「工作过程」折叠吞掉；推荐项默认勾上，取消后不会被勾回来；点「导入输入框」后原生输入框里出现带记号的作答块、按键变成「已导入」，按发送键后表单冻结、选项区压暗；再让模型带 `replace: true` 投一张新表，旧表应只剩一行「提问表单已被后面那张取代」。
 
 ## 上游
 

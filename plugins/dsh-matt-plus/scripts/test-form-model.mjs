@@ -1008,8 +1008,18 @@ test('闸门：投影单元的形状与收口——键、版本、初值、schem
 
 
 test('会话键：按会话分一份', () => {
-  assert.equal(formStorageKey('sess-1'), 'dsh-grilling-form.sess-1');
-  assert.equal(formStorageKey(''), 'dsh-grilling-form.unknown-session');
+  assert.equal(formStorageKey('sess-1'), 'dsh-matt-plus.sess-1');
+  assert.equal(formStorageKey(''), 'dsh-matt-plus.unknown-session');
+});
+
+test('持久化：改名前的存储键还读得出来，写回落到新键', () => {
+  const storage = fakeStorage({
+    'dsh-grilling-form.sess-1': JSON.stringify({ 'call-1': { 1: { selected: ['A'], custom: '旧钩' } } }),
+  });
+  const key = formStorageKey('sess-1');
+  assert.deepEqual(readStoredForm(storage, key, 'call-1'), { 1: { selected: ['A'], custom: '旧钩' } });
+  writeStoredForm(storage, key, 'call-1', { 1: { selected: ['B'], custom: '' } });
+  assert.deepEqual(readStoredForm(storage, key, 'call-1'), { 1: { selected: ['B'], custom: '' } });
 });
 
 test('持久化：写进去读得回来，同一个会话里别的轮次互不影响', () => {

@@ -16,7 +16,15 @@ const locales = [];
 const dictionaries = [];
 const forkCalls = [];
 const opened = [];
+const servedRequests = [];
+const configReads = [];
 let forkRejects = false;
+
+const fakeConfigForm = {
+  getSnapshot: () => ({ status: 'ready', value: { formTool: true, grillingSkill: false }, writable: true, revision: 1 }),
+  subscribe: () => () => {},
+  set: async () => true,
+};
 
 function makeStyleTag() {
   const tag = { dataset: {}, textContent: '', remove: () => {
@@ -80,6 +88,10 @@ function makeCtx(declared = [], effects = []) {
     locale: { register: (ns, dictionary) => { locales.push(ns); dictionaries.push(dictionary); return () => {}; } },
     sessions: { fork: (opts) => { forkCalls.push(opts); return forkRejects ? Promise.reject(new Error('fork failed')) : Promise.resolve('child-1'); } },
     uiWorkspace: { openSession: (sessionId) => { opened.push(sessionId); } },
+    configForms: {
+      get: (namespace) => { configReads.push(namespace); return fakeConfigForm; },
+      whileServed: (namespaces, register) => { servedRequests.push(namespaces); return register(); },
+    },
   };
   const base = {
     on: () => () => {},
@@ -124,7 +136,7 @@ console.log(`${pkgName} 浏览器半边`);
 test('bundle 按包名自注册', () => assert.equal(loadedId, pkgName));
 test('导出 apply 与 inject', () => {
   assert.equal(typeof exported.apply, 'function');
-  assert.deepEqual(exported.inject, ['locale', 'slots', 'sessions', 'uiWorkspace']);
+  assert.deepEqual(exported.inject, ['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms']);
 });
 
 test('守卫会拒绝未声明的服务读取（反例，否则下面的断言都是空转）', () => {
@@ -141,17 +153,28 @@ test('表单注册进轮次尾部槽位（自有 id），工具行按 wire 工�
   const tail = registrations.find((entry) => entry.name === 'conversation.chat.turnTail');
   assert.ok(tail !== undefined, '没有注册 conversation.chat.turnTail');
   assert.equal(tail.id, pkgName);
-  assert.equal(tail.locale, 'grillingForm');
+  assert.equal(tail.locale, 'mattPlus');
   assert.equal(typeof tail.component, 'function');
   assert.equal(typeof tail.inject, 'function', '分叉动作要以注入形式交给组件');
   const row = registrations.find((entry) => entry.name === 'tool.call.toolview');
   assert.ok(row !== undefined, '没有注册 tool.call.toolview');
   assert.equal(row.key, 'grilling_form');
-  assert.equal(row.locale, 'grillingForm');
+  assert.equal(row.locale, 'mattPlus');
   assert.equal(typeof row.component, 'function');
 });
-test('只注册这两项，不接管官方 key', () => {
-  assert.equal(registrations.length, 2);
+test('配置卡挂进插件页的 plugins.bundle.config：key 是包名，注入这份配置', () => {
+  assert.deepEqual(servedRequests, [['dsh-matt-plus']], '只在宿主服务这个命名空间期间注册卡片');
+  const card = registrations.find((entry) => entry.name === 'plugins.bundle.config');
+  assert.ok(card !== undefined, '没有注册 plugins.bundle.config');
+  assert.equal(card.key, pkgName);
+  assert.equal(card.locale, 'mattPlus');
+  assert.equal(typeof card.component, 'function');
+  const face = card.inject();
+  assert.deepEqual(configReads, ['dsh-matt-plus'], '卡片读的就是这个插件行的配置');
+  assert.equal(face.form, fakeConfigForm);
+});
+test('只注册这三项，不接管官方 key', () => {
+  assert.equal(registrations.length, 3);
   assert.equal(registrations.some((entry) => entry.key === 'ask_user_question'), false);
 });
 test('槽位条目声明的注入在守卫下拿得到会话与工作台服务', () => {
@@ -179,7 +202,7 @@ await testAsync('分叉失败原样抛给调用方，不在这一层吞掉', asy
   assert.equal(forkCalls.length, before + 1, '失败那次也要真的发起过分叉');
   assert.deepEqual(opened, ['child-1'], '分叉失败时不该去开子会话');
 });
-test('字典注册在本插件名字空间下', () => assert.deepEqual(locales, ['grillingForm']));
+test('字典注册在本插件名字空间下', () => assert.deepEqual(locales, ['mattPlus']));
 test('中英文字典键集逐条对齐（丢一条就是页面上某一处空白，而渲染自检只跑中文）', () => {
   assert.equal(dictionaries.length, 1, '没有拿到注册进来的字典');
   const { zh, en } = dictionaries[0];
@@ -187,13 +210,16 @@ test('中英文字典键集逐条对齐（丢一条就是页面上某一处空�
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
 });
 test('样式带有包身份，随插件卸载和重新启用', () => {
-  assert.equal(styles.length, 1);
-  assert.equal(styles[0].dataset.pluginCss, `${pkgName}/GrillingForm.css`);
+  assert.deepEqual(styles.map((tag) => tag.dataset.pluginCss), [
+    `${pkgName}/GrillingForm.css`,
+    `${pkgName}/Settings.css`,
+  ]);
   assert.ok(styles[0].textContent.includes('.dsg-form'));
+  assert.ok(styles[1].textContent.includes('.dsg-settings'));
   for (const dispose of effects.splice(0).reverse()) dispose();
   assert.equal(styles.length, 0);
   exported.apply(makeCtx(exported.inject, effects));
-  assert.equal(styles.length, 1);
+  assert.equal(styles.length, 2);
   for (const dispose of effects.splice(0).reverse()) dispose();
 });
 
@@ -211,6 +237,25 @@ test('JSX 里用到的 class 名都在 CSS 里', () => {
 test('CSS 里的 class 名都在 JSX 里用到（没有死样式）', () => {
   const dead = [...defined].filter((name) => !used.has(name));
   assert.deepEqual(dead, []);
+});
+
+const usedClasses = (source) => new Set(
+  [...source.matchAll(/['"]((?:dsg-[A-Za-z0-9-]+\s*)+)['"]/g)]
+    .flatMap((match) => match[1].trim().split(/\s+/)),
+);
+const definedClasses = (sheet) => new Set([...sheet.matchAll(/\.(dsg-[A-Za-z0-9-]+)/g)].map((match) => match[1]));
+const settingsJsx = readFileSync(join(root, 'src', 'client', 'Settings.tsx'), 'utf8');
+const settingsCss = readFileSync(join(root, 'src', 'client', 'Settings.css'), 'utf8');
+test('配置卡：JSX 用到的 class 都在 CSS 里，CSS 里没有死样式', () => {
+  const settingsUsed = usedClasses(settingsJsx);
+  const settingsDefined = definedClasses(settingsCss);
+  assert.ok(settingsUsed.size > 0, '配置卡没有用任何 dsg- class，下面的核对是空转');
+  assert.deepEqual([...settingsUsed].filter((name) => !settingsDefined.has(name)), []);
+  assert.deepEqual([...settingsDefined].filter((name) => !settingsUsed.has(name)), []);
+});
+test('配置卡的颜色只取宿主 token，没有写死色值', () => {
+  const hardcoded = /#[0-9a-fA-F]{3,8}\b|\brgba?\(/.test(settingsCss);
+  assert.equal(hardcoded, false);
 });
 
 const controlRule = /\.dsg-optionControl\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -277,7 +322,7 @@ const primitiveExports = new Set(
 );
 const primitiveImports = new Set();
 for (const file of readdirSync(join(root, 'src', 'client'))) {
-  if (!/\.jsx?$/.test(file)) continue;
+  if (!/\.(?:jsx?|tsx?)$/.test(file)) continue;
   const source = readFileSync(join(root, 'src', 'client', file), 'utf8');
   for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@deepseek-ai\/dsh-client-ui-primitives'/g)) {
     for (const name of match[1].split(',')) {
