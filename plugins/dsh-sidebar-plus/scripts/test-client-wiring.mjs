@@ -152,6 +152,17 @@ async function verifyPinHint() {
     assert.equal(hint.style.top, '8px', 'the hint clamps against the top if neither side fits');
     await act(() => pin.dispatchEvent(pointer('pointerleave')));
     assert.equal(overlay.querySelector('[data-sbp-pin-hint]'), null);
+    const nativeTooltip = document.createElement('span');
+    nativeTooltip.setAttribute('role', 'tooltip');
+    opener.after(nativeTooltip);
+    await act(async () => {
+      document.body.dispatchEvent(pointer('pointermove', true));
+      await new Promise(resolve => window.setTimeout(resolve, 250));
+    });
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false);
+    assert.equal(pin.isConnected, false);
+    assert.equal(window.getComputedStyle(nativeTooltip).display, 'none', 'collapse keeps the stale native tooltip hidden');
+    nativeTooltip.remove();
     localeUpdates.set('en');
   } finally {
     await act(() => root.unmount());

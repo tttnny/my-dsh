@@ -8,6 +8,7 @@
   }
 }
 
+[data-sidebar-collapsed] :is([data-sidebar-toggle], [data-sidebar-opener]):not(:hover):not(:focus-visible) + [role='tooltip'],
 [data-sidebar-collapsed] [data-sbp-hover-opener] + [role='tooltip'],
 [data-sbp-preview] :is([data-sidebar-toggle], [data-sidebar-opener]) + [role='tooltip'],
 [data-sbp-preview] [data-sidebar-toggle] + [data-sbp-pin] + [role='tooltip'] {
