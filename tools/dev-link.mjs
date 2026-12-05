@@ -22,8 +22,16 @@ const write = args.write === true;
 const onlyProfile = typeof args.profile === 'string'
   ? args.profile
   : (args['all-profiles'] === true ? undefined : DEV_PROFILE);
+if (write && (onlyProfile !== DEV_PROFILE || args['all-profiles'] === true)) {
+  console.error(`dev-link: --write 只用于开发 profile ${DEV_PROFILE}。使用 --profile 或 --all-profiles 只读检查其他 profile。`);
+  process.exit(2);
+}
 const home = typeof args.home === 'string' ? resolve(args.home) : dshHome();
-const onlyPackage = typeof args.package === 'string' ? args.package : undefined;
+if (args.package === true) {
+  console.error('dev-link: --package 需要包名或目录名');
+  process.exit(2);
+}
+const onlyPackage = args.package;
 
 let packages = listPackages(root);
 if (onlyPackage !== undefined) {
@@ -33,6 +41,7 @@ if (onlyPackage !== undefined) {
     process.exit(2);
   }
 }
+const packageNames = onlyPackage === undefined ? undefined : new Set(packages.map((entry) => entry.name));
 let list = profiles(home);
 if (onlyProfile !== undefined) list = list.filter((profile) => profile.name === onlyProfile);
 if (list.length === 0) {
@@ -49,7 +58,7 @@ function inspect(profile, entry) {
   if (declared === undefined && state.state === 'missing') {
     return { profile: profile.name, package: entry.name, state: 'absent', declared, problems };
   }
-  if (state.state === 'missing') problems.push(`profile 的 dependencies 里写着 ${declared}，node_modules 里却没有——跑 pnpm install`);
+  if (state.state === 'missing') problems.push(`profile 的 dependencies 里写着 ${declared}，node_modules 里却没有这个包`);
   if (state.state === 'materialized' && profile.name === DEV_PROFILE) {
     problems.push(`开发副本被物化成 registry 版本（${state.version ?? '版本不明'}）${declared === undefined ? '' : `，spec 现在是 ${declared}`}——不再跟随仓库`);
   }
@@ -84,7 +93,6 @@ if (write) {
       process.exitCode = 1;
     }
   }
-  observations = observations.map((item) => ({ ...item, observation: inspect(item.profile, item.entry) }));
 }
 
 function orphanLinks(profile) {
@@ -92,6 +100,8 @@ function orphanLinks(profile) {
   if (!existsSync(dir)) return [];
   const out = [];
   for (const name of readdirSync(dir).sort()) {
+    const packageName = `@lynn123411/${name}`;
+    if (packageNames !== undefined && !packageNames.has(packageName)) continue;
     const path = join(dir, name);
     let stat;
     try {
@@ -102,7 +112,7 @@ function orphanLinks(profile) {
     if (!stat.isSymbolicLink()) continue;
     const target = readlinkSync(path);
     if (!existsSync(path)) {
-      out.push({ profile: profile.name, package: `@lynn123411/${name}`, path, target, reason: '软链断了（目标不存在）' });
+      out.push({ profile: profile.name, package: packageName, path, target, reason: '软链断了（目标不存在）' });
       continue;
     }
     let real;
@@ -112,7 +122,7 @@ function orphanLinks(profile) {
       continue;
     }
     if (real.includes(`${sep}archive${sep}`)) {
-      out.push({ profile: profile.name, package: `@lynn123411/${name}`, path, target, reason: '指向已归档的目录' });
+      out.push({ profile: profile.name, package: packageName, path, target, reason: '指向已归档的目录' });
     }
   }
   return out;
@@ -130,6 +140,7 @@ if (write) {
     }
   }
   orphans = list.flatMap((profile) => orphanLinks(profile));
+  observations = observations.map((item) => ({ ...item, observation: inspect(item.profile, item.entry) }));
 }
 
 const withProblems = observations.filter((item) => item.observation.problems.length > 0);
@@ -143,16 +154,23 @@ if (args.json === true) {
     console.error(`dev-link: ${observation.profile} · ${observation.package}（${observation.state}）`);
     for (const problem of observation.problems) console.error(`  ${problem}`);
     if (observation.problems.some((problem) => problem.includes('dsh.profile.bundles'))) {
-      console.error(`  要登记 bundle：dsh plugin --profile ${observation.profile} add ${item.entry.dir}`);
+      console.error(`  包已正确安装时，用插件管理器启用 bundle，再核对 dsh --profile ${observation.profile} --dump-config（见 docs/rules/dev-copy.md）`);
     }
     if (observation.state === 'materialized' || observation.state === 'dangling' || observation.state === 'missing') {
-      console.error(`  重连：pnpm add "link:${item.entry.dir}" --offline（在 ${resolve(item.profile.dir)} 下）`);
+      if (observation.profile === DEV_PROFILE) {
+        console.error(`  重连：node tools/dev-link.mjs --write --package ${item.entry.name}`);
+      } else {
+        console.error('  在该 profile 的 DSH 插件管理器中检查安装。');
+      }
     }
   }
   for (const orphan of orphans) {
     console.error(`dev-link: ${orphan.profile} · ${orphan.package}（孤儿软链：${orphan.reason}）`);
     console.error(`  → ${orphan.target}`);
-    console.error(`  删除：rm "${orphan.path}"`);
+    if (orphan.profile === DEV_PROFILE) {
+      const scope = onlyPackage === undefined ? '' : ` --package ${orphan.package}`;
+      console.error(`  清理：node tools/dev-link.mjs --write${scope}`);
+    }
   }
   console.log(
     `dev-link: 健康软链 ${healthy.length} 个；没装这个包的组合 ${absent.length} 个；有问题 ${withProblems.length} 个`

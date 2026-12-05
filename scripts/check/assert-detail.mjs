@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
-import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
+import { join, posix, resolve, relative } from 'node:path'
+import { DetailValidationError, pluginDetails } from '../../tools/lib/plugin-details.mjs'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 const PLUGINS = join(ROOT, 'plugins')
-const LANGUAGES = ['en', 'zh']
-const MAX_PAIR_BYTES = 1024 * 1024
-const CANVAS = /width="640"[^>]*height="300"|height="300"[^>]*width="640"/
+const SCENES = 'tools/preview-svg/examples'
+const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const EMBEDDED_BRAND_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[a-z\d+/]+=*$/i
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
+const FORBIDDEN_ELEMENTS = new Set(['text', 'foreignObject', 'script', 'style', 'animate', 'animateTransform', 'animateMotion', 'set'])
 
 const failures = []
 
@@ -14,137 +17,139 @@ function fail(pkg, message) {
   failures.push(`${pkg}: ${message}`)
 }
 
-function readJson(path) {
-  return JSON.parse(readFileSync(path, 'utf8'))
-}
-
-function imageTargets(markdown) {
-  const targets = []
-  for (const match of markdown.matchAll(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
-    targets.push({ alt: match[1], target: match[2] })
+function elementAttributes(raw) {
+  const attributes = new Map()
+  let end = 0
+  for (const match of raw.matchAll(/\s+([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/gy)) {
+    const [, name, doubleQuoted, singleQuoted] = match
+    if (attributes.has(name)) throw new DetailValidationError(`SVG 属性 ${name} 重复`)
+    attributes.set(name, doubleQuoted ?? singleQuoted)
+    end = match.index + match[0].length
   }
-  return targets
+  if (raw.slice(end).trim()) throw new DetailValidationError('SVG 属性格式无效')
+  return attributes
 }
 
-function hasOtherContent(markdown) {
-  const rest = markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-  return rest.split('\n').some(line => line.trim() !== '')
+function svgElements(source) {
+  const markup = source.replace(/^\uFEFF/, '').replace(/^<\?xml\s+[^?]*\?>/, '')
+  const tokens = /<!--(?:(?!--)[\s\S])*-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([A-Za-z_][\w:.-]*)((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>|([^<]+)/gy
+  const elements = []
+  const ancestors = []
+  let end = 0
+  for (const match of markup.matchAll(tokens)) {
+    const [token, closing, name, raw, text] = match
+    end = match.index + token.length
+    if (!name) {
+      if (!ancestors.length && (text?.trim() || token.startsWith('<![CDATA['))) {
+        throw new DetailValidationError('SVG 根元素之外存在内容')
+      }
+      continue
+    }
+    if (closing) {
+      if (raw.trim() || ancestors.pop() !== name) throw new DetailValidationError(`SVG 闭合标签 ${name} 无效`)
+      continue
+    }
+    if (!ancestors.length && elements.length) throw new DetailValidationError('SVG 包含多个根元素')
+    const selfClosing = raw.endsWith('/')
+    const attributes = elementAttributes(selfClosing ? raw.slice(0, -1) : raw)
+    elements.push({ name, attributes })
+    if (!selfClosing) ancestors.push(name)
+  }
+  if (end !== markup.length || ancestors.length || !elements.length) throw new DetailValidationError('SVG 文档格式无效')
+  return elements
 }
 
-function checkImage(pkg, path) {
-  const svg = readFileSync(path, 'utf8')
+function checkMarker(pkg, image, label, svg) {
+  const marker = /^<!-- preview-svg: (\S+) -->/.exec(svg)?.[1]
+  const source = marker && posix.normalize(marker)
+  if (source && (!source.startsWith(`${SCENES}/`) || !source.endsWith('.py')
+      || !statSync(join(ROOT, source), { throwIfNoEntry: false })?.isFile())) {
+    fail(pkg, `${label} 的来源标记 ${marker} 不是 ${SCENES}/ 下的现有脚本`)
+  }
+  if (!/^docs\/preview(?:\.[^/]+)?\.svg$/i.test(image)) return
+  const expected = [pkg, pkg.replace(/^dsh-/, '')].map(name => `${SCENES}/${name}.py`)
+    .find(path => existsSync(join(ROOT, path)))
+  if (expected && !source) fail(pkg, `${label} 应保留生成脚本 ${expected} 的来源标记`)
+}
+
+function checkImage(pkg, image) {
+  const path = join(PLUGINS, pkg, image)
   const label = relative(ROOT, path)
-  const marker = /^<!-- preview-svg: (\S+) -->/.exec(svg)
-  if (marker === null) {
-    fail(pkg, `${label} 没有来源标记（配图要由 tools/preview-svg/gen.py 生成）`)
-  } else if (!marker[1].startsWith('tools/preview-svg/examples/') || !existsSync(join(ROOT, marker[1]))) {
-    fail(pkg, `${label} 的来源标记 ${marker[1]} 不是 tools/preview-svg/examples/ 下的现有脚本`)
+  if (!/\.svg$/i.test(image)) throw new DetailValidationError(`${label} 应为 SVG 文件`)
+  if (statSync(path).size > DEFAULT_MAX_IMAGE_BYTES) {
+    console.warn(`! ${label} 超过 DSH 默认的单图 5 MiB 上限，请核对目标实例的配图上限`)
   }
-  if (!CANVAS.test(svg)) fail(pkg, `${label} 不是 640×300 画布`)
-  for (const [pattern, what] of [
-    [/<text[\s>]/, 'text 元素'],
-    [/<foreignObject[\s>]/, 'foreignObject'],
-    [/<script[\s>]/, 'script'],
-    [/<style[\s>]/, 'style'],
-    [/<(animate|animateTransform|animateMotion|set)[\s>]/, '动画元素'],
-    [/xlink:href\s*=\s*"(?!#)/, '外部引用'],
-    [/href\s*=\s*"(?!#)/, '外部引用'],
-    [/url\(\s*['"]?(?!#)/, '外部引用'],
-  ]) {
-    if (pattern.test(svg)) fail(pkg, `${label} 含${what}`)
+  const svg = readFileSync(path, 'utf8')
+  checkMarker(pkg, image, label, svg)
+  let elements
+  try {
+    elements = svgElements(svg)
+  } catch (error) {
+    if (!(error instanceof DetailValidationError)) throw error
+    fail(pkg, `${label}: ${error.message}`)
+    return
+  }
+  const { name: root, attributes: canvas } = elements[0]
+  const namespace = root.includes(':') ? `xmlns:${root.split(':')[0]}` : 'xmlns'
+  if (root.split(':').at(-1) !== 'svg' || canvas.get(namespace) !== SVG_NAMESPACE) {
+    fail(pkg, `${label} 的根元素应为 SVG`)
+    return
+  }
+  if (canvas.get('width') !== '640' || canvas.get('height') !== '300'
+      || !/^0\s+0\s+640\s+300$/.test(canvas.get('viewBox')?.trim() ?? '')) {
+    fail(pkg, `${label} 不是 640×300 SVG 画布`)
+  }
+  for (const { name, attributes } of elements) {
+    const element = name.split(':').at(-1)
+    if (FORBIDDEN_ELEMENTS.has(element)) fail(pkg, `${label} 含 ${element} 元素`)
+    for (const [attribute, value] of attributes) {
+      if (/^on[a-z]+$/i.test(attribute)) fail(pkg, `${label} 含事件处理属性`)
+      if ((attribute === 'href' || attribute === 'xlink:href') && !value.startsWith('#')
+          && !(element === 'image' && EMBEDDED_BRAND_IMAGE.test(value))) {
+        fail(pkg, `${label} 含外部引用`)
+      }
+      for (const [, url] of value.matchAll(/url\(([^)]*)\)/gi)) {
+        if (!url.trim().replace(/^["']/, '').startsWith('#')) fail(pkg, `${label} 含外部引用`)
+      }
+    }
   }
 }
 
 function checkPackage(dir) {
-  const root = join(PLUGINS, dir)
-  const manifest = readJson(join(root, 'package.json'))
-  const documents = []
-
-  for (const language of LANGUAGES) {
-    const localePath = join(root, 'locale', `${language}.json`)
-    if (!existsSync(localePath)) {
-      fail(dir, `缺 locale/${language}.json`)
-      continue
-    }
-    const detail = readJson(localePath)?.meta?.detail
-    if (typeof detail !== 'string' || detail === '') {
-      fail(dir, `locale/${language}.json 的 meta.detail 不是非空字符串`)
-      continue
-    }
-    if (isAbsolute(detail) || /^[a-z]+:/i.test(detail) || detail.includes('\\') || detail.split('/').includes('..')) {
-      fail(dir, `meta.detail ${JSON.stringify(detail)} 不是包内相对路径`)
-      continue
-    }
-    if (!/\.(md|markdown)$/.test(detail)) {
-      fail(dir, `meta.detail ${JSON.stringify(detail)} 不以 .md 或 .markdown 结尾`)
-      continue
-    }
-    const documentPath = join(root, detail)
-    if (!existsSync(documentPath)) {
-      fail(dir, `meta.detail 指向的 ${detail} 不存在`)
-      continue
-    }
-    const top = detail.split('/')[0]
-    if (detail.split('/').length < 2) fail(dir, `meta.detail ${JSON.stringify(detail)} 不在包子目录里`)
-    if (!Array.isArray(manifest.files) || !manifest.files.includes(top)) {
-      fail(dir, `files 没有列出 ${top}`)
-    }
-
-    const markdown = readFileSync(documentPath, 'utf8')
-    const targets = imageTargets(markdown)
-    if (targets.length !== 1) fail(dir, `${detail} 应只引用一张图，实际 ${String(targets.length)} 张`)
-    if (hasOtherContent(markdown)) fail(dir, `${detail} 除图片外还有正文`)
-    for (const { alt, target } of targets) {
-      if (alt.trim().length < 8) fail(dir, `${detail} 的图片替代文字太短，写清图里画了什么`)
-      if (isAbsolute(target) || /^[a-z]+:/i.test(target)) {
-        fail(dir, `${detail} 引用了包外图片 ${target}`)
-        continue
-      }
-      const imagePath = resolve(dirname(documentPath), target)
-      if (!imagePath.startsWith(root + '/')) {
-        fail(dir, `${detail} 的图片 ${target} 在包外`)
-        continue
-      }
-      if (!existsSync(imagePath)) {
-        fail(dir, `${detail} 的图片 ${target} 不存在`)
-        continue
-      }
-      checkImage(dir, imagePath)
-      documents.push({ language, document: detail, image: imagePath })
-    }
+  const images = new Set()
+  for (const { image } of pluginDetails(join(PLUGINS, dir))) {
+    if (image) images.add(image)
   }
-
-  if (documents.length === 2) {
-    if (documents[0].image === documents[1].image) fail(dir, '中英两份文档引用了同一张图')
-    else if (readFileSync(documents[0].image).equals(readFileSync(documents[1].image))) fail(dir, '中英两张配图内容相同')
-    const bytes = documents.reduce((sum, entry) => sum + statSync(entry.image).size, 0)
-    if (bytes > MAX_PAIR_BYTES) fail(dir, `两张配图合计 ${String(bytes)} 字节，超过 1 MiB`)
-  }
+  for (const image of images) checkImage(dir, image)
 }
 
-if (!existsSync(PLUGINS)) {
-  console.error('找不到 plugins/，请在仓库根运行')
-  process.exit(2)
-}
-
-const packages = readdirSync(PLUGINS, { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && existsSync(join(PLUGINS, entry.name, 'package.json')))
-  .map(entry => entry.name)
-  .sort()
-
-for (const dir of packages) {
-  try {
-    checkPackage(dir)
-  } catch (error) {
-    console.error(`${dir}: 读不了——${error instanceof Error ? error.message : String(error)}`)
-    process.exitCode = 2
+let packageCount = 0
+try {
+  const packages = readdirSync(PLUGINS, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && existsSync(join(PLUGINS, entry.name, 'package.json')))
+    .map(entry => entry.name)
+    .sort()
+  packageCount = packages.length
+  for (const dir of packages) {
+    try {
+      checkPackage(dir)
+    } catch (error) {
+      if (error instanceof DetailValidationError) {
+        fail(dir, error.message)
+      } else {
+        console.error(`${dir}: 读不了——${error.message}`)
+        process.exitCode = 2
+      }
+    }
   }
+} catch (error) {
+  console.error(`读不了 plugins/：${error.message}`)
+  process.exitCode = 2
 }
 
 if (failures.length > 0) {
   for (const failure of failures) console.error(`✗ ${failure}`)
   console.error(`\n${String(failures.length)} 条不通过`)
-  process.exit(1)
+  process.exitCode ??= 1
 }
-
-console.log(`✓ ${String(packages.length)} 个包的详情文档与配图`)
+if (!process.exitCode) console.log(`✓ ${String(packageCount)} 个包的详情文档与配图`)

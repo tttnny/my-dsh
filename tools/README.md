@@ -6,10 +6,10 @@
 | --- | --- |
 | 找 `dsh` 二进制、在用的内核与已装清单、内核包仓、内核自带的官方 preset、DSH 源码 checkout、profile、正在跑那个实例的日志 | `node tools/dsh-env.mjs [--json] [--dsh <版本>]` |
 | 改完包 / 根 README / 规则文档后查台账一致性 | `node scripts/check/assert-ledger.mjs [--dsh <版本>] [--quiet]` |
-| 查插件页的详情文档与配图：`meta.detail` 指向、文件成对、SVG 自包含、成对大小、`files` 覆盖 | `node scripts/check/assert-detail.mjs` |
+| 查已声明的详情文档与配图。超过 DSH 默认单图上限时提示核对目标配置。归档文件在发布门禁核对 | `node scripts/check/assert-detail.mjs` |
 | 画插件页配图：场景 JSON 渲成 SVG，文字转路径（要 python3 + fontTools，字体见 [plugin-preview.md](../docs/rules/plugin-preview.md)） | `python3 tools/preview-svg/gen.py --scene tmp/scene.json --out plugins/dsh-<name>/docs/preview.svg` |
 | 仓库级检查。默认全量，`--ledger-only` 只跑仓库级检查，`--base` 按提交差异选包，`--packages` 指定包目录，`--install` 冻结安装选中包的依赖 | `npm run check -- [--ledger-only \| --base <SHA> \| --packages <包目录[,包目录]>] [--install] [--json]` |
-| 铺一个新插件的骨架（宿主 + 浏览器两半边，生成即 `pnpm check` 绿；默认还会跑 `pnpm install`） | `node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only] [--no-install] [--link] [--out 目录]` |
+| 铺一个新插件的骨架（默认运行安装和包级检查，`--link` 仅用于 `web`） | `node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only] [--no-install] [--link [--profile web]] [--out 目录]` |
 | 内核升版后把全部包的版本声明改齐；`--check` 比较在用内核与全部包声明，提交闸门的分工见[提交闸门](../docs/rules/plugins.md#提交闸门) | `node tools/dsh-baseline.mjs [--write] [--bump patch] [--check] [--dsh <版本>] [--only <包名>]` |
 | 两版之间改了什么：默认比已装内核的安装产物；`--from-source` 比源码 tag（旧内核没装也能用），不给新版本就比当前已装内核；`--declared` 只看本仓声明过的包，`--presets` 在包差异之后附加一节官方 preset，`--all` 连 `package.json` 的版本号变动一起列，`--all-paths` 列出 `packages/` 之外的变动，`--list` 只列这台机器装了哪些内核 | `node tools/kernel-diff.mjs <旧版本> [<新版本>] [--from-source] [--declared] [--presets] [--all] [--only <包名>]`、`node tools/kernel-diff.mjs --list` |
 | 抄本与官方 preset：差异 / 两版官方差异 / 重抄 / 提示词变量 | `node tools/preset-copy.mjs <id> [--diff \| --official-diff \| --recopy \| --variables]` |
@@ -26,8 +26,9 @@
 | 直接拍某个插件的详情页（插件页没有 URL 路由，它替你点侧栏「插件」、找卡片、滚回顶部） | `node tools/gui-shot.mjs --plugin <插件标题> --shot tmp/plugin.png` |
 | 直接拍某个会话的页面（会话页没有 URL 路由，它替你展开侧栏组再点进去） | `node tools/gui-shot.mjs --session session-<id> --shot tmp/session.png` |
 | 不碰正在服务的实例，把**真的**插件组件单独渲染出来拍图（ui-primitives 用薄壳替身、样式取宿主真表） | `node tools/ui-preview.mjs --pkg <plugins/dsh-xxx> --entry src/client/X.jsx --mount Xxx --props tmp/p.json --shot tmp/x.png`（`--props` 收 JSON，也收 `.mjs` 模块） |
-| 要在用户自己那个浏览器引擎下、或按用户已登录的站点验界面（`gui-shot` 起的是 Playwright 缓存里的 Chrome for Testing，每趟清掉临时用户目录） | 换 `ego-browser`，用法先跑 `ego-browser skill`；条件与要守的硬要求见 [plugin-ui.md](../docs/rules/plugin-ui.md)「换用 ego-browser 的条件」 |
-| 查开发软链、bundle 登记与孤儿软链；默认只查开发 profile `web`（本仓库只管它），`--all-profiles` 看全部，修复范围见 [dev-copy.md](../docs/rules/dev-copy.md)「建立与校验」 | `node tools/dev-link.mjs [--all-profiles \| --profile <name>] [--write] [--package <包名或目录名>]` |
+| 创造模式下验收 DSH 界面 | 优先使用已连接的 DSH 页面，见[界面验收](../docs/rules/plugin-ui.md#看一眼界面) |
+| 只读检查开发软链、bundle 登记与孤儿软链。默认查 `web`，可指定单个或全部 profile | `node tools/dev-link.mjs [--all-profiles \| --profile <name>] [--package <包名或目录名>]` |
+| 修复 `web` 的软链，见[开发副本](../docs/rules/dev-copy.md#建立与校验) | `node tools/dev-link.mjs --write [--package <包名或目录名>]` |
 | 一个会话（连同它派出去的子会话）改过哪些文件、提交过什么 | `node tools/session-changes.mjs [<会话 id>] [--json] [--since <毫秒>]` |
 
 ## 验证 Web 实例

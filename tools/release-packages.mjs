@@ -2,8 +2,9 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, posix, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
+import { pluginDetails } from './lib/plugin-details.mjs';
 
 const [command, input, destination] = process.argv.slice(2);
 
@@ -32,12 +33,8 @@ function assertPackedFiles({ dir, kind, pkg }, files) {
     required.push(entry);
   }
   if (kind === 'plugin') {
-    for (const language of ['en', 'zh']) {
-      const locale = 'locale/' + language + '.json';
-      const detail = readJson(join(dir, locale)).meta.detail;
-      const image = /!\[[^\]]*\]\(([^)\s]+)/.exec(readFileSync(join(dir, detail), 'utf8'))?.[1];
-      if (!image) throw new Error(pkg.name + '：缺详情配图 ' + detail);
-      required.push(locale, detail, posix.join(posix.dirname(detail), image));
+    for (const { locale, detail, image } of pluginDetails(dir)) {
+      required.push(locale, detail, image);
     }
   }
   const included = new Set(files.map(({ path }) => path));

@@ -1,21 +1,7 @@
 # 根 README（`README.md`）
 
-骨架的标题与顺序固定，不增删：
+沿用[根 README](../../README.md)的标题、顺序和两张表的列格式。每行对应一个现役包，新增和退役时同步增删。
 
-```
-# my-dsh
-> [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) 插件 / preset 合集 · Collection of DSH plugins & presets
----
-## 🔎 插件索引（发现页）
----
-## 🧩 插件（plugins/）
-## 🎨 Agent Presets（presets/）
-## 📄 许可证
-```
-
-- 插件表是 HTML `<table>`，4 列表头固定：`类型 | 插件 | 说明 | 安装`；preset 表是 markdown 三列表 `preset | 说明 | 安装`。台账（判据 7）只查「这一行在不在」与「链接的目录存不存在」，`rowspan` 数与功能域归属要人核对：改完表自己数一遍合并格，别指望提交闸门。
-- 两张安装列都写可直接复制的命令（本仓库包的 npm 名）；本地开发副本的路径写法放表下的注里，不占表体。
-- 「类型」列 = 功能域，开放集合，**取值以根 `README.md` 插件表的现状为准**：归不进已有域就新开域。同域行相邻并 `rowspan` 合并成一格；「类型」格里域名下方一行 `<i>` 短语交代该域的边界。
-- 「说明」列 = `<b>插件中文名</b>` + 一句话概括这个插件或 preset 干什么，一行读完；分条细节只留在各包自己的 `README.md`，不写形态、来源版本与实现取舍。
-- **行只登记在 `plugins/`、`presets/` 里在维护的包**：归档只是把目录移到 `archive/plugins/`、`archive/presets/`，该行照删（见 [release.md](./release.md)「退役（归档）」）。新包入库时当场补行、按功能域归位或新开域。
-- 许可证段固定一句，措辞按 [plugins.md](./plugins.md)「许可」。
+- 插件按功能域分组。用现有功能域，确实需要时可增设。同域行相邻，手动核对 `rowspan` 与实际行数一致。
+- 安装列给可复制的 npm 安装命令，开发副本写在表下。说明列给中文名和一句用途，详细内容放到包的文档。
+- 许可证用一句话，按[许可约定](./plugins.md#许可)表述。

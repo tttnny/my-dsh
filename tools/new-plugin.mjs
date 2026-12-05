@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { currentKernel, kernelBaselines, repoRoot } from './lib/repo.mjs';
+import { DEV_PROFILE, currentKernel, kernelBaselines, repoRoot } from './lib/repo.mjs';
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -23,8 +23,15 @@ const args = parseArgs(process.argv.slice(2));
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const dirName = args._[0];
 if (dirName === undefined || !/^dsh-[a-z0-9][a-z0-9-]*$/.test(dirName)) {
-  console.error('用法：node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only] [--no-install] [--link] [--out 目录]');
+  console.error(`用法：node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only] [--no-install] [--link [--profile ${DEV_PROFILE}]] [--out 目录]`);
   console.error('  目录名要写成 dsh-<name>（小写字母、数字、连字符）');
+  process.exit(2);
+}
+
+const link = args.link === true;
+const profile = args.profile ?? process.env.DSH_PROFILE ?? DEV_PROFILE;
+if (link && profile !== DEV_PROFILE) {
+  console.error(`new-plugin: --link 只用于开发 profile ${DEV_PROFILE}。请指定 --profile ${DEV_PROFILE}。`);
   process.exit(2);
 }
 
@@ -60,7 +67,7 @@ const pkg = {
     './locale/zh.json': './locale/zh.json',
     './package.json': './package.json',
   },
-  files: ['lib', 'cordis.patch.yml', 'README.md', 'docs', 'locale', 'assets'],
+  files: ['lib', 'cordis.patch.yml', 'README.md', 'locale', 'assets'],
   license: 'MIT',
   keywords: ['deepseek-harness', 'dsh', 'dsh-plugin', 'cordis'],
   repository: {
@@ -145,10 +152,10 @@ const files = {
     '',
   ].join('\n'),
   'locale/en.json': `${JSON.stringify({
-    meta: { title, description, detail: 'docs/DETAIL.md' },
+    meta: { title, description },
   }, null, 2)}\n`,
   'locale/zh.json': `${JSON.stringify({
-    meta: { title, description, detail: 'docs/DETAIL.zh.md' },
+    meta: { title, description },
   }, null, 2)}\n`,
   'README.md': [
     `# ${pkgName}`,
@@ -190,24 +197,6 @@ const files = {
     '```',
     '',
     'TODO 写清 `check` 链上每一步断言什么。',
-    '',
-  ].join('\n'),
-  'docs/DETAIL.md': '![TODO describe what the preview shows](preview.svg)\n',
-  'docs/DETAIL.zh.md': '![TODO 描述配图展示了什么](preview.zh.svg)\n',
-  'docs/preview.svg': [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" fill="none">',
-    '  <rect width="640" height="300" rx="10" fill="#F4F6FB"/>',
-    '  <rect x="24.5" y="24.5" width="591" height="251" rx="9" stroke="#C9D2E4" stroke-dasharray="6 6"/>',
-    '  <path d="M320 132v36M302 150h36" stroke="#9AA6BF" stroke-width="3" stroke-linecap="round"/>',
-    '</svg>',
-    '',
-  ].join('\n'),
-  'docs/preview.zh.svg': [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" fill="none">',
-    '  <rect width="640" height="300" rx="10" fill="#F4F6FB"/>',
-    '  <rect x="24.5" y="24.5" width="591" height="251" rx="9" stroke="#C9D2E4" stroke-dasharray="6 6"/>',
-    '  <path d="M320 132v36M302 150h36" stroke="#9AA6BF" stroke-width="3" stroke-linecap="round"/>',
-    '</svg>',
     '',
   ].join('\n'),
   'src/index.ts': [
@@ -544,7 +533,6 @@ mkdirSync(join(dir, 'src/client'), { recursive: true });
 mkdirSync(join(dir, 'scripts'), { recursive: true });
 mkdirSync(join(dir, 'locale'), { recursive: true });
 mkdirSync(join(dir, 'assets'), { recursive: true });
-mkdirSync(join(dir, 'docs'), { recursive: true });
 for (const [rel, content] of Object.entries(files)) {
   writeFileSync(join(dir, rel), content);
 }
@@ -567,13 +555,12 @@ if (args['no-install'] !== true) {
   }
 }
 
-if (args.link === true) {
-  const profile = typeof args.profile === 'string' ? args.profile : process.env.DSH_PROFILE ?? 'web';
+if (link) {
   console.log(`new-plugin: dsh plugin --profile ${profile} add ${dir}`);
   try {
-    execFileSync(kernel.bin, ['plugin', `--profile`, profile, 'add', dir], { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
+    execFileSync(kernel.bin, ['plugin', '--profile', profile, 'add', dir], { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
   } catch {
-    console.error('new-plugin: 装进 profile 失败——装完要重启 DSH 才装载');
+    console.error(`new-plugin: 装进开发 profile ${profile} 失败，请检查 dsh plugin 的报错。`);
     process.exit(1);
   }
 }
