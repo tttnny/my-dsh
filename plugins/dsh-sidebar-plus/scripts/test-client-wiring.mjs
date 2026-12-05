@@ -3,12 +3,22 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Context } from '@deepseek-ai/cordis';
 import { JSDOM } from 'jsdom';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 
 const require = createRequire(import.meta.url);
 const packageName = '@lynn123411/dsh-sidebar-plus';
 const settingsNamespace = 'dsh-sidebar-plus';
 const settingsSlot = 'plugins.bundle.config';
-const dom = new JSDOM('<aside><div data-sidebar-list-area><div data-row-key="workspace:project"></div></div></aside>', {
+const overlaySlot = 'shell.overlay';
+const hintId = `${packageName}.pin-hint`;
+const dom = new JSDOM(`
+  <aside><div data-sidebar-list-area><div data-row-key="workspace:project"></div></div></aside>
+  <div data-sidebar-collapsed data-sidebar-drawer>
+    <aside><div><button data-sidebar-toggle></button></div></aside>
+    <button data-sidebar-opener></button>
+    <div data-shell-overlay></div>
+  </div>`, {
   pretendToBeVisual: true,
   runScripts: 'outside-only',
 });
@@ -24,6 +34,10 @@ function source(snapshot) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    set(value) {
+      snapshot = value;
+      for (const listener of listeners) listener();
+    },
     get subscriptions() { return listeners.size; },
   };
 }
@@ -34,7 +48,7 @@ const workspaces = source({ items: [{ workspaceId: 'project', sessionIds: ['runn
 const sessions = source({ ids: ['running'], byId: { running: { running: true } }, projectionsBySession: {} });
 const statuses = source(new Map());
 const locales = new Map();
-const localeUpdates = source(null);
+const localeUpdates = source('en');
 const contributions = new Map();
 const declaredSlots = [];
 const formLookups = [];
@@ -61,9 +75,11 @@ const slots = {
   },
   register(options, component) {
     assert.equal(options.name, declaredSlots.at(-1));
-    assert.equal(contributions.has(options.key), false);
-    contributions.set(options.key, { options, component });
-    return () => contributions.delete(options.key);
+    const key = options.name === overlaySlot ? options.id : options.key;
+    assert.equal(typeof key, 'string');
+    assert.equal(contributions.has(key), false);
+    contributions.set(key, { options, component });
+    return () => contributions.delete(key);
   },
 };
 const locale = {
@@ -71,9 +87,79 @@ const locale = {
     locales.set(namespace, dictionaries);
     return () => locales.delete(namespace);
   },
-  bind: namespace => key => locales.get(namespace)?.en[key],
+  bind: namespace => key => locales.get(namespace)?.[localeUpdates.getSnapshot()][key],
   subscribe: localeUpdates.subscribe,
 };
+
+async function verifyPinHint() {
+  const overlay = document.querySelector('[data-shell-overlay]');
+  const opener = document.querySelector('[data-sidebar-opener]');
+  const frame = opener.parentElement;
+  const { options, component } = contributions.get(hintId);
+  assert.equal(options.name, overlaySlot);
+  assert.equal(options.id, hintId);
+
+  window.matchMedia = () => ({ matches: true });
+  window.ResizeObserver = class { observe() {} disconnect() {} };
+  Object.defineProperties(document.documentElement, {
+    clientWidth: { value: 240 },
+    clientHeight: { value: 200 },
+  });
+  const pointer = (type, bubbles = false) => Object.assign(new window.MouseEvent(type, { bubbles }), { pointerType: 'mouse' });
+  const nativeMatches = opener.matches;
+  opener.matches = selector => selector === ':hover' || nativeMatches.call(opener, selector);
+
+  globalThis.window = window;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(overlay);
+  const nativeRect = window.HTMLElement.prototype.getBoundingClientRect;
+  const label = language => locales.get('sidebarPlus')[language].pin;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.hasAttribute('data-sbp-pin-hint')) {
+      const current = this.textContent === label('en');
+      return new window.DOMRect(0, 0, current ? 64 : 104, current ? 20 : 40);
+    }
+    return nativeRect.call(this);
+  };
+
+  try {
+    await act(() => root.render(createElement(component)));
+    opener.dispatchEvent(pointer('pointerover', true));
+    await new Promise(resolve => window.setTimeout(resolve, 100));
+    const pin = frame.querySelector('[data-sbp-pin]');
+    assert.ok(pin, 'preview creates the pin before showing its tooltip');
+    let bounds = new window.DOMRect(2, 16, 20, 20);
+    pin.getBoundingClientRect = () => bounds;
+    await act(() => pin.dispatchEvent(pointer('pointerenter')));
+    const hint = overlay.querySelector('[data-sbp-pin-hint]');
+    assert.equal(hint?.getAttribute('role'), 'tooltip', 'the overlay owns the visible tooltip');
+    assert.equal(hint.textContent, label('en'));
+    assert.equal(hint.style.left, '8px');
+    assert.equal(hint.style.top, '44px');
+
+    bounds = new window.DOMRect(224, 170, 20, 20);
+    pin.parentElement.dispatchEvent(new window.Event('animationend', { bubbles: true }));
+    assert.equal(hint.style.left, '168px', 'moving the anchor clamps against the right edge');
+    assert.equal(hint.style.top, '142px', 'the hint flips above an anchor near the bottom');
+
+    await act(() => localeUpdates.set('zh'));
+    assert.equal(hint.textContent, label('zh'));
+    assert.equal(hint.style.left, '128px');
+    assert.equal(hint.style.top, '122px', 'the translated hint is measured again');
+
+    bounds = new window.DOMRect(2, 0, 20, 190);
+    pin.parentElement.dispatchEvent(new window.Event('transitionend', { bubbles: true }));
+    assert.equal(hint.style.top, '8px', 'the hint clamps against the top if neither side fits');
+    await act(() => pin.dispatchEvent(pointer('pointerleave')));
+    assert.equal(overlay.querySelector('[data-sbp-pin-hint]'), null);
+    localeUpdates.set('en');
+  } finally {
+    await act(() => root.unmount());
+    window.HTMLElement.prototype.getBoundingClientRect = nativeRect;
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    delete globalThis.window;
+  }
+}
 
 let services;
 const provider = ctx.plugin({
@@ -116,10 +202,10 @@ try {
   await fiber;
   assert.deepEqual(formLookups, [settingsNamespace, 'dsh-native-plus']);
   assert.deepEqual(watchedNamespaces, [settingsNamespace]);
-  assert.equal(contributions.size, 0, 'the settings row waits for the Host form');
+  assert.deepEqual([...contributions.keys()], [hintId], 'the settings row waits for the Host form');
   serveForm();
-  assert.deepEqual(declaredSlots, [settingsSlot]);
-  assert.equal(contributions.size, 1);
+  assert.deepEqual(declaredSlots, [overlaySlot, settingsSlot]);
+  assert.equal(contributions.size, 2);
   const { options, component } = contributions.get(packageName);
   assert.equal(options.name, settingsSlot);
   assert.equal(options.locale, 'sidebarPlus');
@@ -146,6 +232,8 @@ try {
   await new Promise(resolve => window.requestAnimationFrame(resolve));
   assert.equal(row.hasAttribute('data-sbp-running'), true, 'optional services activate workspace activity');
   for (const store of [workspaces, sessions, statuses]) assert.equal(store.subscriptions, 1);
+
+  await verifyPinHint();
 
   await fiber.dispose();
   fiber = undefined;

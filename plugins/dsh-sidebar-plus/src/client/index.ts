@@ -1,6 +1,8 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
-import type { SlotCore, SlotMap } from '@deepseek-ai/dsh-client-ui-slots/client';
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client';
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import { NS, en, zh } from './locales.ts';
+import { createPinHint } from './pin-hint.tsx';
 import { watchSidebarPreview } from './preview.ts';
 import { activitySetting, SETTINGS_NAMESPACE, SETTINGS_SLOT, SidebarPlusSettings } from './settings.tsx';
 import {
@@ -8,6 +10,7 @@ import {
   type ActivitySources, type SnapshotSource,
 } from './workspace-activity.ts';
 import activityCss from './activity.css';
+import pinHintCss from './pin-hint.css';
 import previewCss from './preview.css';
 import settingsCss from './settings.css';
 
@@ -19,16 +22,11 @@ export const name = '@lynn123411/dsh-sidebar-plus';
 export const inject = ['configForms', 'slots', 'locale', 'layout'];
 
 interface ClientServices {
-  slots: {
-    inject(slot: keyof SlotMap & string, register: () => () => void): () => void;
-    register: SlotCore['register'];
-  };
   locale: {
     register(namespace: string, dictionaries: { zh: typeof zh; en: typeof en }): () => void;
     bind(namespace: string): (key: string) => string;
     subscribe(listener: () => void): () => void;
   };
-  layout: { toggleSidebar(): void };
   workspaces: { list: ActivitySources['workspaces'] };
   sessions: { list: ActivitySources['sessions'] };
   uiSession: { sessionStatus: ActivitySources['statuses'] };
@@ -39,19 +37,29 @@ export function apply(ctx: ClientContext): void {
   const form = ctx.configForms.get<{ workspaceActivity?: boolean }>(SETTINGS_NAMESPACE);
   const legacy = ctx.configForms.get<{ workspaceActivity?: boolean }>('dsh-native-plus');
   const enabled = activitySetting(form, legacy);
+  const { hint, Overlay } = createPinHint();
   const localized = (key: string): SnapshotSource<string> => ({
     getSnapshot: () => services.locale.bind(NS)(key),
     subscribe: listener => services.locale.subscribe(listener),
   });
 
   ctx.effect(() => services.locale.register(NS, { zh, en }), 'dsh-sidebar-plus: dictionaries');
-  ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => services.slots.inject(
+  ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => ctx.slots.inject(
     SETTINGS_SLOT,
-    () => services.slots.register({ name: SETTINGS_SLOT, key: name, locale: NS, inject: () => ({ settingsForm: form, activity: enabled }) }, SidebarPlusSettings),
+    () => ctx.slots.register({ name: SETTINGS_SLOT, key: name, locale: NS, inject: () => ({ settingsForm: form, activity: enabled }) }, SidebarPlusSettings),
   )), 'dsh-sidebar-plus: plugin settings');
+  ctx.effect(() => ctx.slots.inject(
+    'shell.overlay',
+    () => ctx.slots.register({ name: 'shell.overlay', id: `${name}.pin-hint` }, Overlay),
+  ), 'dsh-sidebar-plus: pin hint');
 
   ctx.effect(() => {
-    const styles = Object.entries({ 'activity.css': activityCss, 'preview.css': previewCss, 'settings.css': settingsCss }).map(([file, css]) => {
+    const styles = Object.entries({
+      'activity.css': activityCss,
+      'pin-hint.css': pinHintCss,
+      'preview.css': previewCss,
+      'settings.css': settingsCss,
+    }).map(([file, css]) => {
       const style = document.createElement('style');
       style.dataset.plugin = name;
       style.dataset.pluginCss = `${name}/${file}`;
@@ -66,7 +74,7 @@ export function apply(ctx: ClientContext): void {
     };
     update();
     const stopSetting = enabled.subscribe(update);
-    const stopPreview = watchSidebarPreview(document, () => services.layout.toggleSidebar(), localized('pin'));
+    const stopPreview = watchSidebarPreview(document, () => ctx.layout.toggleSidebar(), localized('pin'), hint);
     return () => {
       stopPreview();
       stopSetting();

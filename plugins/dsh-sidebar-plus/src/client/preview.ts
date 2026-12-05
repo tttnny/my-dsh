@@ -1,3 +1,5 @@
+import type { PinHint } from './pin-hint.tsx';
+
 const TOGGLE = 'button[data-sidebar-toggle]';
 const OPENER = `${TOGGLE}, button[data-sidebar-opener]`;
 const COLLAPSED = 'data-sidebar-collapsed';
@@ -5,8 +7,9 @@ const DRAWER = 'data-sidebar-drawer';
 const CLOSED_FRAME = `[${COLLAPSED}]`;
 const PREVIEW = 'data-sbp-preview';
 const COLUMN = 'data-sbp-column';
+const HOVER_OPENER = 'data-sbp-hover-opener';
 const POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [data-shortcut-modal]';
-const OPEN_DELAY = 180;
+const OPEN_DELAY = 80;
 const CLOSE_DELAY = 220;
 const TRACK_WIDTH = /^\d+(?:\.\d+)?px(?= )/;
 const CENTER_MIN_WIDTH = 400;
@@ -18,6 +21,7 @@ type Preview = {
   frame: HTMLElement;
   column: HTMLElement;
   opener: HTMLElement;
+  clickGuard: DOMRect | null;
   mode: 'rail' | 'drawer';
   phase: 'opening' | 'visible' | 'closing';
 };
@@ -25,11 +29,12 @@ type Preview = {
 export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, label: {
   getSnapshot(): string;
   subscribe(listener: () => void): () => void;
-}): () => void {
+}, hint: PinHint): () => void {
   if (doc.defaultView === null) return () => {};
   const view = doc.defaultView;
 
   let openTimer: number | undefined;
+  let hoverOpener: HTMLElement | undefined;
   let closeTimer: number | undefined;
   let preview: Preview | undefined;
   let pin: HTMLButtonElement | undefined;
@@ -45,8 +50,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     frameSize = undefined;
     view.clearTimeout(closeTimer);
     closeTimer = undefined;
-    pin?.remove();
-    pin = undefined;
+    removePin();
     if (closingPreview === undefined) return;
     const { frame, column, opener, mode } = closingPreview;
     preview = undefined;
@@ -96,32 +100,51 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
       }
     }
     if (nativeToggle.nextElementSibling === pin) return;
-    pin?.remove();
-    pin = doc.createElement('button');
-    pin.type = 'button';
-    pin.className = nativeToggle.className;
-    pin.dataset.sbpPin = '';
-    pin.append(doc.createElement('span'));
+    removePin();
+    const button = doc.createElement('button');
+    pin = button;
+    button.type = 'button';
+    button.className = nativeToggle.className;
+    button.dataset.sbpPin = '';
+    button.append(doc.createElement('span'));
     updateLabel();
-    pin.addEventListener('click', () => {
-      const hadFocus = doc.activeElement === pin;
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'touch' && view.matchMedia('(any-hover: hover)').matches) {
+        hint.show(button, label.getSnapshot());
+      }
+    });
+    button.addEventListener('pointerleave', () => {
+      if (!button.matches(':focus-visible')) hint.hide();
+    });
+    button.addEventListener('focus', () => {
+      if (button.matches(':focus-visible')) hint.show(button, label.getSnapshot());
+    });
+    button.addEventListener('blur', () => {
+      if (!button.matches(':hover')) hint.hide();
+    });
+    button.addEventListener('click', () => {
+      const hadFocus = doc.activeElement === button;
       clear();
       if (mode === 'drawer') toggleSidebar();
       else if (hadFocus) nativeToggle.focus({ preventScroll: true });
     });
-    nativeToggle.after(pin);
+    nativeToggle.after(button);
+  }
+
+  function removePin(): void {
+    hint.hide();
+    pin?.remove();
+    pin = undefined;
   }
 
   function updateLabel(): void {
     if (pin === undefined) return;
     const text = label.getSnapshot();
     pin.setAttribute('aria-label', text);
-    pin.title = text;
+    hint.setText(text);
   }
 
-  function open(trigger: HTMLElement): void {
-    openTimer = undefined;
-    if (!trigger.isConnected || !trigger.matches(':hover')) return;
+  function previewGeometry(trigger: HTMLElement) {
     const frame = trigger.closest<HTMLElement>(CLOSED_FRAME);
     if (frame === null || frame.querySelector(':scope > [data-shell-overlay]') === null) return;
     const toggleParent = frame.querySelector(TOGGLE)?.parentElement;
@@ -136,7 +159,16 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
       const leftWidth = frameWidth < AUTO_COLLAPSE_WIDTH ? MAX_SIDEBAR_WIDTH : DEFAULT_SIDEBAR_WIDTH;
       if (!Number.isFinite(rightWidth) || frameWidth < leftWidth + CENTER_MIN_WIDTH + rightWidth) return;
     }
-    preview = { frame, column, opener: trigger, mode, phase: 'opening' };
+    return { frame, column, toggleParent, tracks, mode, frameWidth } as const;
+  }
+
+  function open(trigger: HTMLElement): void {
+    cancelOpen();
+    if (!trigger.isConnected || !trigger.matches(':hover')) return;
+    const geometry = previewGeometry(trigger);
+    if (geometry === undefined) return;
+    const { frame, column, toggleParent, tracks, mode, frameWidth } = geometry;
+    preview = { frame, column, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode, phase: 'opening' };
     if (mode === 'rail') frame.style.setProperty('--sbp-preview-tracks', tracks);
     frame.setAttribute(PREVIEW, mode);
     column.setAttribute(COLUMN, '');
@@ -152,24 +184,41 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     } else toggleSidebar();
   }
 
+  function isOverOpener(event: MouseEvent, rect: DOMRect): boolean {
+    return event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom;
+  }
+
   function trackPointer(event: PointerEvent): void {
     if (event.pointerType !== 'mouse') return;
     const target = event.target instanceof view.Element ? event.target : null;
     if (preview === undefined) {
-      const trigger = target?.closest<HTMLElement>(OPENER);
-      if (trigger?.closest(CLOSED_FRAME) != null && event.buttons === 0) {
-        openTimer ??= view.setTimeout(() => open(trigger), OPEN_DELAY);
-      } else {
+      const trigger = target?.closest<HTMLElement>(OPENER) ?? undefined;
+      if (trigger !== hoverOpener) {
         cancelOpen();
+        hoverOpener = trigger;
+        if (trigger != null && event.buttons === 0 && view.matchMedia('(any-hover: hover)').matches && previewGeometry(trigger)) {
+          trigger.setAttribute(HOVER_OPENER, '');
+          openTimer = view.setTimeout(() => open(trigger), OPEN_DELAY);
+        }
       }
       return;
     }
+    if (preview.clickGuard && !isOverOpener(event, preview.clickGuard)) preview.clickGuard = null;
     if (preview.column.contains(target) || target?.closest(POPUP) != null) {
       view.clearTimeout(closeTimer);
       closeTimer = undefined;
     } else {
       closeTimer ??= view.setTimeout(close, CLOSE_DELAY);
     }
+  }
+
+  function guardOpenerClick(event: MouseEvent): void {
+    const rect = preview?.clickGuard;
+    const target = event.target instanceof view.Element ? event.target : null;
+    if (!rect || !preview?.column.contains(target) || event.detail === 0 ||
+      target?.closest('[data-sbp-pin]') != null || !isOverOpener(event, rect)) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   function leaveWindow(event: PointerEvent): void {
@@ -187,6 +236,8 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   function cancelOpen(): void {
     view.clearTimeout(openTimer);
     openTimer = undefined;
+    hoverOpener?.removeAttribute(HOVER_OPENER);
+    hoverOpener = undefined;
   }
 
   function cancelPreview(): void {
@@ -198,6 +249,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   doc.addEventListener('pointerover', trackPointer);
   doc.addEventListener('pointermove', trackPointer);
   doc.addEventListener('pointerdown', cancelOpen, true);
+  doc.addEventListener('click', guardOpenerClick, true);
   doc.addEventListener('pointerout', leaveWindow);
   doc.addEventListener('keydown', onKey);
   view.addEventListener('blur', cancelPreview);
@@ -206,6 +258,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     doc.removeEventListener('pointerover', trackPointer);
     doc.removeEventListener('pointermove', trackPointer);
     doc.removeEventListener('pointerdown', cancelOpen, true);
+    doc.removeEventListener('click', guardOpenerClick, true);
     doc.removeEventListener('pointerout', leaveWindow);
     doc.removeEventListener('keydown', onKey);
     view.removeEventListener('blur', cancelPreview);
