@@ -12,9 +12,6 @@ export const en = {
   'hint.inlineCode': 'When on, the two sub-options appear below.',
   'field.inlineCodeTint': 'Darker grey background',
   'field.inlineCodeStroke': 'Stroke and glow',
-  'field.workspaceActivity': 'Workspace activity indicator',
-  'hint.workspaceActivity': 'Shows a breathing dot on the workspace row while a session in it is running.',
-  'activity.running': 'A session is running',
 
   'state.unavailable': 'The Host does not serve this configuration right now.',
   'note.scope': 'Colors are the ones DSH already ships. Each conversation decoration can be turned off on its own.',
@@ -32,9 +29,6 @@ export const zh: Record<keyof typeof en, string> = {
   'hint.inlineCode': '打开后，下面会展开两个子项。',
   'field.inlineCodeTint': '加深灰色',
   'field.inlineCodeStroke': '描边样式',
-  'field.workspaceActivity': '工作区运行标记',
-  'hint.workspaceActivity': '工作区里有会话正在运行时，行尾显示呼吸圆点。',
-  'activity.running': '有会话正在运行',
 
   'state.unavailable': '宿主当前没有提供这份配置。',
   'note.scope': '颜色全部沿用 DSH 自带的那套。正文装饰可以逐项开关。',

@@ -1,7 +1,6 @@
 import { defaultConfig, normalizeConfig, type Config } from './schema.ts';
 
 export const ROOT_ATTRIBUTE = 'data-native-plus';
-export const ACTIVITY_ROOT_ATTRIBUTE = 'data-np-activity';
 export const INLINE_TINT_ATTRIBUTE = 'data-np-inline-tint';
 export const INLINE_STROKE_ATTRIBUTE = 'data-np-inline-stroke';
 
@@ -20,7 +19,6 @@ export const PROJECTED_ATTRIBUTES: readonly string[] = [
   ...Object.values(FEATURE_ATTRIBUTES),
   INLINE_TINT_ATTRIBUTE,
   INLINE_STROKE_ATTRIBUTE,
-  ACTIVITY_ROOT_ATTRIBUTE,
 ];
 
 export interface Projection {
@@ -43,7 +41,6 @@ export function projectSettings(settings: Settings, enabled = true): Projection 
   }
   attributes[INLINE_TINT_ATTRIBUTE] = enabled && settings.inlineCode === true && settings.inlineCodeTint === true ? 'on' : null;
   attributes[INLINE_STROKE_ATTRIBUTE] = enabled && settings.inlineCode === true && settings.inlineCodeStroke === true ? 'on' : null;
-  attributes[ACTIVITY_ROOT_ATTRIBUTE] = enabled && settings.workspaceActivity === true ? 'on' : null;
   return { attributes };
 }
 

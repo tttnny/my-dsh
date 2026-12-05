@@ -28,10 +28,15 @@
   </thead>
   <tbody>
     <tr>
-      <td><b>🎨 外观</b><br><i>对话正文的排版与装饰、侧边栏运行标记</i></td>
+      <td rowspan="2"><b>🎨 界面增强</b><br><i>对话正文与左侧边栏</i></td>
       <td><a href="./plugins/dsh-native-plus"><code>@lynn123411/dsh-native-plus</code></a></td>
-      <td><b>原生增强</b><br>在 DSH 自带的蓝白黑之上整理对话正文：六级标题的蓝阶、引用与表格、代码块、行高与段距；某个工作区里有会话在跑时，侧边栏的工作区行给出标记。配色一个字不改。</td>
+      <td><b>原生增强</b><br>沿用 DSH 配色，调整对话的标题、引用、表格、代码块、列表、分隔线和文件改动卡片。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-native-plus</code></td>
+    </tr>
+    <tr>
+      <td><a href="./plugins/dsh-sidebar-plus"><code>@lynn123411/dsh-sidebar-plus</code></a></td>
+      <td><b>左侧边栏增强</b><br>悬停预览左侧边栏，点击图钉固定，并在工作区行尾标记正在运行的会话。</td>
+      <td><code>dsh plugin --profile web add @lynn123411/dsh-sidebar-plus</code></td>
     </tr>
     <tr>
       <td><b>📖 阅读体验</b><br><i>作用于对话流的「读」，不污染上下文</i></td>

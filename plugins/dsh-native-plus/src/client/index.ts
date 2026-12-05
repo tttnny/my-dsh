@@ -3,20 +3,12 @@ import type {} from '@deepseek-ai/dsh-client-locale/client';
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client';
-import { bindProjection, readSettings, BUNDLE_NAME, BUNDLE_CONFIG_SLOT, SETTINGS_NAMESPACE, type ConfigForm } from './binding.ts';
+import { bindProjection, BUNDLE_NAME, BUNDLE_CONFIG_SLOT, SETTINGS_NAMESPACE, type ConfigForm } from './binding.ts';
 import { CARD_CSS } from './card-css.ts';
 import { NativePlusCard } from './card.tsx';
 import { NS, en, zh } from './locales.ts';
 import tokens from './styles/tokens.css?inline';
 import markdown from './styles/markdown.css?inline';
-import sidebar from './styles/sidebar.css?inline';
-import {
-  watchWorkspaceActivity,
-  type SessionListLike,
-  type SessionStatusLike,
-  type SnapshotSource,
-  type WorkspaceListLike,
-} from './workspace-activity.ts';
 
 export { NS } from './locales.ts';
 export {
@@ -28,9 +20,6 @@ export {
   projectSettings, ROOT_ATTRIBUTE,
 } from './settings.ts';
 export { SWITCHES, defaultConfig, normalizeConfig } from './schema.ts';
-export {
-  ACTIVITY_ATTRIBUTE, applyActivity, runningWorkspaceKeys, watchWorkspaceActivity,
-} from './workspace-activity.ts';
 
 export const name = '@lynn123411/dsh-native-plus';
 
@@ -40,7 +29,6 @@ const SHEETS: readonly (readonly [string, string])[] = [
   ['tokens.css', tokens],
   ['markdown.css', markdown],
   ['card.css', CARD_CSS],
-  ['sidebar.css', sidebar],
 ];
 
 function injectStyles(): void {
@@ -72,12 +60,7 @@ interface ClientServices {
   };
   locale: {
     register(namespace: string, dictionaries: { zh: unknown; en: unknown }): () => void;
-    bind(namespace: string): (key: string) => string;
-    subscribe(listener: () => void): () => void;
   };
-  workspaces: { list: SnapshotSource<WorkspaceListLike> };
-  sessions: { list: SnapshotSource<SessionListLike> };
-  uiSession: { sessionStatus: SnapshotSource<SessionStatusLike> };
 }
 
 export function apply(ctx: ClientContext): void {
@@ -110,27 +93,4 @@ export function apply(ctx: ClientContext): void {
     )),
     'dsh-native-plus: plugins page config',
   );
-
-  ctx.inject(['workspaces', 'sessions', 'uiSession', 'uiSession.sessionStatus'], (scope) => {
-    const injected = scope as unknown as ClientServices;
-    scope.effect(
-      () => typeof document === 'undefined'
-        ? () => {}
-        : watchWorkspaceActivity(document, {
-          workspaces: injected.workspaces.list,
-          sessions: injected.sessions.list,
-          statuses: injected.uiSession.sessionStatus,
-        }, {
-          enabled: {
-            getSnapshot: () => readSettings(services.configForms.get(SETTINGS_NAMESPACE))?.workspaceActivity !== false,
-            subscribe: (listener) => services.configForms.get(SETTINGS_NAMESPACE).subscribe(listener),
-          },
-          description: {
-            getSnapshot: () => services.locale.bind(NS)('activity.running'),
-            subscribe: (listener) => services.locale.subscribe(listener),
-          },
-        }),
-      'dsh-native-plus: workspace activity',
-    );
-  });
 }

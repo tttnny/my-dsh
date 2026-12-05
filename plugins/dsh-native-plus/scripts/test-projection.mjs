@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 import {
-  ACTIVITY_ROOT_ATTRIBUTE, DEFAULT_SETTINGS, FEATURE_ATTRIBUTES,
+  DEFAULT_SETTINGS, FEATURE_ATTRIBUTES,
   INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, PROJECTED_ATTRIBUTES, ROOT_ATTRIBUTE,
   applyProjection, clearProjection, normalizeSettings, projectSettings,
 } from '../src/client/settings.ts';
@@ -49,7 +49,6 @@ test('投影写的就是那一组根属性，没有别的', () => {
   }
   assert.equal(projection.attributes[INLINE_TINT_ATTRIBUTE], 'on');
   assert.equal(projection.attributes[INLINE_STROKE_ATTRIBUTE], null);
-  assert.equal(projection.attributes[ACTIVITY_ROOT_ATTRIBUTE], 'on');
 });
 
 test('每项装饰都能单独关掉，互不影响', () => {
@@ -80,13 +79,6 @@ test('行内代码的两个子项都受父开关约束', () => {
   assert.equal(parentOff.attributes[INLINE_STROKE_ATTRIBUTE], null);
 });
 
-test('侧边栏标记是另一件事', () => {
-  const off = projectSettings(normalizeSettings({ workspaceActivity: false }));
-  assert.equal(off.attributes[ACTIVITY_ROOT_ATTRIBUTE], null);
-  assert.equal(off.attributes[ROOT_ATTRIBUTE], 'on');
-  assert.equal(off.attributes[FEATURE_ATTRIBUTES.headings], 'on');
-});
-
 test('整体停用时不留任何生效痕迹', () => {
   const projection = projectSettings(normalizeSettings({}), false);
   assert.ok(Object.values(projection.attributes).every((value) => value === null));
@@ -115,7 +107,7 @@ test('重复投影是幂等的，不会叠出第二份', () => {
 });
 
 test('配置项保持精简：开关数在预期内', () => {
-  assert.equal(SWITCHES.length, 11, `开关表长到了 ${SWITCHES.length} 条`);
+  assert.equal(SWITCHES.length, 10, `开关表长到了 ${SWITCHES.length} 条`);
 });
 
 console.log(`${passed}/${total} passed`);

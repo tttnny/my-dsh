@@ -20,12 +20,13 @@ export interface SessionListLike {
 
 export type SessionStatusLike = ReadonlyMap<string, { readonly running?: boolean }>
 
-export const ACTIVITY_ATTRIBUTE = 'data-np-running'
+export const ACTIVITY_ROOT_ATTRIBUTE = 'data-sbp-activity'
+export const ACTIVITY_ATTRIBUTE = 'data-sbp-running'
 const LIST_SELECTOR = '[data-sidebar-list-area]'
 const ROW_KEY_PREFIX = 'workspace:'
 const ROW_SELECTOR = `[data-row-key^="${ROW_KEY_PREFIX}"]`
 const UNGROUPED_KEY = ''
-const DESCRIPTION_ATTRIBUTE = 'data-np-activity-description'
+const DESCRIPTION_ATTRIBUTE = 'data-sbp-activity-description'
 let nextDescriptionId = 0
 const descriptionIds = new WeakMap<Element, string>()
 
@@ -59,7 +60,7 @@ export function applyActivity(list: ParentNode, keys: ReadonlySet<string>, descr
       if (label === null) {
         label = row.ownerDocument.createElement('span')
         label.setAttribute(DESCRIPTION_ATTRIBUTE, '')
-        label.id = descriptionIds.get(row) ?? `dsh-np-activity-${++nextDescriptionId}`
+        label.id = descriptionIds.get(row) ?? `dsh-sbp-activity-${++nextDescriptionId}`
         descriptionIds.set(row, label.id)
         Object.assign(label.style, { position: 'absolute', width: '1px', height: '1px', padding: '0', margin: '-1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap', border: '0' })
         row.appendChild(label)

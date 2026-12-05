@@ -18,7 +18,6 @@ export const SWITCHES: readonly Toggle[] = [
   { key: 'inlineCode', label: 'field.inlineCode', hint: 'hint.inlineCode', default: true },
   { key: 'inlineCodeTint', label: 'field.inlineCodeTint', default: true },
   { key: 'inlineCodeStroke', label: 'field.inlineCodeStroke', default: false },
-  { key: 'workspaceActivity', label: 'field.workspaceActivity', hint: 'hint.workspaceActivity', default: true },
 ];
 
 export type Config = Record<string, boolean>;

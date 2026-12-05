@@ -21,7 +21,7 @@ function test(label, fn) {
 }
 
 const sheets = Object.fromEntries(
-  ['tokens.css', 'markdown.css', 'sidebar.css'].map((file) => [
+  ['tokens.css', 'markdown.css'].map((file) => [
     file,
     readFileSync(join(root, 'src/client/styles', file), 'utf8'),
   ]),
@@ -66,7 +66,7 @@ function ungatedRules(css) {
   for (const rule of withoutKeyframes(strip(css)).matchAll(/([^{}]+)\{[^{}]*\}/g)) {
     const selector = rule[1].trim();
     if (selector === '' || selector.startsWith('@')) continue;
-    if (!selector.startsWith("html[data-native-plus='on']") && !selector.startsWith("html[data-np-activity='on']")) offenders.push(selector);
+    if (!selector.startsWith("html[data-native-plus='on']")) offenders.push(selector);
   }
   return offenders;
 }
@@ -184,7 +184,7 @@ if (source === undefined) {
   console.log('  skip 找不到宿主源码（用 --source=<deepseek-harness 路径> 指定），锚点契约这一条跳过');
 } else {
   const anchors = new Set(
-    [...hostAttributes, 'data-sidebar-list-area'].filter((name) => !name.startsWith('data-native-plus') && !name.startsWith('data-np-')),
+    [...hostAttributes].filter((name) => !name.startsWith('data-native-plus') && !name.startsWith('data-np-')),
   );
   for (const anchor of [...anchors].sort()) {
     test('宿主还在发 ' + anchor, () => {

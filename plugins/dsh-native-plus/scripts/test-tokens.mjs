@@ -9,7 +9,6 @@ import { JSDOM } from 'jsdom';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const tokensCss = readFileSync(join(root, 'src/client/styles/tokens.css'), 'utf8');
 const markdownCss = readFileSync(join(root, 'src/client/styles/markdown.css'), 'utf8');
-const sidebarCss = readFileSync(join(root, 'src/client/styles/sidebar.css'), 'utf8');
 const require = createRequire(import.meta.url);
 const themeCss = readFileSync(process.env.DSH_THEME_CSS ?? require.resolve(
   '@deepseek-ai/dsh-client-ui-theme/src/styles/design-platform.css',
@@ -91,7 +90,7 @@ function strip(css) {
 
 test('样式表里没有写死任何色值', () => {
   const offenders = [];
-  for (const [file, css] of [['tokens.css', tokensCss], ['markdown.css', markdownCss], ['sidebar.css', sidebarCss]]) {
+  for (const [file, css] of [['tokens.css', tokensCss], ['markdown.css', markdownCss]]) {
     for (const match of strip(css).matchAll(/(color|background(-color)?|border(-[a-z]+)?-color|outline-color|accent-color)\s*:\s*([^;]+);/g)) {
       const value = match[4].trim();
       if (/^(none|inherit|transparent|currentColor)$/i.test(value)) continue;

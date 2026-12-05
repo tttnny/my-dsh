@@ -9,7 +9,7 @@ export const inject = ['settings'];
 export const SETTINGS_NAMESPACE = name;
 
 function buildShape(): Record<string, unknown> {
-  const shape: Record<string, unknown> = {};
+  const shape: Record<string, unknown> = { workspaceActivity: z.boolean().default(true).volatile() };
   for (const field of SWITCHES) shape[field.key] = z.boolean().default(field.default).volatile();
   return shape;
 }
