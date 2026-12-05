@@ -21,7 +21,7 @@ const configReads = [];
 let forkRejects = false;
 
 const fakeConfigForm = {
-  getSnapshot: () => ({ status: 'ready', value: { formTool: true, grillingSkill: false }, writable: true, revision: 1 }),
+  getSnapshot: () => ({ status: 'ready', value: { grillingEnhanced: false }, writable: true, revision: 1 }),
   subscribe: () => () => {},
   set: async () => true,
 };

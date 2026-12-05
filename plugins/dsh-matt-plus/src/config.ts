@@ -1,24 +1,18 @@
 import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
+import { GRILLING_FIELDS, grillingEnabled } from './grilling-settings.ts';
 
 export const PLUGIN_NAME = 'dsh-matt-plus';
 
-export type ConfigField = 'formTool' | 'grillingSkill';
-
-export const FORM_TOOL_FIELD: ConfigField = 'formTool';
-export const GRILLING_SKILL_FIELD: ConfigField = 'grillingSkill';
-
-export interface PluginConfig {
-  formTool: Volatile<boolean>;
-  grillingSkill: Volatile<boolean>;
-}
+export type PluginConfig = Partial<Record<(typeof GRILLING_FIELDS)[number], Volatile<boolean | undefined>>>;
 
 export const Config = z.object({
-  formTool: z.boolean().default(true).volatile(),
-  grillingSkill: z.boolean().default(true).volatile(),
+  grillingEnhanced: z.boolean().volatile(),
+  formTool: z.boolean().volatile(),
+  grillingSkill: z.boolean().volatile(),
 });
 
-const FIELDS: readonly string[] = [FORM_TOOL_FIELD, GRILLING_SKILL_FIELD];
+const FIELDS: readonly string[] = GRILLING_FIELDS;
 
 export function assertKnownConfig(config: unknown): void {
   if (config === undefined || config === null) return;
@@ -32,6 +26,6 @@ export function assertKnownConfig(config: unknown): void {
     + '; this row takes ' + FIELDS.join(' and '));
 }
 
-export function configOn(config: PluginConfig | undefined, field: ConfigField): boolean {
-  return config?.[field]?.get?.() !== false;
+export function configOn(config: PluginConfig | undefined): boolean {
+  return grillingEnabled(Object.fromEntries(GRILLING_FIELDS.map((key) => [key, config?.[key]?.get?.()])));
 }

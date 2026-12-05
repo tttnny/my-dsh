@@ -40,10 +40,11 @@ function host(options = {}) {
 }
 
 function configRefs(overrides = {}) {
-  const state = { formTool: true, grillingSkill: true, ...overrides };
+  const state = { ...overrides };
   return {
     state,
     refs: {
+      grillingEnhanced: { get: () => state.grillingEnhanced },
       formTool: { get: () => state.formTool },
       grillingSkill: { get: () => state.grillingSkill },
     },
@@ -555,11 +556,10 @@ await test('技能覆盖：插件卸下时 provider 跟着退场，预设层那�
 });
 
 
-await test('配置：两个开关默认都开着，schema 补的是 true', async () => {
+await test('配置：保留缺省值以便读取旧配置，接受新的显式开关值', async () => {
   const config = plugin.Config({});
-  assert.equal(config.formTool.get(), true);
-  assert.equal(config.grillingSkill.get(), true);
-  assert.equal(plugin.Config({ formTool: false }).formTool.get(), false);
+  assert.equal(config.grillingEnhanced.get(), undefined);
+  assert.equal(plugin.Config({ grillingEnhanced: false }).grillingEnhanced.get(), false);
 });
 
 await test('缺省 config：工具照常注册；空 config 也一样', async () => {
@@ -575,34 +575,18 @@ await test('拼错键当场抛，不静默接受一个什么都不做的配置',
   await assert.rejects(() => assemble('carrier'), /config must be an object/);
 });
 
-await test('配置：关掉工具体，grilling_form 不注册，技能覆盖照旧', async () => {
-  const { ctx, tool } = await assemble(configRefs({ formTool: false }));
-  assert.equal(tool, undefined);
-  assert.equal(ctx.tools.get('grilling_form'), undefined);
-  const { agent, agentKey } = makeAgentScope(ctx);
-  await announceAgent(ctx, agent, agentKey);
-  assert.equal((await ctx.skills.get('grilling', { scope: agentKey })).provider, SKILL_PROVIDER_NAME);
-});
-
-await test('配置：拨动工具体开关当场重注册，不重载插件', async () => {
-  const config = configRefs();
-  const { ctx } = await assemble(config);
-  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form');
-
-  config.set('formTool', false);
-  ctx.emit('loader/volatile-update', [['formTool']]);
-  assert.equal(ctx.tools.get('grilling_form'), undefined, '关掉后模型目录里不该还有它');
-
-  config.set('formTool', true);
-  ctx.emit('loader/volatile-update', [['formTool']]);
-  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form', '打开后要重新注册回来');
-
-  ctx.emit('loader/volatile-update', [['grillingSkill']]);
-  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form', '别的字段变了不动工具');
+await test('配置：沿用旧配置的关闭意图，显式新值优先', async () => {
+  for (const key of ['formTool', 'grillingSkill']) {
+    const legacy = await assemble(plugin.Config({ [key]: false }));
+    assert.equal(legacy.tool, undefined, key);
+    const updated = await assemble(plugin.Config({ [key]: false, grillingEnhanced: true }));
+    assert.equal(updated.tool.name, 'grilling_form', key);
+  }
 });
 
 await test('配置：关掉 grilling 覆盖后回落到预设那份，其余三个随包技能照旧', async () => {
-  const { ctx } = await assemble(configRefs({ grillingSkill: false }));
+  const { ctx, tool } = await assemble(configRefs({ grillingEnhanced: false }));
+  assert.equal(tool, undefined);
   const { agent, agentKey, presetScope } = makeAgentScope(ctx);
   presetScope.ctx.skills.registerProvider(() => fakeProvider('fake-preset', 200));
   await announceAgent(ctx, agent, agentKey);
@@ -615,7 +599,7 @@ await test('配置：关掉 grilling 覆盖后回落到预设那份，其余三�
   assert.equal((await ctx.skills.get('grilling', { scope: agentKey })).provider, 'fake-preset');
 });
 
-await test('配置：拨动 grilling 技能开关，目录缓存当场失效并换答案', async () => {
+await test('配置：拨动 grilling 增强开关，工具和技能目录一起更新', async () => {
   const config = configRefs();
   const { ctx } = await assemble(config);
   const { agent, agentKey, presetScope } = makeAgentScope(ctx);
@@ -625,14 +609,17 @@ await test('配置：拨动 grilling 技能开关，目录缓存当场失效并�
   const providerOf = async () => (await ctx.skills.list({ scope: agentKey }))
     .find((skill) => skill.name === 'grilling').provider;
   assert.equal(await providerOf(), SKILL_PROVIDER_NAME);
+  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form');
 
-  config.set('grillingSkill', false);
-  ctx.emit('loader/volatile-update', [['grillingSkill']]);
+  config.set('grillingEnhanced', false);
+  ctx.emit('loader/volatile-update', [['grillingEnhanced']]);
   assert.equal(await providerOf(), 'fake-preset');
+  assert.equal(ctx.tools.get('grilling_form'), undefined);
 
-  config.set('grillingSkill', true);
-  ctx.emit('loader/volatile-update', [['grillingSkill']]);
+  config.set('grillingEnhanced', true);
+  ctx.emit('loader/volatile-update', [['grillingEnhanced']]);
   assert.equal(await providerOf(), SKILL_PROVIDER_NAME);
+  assert.equal(ctx.tools.get('grilling_form').name, 'grilling_form');
 });
 
 await test('包内 cordis.patch.yml 就是那条装配行：id 与宿主导出名同名、且不带 config', async () => {

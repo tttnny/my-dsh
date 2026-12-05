@@ -71,7 +71,7 @@ await import(`${pathToFileURL(join(root, 'lib', 'client.js')).href}?render=${Str
 const forkRequests = [];
 const configWrites = [];
 const configListeners = new Set();
-const configState = { status: 'ready', value: { formTool: true, grillingSkill: true }, writable: true, revision: 3 };
+const configState = { status: 'ready', value: { grillingEnhanced: true }, writable: true, revision: 3 };
 const configForm = {
   getSnapshot: () => ({ ...configState, value: { ...configState.value } }),
   subscribe: (listener) => { configListeners.add(listener); return () => { configListeners.delete(listener); }; },
@@ -258,26 +258,23 @@ test('配置卡注册在插件页：key 是包名，字典与表单两半都在'
   assert.equal(card.options.inject().form, configForm);
 });
 
-test('配置卡：两个开关都反映这份配置，拨一下就把新值写回去', () => {
+test('配置卡：grilling增强由单个开关读写', () => {
   const markup = cardHtml();
-  assert.match(markup, /提问表单工具/);
-  assert.match(markup, /grilling 技能覆盖/);
+  assert.match(markup, /grilling增强/);
   assert.match(markup, /拨动立即生效/);
-  assert.deepEqual(switches.map((props) => props.checked), [true, true]);
-  assert.deepEqual(switches.map((props) => props.disabled), [false, false]);
+  assert.deepEqual(switches.map((props) => props.checked), [true]);
+  assert.deepEqual(switches.map((props) => props.disabled), [false]);
 
   configWrites.length = 0;
   switches[0].onChange(false);
-  assert.deepEqual(configWrites, [['formTool', false]], '关掉工具体这一步要真的写进配置');
-  switches[1].onChange(false);
-  assert.deepEqual(configWrites.at(-1), ['grillingSkill', false]);
+  assert.deepEqual(configWrites, [['grillingEnhanced', false]]);
 });
 
 test('配置卡：配置还没就绪或不可写时开关是禁用的，值按默认开着画', () => {
   const locked = { ...configForm, getSnapshot: () => ({ status: 'ready', value: {}, writable: false }) };
   cardHtml({ form: locked });
-  assert.deepEqual(switches.map((props) => props.checked), [true, true]);
-  assert.deepEqual(switches.map((props) => props.disabled), [true, true]);
+  assert.deepEqual(switches.map((props) => props.checked), [true]);
+  assert.deepEqual(switches.map((props) => props.disabled), [true]);
 });
 
 test('配置卡：宿主服务不了这份配置时只留一行说明', () => {

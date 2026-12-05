@@ -4,8 +4,9 @@ import type {
   SkillCandidate, SkillProvider, SkillProviderControl, SkillProviderObservation, SkillRegistry,
 } from '@deepseek-ai/dsh-skill';
 import {
-  Config, FORM_TOOL_FIELD, GRILLING_SKILL_FIELD, PLUGIN_NAME, assertKnownConfig, configOn,
+  Config, PLUGIN_NAME, assertKnownConfig, configOn,
 } from './config.ts';
+import { GRILLING_FIELDS } from './grilling-settings.ts';
 import type { PluginConfig } from './config.ts';
 import { FORM_GATE_UNIT, QUESTION_TYPES, TOOL_NAME, pendingFormOf, validateRound } from './form-model.js';
 import type { FormCall } from './form-model.js';
@@ -52,7 +53,7 @@ function gateMessage(pending: FormCall): string {
 
 function agentSkillProvider(config: PluginConfig | undefined): SkillProvider {
   const definitions = createSkillProvider(loadSkills());
-  const available = (skill: string): boolean => skill !== GRILLING_SKILL || configOn(config, GRILLING_SKILL_FIELD);
+  const available = (skill: string): boolean => skill !== GRILLING_SKILL || configOn(config);
   return {
     name: definitions.name,
     async list(options) {
@@ -206,7 +207,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   };
   let disposeFormTool: (() => void) | undefined;
   const syncFormTool = (): void => {
-    if (!configOn(config, FORM_TOOL_FIELD)) {
+    if (!configOn(config)) {
       if (disposeFormTool === undefined) return;
       disposeFormTool();
       disposeFormTool = undefined;
@@ -222,8 +223,8 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   });
   syncFormTool();
   ctx.on('loader/volatile-update', (paths) => {
-    if (touches(paths, FORM_TOOL_FIELD)) syncFormTool();
-    if (!touches(paths, GRILLING_SKILL_FIELD)) return;
+    if (!GRILLING_FIELDS.some((field) => touches(paths, field))) return;
+    syncFormTool();
     for (const control of skillControls) control.invalidate();
   });
 }
