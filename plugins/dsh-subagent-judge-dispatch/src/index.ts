@@ -110,6 +110,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     const cancellation = cancelWith(signal);
     if (agent === undefined || !isSubagent(agent) || judged.has(agent.id) || cancellation.aborted) return;
     if (source !== 'startup' && source !== 'resume') return;
+    if (!policy.hasRules()) return;
     const resumed = source === 'resume';
 
     const budget = new JudgeBudget(cancellation);

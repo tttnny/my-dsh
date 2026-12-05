@@ -3,14 +3,10 @@ import type { TypeRow } from './types.ts';
 
 const QUESTION_KEY = 'task_type';
 
-export const NONE_OPTION_ID = 'none';
-export const NONE_CRITERION = 'None of the configured task types applies. Keep the original model selection.';
-
 export const QUESTION_INSTRUCTIONS =
   'Which single task type below does the delegated job best match? '
   + 'Weigh what the job actually requires, not how it is phrased. '
-  + 'Choose the number of a matching configured type, including an applicable catch-all type. '
-  + 'Choose "none" only if no configured type applies.';
+  + 'Answer with the number of exactly one listed type.';
 
 export const PROBE_OPTION_ID = '1';
 
@@ -93,7 +89,6 @@ export function buildJudgeRequest(
 ): JudgeRequest {
   const criteria: Record<string, string> = {};
   for (const row of selectableRows(rows)) criteria[String(row.id)] = row.description;
-  criteria[NONE_OPTION_ID] = NONE_CRITERION;
   return {
     model,
     state: { message: subject },
@@ -133,7 +128,6 @@ export function buildPreview(rows: readonly TypeRow[], model: string): string {
 
 export type JudgeDecision =
   | { kind: 'row'; row: TypeRow }
-  | { kind: 'none' }
   | { kind: 'empty' }
   | { kind: 'unmatched' };
 
@@ -156,7 +150,6 @@ export function readChoice(payload: unknown): string | undefined {
 export function readJudgeAnswer(payload: unknown, rows: readonly TypeRow[]): JudgeDecision {
   const choice = readChoice(payload);
   if (choice === undefined) return { kind: 'empty' };
-  if (choice === NONE_OPTION_ID) return { kind: 'none' };
   const row = rows.find((candidate) => String(candidate.id) === choice && isOfferedRow(candidate));
   return row === undefined ? { kind: 'unmatched' } : { kind: 'row', row };
 }

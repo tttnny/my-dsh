@@ -21,8 +21,6 @@ import {
   readChoice,
   readJudgeAnswer,
   selectableRows,
-  NONE_CRITERION,
-  NONE_OPTION_ID,
   SUBJECT_HEAD_CHARS,
   SUBJECT_TAIL_CHARS,
 } from '../src/server/judge-prompt.ts';
@@ -208,7 +206,7 @@ await test('编号跳过没填全的行，有效列表没有缺号', () => {
   assert.deepEqual(offered.map((r) => r.id), [1, 2], '交给判断模型的编号连续，没有缺号');
   assert.deepEqual(
     Object.keys(buildJudgeRequest(offered, 'judge-x', '任务正文').questions.task_type.criteria),
-    ['1', '2', NONE_OPTION_ID],
+    ['1', '2'],
   );
 });
 
@@ -228,7 +226,7 @@ await test('判断请求的编号连续，关掉的行不在 criteria 里', () =
   ]);
   const request = buildJudgeRequest(selectableRows(rows), 'judge-x', '任务正文');
   assert.deepEqual(request.questions.task_type.criteria, {
-    '1': '机械修改', '2': '评审代码', [NONE_OPTION_ID]: NONE_CRITERION,
+    '1': '机械修改', '2': '评审代码',
   });
 });
 
@@ -238,7 +236,7 @@ await test('预览同样只列打开的行，编号与判断请求一致', () =>
     { enabled: true, description: '机械修改', provider: 'd1api', model: 'm1', effort: 'low' },
   ]);
   const preview = JSON.parse(buildPreview(selectableRows(rows), 'judge-x'));
-  assert.deepEqual(preview.questions.task_type.criteria, { '1': '机械修改', [NONE_OPTION_ID]: NONE_CRITERION });
+  assert.deepEqual(preview.questions.task_type.criteria, { '1': '机械修改' });
 });
 
 await test('预览、判断请求与答复读取用的是同一份编号', () => {
@@ -250,7 +248,7 @@ await test('预览、判断请求与答复读取用的是同一份编号', () =>
   ]));
   const request = buildJudgeRequest(offered, 'judge-x', '任务正文');
   const preview = JSON.parse(buildPreview(offered, 'judge-x'));
-  assert.deepEqual(request.questions.task_type.criteria, { '1': 'a', '2': 'd', [NONE_OPTION_ID]: NONE_CRITERION });
+  assert.deepEqual(request.questions.task_type.criteria, { '1': 'a', '2': 'd' });
   assert.deepEqual(preview.questions.task_type.criteria, request.questions.task_type.criteria);
   const decision = readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, offered);
   assert.equal(decision.kind, 'row');
@@ -290,19 +288,16 @@ await test('保留原路由的原因分别记录，选中的残缺行记 incompl
   assert.equal(outcomeReason(incomplete, decideRewrite(incomplete)), 'incomplete');
 });
 
-await test('判断请求只有一个问题，编号对应类型描述，并提供 none', () => {
+await test('判断请求只要求选一个已列出的类型编号', () => {
   const request = buildJudgeRequest([row({ id: 1 }), row({ id: 2, description: '评审代码' })], 'judge-x', '任务正文');
   assert.equal(request.model, 'judge-x');
   assert.deepEqual(request.state, { message: '任务正文' });
   assert.deepEqual(Object.keys(request.questions), ['task_type']);
   const question = request.questions.task_type;
   assert.equal(question.type, 'choice');
-  assert.equal(NONE_OPTION_ID, 'none');
-  assert.deepEqual(Object.keys(question.criteria), ['1', '2', NONE_OPTION_ID]);
-  assert.equal(question.criteria['2'], '评审代码');
-  assert.equal(question.criteria[NONE_OPTION_ID], NONE_CRITERION);
-  assert.match(question.instructions, /catch-all/);
-  assert.match(question.instructions, /"none"/);
+  assert.deepEqual(question.criteria, { '1': '机械修改', '2': '评审代码' });
+  assert.match(question.instructions, /number of exactly one listed type/);
+  assert.doesNotMatch(question.instructions, /\bnone\b|catch-all/i);
 });
 
 await test('判断模型的输入：标签在前、任务正文在后', () => {
@@ -389,7 +384,7 @@ await test('答复匹配：编号对上清单才算选中', () => {
   for (const choice of ['3', 3]) {
     assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice } } }, rows), { kind: 'row', row: selected });
   }
-  for (const choice of ['03', '+3', ' 3 ', '3.0', '3e0', '0x3', '0b11', ' none ']) {
+  for (const choice of ['03', '+3', ' 3 ', '3.0', '3e0', '0x3', '0b11', 'none', ' none ']) {
     assert.equal(readJudgeAnswer({ task_type: choice }, rows).kind, 'unmatched', `不能把 ${JSON.stringify(choice)} 当成规范编号`);
   }
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, rows).kind, 'unmatched');
@@ -444,19 +439,19 @@ await test('判断调用：答复为空时落到 unmatched', async () => {
   assert.equal(outcome.reason, 'unmatched');
 });
 
-await test('判断调用：选择 none 时保留原路由并记录 no-match', async () => {
+await test('判断调用：返回 none 时保留原路由并记录 unmatched', async () => {
   const outcome = await judgeTaskType(
     { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
     [row()],
     '任务正文',
-    async () => Response.json({ answers: { task_type: { choice: NONE_OPTION_ID } } }),
+    async () => Response.json({ answers: { task_type: { choice: 'none' } } }),
   );
   assert.equal(outcome.kind, 'fallback');
-  assert.equal(outcome.reason, 'no-match');
+  assert.equal(outcome.reason, 'unmatched');
   assert.equal(outcome.metrics.optionCount, 1);
   const decision = decideRewrite(outcome);
   assert.deepEqual(decision, { kind: 'none' });
-  assert.equal(outcomeReason(outcome, decision), 'no-match');
+  assert.equal(outcomeReason(outcome, decision), 'unmatched');
 });
 
 await test('判断调用：成功时带回选中的行与耗时', async () => {
@@ -473,20 +468,22 @@ await test('判断调用：成功时带回选中的行与耗时', async () => {
   assert.equal(Object.hasOwn(outcome, 'prompt'), false);
 });
 
-await test('判断调用：没有清单可选项时不发请求', async () => {
-  let called = false;
-  const outcome = await judgeTaskType(
-    { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
-    [],
-    '任务正文',
-    async () => {
-      called = true;
-      return new Response('{}', { status: 200 });
-    },
-  );
-  assert.equal(called, false, '空清单不该发出请求');
-  assert.equal(outcome.kind, 'fallback');
-  assert.equal(outcome.metrics, undefined);
+await test('判断调用：空清单和只有不可选类型的清单都不发请求', async () => {
+  for (const rows of [[], [row({ enabled: false }), row({ model: '' })]]) {
+    let called = false;
+    const outcome = await judgeTaskType(
+      { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
+      rows,
+      '任务正文',
+      async () => {
+        called = true;
+        return Response.json({ answers: { task_type: { choice: '1' } } });
+      },
+    );
+    assert.equal(called, false);
+    assert.equal(outcome.kind, 'fallback');
+    assert.equal(outcome.metrics, undefined);
+  }
 });
 
 await test('判断调用：超时走 timeout，且不重试', async () => {
@@ -610,15 +607,16 @@ await test('日志：新详情可跨进程读取，旧记录继续兼容，无�
     requestSummary: 'task text', childLabel: 'task label', parentTitle: 'title text',
     metrics: { ...entryAt(id).metrics, extra: 'private criteria' },
   });
-  await fs.writeFile(file, JSON.stringify([withText(1), withText(1)]), 'utf8');
+  const legacyFallback = { ...entryAt(1), typeId: null, reason: 'no-match' };
+  await fs.writeFile(file, JSON.stringify([withText(1), withText(1), legacyFallback]), 'utf8');
   const store = new LogStore(file);
-  assert.deepEqual(await store.readLatest(), [entryAt(1), entryAt(1)]);
+  assert.deepEqual(await store.readLatest(), [entryAt(1), entryAt(1), legacyFallback]);
   const details = { taskText: '运行测试\n记录结果', typeDescription: '执行任务' };
   store.append({ ...withText(2), ...details });
   const appended = store.list()[0];
   assert.deepEqual(withoutId(appended), { ...entryAt(2), ...details });
   await store.flush();
-  const expected = [appended, entryAt(1), entryAt(1)];
+  const expected = [appended, entryAt(1), entryAt(1), legacyFallback];
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), expected);
   assert.deepEqual(await new LogStore(file).readLatest(), expected);
 });
@@ -750,11 +748,11 @@ await test('日志：只保存合法的状态、阶段、选中项与阶段耗�
   });
   store.append({
     ...entryAt(2), status: 'rewritten', stage: 'answer', matchedTypeId: 1.5,
-    matchedTypeKey: 'foreign key', phaseTimingsMs: { judge: '1', apply: NaN }, reason: 'no-match',
+    matchedTypeKey: 'foreign key', phaseTimingsMs: { judge: '1', apply: NaN }, reason: 'unmatched',
   });
   await store.flush();
   assert.deepEqual((await new LogStore(file).readLatest()).map(withoutId), [
-    { ...entryAt(2), reason: 'no-match' },
+    { ...entryAt(2), reason: 'unmatched' },
     { ...entryAt(1), ...event, typeId: null, phaseTimingsMs: { eligibility: 0, judge: 1.25, preflight: 2 } },
   ]);
 });
@@ -1023,7 +1021,7 @@ await test('连通性检查：地址或模型没填时给出 unconfigured', asyn
 });
 
 await test('连通性检查：答复其他编号或 none 时给出 unmatched', async () => {
-  for (const choice of ['7', NONE_OPTION_ID, '01', '0x1', '1e0']) {
+  for (const choice of ['7', 'none', '01', '0x1', '1e0']) {
     const outcome = await probeJudge(
       { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
       async () => Response.json({ answers: { task_type: { choice } } }),
@@ -1105,14 +1103,14 @@ await test('日志路由：接口只回最近 10 条，不是文件里的全部'
   assert.equal(body.entries[0].typeId, 40, '新的在前');
 });
 
-await test('预览路由：清单为空时也答得出（预览的是将要发出去的那段）', async () => {
+await test('预览路由：清单为空时返回空选项', async () => {
   const route = routeFor(PREVIEW_ROUTE_PATH);
   const response = await route.fetch(new Request(`http://host${PREVIEW_ROUTE_PATH}`), {});
   const body = await response.json();
   assert.equal(body.ok, true);
   const preview = JSON.parse(body.preview);
   assert.equal(preview.model, routeJudgeEndpoint.model);
-  assert.deepEqual(preview.questions.task_type.criteria, { [NONE_OPTION_ID]: NONE_CRITERION });
+  assert.deepEqual(preview.questions.task_type.criteria, {});
 });
 
 await test('密钥状态路由只返回是否已配置', async () => {

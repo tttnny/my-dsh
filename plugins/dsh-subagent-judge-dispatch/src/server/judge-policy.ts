@@ -209,5 +209,5 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     }
   }
 
-  return { settings, prepare, evaluate, planIsCurrent, checkFinalRoute, previewRows };
+  return { settings, prepare, evaluate, planIsCurrent, checkFinalRoute, previewRows, hasRules: () => currentRules().length > 0 };
 }

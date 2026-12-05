@@ -9,7 +9,6 @@ import { apply as applyConnection, ConnectionAuthentication, HostConnectionServi
 
 import * as plugin from '../lib/index.js';
 import { judgeKeyRef } from '../src/server/credentials.ts';
-import { NONE_CRITERION, NONE_OPTION_ID } from '../src/server/judge-prompt.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
@@ -612,15 +611,19 @@ await test('存在会话开关时找不到真正的根会话，不发送派工�
   assert.equal(fetchJudge.mock.callCount(), 1);
 });
 
-await test('清单里没有填全的行时不判断', async () => {
-  const empty = mount({ rows: [{ description: '缺模型', provider: '', model: '', effort: '' }] });
-  let called = false;
-  const result = await judgeOnce(empty.handlers, childAgent('child-norows'), async () => {
-    called = true;
-    return new Response('{}', { status: 200 });
-  });
-  assert.equal(result, undefined);
-  assert.equal(called, false);
+await test('清单没有可选任务类型时不调用判断、不改宿主模型，也不记日志', async () => {
+  const complete = { description: '机械修改', provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'low' };
+  for (const rows of [[], [{ ...complete, model: '' }], [{ ...complete, enabled: false }]]) {
+    const mounted = mount({ rows });
+    const agent = childAgent('child-norows');
+    const select = mock.method(agent.model, 'select');
+    await assertNotJudged(mounted.handlers, agent);
+    assert.equal(select.mock.callCount(), 0);
+    assert.deepEqual(agent.model.current(), INHERITED);
+    const logRoute = mounted.routes.find((route) => route.path.endsWith('/log'));
+    const { entries } = await (await logRoute.fetch()).json();
+    assert.deepEqual(entries, []);
+  }
 });
 
 await test('关掉的任务类型不发给判断模型，编号由后面的行接上', async () => {
@@ -636,7 +639,7 @@ await test('关掉的任务类型不发给判断模型，编号由后面的行�
     body = JSON.parse(init.body);
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
-  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2', NONE_OPTION_ID], '关掉的行不占号');
+  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2'], '关掉的行不占号');
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
   assert.equal(result.model, 'kimi-k3', '答复的 2 是清单里第三条那行');
 });
@@ -654,7 +657,7 @@ await test('没填全的行不占编号，判断模型收到的编号连续', as
     body = JSON.parse(init.body);
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
-  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2', NONE_OPTION_ID]);
+  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2']);
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
   assert.equal(result.model, 'kimi-k3', '答复的 2 是第三条那行，不是第二条');
 });
@@ -672,7 +675,7 @@ await test('预览路由与判断请求读同一份编号', async () => {
   const previewRoute = mounted.routes.find((route) => route.path === '/api/dsh-subagent-judge-dispatch/preview');
   const previewBody = await (await previewRoute.fetch(new Request('http://host/api/preview'), {})).json();
   const criteria = JSON.parse(previewBody.preview).questions.task_type.criteria;
-  assert.deepEqual(criteria, { '1': '机械修改', '2': '评审代码', [NONE_OPTION_ID]: NONE_CRITERION });
+  assert.deepEqual(criteria, { '1': '机械修改', '2': '评审代码' });
 
   let sent;
   const result = await judgeOnce(mounted.handlers, childAgent('child-preview-match'), async (_url, init) => {
@@ -692,19 +695,6 @@ await test('答复指向关掉那行原来的位置时一个字段都不写', as
   });
   const result = await judgeOnce(mounted.handlers, childAgent('child-disabled-gap'), answer('2'));
   assert.equal(result, undefined, '只开了一行，答复 2 对不上清单');
-});
-
-await test('所有任务类型都关掉时不判断', async () => {
-  const mounted = mount({
-    rows: [{ enabled: false, description: '关掉的', provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'low' }],
-  });
-  let called = false;
-  const result = await judgeOnce(mounted.handlers, childAgent('child-all-off'), async () => {
-    called = true;
-    return new Response('{}', { status: 200 });
-  });
-  assert.equal(result, undefined);
-  assert.equal(called, false, '没有可选项就不该发请求');
 });
 
 await test('日志记的是打开行的编号', async () => {
@@ -729,7 +719,7 @@ await test('发送的请求体形状：一个问题、编号为键、描述为�
     return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
   });
   assert.equal(body.model, 'jev-latest');
-  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2', NONE_OPTION_ID]);
+  assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2']);
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
 });
 
@@ -919,7 +909,7 @@ await test('新派工的规则可改写父代理指定的路线，判不成或�
     const matched = child('child-explicit-match');
     assert.equal((await judgeOnce(handlers, matched, answer('2')))?.model, 'kimi-k3');
     const kept = child('child-explicit-kept');
-    assert.equal(await judgeOnce(handlers, kept, answer(NONE_OPTION_ID)), undefined);
+    assert.equal(await judgeOnce(handlers, kept, answer('none')), undefined);
     assert.deepEqual(kept.model.current(), explicit);
     const resumed = child('child-explicit-resume');
     const fetchJudge = mock.fn(answer('2'));
@@ -963,12 +953,14 @@ await test('改写前核对实时模型目录、供应商和模型支持的推�
   ];
   for (const [index, { options, reason, calls }] of cases.entries()) {
     const mounted = mount({}, options);
+    const agent = childAgent(`child-blocked-${index}`);
     let sent = 0;
-    const result = await judgeOnce(mounted.handlers, childAgent(`child-blocked-${index}`), async () => {
+    const result = await judgeOnce(mounted.handlers, agent, async () => {
       sent++;
       return answer('2')();
     });
     assert.equal(result, undefined);
+    assert.deepEqual(agent.model.current(), INHERITED);
     const route = mounted.routes.find((item) => item.path.endsWith('/log'));
     const body = await (await route.fetch(new Request('http://host/api/log'), {})).json();
     assert.equal(sent, calls);
@@ -1183,20 +1175,22 @@ await test('最终目录查询挂起时，启动可以中止，迟到的查询�
   }
 });
 
-await test('判断服务可保留原模型，也可以选用模型默认强度', async () => {
+await test('返回 none 视为 unmatched，有效编号可选用模型默认强度', async () => {
   const chosen = { provider: 'a6api', model: 'kimi-k3' };
   const validate = [];
   const mounted = mount({ rows: [{ ...chosen, description: '评审代码', useDefaultEffort: true }] }, {
     preflight: async (route) => { validate.push(route); return { ...route, reasoningEffort: 'medium' }; },
   });
-  assert.equal(await judgeOnce(mounted.handlers, childAgent('child-choice-none'), answer(NONE_OPTION_ID)), undefined);
+  const agent = childAgent('child-choice-none');
+  assert.equal(await judgeOnce(mounted.handlers, agent, answer('none')), undefined);
+  assert.deepEqual(agent.model.current(), INHERITED);
   assert.deepEqual(validate, []);
   assert.deepEqual(await judgeOnce(mounted.handlers, childAgent('child-default-effort'), answer('1')), chosen);
   assert.deepEqual(validate, [chosen]);
   const logRoute = mounted.routes.find((route) => route.path.endsWith('/log'));
   const { entries } = await (await logRoute.fetch()).json();
   assert.equal(entries.find((entry) => entry.status === 'applied')?.effort, 'medium');
-  assert.equal(entries.find((entry) => entry.status === 'kept')?.reason, 'no-match');
+  assert.equal(entries.find((entry) => entry.status === 'kept')?.reason, 'unmatched');
 });
 
 await test('已经落盘成 user/message 的那份也认，两次读到同一段正文', async () => {

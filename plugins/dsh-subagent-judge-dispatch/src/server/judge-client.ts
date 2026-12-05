@@ -95,7 +95,7 @@ export async function judgeTaskType(
     const decision = readJudgeAnswer(payload, offered);
     const latencyMs = budget.elapsed();
     if (decision.kind === 'row') return { kind: 'matched', row: decision.row, latencyMs, metrics };
-    return { kind: 'fallback', reason: decision.kind === 'none' ? 'no-match' : 'unmatched', latencyMs, metrics };
+    return { kind: 'fallback', reason: 'unmatched', latencyMs, metrics };
   } catch {
     const reason = budget.expired() ? 'timeout' : 'unreachable';
     return { kind: 'fallback', reason, latencyMs: budget.elapsed(), metrics };
