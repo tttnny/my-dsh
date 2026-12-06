@@ -244,6 +244,17 @@ async function verifySettingsSave() {
     await act(() => root.render(createElement(component, { ...options.inject(), t, view: 'page' })));
     const switches = [...container.querySelectorAll('input[type="checkbox"]')];
     assert.deepEqual(switches.map(input => input.checked), [true, true]);
+    const rules = [...document.querySelector('[data-plugin-css$="/settings.css"]').sheet.cssRules];
+    for (const input of switches) {
+      const label = input.closest('.dsh-sbp-settings').querySelector('.dsh-sbp-setting-label');
+      const hint = document.getElementById(input.getAttribute('aria-describedby'));
+      assert.equal(label?.textContent, input.getAttribute('aria-label'));
+      assert.ok(hint, 'the settings switch describes its visible hint');
+      for (const [node, token] of [[label, '--dsw-font-s-14'], [hint, '--dsw-font-xxs-12']]) {
+        const rule = rules.findLast(rule => rule.selectorText && node.matches(rule.selectorText) && rule.style.getPropertyValue('font'));
+        assert.equal(rule?.style.getPropertyValue('font'), `var(${token})`, `host typography for ${node.textContent}`);
+      }
+    }
     await act(() => switches[1].click());
     assert.deepEqual(writes, [], 'editing a preference waits for Save');
     await act(() => container.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
