@@ -15,7 +15,7 @@ const TRACK_WIDTH = /^\d+(?:\.\d+)?px(?= )/;
 const CENTER_MIN_WIDTH = 400;
 const DEFAULT_SIDEBAR_WIDTH = 280;
 const MAX_SIDEBAR_WIDTH = 420;
-const AUTO_COLLAPSE_WIDTH = 1024;
+export const AUTO_COLLAPSE_WIDTH = 1024;
 
 type Preview = {
   frame: HTMLElement;
@@ -29,7 +29,7 @@ type Preview = {
 export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, label: {
   getSnapshot(): string;
   subscribe(listener: () => void): () => void;
-}, hint: PinHint): () => void {
+}, hint: PinHint, onPin?: () => void): () => void {
   if (doc.defaultView === null) return () => {};
   const view = doc.defaultView;
 
@@ -126,7 +126,10 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
       const hadFocus = doc.activeElement === button;
       clear();
       if (mode === 'drawer') toggleSidebar();
-      else if (hadFocus) nativeToggle.focus({ preventScroll: true });
+      else {
+        onPin?.();
+        if (hadFocus) nativeToggle.focus({ preventScroll: true });
+      }
     });
     nativeToggle.after(button);
   }

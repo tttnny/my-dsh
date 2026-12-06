@@ -13,6 +13,7 @@ const settingsSlot = 'plugins.bundle.config';
 const overlaySlot = 'shell.overlay';
 const badgeSlot = 'sidebar.toggle.badge';
 const hintId = `${packageName}.pin-hint`;
+const sidebarStorageKey = `${packageName}:sidebar-collapsed`;
 const dom = new JSDOM(`
   <aside><div data-sidebar-list-area><div data-row-key="workspace:project"></div></div></aside>
   <div data-sidebar-collapsed data-sidebar-drawer>
@@ -20,12 +21,15 @@ const dom = new JSDOM(`
     <button data-sidebar-opener></button>
     <div data-shell-overlay></div>
   </div>`, {
+  url: 'https://dsh.test',
   pretendToBeVisual: true,
   runScripts: 'outside-only',
 });
 const { window } = dom;
 const { document } = window;
 const ctx = new Context();
+const frame = document.querySelector('[data-shell-overlay]').parentElement;
+const setFrameWidth = width => { frame.getBoundingClientRect = () => ({ width }); };
 
 function source(snapshot) {
   const listeners = new Set();
@@ -261,7 +265,7 @@ const provider = ctx.plugin({
     scope.provide('configForms', configForms);
     scope.provide('slots', slots);
     scope.provide('locale', locale);
-    scope.provide('layout', { toggleSidebar() {} });
+    scope.provide('layout', { toggleSidebar: () => frame.toggleAttribute('data-sidebar-collapsed') });
   },
 });
 
@@ -297,8 +301,32 @@ try {
     await undeclaredAccess.dispose();
   }
 
+  frame.removeAttribute('data-sidebar-drawer');
+  frame.removeAttribute('data-sidebar-collapsed');
+  setFrameWidth(1200);
+  window.localStorage.setItem(sidebarStorageKey, 'true');
   fiber = ctx.plugin({ name: client.name, inject: [...client.inject], apply: client.apply });
   await fiber;
+  assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true, 'reload restores the saved collapse');
+  frame.setAttribute('data-sbp-preview', 'rail');
+  frame.removeAttribute('data-sidebar-collapsed');
+  await Promise.resolve();
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), 'true', 'temporary preview does not save an expansion');
+  frame.setAttribute('data-sidebar-collapsed', '');
+  frame.removeAttribute('data-sbp-preview');
+  await Promise.resolve();
+  frame.removeAttribute('data-sidebar-collapsed');
+  await Promise.resolve();
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), 'false', 'explicit expansion is saved');
+  frame.setAttribute('data-sidebar-collapsed', '');
+  await Promise.resolve();
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), 'true', 'explicit collapse is saved');
+  setFrameWidth(700);
+  frame.setAttribute('data-sidebar-drawer', '');
+  frame.removeAttribute('data-sidebar-collapsed');
+  await Promise.resolve();
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), 'true', 'drawer use preserves the wide preference');
+  frame.setAttribute('data-sidebar-collapsed', '');
   assert.deepEqual(formLookups, [settingsNamespace, 'dsh-native-plus']);
   assert.deepEqual(watchedNamespaces, [settingsNamespace]);
   assert.deepEqual([...contributions.keys()], [hintId], 'the settings row waits for the Host form');
@@ -347,8 +375,12 @@ try {
   }
 
   window.dshDesktop = { protocolVersion: 1 };
+  setFrameWidth(1200);
+  frame.removeAttribute('data-sidebar-drawer');
+  frame.removeAttribute('data-sidebar-collapsed');
   fiber = ctx.plugin({ name: client.name, inject: [...client.inject], apply: client.apply });
   await fiber;
+  assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true, 'a new client restores the collapse saved by the previous client');
   await new Promise(resolve => window.requestAnimationFrame(resolve));
   assert.equal(row.hasAttribute('data-sbp-running'), true, 'desktop keeps the workspace marker');
   assert.equal(contributions.has(badgeSlot), false, 'desktop preserves the host update notification');

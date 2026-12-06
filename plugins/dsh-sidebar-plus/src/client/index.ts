@@ -6,6 +6,7 @@ import { NS, en, zh } from './locales.ts';
 import { createPinHint } from './pin-hint.tsx';
 import { watchSidebarPreview } from './preview.ts';
 import { activitySetting, SETTINGS_NAMESPACE, SETTINGS_SLOT, SidebarPlusSettings, type SidebarPreferences } from './settings.tsx';
+import { persistSidebar } from './sidebar-preference.ts';
 import {
   watchWorkspaceActivity,
   type ActivitySources, type SnapshotSource,
@@ -74,6 +75,8 @@ export function apply(ctx: ClientContext): void {
   }, 'dsh-sidebar-plus: sidebar styles');
 
   ctx.effect(() => {
+    const toggleSidebar = () => ctx.layout.toggleSidebar();
+    const preference = persistSidebar(document, `${name}:sidebar-collapsed`, toggleSidebar);
     let stopPreview: (() => void) | undefined;
     const update = () => {
       const enabled = form.getSnapshot().value?.hoverPreview !== false;
@@ -84,7 +87,7 @@ export function apply(ctx: ClientContext): void {
         style.dataset.pluginCss = `${name}/preview.css`;
         style.textContent = previewCss;
         document.head.append(style);
-        const dispose = watchSidebarPreview(document, () => ctx.layout.toggleSidebar(), localized('pin'), hint);
+        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin);
         stopPreview = () => { dispose(); style.remove(); };
       } else {
         stopPreview?.();
@@ -93,7 +96,7 @@ export function apply(ctx: ClientContext): void {
     };
     update();
     const stopSetting = form.subscribe(update);
-    return () => { stopSetting(); stopPreview?.(); };
+    return () => { preference.dispose(); stopSetting(); stopPreview?.(); };
   }, 'dsh-sidebar-plus: hover preview');
 
   ctx.inject(['workspaces', 'sessions', 'uiSession', 'uiSession.sessionStatus'], (scope) => {
