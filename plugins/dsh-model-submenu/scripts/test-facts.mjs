@@ -238,6 +238,34 @@ await test('reconnect and concurrent settings changes refresh once after the sta
   assert.equal(reconnect, undefined)
 })
 
+await test('overlapping picker loads share pending detail reads', async () => {
+  const account = Promise.withResolvers()
+  let providerReads = 0
+  let accountReads = 0
+  const facts = createFactsSource({
+    describe: describeMirror(namespaces),
+    async listProviders() {
+      providerReads += 1
+      return { ok: true, value: providers }
+    },
+    loadAccountModels() {
+      accountReads += 1
+      return account.promise
+    },
+  })
+  const stop = facts.start()
+  try {
+    facts.refresh()
+    facts.refresh()
+    account.resolve(accountModels)
+    await setImmediate()
+    assert.deepEqual({ providerReads, accountReads }, { providerReads: 1, accountReads: 1 })
+    assert.deepEqual(facts.source.getSnapshot()('deepseek-account', 'deepseek-flash'), {
+      contextWindow: 786432, images: 'yes',
+    })
+  } finally { stop() }
+})
+
 await test('disposal prevents a late directory response from publishing', async () => {
   const describe = describeMirror(namespaces)
   const pending = Promise.withResolvers()

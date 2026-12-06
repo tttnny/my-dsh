@@ -1,8 +1,8 @@
-html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running] {
+[data-sbp-running] {
   position: relative;
 }
 
-html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running]::after {
+[data-sbp-running]::after {
   content: '';
   position: absolute;
   inset-inline-end: 8px;
@@ -17,17 +17,17 @@ html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running]::aft
 }
 
 @media (hover: hover) {
-  html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running]:hover::after {
+  [data-sbp-running]:hover::after {
     visibility: hidden;
   }
 }
 
-html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running]:has([aria-expanded='true'])::after {
+[data-sbp-running]:has([aria-expanded='true'])::after {
   visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running]::after {
+  [data-sbp-running]::after {
     animation: none;
   }
 }
@@ -35,4 +35,25 @@ html[data-sbp-activity='on'] [data-row-key^='workspace:'][data-sbp-running]:has(
 @keyframes dsh-sbp-breathe {
   0%, 100% { opacity: 0.4; }
   50% { opacity: 1; }
+}
+
+.dsh-sbp-activity-badge {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-primary);
+  pointer-events: none;
+}
+
+.dsh-sbp-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

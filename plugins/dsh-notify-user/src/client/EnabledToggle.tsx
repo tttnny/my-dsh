@@ -6,8 +6,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type {} from '@deepseek-ai/dsh-client-ui-session/client';
 import {
   enabledFor,
-  overridesAfterWrite,
   readConfig,
+  writeSessionEnabled,
   type ConfigForm,
 } from './config.js';
 import { NS } from './locales.js';
@@ -22,17 +22,17 @@ export function EnabledToggle(props: EnabledToggleProps): ReactElement | null {
   const addressedChild = useSession(snapshot => snapshot.subagent !== null);
   const listedChild = useSessions(state => state.byId[sessionId]?.origin === 'subagent');
   if (addressedChild || listedChild) return null;
-  return <RootEnabledToggle {...props} />;
+  return <RootEnabledToggle key={sessionId} {...props} />;
 }
 
 function RootEnabledToggle(
   { sessionId, form, locked, reportFailure, t }: EnabledToggleProps,
 ): ReactElement | null {
-  const [config, setConfig] = useState(() => readConfig(form));
-  const [pending, setPending] = useState(false);
+  const [config, setConfig] = useState(() => readConfig(form.getSnapshot()));
+  const [pending, setPending] = useState<boolean>();
 
   useEffect(() => {
-    const sync = (): void => { setConfig(readConfig(form)); };
+    const sync = (): void => { setConfig(readConfig(form.getSnapshot())); };
     sync();
     return form.subscribe(sync);
   }, [form]);
@@ -42,22 +42,11 @@ function RootEnabledToggle(
   const enabled = enabledFor(config.sessionOverrides, config.defaultEnabled, sessionId);
 
   const select = (next: boolean): void => {
-    const overrides = overridesAfterWrite(config.sessionOverrides, sessionId, next, config.defaultEnabled);
-    if (overrides === config.sessionOverrides) return;
-    setConfig({ ...config, sessionOverrides: overrides });
-    setPending(true);
-    void form.set('sessionOverrides', overrides).then(
-      (accepted) => {
-        if (!accepted) {
-          setConfig(readConfig(form));
-          reportFailure(t('toggle.failed'));
-        }
-      },
-      () => {
-        setConfig(readConfig(form));
-        reportFailure(t('toggle.failed'));
-      },
-    ).finally(() => { setPending(false); });
+    setPending(next);
+    void writeSessionEnabled(form, sessionId, next).catch(() => false).then((accepted) => {
+      setConfig(readConfig(form.getSnapshot()));
+      if (!accepted) reportFailure(t('toggle.failed'));
+    }).finally(() => { setPending(undefined); });
   };
 
   return (
@@ -72,8 +61,8 @@ function RootEnabledToggle(
       </span>
       <Switch
         className="dsh-notify-toggle-switch"
-        checked={enabled}
-        disabled={locked || pending}
+        checked={pending ?? enabled}
+        disabled={locked || pending !== undefined}
         label={t('toggle.label')}
         onChange={select}
       />

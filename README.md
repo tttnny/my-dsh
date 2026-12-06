@@ -39,12 +39,6 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-sidebar-plus</code></td>
     </tr>
     <tr>
-      <td><b>📖 阅读体验</b><br><i>作用于对话流的「读」，不污染上下文</i></td>
-      <td><a href="./plugins/dsh-chat-translate"><code>@lynn123411/dsh-chat-translate</code></a></td>
-      <td><b>聊天翻译</b><br>接管助手行的正文渲染，把过程步骤的外文正文译成简体中文（已是中文的段落原样保留），译文与原文随时一键切换。</td>
-      <td><code>dsh plugin --profile web add @lynn123411/dsh-chat-translate</code></td>
-    </tr>
-    <tr>
       <td><b>🎛️ 模型选择</b><br><i>输入框里模型选择器的形态</i></td>
       <td><a href="./plugins/dsh-model-submenu"><code>@lynn123411/dsh-model-submenu</code></a></td>
       <td><b>模型选择</b><br>在输入框的模型菜单里快捷切换收藏，点右侧箭头打开可搜索的完整模型目录，切换时恢复各模型上次使用的推理等级。</td>

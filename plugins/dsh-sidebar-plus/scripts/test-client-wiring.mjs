@@ -11,11 +11,12 @@ const packageName = '@lynn123411/dsh-sidebar-plus';
 const settingsNamespace = 'dsh-sidebar-plus';
 const settingsSlot = 'plugins.bundle.config';
 const overlaySlot = 'shell.overlay';
+const badgeSlot = 'sidebar.toggle.badge';
 const hintId = `${packageName}.pin-hint`;
 const dom = new JSDOM(`
   <aside><div data-sidebar-list-area><div data-row-key="workspace:project"></div></div></aside>
   <div data-sidebar-collapsed data-sidebar-drawer>
-    <aside><div><button data-sidebar-toggle></button></div></aside>
+    <aside><div><button data-sidebar-toggle aria-label="Open sidebar" aria-describedby="native-description"></button></div></aside>
     <button data-sidebar-opener></button>
     <div data-shell-overlay></div>
   </div>`, {
@@ -43,6 +44,14 @@ function source(snapshot) {
 }
 
 const current = source({ status: 'ready', value: {}, revision: 1, writable: true });
+const writes = [];
+current.mutate = async (changes, revision) => {
+  writes.push({ changes: structuredClone(changes), revision });
+  const value = { ...current.getSnapshot().value };
+  for (const change of changes) value[change.path[0]] = change.value;
+  current.set({ ...current.getSnapshot(), value, revision: revision + 1 });
+  return true;
+};
 const legacy = source({ status: 'ready', value: {}, revision: 1, writable: true });
 const workspaces = source({ items: [{ workspaceId: 'project', sessionIds: ['running'] }] });
 const sessions = source({ ids: ['running'], byId: { running: { running: true } }, projectionsBySession: {} });
@@ -75,7 +84,7 @@ const slots = {
   },
   register(options, component) {
     assert.equal(options.name, declaredSlots.at(-1));
-    const key = options.name === overlaySlot ? options.id : options.key;
+    const key = options.name === badgeSlot ? badgeSlot : options.name === overlaySlot ? options.id : options.key;
     assert.equal(typeof key, 'string');
     assert.equal(contributions.has(key), false);
     contributions.set(key, { options, component });
@@ -124,6 +133,9 @@ async function verifyPinHint() {
 
   try {
     await act(() => root.render(createElement(component)));
+    opener.dispatchEvent(Object.assign(new window.MouseEvent('pointerover', { bubbles: true }), { pointerType: 'touch' }));
+    await new Promise(resolve => window.setTimeout(resolve, 100));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'touch does not trigger hover preview');
     opener.dispatchEvent(pointer('pointerover', true));
     await new Promise(resolve => window.setTimeout(resolve, 100));
     const pin = frame.querySelector('[data-sbp-pin]');
@@ -163,10 +175,80 @@ async function verifyPinHint() {
     assert.equal(pin.isConnected, false);
     assert.equal(window.getComputedStyle(nativeTooltip).display, 'none', 'collapse keeps the stale native tooltip hidden');
     nativeTooltip.remove();
+    opener.dispatchEvent(pointer('pointerover', true));
+    await new Promise(resolve => window.setTimeout(resolve, 100));
+    assert.equal(frame.getAttribute('data-sbp-preview'), 'drawer');
+    await act(() => current.set({ ...current.getSnapshot(), value: { hoverPreview: false } }));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'disabling hover closes an open preview');
+    assert.equal(document.querySelector('[data-plugin-css$="/preview.css"]'), null);
+    opener.dispatchEvent(pointer('pointerover', true));
+    await new Promise(resolve => window.setTimeout(resolve, 100));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'disabled preview ignores hover');
+    current.set({ ...current.getSnapshot(), value: { hoverPreview: true } });
+    assert.ok(document.querySelector('[data-plugin-css$="/preview.css"]'));
     localeUpdates.set('en');
   } finally {
     await act(() => root.unmount());
     window.HTMLElement.prototype.getBoundingClientRect = nativeRect;
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    delete globalThis.window;
+  }
+}
+
+async function verifyActivityBadge() {
+  const { options, component } = contributions.get(badgeSlot);
+  assert.equal(options.priority, -1, 'activity temporarily outranks the default badge');
+  const button = document.querySelector('[data-sidebar-toggle]');
+  globalThis.window = window;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(button);
+  try {
+    await act(() => root.render(createElement(component, options.inject())));
+    const badge = button.querySelector('.dsh-sbp-activity-badge');
+    const description = badge.firstElementChild;
+    assert.equal(button.getAttribute('aria-label'), 'Open sidebar');
+    assert.equal(button.getAttribute('aria-describedby'), `native-description ${description.id}`);
+    assert.equal(description.textContent, 'A session is running');
+    await act(() => localeUpdates.set('zh'));
+    assert.equal(description.textContent, '有会话正在运行');
+    await act(() => localeUpdates.set('en'));
+  } finally {
+    await act(() => root.unmount());
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    delete globalThis.window;
+  }
+  assert.equal(button.getAttribute('aria-describedby'), 'native-description');
+  statuses.set(new Map([['running', { running: false }]]));
+  assert.equal(contributions.has(badgeSlot), false, 'stopping the last session restores the host badge seat');
+  statuses.set(new Map());
+  assert.equal(contributions.has(badgeSlot), true);
+  current.set({ ...current.getSnapshot(), value: { workspaceActivity: false } });
+  assert.equal(contributions.has(badgeSlot), false, 'the activity preference controls both markers');
+  current.set({ ...current.getSnapshot(), value: {} });
+  assert.equal(contributions.has(badgeSlot), true);
+}
+
+async function verifySettingsSave() {
+  const { options, component } = contributions.get(packageName);
+  const container = document.createElement('section');
+  document.body.append(container);
+  globalThis.window = window;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(container);
+  try {
+    const t = locale.bind('sidebarPlus');
+    await act(() => root.render(createElement(component, { ...options.inject(), t, view: 'page' })));
+    const switches = [...container.querySelectorAll('input[type="checkbox"]')];
+    assert.deepEqual(switches.map(input => input.checked), [true, true]);
+    await act(() => switches[1].click());
+    assert.deepEqual(writes, [], 'editing a preference waits for Save');
+    await act(() => container.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    assert.deepEqual(writes, [{ changes: [{ op: 'set', path: ['hoverPreview'], value: false }], revision: 1 }]);
+    assert.equal(document.querySelector('[data-plugin-css$="/preview.css"]'), null);
+    await act(() => current.set({ ...current.getSnapshot(), value: {} }));
+  } finally {
+    await act(() => root.unmount());
+    container.remove();
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
     delete globalThis.window;
   }
@@ -193,7 +275,13 @@ try {
       assert.equal(client, undefined);
       client = factory(spec => {
         if (['react', 'react/jsx-runtime', 'react-dom'].includes(spec)) return require(spec);
-        if (spec === '@deepseek-ai/dsh-client-ui-primitives') return {};
+        if (spec === '@deepseek-ai/dsh-client-ui-primitives') return {
+          Button: ({ children, disabled, type }) => createElement('button', { disabled, type }, children),
+          Switch: ({ checked, disabled, label, describedBy, onChange }) => createElement('input', {
+            type: 'checkbox', checked, disabled, 'aria-label': label, 'aria-describedby': describedBy,
+            onChange: event => onChange(event.currentTarget.checked),
+          }),
+        };
         throw new Error(`module table miss: ${spec}`);
       });
     },
@@ -225,13 +313,12 @@ try {
   assert.equal(props.settingsForm, current, 'the row receives the actual settings form');
   assert.equal(props.activity.getSnapshot(), true);
   assert.equal(locales.get('sidebarPlus').en['activity.running'], 'A session is running');
+  await verifySettingsSave();
 
-  const root = document.documentElement;
   const row = document.querySelector('[data-row-key]');
   const styleNodes = () => [...document.querySelectorAll('style[data-plugin]')];
   assert.ok(styleNodes().length > 0);
   assert.ok(styleNodes().every(style => style.dataset.plugin === packageName));
-  assert.equal(root.getAttribute('data-sbp-activity'), 'on');
   assert.equal(row.hasAttribute('data-sbp-running'), false);
 
   services.provide('workspaces', { list: workspaces });
@@ -244,6 +331,7 @@ try {
   assert.equal(row.hasAttribute('data-sbp-running'), true, 'optional services activate workspace activity');
   for (const store of [workspaces, sessions, statuses]) assert.equal(store.subscriptions, 1);
 
+  await verifyActivityBadge();
   await verifyPinHint();
 
   await fiber.dispose();
@@ -252,12 +340,18 @@ try {
   assert.equal(serveForm, undefined);
   assert.equal(locales.size, 0);
   assert.equal(styleNodes().length, 0);
-  assert.equal(root.hasAttribute('data-sbp-activity'), false);
   assert.equal(row.hasAttribute('data-sbp-running'), false);
   assert.equal(row.hasAttribute('aria-describedby'), false);
   for (const store of [current, legacy, workspaces, sessions, statuses, localeUpdates]) {
     assert.equal(store.subscriptions, 0);
   }
+
+  window.dshDesktop = { protocolVersion: 1 };
+  fiber = ctx.plugin({ name: client.name, inject: [...client.inject], apply: client.apply });
+  await fiber;
+  await new Promise(resolve => window.requestAnimationFrame(resolve));
+  assert.equal(row.hasAttribute('data-sbp-running'), true, 'desktop keeps the workspace marker');
+  assert.equal(contributions.has(badgeSlot), false, 'desktop preserves the host update notification');
 } finally {
   try {
     await fiber?.dispose();

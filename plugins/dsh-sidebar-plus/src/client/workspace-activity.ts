@@ -20,7 +20,6 @@ export interface SessionListLike {
 
 export type SessionStatusLike = ReadonlyMap<string, { readonly running?: boolean }>
 
-export const ACTIVITY_ROOT_ATTRIBUTE = 'data-sbp-activity'
 export const ACTIVITY_ATTRIBUTE = 'data-sbp-running'
 const LIST_SELECTOR = '[data-sidebar-list-area]'
 const ROW_KEY_PREFIX = 'workspace:'
@@ -62,10 +61,10 @@ export function applyActivity(list: ParentNode, keys: ReadonlySet<string>, descr
         label.setAttribute(DESCRIPTION_ATTRIBUTE, '')
         label.id = descriptionIds.get(row) ?? `dsh-sbp-activity-${++nextDescriptionId}`
         descriptionIds.set(row, label.id)
-        Object.assign(label.style, { position: 'absolute', width: '1px', height: '1px', padding: '0', margin: '-1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap', border: '0' })
+        label.className = 'dsh-sbp-visually-hidden'
         row.appendChild(label)
       }
-      label.textContent = description
+      if (label.textContent !== description) label.textContent = description
       const ids = (row.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
       if (!ids.includes(label.id)) row.setAttribute('aria-describedby', [...ids, label.id].join(' '))
     } else {
@@ -96,15 +95,24 @@ function containsElement(node: Node, selector: string): boolean {
 export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, options: {
   enabled: SnapshotSource<boolean>
   description: SnapshotSource<string>
+  onActiveChange?(active: boolean): void
 }): () => void {
   const view = doc.defaultView
   const Observer = view?.MutationObserver
   let list: Element | null = null
   let keys: ReadonlySet<string> = new Set()
+  let active = false
+  let enabled = options.enabled.getSnapshot()
   let frame: number | undefined
   const paint = (): void => {
     frame = undefined
-    if (list !== null) applyActivity(list, options.enabled.getSnapshot() ? keys : new Set(), options.description.getSnapshot())
+    if (list !== null) applyActivity(list, enabled ? keys : new Set(), options.description.getSnapshot())
+  }
+  const syncActive = (): void => {
+    const next = enabled && keys.size > 0
+    if (active === next) return
+    active = next
+    options.onActiveChange?.(active)
   }
   const schedule = (): void => {
     if (list === null || frame !== undefined) return
@@ -112,11 +120,13 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     else frame = view.requestAnimationFrame(paint)
   }
   const recompute = (): void => {
+    if (!enabled) return
     const next = runningWorkspaceKeys(
       sources.workspaces.getSnapshot(), sources.sessions.getSnapshot(), sources.statuses.getSnapshot(),
     )
     if (next.size === keys.size && [...next].every(key => keys.has(key))) return
     keys = next
+    syncActive()
     schedule()
   }
 
@@ -127,7 +137,7 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
       }
     } else if (!list.isConnected) {
       bindList()
-    } else if (records.some(record => list?.contains(record.target)
+    } else if (active && records.some(record => list?.contains(record.target)
       && ([...record.addedNodes].some(node => containsElement(node, ROW_SELECTOR))
         || [...record.removedNodes].some(node => containsElement(node, `[${DESCRIPTION_ATTRIBUTE}]`))))) {
       schedule()
@@ -149,7 +159,14 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   }
 
   const disposers = [sources.workspaces, sources.sessions, sources.statuses].map(source => source.subscribe(recompute))
-  disposers.push(options.enabled.subscribe(schedule), options.description.subscribe(schedule))
+  disposers.push(options.enabled.subscribe(() => {
+    const next = options.enabled.getSnapshot()
+    if (next === enabled) return
+    enabled = next
+    if (enabled) recompute()
+    syncActive()
+    schedule()
+  }), options.description.subscribe(() => { if (active) schedule() }))
   recompute()
   bindList()
   return () => {

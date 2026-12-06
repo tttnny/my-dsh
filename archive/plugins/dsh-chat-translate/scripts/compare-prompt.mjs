@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { expandHomePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths';
-import { currentKernel } from '../../../tools/lib/repo.mjs';
+import { currentKernel } from '../../../../tools/lib/repo.mjs';
 import { DEFAULT_PROMPT } from '../src/prompt.ts';
 import { buildUserMessage } from '../src/server/adapters/openai.ts';
 import { TRANSLATE_API_KEY_REF } from '../src/server/credentials.ts';

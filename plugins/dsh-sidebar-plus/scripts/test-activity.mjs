@@ -21,16 +21,15 @@ window.__ModuleLoader__ = {
   },
 };
 await import('../lib/client.js');
-const { ACTIVITY_ATTRIBUTE, ACTIVITY_ROOT_ATTRIBUTE, activitySetting, watchWorkspaceActivity } = client;
+const { ACTIVITY_ATTRIBUTE, activitySetting, watchWorkspaceActivity } = client;
 assert.equal(ACTIVITY_ATTRIBUTE, 'data-sbp-running');
-assert.equal(ACTIVITY_ROOT_ATTRIBUTE, 'data-sbp-activity');
 
 const css = readFileSync(new URL('../src/client/activity.css', import.meta.url), 'utf8');
 const style = document.createElement('style');
 style.textContent = css;
 document.head.append(style);
 const rules = [...style.sheet.cssRules];
-const rowSelector = `html[${ACTIVITY_ROOT_ATTRIBUTE}='on'] [data-row-key^='workspace:'][${ACTIVITY_ATTRIBUTE}]`;
+const rowSelector = `[${ACTIVITY_ATTRIBUTE}]`;
 const dot = rules.find((rule) => rule.selectorText === `${rowSelector}::after`);
 assert.equal(dot.style.getPropertyValue('width'), '6px');
 assert.equal(dot.style.getPropertyValue('height'), '6px');
@@ -157,7 +156,11 @@ await nextPaint();
 assert.deepEqual(marked(), []);
 assert.equal(row().getAttribute('aria-describedby'), 'host-description');
 assert.equal(row().querySelector(descriptionSelector), null);
+sessions.push(sessionsWith('s-idle'));
 enabled.push(true);
+await nextPaint();
+assert.deepEqual(marked(), ['workspace:ws-idle'], 'reenabling activity reads the current session state');
+sessions.push(sessionsWith('s-running'));
 await nextPaint();
 assert.deepEqual(marked(), ['workspace:ws-running']);
 assert.ok(row().querySelector(descriptionSelector));

@@ -6,9 +6,12 @@ import {
   type UpdateOperation,
 } from '../shared/update.ts';
 
-export async function fetchUpdateOperation(): Promise<UpdateOperation | null> {
+export async function fetchUpdateOperation(signal: AbortSignal): Promise<UpdateOperation | null> {
   try {
-    const response = await fetch(UPDATE_ROUTE_PATH + '?status=1', { cache: 'no-store' });
+    const response = await fetch(UPDATE_ROUTE_PATH + '?status=1', {
+      cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+    });
     if (!response.ok) return null;
     const body = await response.json() as UpdateOperation;
     return body.state === 'idle' || body.state === 'running' || body.state === 'finished' ? body : null;
@@ -33,15 +36,17 @@ export async function fetchUpdateCheck(): Promise<UpdateCheckResult> {
   }
 }
 
-type UpdateOutcome = { kind: 'complete' | 'interrupted' } | { kind: 'error'; message: string };
+type UpdateOutcome = { kind: 'complete' | 'interrupted' } | { kind: 'rejected'; message: string };
 
 export async function startUpdate(onEvent: (event: UpdateEvent) => void): Promise<UpdateOutcome> {
-  let accepted = false;
   try {
-    const response = await fetch(UPDATE_ROUTE_PATH, { method: 'POST', cache: 'no-store' });
-    if (!response.ok) return { kind: 'error', message: 'HTTP ' + String(response.status) };
-    accepted = true;
-    if (response.body === null) return { kind: 'interrupted' };
+    const response = await fetch(UPDATE_ROUTE_PATH, {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(360_000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { kind: 'rejected', message: 'HTTP ' + String(response.status) };
+    }
+    if (!response.ok || response.body === null) return { kind: 'interrupted' };
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -68,8 +73,7 @@ export async function startUpdate(onEvent: (event: UpdateEvent) => void): Promis
       }
       if (done) return { kind: 'interrupted' };
     }
-  } catch (error) {
-    if (accepted || error instanceof TypeError) return { kind: 'interrupted' };
-    return { kind: 'error', message: error instanceof Error ? error.message : String(error) };
+  } catch {
+    return { kind: 'interrupted' };
   }
 }

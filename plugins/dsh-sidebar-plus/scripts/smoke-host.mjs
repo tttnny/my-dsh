@@ -43,6 +43,8 @@ assert.deepEqual(inject, ['settings']);
 assert.equal(new Config({}).workspaceActivity.get(), undefined);
 assert.equal(new Config({ workspaceActivity: true }).workspaceActivity.get(), true);
 assert.equal(new Config({ workspaceActivity: false }).workspaceActivity.get(), false);
+assert.equal(new Config({}).hoverPreview.get(), undefined);
+assert.equal(new Config({ hoverPreview: false }).hoverPreview.get(), false);
 
 const ctx = new Context();
 const presentations = new Map();

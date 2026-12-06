@@ -1,5 +1,5 @@
 
-import type { ModelReasoning } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelReasoning } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 
 export interface Selection {

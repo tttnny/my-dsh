@@ -45,19 +45,40 @@ const ctx = {
 };
 
 let configValue = { defaultEnabled: true, sessionOverrides: {} };
+let base;
+let revision = 0;
 let accept = true;
+let beforeWrite;
 const writes = [];
+const fences = [];
 const listeners = new Set();
 const form = {
-  getSnapshot: () => ({ status: configValue === undefined ? 'unavailable' : 'ready', value: configValue }),
+  getSnapshot: () => ({
+    status: configValue === undefined ? 'unavailable' : 'ready',
+    value: configValue,
+    base,
+    user: { sessionOverrides: configValue?.sessionOverrides },
+    revision,
+  }),
   subscribe: (listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   },
-  set: async (field, value) => {
-    writes.push([field, value]);
-    if (!accept) return false;
-    configValue = { ...configValue, [field]: value };
+  mutate: async (ops, expectedRevision) => {
+    writes.push(...ops);
+    fences.push(expectedRevision);
+    await Promise.resolve();
+    beforeWrite?.();
+    if (!accept || (expectedRevision !== undefined && expectedRevision !== revision)) return false;
+    const sessionOverrides = { ...configValue.sessionOverrides };
+    for (const { op, path: [field, session], value } of ops) {
+      assert.equal(field, 'sessionOverrides');
+      if (op === 'set') sessionOverrides[session] = value;
+      else if (Object.hasOwn(base?.sessionOverrides ?? {}, session)) sessionOverrides[session] = base.sessionOverrides[session];
+      else delete sessionOverrides[session];
+    }
+    configValue = { ...configValue, sessionOverrides };
+    revision += 1;
     for (const listener of listeners) listener();
     return true;
   },
@@ -125,8 +146,12 @@ async function test(label, fn) {
 
 function reset(value = { defaultEnabled: true, sessionOverrides: {} }) {
   configValue = value;
+  base = undefined;
+  revision += 1;
   accept = true;
+  beforeWrite = undefined;
   writes.length = 0;
+  fences.length = 0;
   failures.length = 0;
   act(() => { for (const listener of listeners) listener(); });
 }
@@ -143,7 +168,7 @@ await test('点一下关掉：写入一条与默认值不同的记录', async ()
   render();
   click();
   await flush();
-  assert.deepEqual(writes, [['sessionOverrides', { 'session-1': false }]]);
+  assert.deepEqual(writes, [{ op: 'set', path: ['sessionOverrides', 'session-1'], value: false }]);
   assert.equal(switchOf().getAttribute('aria-checked'), 'false');
 });
 
@@ -153,7 +178,7 @@ await test('再点一下打开：删掉那条记录，不留与默认值相同�
   assert.equal(switchOf().getAttribute('aria-checked'), 'false');
   click();
   await flush();
-  assert.deepEqual(writes, [['sessionOverrides', {}]]);
+  assert.deepEqual(writes, [{ op: 'unset', path: ['sessionOverrides', 'session-1'] }]);
   assert.equal(switchOf().getAttribute('aria-checked'), 'true');
 });
 
@@ -163,7 +188,7 @@ await test('默认关掉时：新会话是关的，点一下写入显式打开',
   assert.equal(switchOf().getAttribute('aria-checked'), 'false');
   click();
   await flush();
-  assert.deepEqual(writes, [['sessionOverrides', { 'session-1': true }]]);
+  assert.deepEqual(configValue.sessionOverrides, { 'session-1': true });
   assert.equal(switchOf().getAttribute('aria-checked'), 'true');
 });
 
@@ -172,7 +197,83 @@ await test('只改当前会话：别的会话的记录原样留着', async () =>
   render();
   click();
   await flush();
-  assert.deepEqual(writes, [['sessionOverrides', { 'session-2': false, 'session-1': false }]]);
+  assert.deepEqual(configValue.sessionOverrides, { 'session-2': false, 'session-1': false });
+});
+
+await test('会话继承值与全局默认不同时，切回全局默认仍需要显式记录', async () => {
+  reset({ defaultEnabled: true, sessionOverrides: { 'session-1': false } });
+  base = { sessionOverrides: { 'session-1': false } };
+  render();
+  click();
+  await flush();
+  assert.deepEqual(writes, [{ op: 'set', path: ['sessionOverrides', 'session-1'], value: true }]);
+  assert.equal(switchOf().getAttribute('aria-checked'), 'true');
+});
+
+await test('同一客户端同时改两个会话，两条记录都保存', async () => {
+  reset();
+  const initialRevision = revision;
+  render();
+  click();
+  render({ sessionId: 'session-2' });
+  assert.equal(switchOf().disabled, false);
+  click();
+  await flush();
+  assert.deepEqual(configValue.sessionOverrides, { 'session-1': false, 'session-2': false });
+  assert.deepEqual(fences, [initialRevision, initialRevision + 1]);
+  assert.deepEqual(failures, []);
+});
+
+await test('另一个客户端先落盘时按最新修订号写入，保留两个会话的选择', async () => {
+  reset();
+  render();
+  beforeWrite = () => {
+    beforeWrite = undefined;
+    configValue = { ...configValue, sessionOverrides: { 'session-2': false } };
+    revision += 1;
+  };
+  click();
+  await flush();
+  assert.deepEqual(configValue.sessionOverrides, { 'session-2': false, 'session-1': false });
+  assert.deepEqual(writes, [
+    { op: 'set', path: ['sessionOverrides', 'session-1'], value: false },
+    { op: 'set', path: ['sessionOverrides', 'session-1'], value: false },
+  ]);
+  assert.deepEqual(failures, []);
+});
+
+await test('默认值在写入期间变动时仍保存用户选中的开关值', async () => {
+  reset({ defaultEnabled: true, sessionOverrides: { 'session-1': false } });
+  render();
+  beforeWrite = () => {
+    beforeWrite = undefined;
+    configValue = { ...configValue, defaultEnabled: false };
+    revision += 1;
+  };
+  click();
+  await flush();
+  assert.deepEqual(writes, [
+    { op: 'unset', path: ['sessionOverrides', 'session-1'] },
+    { op: 'set', path: ['sessionOverrides', 'session-1'], value: true },
+  ]);
+  assert.deepEqual(configValue, { defaultEnabled: false, sessionOverrides: { 'session-1': true } });
+  assert.deepEqual(failures, []);
+});
+
+await test('另一个客户端改了同一会话的显式选择时保留宿主的值', async () => {
+  reset();
+  render();
+  beforeWrite = () => {
+    beforeWrite = undefined;
+    configValue = { ...configValue, sessionOverrides: { 'session-1': true } };
+    revision += 1;
+  };
+  click();
+  await flush();
+  assert.deepEqual(configValue.sessionOverrides, { 'session-1': true });
+  assert.equal(writes.length, 1);
+  assert.equal(switchOf().getAttribute('aria-checked'), 'true');
+  assert.deepEqual(failures, ['没保存上，请重试。']);
 });
 
 await test('宿主拒收：行退回宿主上的值，并报一次失败', async () => {

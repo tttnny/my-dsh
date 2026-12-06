@@ -74,6 +74,7 @@ function makeSession(events = []) {
     get seq() { return log.length; },
     snapshotEvents: () => log,
     eventAt: (seq) => log[seq],
+    readonlyView: () => session,
   };
   return {
     events: log,

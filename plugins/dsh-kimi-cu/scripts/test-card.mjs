@@ -55,15 +55,23 @@ let fetchBody = null;
 let fetchCode = 200;
 let updateBody = DEFAULT_UPDATE;
 let updateCode = 200;
+let postResponse;
 let postController = null;
 let operationBody = { state: 'idle' };
+let postCount = 0;
+let operationCount = 0;
 
 globalThis.fetch = async (url, init = {}) => {
   fetchUrl = String(url);
   fetchMethod = init.method ?? 'GET';
   if (fetchUrl.includes('/dsh-kimi-cu/update')) {
-    if (fetchUrl.includes('?status=1')) return Response.json(operationBody);
+    if (fetchUrl.includes('?status=1')) {
+      operationCount += 1;
+      return Response.json(operationBody);
+    }
     if (fetchMethod === 'POST') {
+      postCount += 1;
+      if (postResponse) return postResponse();
       const stream = new ReadableStream({
         start(controller) { postController = controller; },
       });
@@ -150,9 +158,12 @@ async function mount(status, options = {}) {
   fetchCode = options.httpStatus ?? 200;
   updateBody = options.update ?? DEFAULT_UPDATE;
   updateCode = options.updateStatus ?? 200;
+  postResponse = options.postResponse;
   fetchUrl = '';
   fetchMethod = 'GET';
   postController = null;
+  postCount = 0;
+  operationCount = 0;
   operationBody = options.operation ?? { state: 'idle' };
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -497,8 +508,10 @@ await test('点更新：发出 POST，阶段文字与完成文案就地更新', 
   const button = buttonByText(container, '更新到 0.7.6');
   await act(async () => {
     button.click();
+    button.click();
     await new Promise((done) => setTimeout(done, 0));
   });
+  assert.equal(postCount, 1);
   assert.equal(fetchMethod, 'POST');
   assert.match(fetchUrl, /\/dsh-kimi-cu\/update$/);
   assert.ok(postController !== null, 'POST 应当开出一条事件流');
@@ -561,8 +574,45 @@ await test('更新失败：显示分类文案、可展开原始输出与重试',
   assert.ok(buttonByText(container, '重试') !== undefined);
 });
 
-await test('更新流提前结束时显示结果未知，恢复重新检测', async () => {
-  const { container } = await mount(INSTALLED, { update: NEWER });
+await test('更新请求被拒绝时显示 HTTP 403，并且只在点击重试后再次提交', async () => {
+  const { container, reactRoot } = await mount(INSTALLED, {
+    update: NEWER,
+    postResponse: () => new Response(null, { status: 403 }),
+  });
+  const button = buttonByText(container, '更新到 0.7.6');
+  await act(async () => {
+    button.click();
+    button.click();
+  });
+  assert.match(container.textContent, /更新失败/);
+  assert.match(container.textContent, /HTTP 403/);
+  assert.equal(operationCount, 1);
+  assert.equal(postCount, 1);
+  await act(async () => { buttonByText(container, '重试').click(); });
+  assert.equal(postCount, 2);
+  await act(async () => { reactRoot.unmount(); });
+});
+
+await test('更新请求结果不明时只查询宿主中的原任务', async () => {
+  const responses = [
+    () => { throw new TypeError('Failed to fetch'); },
+    () => { throw new DOMException('Timed out', 'TimeoutError'); },
+    () => new Response(null, { status: 502 }),
+  ];
+  for (const postResponse of responses) {
+    const { container, reactRoot } = await mount(INSTALLED, { update: NEWER, postResponse });
+    operationBody = { state: 'running', stage: 'installing', timedOut: false };
+    await act(async () => { buttonByText(container, '更新到 0.7.6').click(); });
+    assert.match(container.textContent, /正在替换安装/);
+    assert.equal(buttonByText(container, '更新中').disabled, true);
+    assert.equal(operationCount, 2);
+    assert.equal(postCount, 1);
+    await act(async () => { reactRoot.unmount(); });
+  }
+});
+
+await test('更新流提前结束后可以只读重查原任务', async () => {
+  const { container, reactRoot } = await mount(INSTALLED, { update: NEWER });
   await act(async () => { buttonByText(container, '更新到 0.7.6').click(); });
   operationBody = null;
   await act(async () => {
@@ -570,8 +620,57 @@ await test('更新流提前结束时显示结果未知，恢复重新检测', as
     postController.close();
   });
   await flush();
-  assert.match(container.textContent ?? '', /更新结果未知/);
-  assert.equal(buttonByText(container, '重新检测').disabled, false);
+  assert.match(container.textContent, /暂时无法确认更新状态/);
+  assert.equal(buttonByText(container, '更新到 0.7.6'), undefined);
+  operationBody = { state: 'running', stage: 'installing', timedOut: false };
+  await act(async () => { buttonByText(container, '重试查询').click(); });
+  assert.equal(postCount, 1);
+  assert.equal(fetchMethod, 'GET');
+  assert.match(container.textContent, /正在替换安装/);
+  await act(async () => { reactRoot.unmount(); });
+});
+
+await test('连续查询失败时有限退避，手动重查仍可恢复', async () => {
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const timers = new Map();
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if (delay < 2000) return realSetTimeout(callback, delay, ...args);
+    const id = Symbol();
+    timers.set(id, { delay, callback: () => callback(...args) });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    if (typeof id === 'symbol') timers.delete(id);
+    else realClearTimeout(id);
+  };
+  let reactRoot;
+  try {
+    const view = await mount(INSTALLED, { update: NEWER });
+    ({ reactRoot } = view);
+    operationBody = null;
+    await recheck(view.container);
+    assert.equal(operationCount, 2);
+    for (const delay of [2000, 4000, 8000, 16000]) {
+      assert.equal(timers.size, 1);
+      const [[id, timer]] = timers;
+      assert.equal(timer.delay, delay);
+      timers.delete(id);
+      await act(async () => { timer.callback(); });
+    }
+    assert.equal(operationCount, 6);
+    assert.equal(timers.size, 0);
+    assert.match(view.container.textContent, /暂时无法确认更新状态/);
+    operationBody = { state: 'idle' };
+    await act(async () => { buttonByText(view.container, '重试查询').click(); });
+    assert.equal(operationCount, 7);
+    assert.equal(postCount, 0);
+    assert.equal(buttonByText(view.container, '更新到 0.7.6').disabled, false);
+  } finally {
+    if (reactRoot) await act(async () => { reactRoot.unmount(); });
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+  }
 });
 
 await test('重新打开卡片读取正在运行的操作，结束后显示结果', async () => {

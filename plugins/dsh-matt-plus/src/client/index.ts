@@ -1,4 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis';
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client';
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client';
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
+import type {} from '@deepseek-ai/dsh-client-ui-tool/client';
+import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client';
+import type { UiWorkspace } from '@deepseek-ai/dsh-client-ui-workspace/client';
 import { GrillingFormRow, GrillingFormTail } from './GrillingForm.jsx';
 import { MattPlusCard } from './Settings.tsx';
 import grillingFormCss from './GrillingForm.css';
@@ -16,14 +22,10 @@ const SHEETS: readonly (readonly [string, string])[] = [
   ['Settings.css', settingsCss],
 ];
 
-interface EventSource {
-  subscribe(listener: () => void): () => void;
-  getSnapshot(): unknown;
-}
-
-interface SlotService {
-  inject(name: string, callback: () => unknown): () => void;
-  register(options: Record<string, unknown>, component: unknown): () => void;
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface LocaleNamespaceMap {
+    mattPlus: keyof typeof en;
+  }
 }
 
 interface ClientServices {
@@ -31,17 +33,12 @@ interface ClientServices {
     get(namespace: string): ConfigForm;
     whileServed(namespaces: readonly string[], register: () => unknown): () => void;
   };
-  slots: SlotService;
+  slots: Pick<SlotRegistry, 'inject' | 'register'>;
   locale: {
     register(namespace: string, dictionaries: { zh: object; en: object }): () => void;
   };
-  sessions: {
-    fork(input: { sessionId: unknown; atSeq: number; increaseTitle: boolean }): Promise<unknown>;
-    binding?(sessionId: unknown): { eventSource: EventSource } | undefined;
-  };
-  uiWorkspace: {
-    openSession(childId: unknown): unknown;
-  };
+  sessions: Pick<ISessions, 'fork' | 'binding'>;
+  uiWorkspace: Pick<UiWorkspace, 'openSession'>;
 }
 
 export const inject = ['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms'];
@@ -76,11 +73,22 @@ export function apply(ctx: Context): void {
     name: 'conversation.chat.turnTail',
     id: PACKAGE_ID,
     locale: NS,
-    inject: (sessionId: unknown) => ({
-      eventSource: services.sessions.binding?.(sessionId)?.eventSource,
-      forkAt: (seq: number) => services.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true })
-        .then((childId) => { services.uiWorkspace.openSession(childId); }),
-    }),
+    inject: (scopeKey) => {
+      const sessionId = scopeKey as Parameters<ISessions['binding']>[0];
+      const created = new Map<number, Awaited<ReturnType<ISessions['fork']>>>();
+      return {
+        eventSource: services.sessions.binding?.(sessionId)?.eventSource,
+        async forkAt(seq: number) {
+          const childId = created.get(seq) ?? await services.sessions.fork({
+            sessionId, atSeq: seq, increaseTitle: true,
+            onCreated: (id) => { created.set(seq, id); },
+          });
+          created.set(seq, childId);
+          services.uiWorkspace.openSession(childId);
+          created.delete(seq);
+        },
+      };
+    },
   }, GrillingFormTail));
   services.slots.inject('tool.call.toolview', () => services.slots.register({
     name: 'tool.call.toolview',

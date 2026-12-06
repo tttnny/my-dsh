@@ -280,6 +280,15 @@
   flex: none;
 }
 
+.dsg-forkStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .dsg-root[data-readonly='true'] .dsg-optionText,
 .dsg-root[data-readonly='true'] .dsg-optionDescription,
 .dsg-root[data-readonly='true'] .dsg-badge,

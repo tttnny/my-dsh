@@ -41,8 +41,8 @@ dsh plugin --profile web add @lynn123411/dsh-subagent-judge-dispatch
 
 客户端半边有两层声明，两层都要写（见 `docs/rules/client-wiring.md`）：
 
-- **cordis 服务名**（`src/client/index.ts` 的 `inject`）：`slots`、`configForms`、`remote`、`remote.session`、`remote.credentials`、`locale`。`remote.session` 读模型目录，`remote.credentials` 写判断密钥。
-- **插件契约包名**（`package.json` 的 `dsh.client.inject`）：`@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-settings`、`@deepseek-ai/dsh-client-ui-plugin-manager`、`@deepseek-ai/dsh-client-ui-renderer`、`@deepseek-ai/dsh-client-ui-primitives`。
+- **Cordis 服务名**（`src/client/index.ts` 的 `inject`）包括 `slots`、`configForms`、`remote`、`remote.models`、`remote.credentials`、`locale`。`remote.models.catalog()` 读取模型目录，`remote.credentials` 写入判断密钥。
+- **插件契约包名**（`package.json` 的 `dsh.client.inject`）包括 `@deepseek-ai/dsh-api-remotes`、`@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-settings`、`@deepseek-ai/dsh-client-ui-plugin-manager`、`@deepseek-ai/dsh-client-ui-renderer`、`@deepseek-ai/dsh-client-ui-primitives`。
 
 少声明一个不会报错，只会让插件在页面里消失。
 

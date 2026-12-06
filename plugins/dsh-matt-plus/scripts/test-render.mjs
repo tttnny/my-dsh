@@ -448,6 +448,27 @@ test('点「从这里分叉」：用**本轮结束点**调用注入的动作，�
   assert.deepEqual(forked, [8]);
 });
 
+await testAsync('分叉等待期间只提交一次，失败后可重试', async () => {
+  let fail;
+  const requests = [];
+  const { buttons, markup } = html({
+    forkAt: (seq) => {
+      requests.push(seq);
+      if (requests.length === 1) return new Promise((_resolve, reject) => { fail = reject; });
+      return Promise.resolve();
+    },
+  });
+  const { onClick } = buttons.find((button) => button.className === 'dsg-fork');
+  assert.match(markup, /role="status"/);
+  const pending = onClick();
+  await onClick();
+  assert.deepEqual(requests, [8]);
+  fail(new Error('fork failed'));
+  await pending;
+  await onClick();
+  assert.deepEqual(requests, [8, 8]);
+});
+
 test('本轮结束位置拿不到时不画那个键（不拿收尾助手那条冒充切点）', () => {
   globalThis.localStorage = fakeStorage();
   const { markup } = html({ turn: turnOf({ end: undefined }) });

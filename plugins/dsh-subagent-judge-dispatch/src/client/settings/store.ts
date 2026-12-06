@@ -1,4 +1,5 @@
-
+import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client';
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import { DEFAULT_ENABLED } from '../../enablement.ts';
 import {
   KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
@@ -88,18 +89,7 @@ export interface ConfigFormLike {
   mutate(ops: readonly SettingsPathOpLike[]): Promise<boolean>;
 }
 
-interface CatalogGroup {
-  id: string;
-  name: string;
-  models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string }[] } }[];
-}
-
-export interface SessionRemoteLike {
-  modelCatalog(): Promise<
-    | { ok: true; value: { groups: readonly CatalogGroup[] } }
-    | { ok: false; error: { message: string } }
-  >;
-}
+export type ModelsRemoteLike = Pick<ClientRemote['models'], 'catalog'>;
 
 export interface DispatchRemoteLike {
   log(): Promise<LogResult>;
@@ -239,7 +229,7 @@ export function splitRouteKey(key: string): { provider: string; model: string } 
   return { provider: key.slice(0, at), model: key.slice(at + 1) };
 }
 
-export function buildModelOptions(groups: readonly CatalogGroup[]): ModelOption[] {
+export function buildModelOptions(groups: readonly ModelProviderGroup[]): ModelOption[] {
   const byRoute = new Map<string, ModelOption>();
   for (const group of groups) {
     for (const model of group.models) {
@@ -415,7 +405,7 @@ export class DispatchCardStore {
   private form: ConfigFormLike | null = null;
   private modelLoadRevision = 0;
   private logLoadRevision = 0;
-  private session: SessionRemoteLike | null = null;
+  private models: ModelsRemoteLike | null = null;
   private remote: DispatchRemoteLike | null = null;
   private credentials: CredentialsRemoteLike | null = null;
   private keyEndpoint = '';
@@ -425,14 +415,14 @@ export class DispatchCardStore {
 
   attach(options: {
     form: ConfigFormLike | null;
-    session: SessionRemoteLike | null;
+    models: ModelsRemoteLike | null;
     remote: DispatchRemoteLike | null;
     credentials: CredentialsRemoteLike | null;
     t: (key: string) => string;
   }): void {
     this.offForm?.();
     this.form = options.form;
-    this.session = options.session;
+    this.models = options.models;
     this.modelLoadRevision++;
     this.remote = options.remote;
     this.logLoadRevision++;
@@ -466,9 +456,9 @@ export class DispatchCardStore {
   async loadModels(): Promise<void> {
     const revision = ++this.modelLoadRevision;
     this.stage({ catalogStatus: 'loading', models: [] });
-    let groups: readonly CatalogGroup[] | undefined;
+    let groups: readonly ModelProviderGroup[] | undefined;
     try {
-      const response = await this.session?.modelCatalog();
+      const response = await this.models?.catalog();
       if (response?.ok) groups = response.value.groups;
     } catch {
     }

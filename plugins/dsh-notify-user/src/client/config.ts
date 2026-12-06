@@ -32,7 +32,6 @@ export {
   SETTINGS_NAMESPACE,
   SUMMARY_RENDERS,
   enabledFor,
-  overridesAfterWrite,
 } from '../shared/config.js';
 
 export type { CardPlacement, SessionOverrides, SummaryRender } from '../shared/config.js';
@@ -48,6 +47,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export type ConfigForm = Pick<HostConfigForm<unknown>, 'getSnapshot' | 'subscribe' | 'set' | 'mutate'>;
+
+type ConfigSnapshot = ReturnType<ConfigForm['getSnapshot']>;
+
+const writeQueues = new WeakMap<ConfigForm, Promise<boolean>>();
+
+export function enqueueConfigWrite(form: ConfigForm, operation: () => Promise<boolean>): Promise<boolean> {
+  const task = (writeQueues.get(form) ?? Promise.resolve()).then(operation);
+  writeQueues.set(form, task.catch(() => false));
+  return task;
+}
+
+function sessionOverride(section: unknown, sessionId: string): unknown {
+  const overrides = isRecord(section) ? section['sessionOverrides'] : undefined;
+  return isRecord(overrides) && Object.hasOwn(overrides, sessionId) ? overrides[sessionId] : undefined;
+}
+
+function mutateSessionEnabled(
+  form: ConfigForm,
+  snapshot: ConfigSnapshot,
+  sessionId: string,
+  enabled: boolean,
+): Promise<boolean> {
+  const config = decodeConfig(snapshot.value);
+  const inherited = sessionOverride(snapshot.base, sessionId);
+  const path = ['sessionOverrides', sessionId];
+  const op = enabled === (typeof inherited === 'boolean' ? inherited : config.defaultEnabled)
+    ? { op: 'unset' as const, path }
+    : { op: 'set' as const, path, value: enabled };
+  return form.mutate([op], snapshot.revision);
+}
+
+export function writeSessionEnabled(form: ConfigForm, sessionId: string, enabled: boolean): Promise<boolean> {
+  return enqueueConfigWrite(form, async () => {
+    const snapshot = form.getSnapshot();
+    if (snapshot.status !== 'ready') return false;
+    if (await mutateSessionEnabled(form, snapshot, sessionId, enabled)) return true;
+
+    const latest = form.getSnapshot();
+    if (latest.status !== 'ready' || latest.revision === snapshot.revision) return false;
+    const config = decodeConfig(latest.value);
+    const currentOverride = sessionOverride(latest.value, sessionId);
+    if ((typeof currentOverride === 'boolean' ? currentOverride : config.defaultEnabled) === enabled) return true;
+    if (sessionOverride(latest.user, sessionId) !== sessionOverride(snapshot.user, sessionId)) return false;
+    return mutateSessionEnabled(form, latest, sessionId, enabled);
+  });
+}
 
 export interface ClientConfig {
   nudgeAfter: number;
@@ -84,10 +129,13 @@ function readOverrides(value: unknown): Record<string, boolean> {
   return overrides;
 }
 
-export function readConfig(form: ConfigForm): ClientConfig | undefined {
-  const snapshot = form.getSnapshot();
+export function readConfig(snapshot: ConfigSnapshot): ClientConfig | undefined {
   if (snapshot.status === 'unavailable') return undefined;
-  const value = isRecord(snapshot.value) ? snapshot.value : {};
+  return decodeConfig(snapshot.value);
+}
+
+function decodeConfig(section: unknown): ClientConfig {
+  const value = isRecord(section) ? section : {};
   const rawThreshold = value['nudgeAfter'];
   const nudgeAfter = typeof rawThreshold === 'number' && Number.isFinite(rawThreshold)
     ? Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(rawThreshold)))

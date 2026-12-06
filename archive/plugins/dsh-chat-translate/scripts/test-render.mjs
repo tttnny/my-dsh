@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib/dom-harness.mjs';
+import { installDom, loadClientBundle, primitivesStub } from '../../../../tools/lib/dom-harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 

@@ -66,7 +66,9 @@ function ungatedRules(css) {
   for (const rule of withoutKeyframes(strip(css)).matchAll(/([^{}]+)\{[^{}]*\}/g)) {
     const selector = rule[1].trim();
     if (selector === '' || selector.startsWith('@')) continue;
-    if (!selector.startsWith("html[data-native-plus='on']")) offenders.push(selector);
+    const live = "html[data-native-plus='on']";
+    const preview = /^:is\((html\[data-native-plus='on'\](\[data-np-[a-z-]+\]) \[data-chat-flow-kind='assistant-step'\]:not\(\[data-chat-group-part='reasoning'\]\)), \.dsh-np-preview\[data-native-plus='on'\]\2\)/;
+    if (!selector.startsWith(live) && !preview.test(selector)) offenders.push(selector);
   }
   return offenders;
 }

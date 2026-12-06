@@ -1,12 +1,13 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
+import { ACTIVITY_BADGE_SLOT, ActivityBadge } from './activity-badge.tsx';
 import { NS, en, zh } from './locales.ts';
 import { createPinHint } from './pin-hint.tsx';
 import { watchSidebarPreview } from './preview.ts';
-import { activitySetting, SETTINGS_NAMESPACE, SETTINGS_SLOT, SidebarPlusSettings } from './settings.tsx';
+import { activitySetting, SETTINGS_NAMESPACE, SETTINGS_SLOT, SidebarPlusSettings, type SidebarPreferences } from './settings.tsx';
 import {
-  watchWorkspaceActivity, ACTIVITY_ROOT_ATTRIBUTE,
+  watchWorkspaceActivity,
   type ActivitySources, type SnapshotSource,
 } from './workspace-activity.ts';
 import activityCss from './activity.css';
@@ -16,7 +17,7 @@ import settingsCss from './settings.css';
 
 export { watchSidebarPreview } from './preview.ts';
 export { activitySetting } from './settings.tsx';
-export { ACTIVITY_ATTRIBUTE, ACTIVITY_ROOT_ATTRIBUTE, applyActivity, runningWorkspaceKeys, watchWorkspaceActivity } from './workspace-activity.ts';
+export { ACTIVITY_ATTRIBUTE, applyActivity, runningWorkspaceKeys, watchWorkspaceActivity } from './workspace-activity.ts';
 
 export const name = '@lynn123411/dsh-sidebar-plus';
 export const inject = ['configForms', 'slots', 'locale', 'layout'];
@@ -34,9 +35,10 @@ interface ClientServices {
 
 export function apply(ctx: ClientContext): void {
   const services = ctx as unknown as ClientServices;
-  const form = ctx.configForms.get<{ workspaceActivity?: boolean }>(SETTINGS_NAMESPACE);
+  const form = ctx.configForms.get<SidebarPreferences>(SETTINGS_NAMESPACE);
   const legacy = ctx.configForms.get<{ workspaceActivity?: boolean }>('dsh-native-plus');
   const enabled = activitySetting(form, legacy);
+  const desktop = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion?: number } }).dshDesktop;
   const { hint, Overlay } = createPinHint();
   const localized = (key: string): SnapshotSource<string> => ({
     getSnapshot: () => services.locale.bind(NS)(key),
@@ -57,7 +59,6 @@ export function apply(ctx: ClientContext): void {
     const styles = Object.entries({
       'activity.css': activityCss,
       'pin-hint.css': pinHintCss,
-      'preview.css': previewCss,
       'settings.css': settingsCss,
     }).map(([file, css]) => {
       const style = document.createElement('style');
@@ -67,28 +68,53 @@ export function apply(ctx: ClientContext): void {
       document.head.append(style);
       return style;
     });
-    const root = document.documentElement;
-    const update = () => {
-      if (enabled.getSnapshot()) root.setAttribute(ACTIVITY_ROOT_ATTRIBUTE, 'on');
-      else root.removeAttribute(ACTIVITY_ROOT_ATTRIBUTE);
-    };
-    update();
-    const stopSetting = enabled.subscribe(update);
-    const stopPreview = watchSidebarPreview(document, () => ctx.layout.toggleSidebar(), localized('pin'), hint);
     return () => {
-      stopPreview();
-      stopSetting();
-      root.removeAttribute(ACTIVITY_ROOT_ATTRIBUTE);
       for (const style of styles) style.remove();
     };
-  }, 'dsh-sidebar-plus: sidebar styles and hover');
+  }, 'dsh-sidebar-plus: sidebar styles');
+
+  ctx.effect(() => {
+    let stopPreview: (() => void) | undefined;
+    const update = () => {
+      const enabled = form.getSnapshot().value?.hoverPreview !== false;
+      if (enabled === (stopPreview !== undefined)) return;
+      if (enabled) {
+        const style = document.createElement('style');
+        style.dataset.plugin = name;
+        style.dataset.pluginCss = `${name}/preview.css`;
+        style.textContent = previewCss;
+        document.head.append(style);
+        const dispose = watchSidebarPreview(document, () => ctx.layout.toggleSidebar(), localized('pin'), hint);
+        stopPreview = () => { dispose(); style.remove(); };
+      } else {
+        stopPreview?.();
+        stopPreview = undefined;
+      }
+    };
+    update();
+    const stopSetting = form.subscribe(update);
+    return () => { stopSetting(); stopPreview?.(); };
+  }, 'dsh-sidebar-plus: hover preview');
 
   ctx.inject(['workspaces', 'sessions', 'uiSession', 'uiSession.sessionStatus'], (scope) => {
     const injected = scope as unknown as ClientServices;
-    scope.effect(() => watchWorkspaceActivity(document, {
-      workspaces: injected.workspaces.list,
-      sessions: injected.sessions.list,
-      statuses: injected.uiSession.sessionStatus,
-    }, { enabled, description: localized('activity.running') }), 'dsh-sidebar-plus: workspace activity');
+    scope.effect(() => {
+      const description = localized('activity.running');
+      let stopBadge: (() => void) | undefined;
+      const stopActivity = watchWorkspaceActivity(document, {
+        workspaces: injected.workspaces.list,
+        sessions: injected.sessions.list,
+        statuses: injected.uiSession.sessionStatus,
+      }, { enabled, description, onActiveChange: active => {
+        if (desktop?.protocolVersion === 1) return;
+        if (active) stopBadge = scope.slots.inject(ACTIVITY_BADGE_SLOT, () => scope.slots.register({
+          name: ACTIVITY_BADGE_SLOT,
+          priority: -1,
+          inject: () => ({ description }),
+        }, ActivityBadge));
+        else { stopBadge?.(); stopBadge = undefined; }
+      } });
+      return () => { stopActivity(); stopBadge?.(); };
+    }, 'dsh-sidebar-plus: workspace activity');
   });
 }

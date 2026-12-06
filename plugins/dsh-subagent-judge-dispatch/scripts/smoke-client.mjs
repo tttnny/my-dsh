@@ -114,12 +114,17 @@ const services = {
     },
   },
   remote: {
-    session: { modelCatalog: async () => {
+    models: { catalog: async () => {
       catalogReads += 1;
-      return { ok: true, value: { groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }] } };
+      return { ok: true, value: {
+        default: { provider: 'p', model: 'm' },
+        routableProviders: ['p'],
+        groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }],
+        failures: [],
+      } };
     } },
   },
-  'remote.session': tolerant,
+  'remote.models': tolerant,
   'remote.credentials': tolerant,
 };
 
@@ -186,9 +191,10 @@ check('卡片用自己的字典命名空间', card?.locale === 'subagentjudgedis
 check('卡片绑定了本插件自己的配置表单', formLookups.includes('dsh-subagent-judge-dispatch'));
 check('卡片只读取本插件配置表单', formLookups.every(namespace => namespace === 'dsh-subagent-judge-dispatch'));
 await exported.dispatchCardStore.loadModels();
-check('模型选项来自 remote.session.modelCatalog()', catalogReads === 1
+check('模型选项来自 remote.models.catalog()', catalogReads === 1
   && exported.dispatchCardStore.getState().models.some(option => option.provider === 'p' && option.model === 'm'));
-check('卡片声明了模型目录服务', (exported.inject ?? []).includes('remote.session'));
+check('卡片声明了 models 服务且不依赖 session 服务', (exported.inject ?? []).includes('remote.models')
+  && !exported.inject.includes('remote.session'));
 check('卡片声明了凭据服务（判断密钥的写入通道）', (exported.inject ?? []).includes('remote.credentials'));
 check('卡片以「宿主在服务本插件条目」为挂载条件', JSON.stringify(servedWatches[0]) === '["dsh-subagent-judge-dispatch"]');
 check('store 订阅了共享配置表单', formSubscribes > 0);

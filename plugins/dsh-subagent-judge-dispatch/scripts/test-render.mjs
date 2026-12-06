@@ -225,7 +225,7 @@ const ctx = {
     whileServed: (_namespaces, register) => register(new Set()),
   },
   remote: {
-    session: { modelCatalog: async () => ({ ok: true, value: { groups: [
+    models: { catalog: async () => ({ ok: true, value: { groups: [
       { id: 'magpie', name: 'Magpie', models: [
         { id: 'deepseek/deepseek-flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'low' }, { id: 'default' }] } },
         { id: 'plain', name: 'Plain model' },
@@ -772,7 +772,8 @@ await test('日志把提供方、推理等级、时间和耗时分到各自的�
   const [applied, kept, legacyFallback, skipped, legacyApplied] = logRows();
   assert.deepEqual([...logPanel().querySelectorAll('[role="columnheader"]')].map(cell => cell.textContent),
     ['结果', '原因', '模型', '提供方', '推理等级', '时间', '耗时', '详情']);
-  const values = row => [...row.querySelectorAll('[role="cell"]')].map(cell => cell.lastChild.textContent);
+  const values = row => [...row.querySelectorAll('[role="cell"]')].map(cell =>
+    cell.querySelector('.dsh-judge-log-duration, .dsh-judge-log-reason strong')?.textContent ?? cell.lastChild.textContent);
   assert.equal(values(applied)[0], '已应用规则');
   assert.equal(values(kept)[0], zh['log.result.kept']);
   assert.equal(values(skipped)[0], zh['log.result.skipped']);
@@ -791,6 +792,20 @@ await test('日志把提供方、推理等级、时间和耗时分到各自的�
   assert.equal(values(legacyFallback)[6], formatMs(229));
   assert.ok(legacyApplied.textContent.includes(zh['log.result.applied']));
   assert.ok(legacyApplied.textContent.includes('匹配类型 2'));
+});
+
+await test('日志无需打开详情即可查看阶段、原因、总耗时和判断耗时', () => {
+  const [applied, kept, legacy, skipped] = logRows();
+  const subtitle = (row, column) => row.querySelector(`.dsh-judge-log-${column} .dsh-judge-log-secondary`)?.textContent;
+  assert.equal(subtitle(applied, 'reason'), zh['log.phase.apply']);
+  assert.equal(subtitle(kept, 'reason'), zh['log.phase.preflight']);
+  assert.equal(subtitle(skipped, 'reason'), zh['log.phase.task']);
+  assert.ok(subtitle(applied, 'timing').includes(formatMs(230)));
+  assert.ok(subtitle(applied, 'timing').includes(zh['log.phase.judge']));
+  assert.ok(subtitle(skipped, 'timing').includes(formatMs(0)));
+  assert.equal(subtitle(legacy, 'reason'), undefined);
+  assert.equal(subtitle(legacy, 'timing'), undefined);
+  assert.equal(applied.querySelector('.dsh-judge-log-duration').textContent, formatMs(251));
 });
 
 await test('三个结果筛选都包含相符的旧记录', async () => {

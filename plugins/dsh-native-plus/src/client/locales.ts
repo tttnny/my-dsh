@@ -14,7 +14,14 @@ export const en = {
   'field.inlineCodeStroke': 'Stroke and glow',
 
   'state.unavailable': 'The Host does not serve this configuration right now.',
-  'note.scope': 'Colors are the ones DSH already ships. Each conversation decoration can be turned off on its own.',
+  'state.loading': 'Loading configuration…',
+  'state.saveFailed': 'Some changes couldn’t be saved. The preview still shows your draft.',
+  'action.retry': 'Retry',
+  'preview.title': 'Markdown preview',
+  'preview.markdown': '## Project checks\n\nRun `pnpm check` before committing.\n\n> Fix any failures before continuing.\n\n- Review the changes\n- Check the output\n\n| Check | Result |\n| --- | --- |\n| Type check | Passed |\n\n---\n\n```sh\npnpm check\n```',
+  'preview.copy': 'Copy code',
+  'preview.copied': 'Copied',
+  'preview.footnotes': 'Footnotes',
 } as const;
 
 export const zh: Record<keyof typeof en, string> = {
@@ -31,5 +38,12 @@ export const zh: Record<keyof typeof en, string> = {
   'field.inlineCodeStroke': '描边样式',
 
   'state.unavailable': '宿主当前没有提供这份配置。',
-  'note.scope': '颜色全部沿用 DSH 自带的那套。正文装饰可以逐项开关。',
+  'state.loading': '正在加载配置…',
+  'state.saveFailed': '部分更改保存失败，预览仍显示你的草稿。',
+  'action.retry': '重试',
+  'preview.title': 'Markdown 预览',
+  'preview.markdown': '## 项目检查\n\n提交前运行 `pnpm check`。\n\n> 请先修复检查失败的项目。\n\n- 审查改动\n- 检查输出\n\n| 检查 | 结果 |\n| --- | --- |\n| 类型检查 | 通过 |\n\n---\n\n```sh\npnpm check\n```',
+  'preview.copy': '复制代码',
+  'preview.copied': '已复制',
+  'preview.footnotes': '脚注',
 };

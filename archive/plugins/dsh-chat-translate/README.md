@@ -181,7 +181,7 @@ Base URL、模型、超时、提示词与 API Key 都是草稿：打字期间一
 ## 验证
 
 ```sh
-cd plugins/dsh-chat-translate && pnpm check
+cd archive/plugins/dsh-chat-translate && pnpm check
 ```
 
 `check` 依次运行类型检查、构建、测试和产物检查。

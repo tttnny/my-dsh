@@ -72,21 +72,21 @@ export function createFactsSource(deps: {
         accountModels = rows
         rebuild()
       })
-      const refresh = () => {
-        readDirectory()
-        if (accountRequested) readAccount()
+      const refresh = (invalidate: boolean) => {
+        readDirectory(invalidate)
+        if (accountRequested) readAccount(invalidate)
       }
       const offDescribe = deps.describe.subscribe(() => {
         const next = deps.describe.getSnapshot().view
         if (next === view) return
         view = next
         rebuild()
-        refresh()
+        refresh(true)
       })
-      const offInvalidation = deps.subscribeInvalidation?.(refresh)
+      const offInvalidation = deps.subscribeInvalidation?.(() => refresh(true))
       readOnDemand = () => {
         accountRequested = true
-        refresh()
+        refresh(false)
       }
       stop = () => {
         if (lifetime.signal.aborted) return
@@ -98,20 +98,20 @@ export function createFactsSource(deps: {
         stop = undefined
       }
       rebuild()
-      refresh()
+      refresh(false)
       void deps.describe.ensure().catch(() => {})
       return stop
     },
   }
 }
 
-function refreshReader<T>(signal: AbortSignal, read: () => Promise<T | undefined>, publish: (value: T) => void): () => void {
+function refreshReader<T>(signal: AbortSignal, read: () => Promise<T | undefined>, publish: (value: T) => void): (invalidate: boolean) => void {
   let reading = false
   let queued = false
-  return () => {
+  return (invalidate) => {
     if (signal.aborted) return
     if (reading) {
-      queued = true
+      queued ||= invalidate
       return
     }
     reading = true

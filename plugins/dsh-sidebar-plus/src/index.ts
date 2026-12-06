@@ -4,7 +4,7 @@ import type { Entry } from '@deepseek-ai/cordis-plugin-loader';
 
 export const name = 'dsh-sidebar-plus';
 export const inject = ['settings'];
-export const Config = z.object({ workspaceActivity: z.boolean().volatile() });
+export const Config = z.object({ workspaceActivity: z.boolean().volatile(), hoverPreview: z.boolean().volatile() });
 
 declare module '@deepseek-ai/cordis' {
   interface Events {

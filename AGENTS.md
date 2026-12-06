@@ -21,6 +21,6 @@
 | 改根 README 的骨架或插件表 | [根 README 规则](docs/rules/to-readme.md) |
 | 找仓库检查命令或修改检查范围 | [仓库级 check 与 CI](docs/rules/plugins.md#仓库级-check-与-ci) |
 | 找或改其他仓库工具 | [工具索引](tools/README.md) |
-| DSH 升版后更新本仓插件和 preset | [内核升版](docs/rules/kernel-upgrade.md) |
+| DSH 升版、插件兼容性校验或更新 preset 抄本 | [内核升版](docs/rules/kernel-upgrade.md) |
 | 处理 issue、wayfinder 或 triage label | [Issue 规则](docs/agents/issue-tracker.md)、[标签表](docs/agents/triage-labels.md) |
 | 查领域术语或设计决策 | [术语表](GLOSSARY.md)、[领域文档规则](docs/agents/domain.md) |

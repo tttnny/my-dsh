@@ -8,7 +8,8 @@ import type { SnapshotSource } from './workspace-activity.ts';
 
 export const SETTINGS_NAMESPACE = 'dsh-sidebar-plus';
 export const SETTINGS_SLOT = 'plugins.bundle.config';
-export type SidebarConfigForm = ConfigForm<{ workspaceActivity?: boolean }>;
+export type SidebarPreferences = { workspaceActivity?: boolean; hoverPreview?: boolean };
+type SidebarConfigForm = ConfigForm<SidebarPreferences>;
 
 type ActivityPreference = SnapshotSource<{ value?: { workspaceActivity?: boolean } | undefined }>;
 
@@ -34,19 +35,24 @@ export function SidebarPlusSettings({ settingsForm, activity, t }: Pick<PluginCo
   const hintId = useId();
   const enabled = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
   const formState = useSyncExternalStore(listener => settingsForm.subscribe(listener), () => settingsForm.getSnapshot());
-  const [draft, setDraft] = useState<{ value: boolean; revision: number | undefined }>();
+  const [draft, setDraft] = useState<{ values: SidebarPreferences; revision: number | undefined }>();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const editable = formState.status === 'ready' && formState.writable && !saving;
-  const dirty = draft !== undefined && draft.value !== enabled;
+  const preferences = { workspaceActivity: enabled, hoverPreview: formState.value?.hoverPreview !== false };
+  const fields = ['workspaceActivity', 'hoverPreview'] as const;
+  const changes = fields.flatMap(field => {
+    const value = draft?.values[field];
+    return value === undefined || value === preferences[field] ? [] : [{ op: 'set' as const, path: [field], value }];
+  });
 
   async function save(): Promise<void> {
-    if (!editable || !dirty) return;
+    if (!editable || !draft || changes.length === 0) return;
     setSaving(true);
     setFailed(false);
     try {
       const revision = failed ? formState.revision : draft.revision;
-      const accepted = await settingsForm.mutate([{ op: 'set', path: ['workspaceActivity'], value: draft.value }], revision);
+      const accepted = await settingsForm.mutate(changes, revision);
       if (accepted) setDraft(undefined);
       else setFailed(true);
     } catch {
@@ -57,20 +63,25 @@ export function SidebarPlusSettings({ settingsForm, activity, t }: Pick<PluginCo
   }
 
   return <form onSubmit={event => { event.preventDefault(); void save(); }}>
-    <div className="dsh-sbp-settings">
+    {fields.map(field => <div key={field} className="dsh-sbp-settings">
       <div>
-        <div>{t('activity.label')}</div>
-        <div id={hintId} className="dsh-sbp-setting-hint">{t('activity.hint')}</div>
+        <div>{t(`${field}.label`)}</div>
+        <div id={`${hintId}-${field}`} className="dsh-sbp-setting-hint">{t(`${field}.hint`)}</div>
       </div>
-      <Switch label={t('activity.label')} describedBy={hintId} checked={draft?.value ?? enabled} disabled={!editable}
+      <Switch label={t(`${field}.label`)} describedBy={`${hintId}-${field}`} checked={draft?.values[field] ?? preferences[field]} disabled={!editable}
         onChange={(value: boolean) => {
-          setDraft(value === enabled ? undefined : { value, revision: formState.revision });
+          setDraft(previous => {
+            const values = { ...previous?.values };
+            if (value === preferences[field]) delete values[field];
+            else values[field] = value;
+            return Object.keys(values).length ? { values, revision: previous ? previous.revision : formState.revision } : undefined;
+          });
           setFailed(false);
         }} />
-    </div>
+    </div>)}
     <div className="dsh-sbp-settings-actions">
       {failed && <div role="status">{t('settings.failed')}</div>}
-      <Button type="submit" variant="primary" disabled={!editable || !dirty} aria-busy={saving}>
+      <Button type="submit" variant="primary" disabled={!editable || changes.length === 0} aria-busy={saving}>
         {t(saving ? 'settings.saving' : 'settings.save')}
       </Button>
     </div>

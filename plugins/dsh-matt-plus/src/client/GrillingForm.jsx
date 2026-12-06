@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Button,
   IconBranchOutlineRegular,
@@ -190,7 +190,8 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
   const [storedAnswers, setStoredAnswers] = useState(
     () => initialFormAnswers({ sessionId, callId, storage: storageOf(), carried: undefined }),
   );
-  const [forkFailed, setForkFailed] = useState(false);
+  const forkInFlight = useRef(false);
+  const [forkStatus, setForkStatus] = useState('idle');
   const session = createFormSession({
     questions: model.questions,
     sessionId,
@@ -205,11 +206,21 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
   const { readOnly, answers, draftState } = session;
 
   const onFork = typeof forkAt === 'function' && forkSeq !== undefined
-    ? () => {
-      setForkFailed(false);
-      forkAt(forkSeq).catch(() => { setForkFailed(true); });
+    ? async () => {
+      if (forkInFlight.current) return;
+      forkInFlight.current = true;
+      setForkStatus('pending');
+      try {
+        await forkAt(forkSeq);
+        setForkStatus('idle');
+      } catch {
+        setForkStatus('failed');
+      } finally {
+        forkInFlight.current = false;
+      }
     }
     : undefined;
+  const forkLabel = t(forkStatus === 'pending' ? 'row.forkPending' : forkStatus === 'failed' ? 'row.forkFailed' : 'row.fork');
 
   /** 勾选 / 取消一个选项：写操作交回用户自己那份的新表，显示那份由内壳重算。
    * @type {(question: import('../form-model.js').Question, label: string) => void} */
@@ -231,17 +242,20 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
 
   const footer = (
     <div className="dsg-footer">
-      {onFork === undefined ? null : (
+      {onFork === undefined ? null : (<>
         <Button
           className="dsg-fork"
           variant="outline"
           size="sm"
           icon={<IconBranchOutlineRegular />}
           onClick={onFork}
+          disabled={forkStatus === 'pending'}
+          aria-busy={forkStatus === 'pending'}
         >
-          {forkFailed ? t('row.forkFailed') : t('row.fork')}
+          {forkLabel}
         </Button>
-      )}
+        <span className="dsg-forkStatus" role="status">{forkStatus === 'idle' ? '' : forkLabel}</span>
+      </>)}
       {readOnly ? null : (
         <Button
           className="dsg-import"

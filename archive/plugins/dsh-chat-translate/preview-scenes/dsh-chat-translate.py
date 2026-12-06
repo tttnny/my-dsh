@@ -4,7 +4,8 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/preview-svg"))
 from gen import load_fonts, text_width
 from ui import line, path, rect, text
 
@@ -18,7 +19,7 @@ pointer_x, pointer_y = translated_x - 8, body_y + 15
 hint = "查看原文" if zh else "Show the original"
 hint_condense = 1 if zh else 0.984
 
-load_fonts(Path(__file__).resolve().parents[3] / "tmp/preview-svg/fonts")
+load_fonts(ROOT / "tmp/preview-svg/fonts")
 hint_x = pointer_x + 12
 hint_width = text_width(hint, 13, 400, hint_condense) + 14
 
@@ -51,7 +52,7 @@ elements = [
 ]
 
 print(json.dumps({
-    "source": "tools/preview-svg/examples/dsh-chat-translate.py",
+    "source": Path(__file__).resolve().relative_to(ROOT).as_posix(),
     "width": 640,
     "height": 300,
     "elements": elements,

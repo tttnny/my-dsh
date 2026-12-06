@@ -9,7 +9,7 @@ import { BUNDLE_CONFIG_KEY, BUNDLE_CONFIG_SLOT, setupPluginPage } from './plugin
 import {
   createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson,
   parseJudgeJson, parseRowsJson, planRowsImport, SETTINGS_NAMESPACE,
-  type CredentialsRemoteLike, type JudgeConfigDraft, type PageState, type Section, type SessionRemoteLike, type TypeRowDraft,
+  type CredentialsRemoteLike, type JudgeConfigDraft, type ModelsRemoteLike, type PageState, type Section, type TypeRowDraft,
 } from './store.ts';
 
 const CARD_CSS = `
@@ -470,7 +470,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
 }
 
 interface ClientContextLike {
-  effect(factory: () => void | (() => void), label?: string): void;
+  effect(factory: () => () => void, label?: string): void;
   slots?: {
     inject(name: string, register: () => unknown): () => void;
     register(options: Record<string, unknown>, component: unknown): () => void;
@@ -480,7 +480,7 @@ interface ClientContextLike {
     whileServed(namespaces: readonly string[], register: (served: ReadonlySet<string>) => () => void): () => void;
   };
   locale?: any;
-  remote?: { session?: SessionRemoteLike; credentials?: CredentialsRemoteLike };
+  remote?: { models?: ModelsRemoteLike; credentials?: CredentialsRemoteLike };
 }
 
 export function setupSettingsUi(ctx: ClientContextLike): void {
@@ -489,7 +489,7 @@ export function setupSettingsUi(ctx: ClientContextLike): void {
   try {
     dispatchCardStore.attach({
       form: ctx.configForms.get(SETTINGS_NAMESPACE),
-      session: ctx.remote?.session ?? null,
+      models: ctx.remote?.models ?? null,
       remote: createDispatchRemote(),
       credentials: ctx.remote?.credentials ?? null,
       t,

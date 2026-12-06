@@ -12,4 +12,4 @@
 
 ## 生效时机
 
-在改动包的目录构建。宿主 checkout 的 watcher 只重建宿主自己的包。涉及多个输出文件时，先写依赖文件，最后更新客户端入口。构建后用插件管理器重组 Web profile，按[客户端接线](./client-wiring.md)核对浏览器。查宿主日志用 `dsh-env`，隔离冒烟和下载验证见[验证 Web 实例](../../tools/README.md#验证-web-实例)。
+在改动包的目录构建。涉及多个输出文件时，先写依赖文件，最后更新客户端入口。构建后用插件管理器重组 Web profile，并按[客户端接线](./client-wiring.md)核对浏览器实载产物。调试宿主 checkout 本身时，先确认同一 checkout 的 `pnpm run dev:web` 正在运行，再依赖客户端热更新。Web shell 和普通包改动须重建对应产物并刷新既有实例。查宿主日志用 `dsh-env`，隔离冒烟和下载验证见[验证 Web 实例](../../tools/README.md#验证-web-实例)。

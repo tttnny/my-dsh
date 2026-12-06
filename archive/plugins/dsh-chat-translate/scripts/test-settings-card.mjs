@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib/dom-harness.mjs';
+import { installDom, loadClientBundle, primitivesStub } from '../../../../tools/lib/dom-harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 

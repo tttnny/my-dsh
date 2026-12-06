@@ -24,13 +24,13 @@ dsh plugin --profile web add @lynn123411/dsh-notify-user
 
 一个会话开不开由 `enabledFor(sessionOverrides, defaultEnabled, sessionId)` 回答：会话有自己的记录就用它，否则用默认值。判定是纯函数，宿主与浏览器两半边共用 `src/shared/config.ts` 里那一份。
 
-选择存在插件配置里，不存会话日志：`sessionOverrides` 是一个「会话 id → 布尔」的字典，只留与默认值不同的会话，切回默认值时客户端把那条删掉。
+会话选择保存在插件配置的 `sessionOverrides` 字典里。会话继承配置中已有的该会话值，缺省时使用 `defaultEnabled`。切回继承值会移除这次设置的覆盖。
 
 关掉之后两处一起变：催办状态机不催，计数一并清零，重新打开从零开始；`notify_user` 用 `ctx.tools.register(def, { when })` 按会话收放，关掉的会话在这一步的声明与派发里都没有它。
 
 子代理会话没有汇报工具和催办，也不显示这个开关。判定同时看当前会话快照的 `subagent` 与会话列表里的 `origin`。
 
-点开关先按新值重画，写入交给设置表单排队；宿主拒收就退回宿主上的值，并通过菜单宿主的 `reportFailure` 报一次。写入在途时开关禁用。
+点开关会立即显示所选值，当前会话的开关在保存期间暂时禁用。每次保存只改当前会话。另一处先改了其他会话时，插件用新的配置修订号再尝试一次。保存失败时，开关恢复为宿主上的值并提示重试。
 
 ## 配置
 
@@ -39,8 +39,8 @@ dsh plugin --profile web add @lynn123411/dsh-notify-user
 | 字段 | 默认 | 范围 | 说明 |
 | --- | --- | --- | --- |
 | `defaultEnabled` | true | 布尔 | 会话没有自己的选择时，主动汇报开不开。 |
-| `sessionOverrides` | `{}` | 会话 id → 布尔 | 按会话的选择；只留与默认值不同的会话。 |
-| `nudgeAfter` | 10 | 0–100 | 连续多少次根工具调用没有汇报时催一次；0 关闭催办，仍可主动汇报。 |
+| `sessionOverrides` | `{}` | 会话 id → 布尔 | 按会话覆盖继承值。 |
+| `nudgeAfter` | 10 | 0–100 | 配置页的催办阈值接受 1–100 次根工具调用。关闭「催办提醒」写入 0，仍可主动汇报。重新打开后从默认的 10 次开始。 |
 | `resetOnProse` | true | 布尔 | 助手消息里写了正文就清零计数。 |
 | `collapsible` | true | 布尔 | 卡片带不带折叠键；关掉后正文始终展开。 |
 | `summaryOnly` | false | 布尔 | 模型只写一行标题，卡片只显示标题行。 |
@@ -50,6 +50,8 @@ dsh plugin --profile web add @lynn123411/dsh-notify-user
 | `cardPlacement` | `boundary` | `boundary` / `inline` | 进度卡位置：站在步骤组边界，或跟随工具行。 |
 
 配置卡把 `summaryOnly` 画成「结构化正文 / 只报摘要」两选一，把 `collapsible` 与 `bodyExpandedByDefault` 合成「始终展开 / 默认收起 / 默认展开」三选一，把 `showTime` 画成一个开关；只报摘要时「正文显示」整行不出现，改出现「摘要呈现」，摘要按散文渲染时根本不画卡片，「显示时间」整行随之不出现。
+
+催办阈值在按 Enter 或离开输入框时保存。如果保存失败，输入会保留。再次进入输入框后按 Enter 或离开，即可重试同一个值。
 
 字段都标了 `.volatile()`：改它们不重挂这条 loader entry。催办状态机每次 `pre-step` 现读 `nudgeAfter`、`summaryOnly` 与 `defaultEnabled`/`sessionOverrides`；浏览器用宿主下发的同步配置引用决定进度卡的位置、汇报形态、展开方式和时间显示。配置页与会话开关通过配置表单读写。
 
@@ -149,9 +151,9 @@ cd plugins/dsh-notify-user && pnpm check
 - `smoke-host.mjs`：真 cordis + 真 `ToolRuntime`，断言配置形状、工具注册与执行、装配行，以及催办接线在真 `ctx.waterfall` 下的行为（满阈值注入、汇报/散文/新回合/用户插话/阈值 0 清零、只有思考块不清零、失败尝试不清零、散文开关关掉不清零、上下文注入不清零、PTC 子调用不计数、嵌套汇报清零、子代理不注入、下游拒绝时不追加），以及按会话开关、零阈值仍可汇报，以及直接和 PTC 调用失败后保留计数、重试成功后清零。
 - `smoke-client.mjs`：按 Web shell 方式装载浏览器 bundle，断言对话节点定义、位置切换会重挂定义、四处座位注册（进度卡、跟随工具行、菜单开关、配置卡）、同步展示配置、字典键集与「未声明服务读取会抛」的守卫。
 - `test-nudge.mjs`：催办状态机的纯逻辑（阈值、四条清零路径、阈值与散文开关现读、按会话隔离、散文判定、开关关掉时不催且计数清零）。
-- `test-config.mjs`：按会话开关的纯逻辑（默认值、会话自己的选择优先、脏数据与原型键不算记录、写入时只留与默认值不同的会话）。
-- `test-render.mjs`：用真 react 把菜单开关画进 jsdom（默认值、写入规则、宿主拒收回退并报失败、写入在途禁用、子代理会话不画、配置不可用不画、锁住不可点）。
-- `test-card.mjs`：用真 react 把进度卡与配置卡画进 jsdom（只报摘要时只有标题行、折叠键长在圆点里、正文三种显示形态、配置卡汇报形态两选一与正文显示三选一及各自写入、同步配置晚到时默认展开在就绪后生效、失败行显示宿主错误）。
+- `test-config.mjs` 验证按会话开关的纯逻辑，包括默认值、会话选择优先，以及忽略无效值与原型属性。
+- `test-render.mjs` 用 React 和 jsdom 验证会话开关的继承规则、不同会话并发保存、修订号冲突、失败回退、保存期间禁用和可见条件。
+- `test-card.mjs` 用 React 和 jsdom 验证进度卡与配置卡，包括阈值保存失败后的草稿与重试、并发编辑、摘要与正文呈现、默认展开和宿主错误提示。
 - `test-row-model.mjs`：进度卡数据视图的三条来路（`meta` / PTC 参数 / start 参数）与标题回退。
 - `test-notify-node.mjs`：对话节点定义的认领范围、节点位置与卡片数据（原生调用、结果落定、流式增量与块结束、PTC 子调用、直接调用失败、PTC 失败交给原生行、结果先到、没有正文时的兜底）。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，不入 git。

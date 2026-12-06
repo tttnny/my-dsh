@@ -4,11 +4,11 @@
 
 ## 1. 认目标版本与上一版
 
-核实旧运行版本和目标版本。各包的 `engines.dsh` 是兼容范围，抄本基线记在 patch 顶部的 `# from dsh`。涉及客户端时预先选定验收 Web 实例，保留当前会话时用隔离实例。
+用 `cordis_inspect` 的 Host `Runtime.getVersion` 核实当前会话宿主，另核对仓库旧基线和目标版本。各包的 `engines.dsh` 是兼容范围，抄本基线记在 patch 顶部的 `# from dsh`。涉及客户端时预先选定验收 Web 实例，保留当前会话时用隔离实例。
 
 ## 2. 看宿主这一版改了什么
 
-按 `dsh-doc` 核对目标版迁移指南和实际用到的宿主契约。复核依赖宿主源码的 `test-host-parity.mjs` 和 `test-anchors.mjs` 时，将目标 `dsh-v<版本>` tag 的 `packages/` 导出到 `tmp/` 下独立目录，并把 `DSH_SOURCE` 和 `DSH_SOURCE_DIR` 指向该目录。直接用本机 checkout 会验到 HEAD。
+按 `dsh-doc` 核对目标 tag 的发布说明和迁移指南。发布说明与迁移指南的版本目录可能不同，按目标 tag 中实际收录的条目定位。核对插件用到的服务、事件和 slot，记录命中项。复核 `test-anchors.mjs` 时，将目标 tag 的源码树导出到 `tmp/` 下独立目录，将 `DSH_SOURCE` 指向该目录。
 
 ## 3. 跟 preset
 
@@ -16,7 +16,7 @@
 
 ## 4. 跟 plugins，并一次改齐版本号与 `engines.dsh`
 
-适配各包后运行 `node tools/dsh-baseline.mjs --write --bump patch`。整仓升版以 `node tools/dsh-baseline.mjs --check` 核对全部现役包。分阶段时写入和复查使用同一范围，记下延后的包。再跑 `node scripts/check/assert-ledger.mjs`，补齐手写版本引用，并运行改动包的 `pnpm check`。
+让 PATH 上的 `pnpm` 匹配包声明的版本，确保基线脚本和包脚本启动的子进程也使用同一版本。适配各包后运行 `node tools/dsh-baseline.mjs --write --bump patch`。整仓升版以 `node tools/dsh-baseline.mjs --check` 核对全部现役包。分阶段时写入和复查使用同一范围，记下延后的包。再跑 `node scripts/check/assert-ledger.mjs`，补齐手写版本引用，并运行改动包的 `pnpm check`。
 
 ## 5. 宿主与浏览器
 

@@ -63,6 +63,7 @@ let revision = 0;
 let hostRevision = 0;
 let rejectMutation = false;
 let mutationGate;
+let thresholdWrite;
 const bodyFields = ({ collapsible, bodyExpandedByDefault }) => [collapsible, bodyExpandedByDefault];
 const bodyOps = (collapsible, bodyExpandedByDefault) => [
   { op: 'set', path: ['collapsible'], value: collapsible },
@@ -80,16 +81,24 @@ const form = {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   },
-  set: async (field, value) => {
+  set: async (field, value, expectedRevision) => {
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
-    if (setDelay > 0) await new Promise((resolve) => { setTimeout(resolve, setDelay); });
-    writes.push([field, value]);
-    publish({ ...configValue, [field]: value });
-    inFlight -= 1;
-    return true;
+    try {
+      if (setDelay > 0) await new Promise((resolve) => { setTimeout(resolve, setDelay); });
+      writes.push([field, value]);
+      if (field === 'nudgeAfter' && thresholdWrite !== undefined && !(await thresholdWrite())) return false;
+      if (expectedRevision !== undefined && expectedRevision !== hostRevision) return false;
+      publish({ ...configValue, [field]: value });
+      return true;
+    } finally {
+      inFlight -= 1;
+    }
   },
   mutate: async (ops, expectedRevision = revision) => {
+    if (ops.length === 1 && ops[0].path[0] === 'nudgeAfter') {
+      return form.set('nudgeAfter', ops[0].value, expectedRevision);
+    }
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
     writes.push({ ops, expectedRevision });
@@ -143,6 +152,7 @@ const table = {
   'row.failed': '汇报失败',
   'config.defaultEnabled.label': '默认开启',
   'config.threshold.label': '催办阈值',
+  'config.nudgeEnabled.label': '催办提醒',
   'config.threshold.unit': '次',
   'config.resetOnProse.label': '散文回复清零',
   'config.placement.label': '进度卡位置',
@@ -210,6 +220,7 @@ function reset(value = {}) {
   revision = hostRevision = 1;
   rejectMutation = false;
   mutationGate = undefined;
+  thresholdWrite = undefined;
 }
 
 function renderCard({ meta = { title: '标题', message: '正文' }, ...props } = {}) {
@@ -246,8 +257,135 @@ const pillOf = (groupLabel, text) => {
 const click = (element) => {
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 };
+const thresholdInput = () => container.querySelector('input[type="number"]');
+const changeThreshold = (value) => act(() => {
+  const input = thresholdInput();
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+});
+const blurThreshold = () => act(() => {
+  thresholdInput().dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+});
 
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+
+await test('配置卡：用单独的开关关闭催办，零值重新打开后恢复到默认正数', async () => {
+  reset({ nudgeAfter: 0 });
+  renderConfigCard();
+  assert.equal(container.querySelector('input[type="number"]'), null);
+  click(switchOf('催办提醒'));
+  await flush();
+  assert.equal(configValue.nudgeAfter, 10);
+  assert.equal(container.querySelector('input[type="number"]').min, '1');
+  click(switchOf('催办提醒'));
+  await flush();
+  assert.equal(configValue.nudgeAfter, 0);
+});
+
+await test('配置卡：宿主更新其他字段时，保留阈值草稿，清空也不会关闭催办', async () => {
+  reset();
+  renderConfigCard();
+  changeThreshold('14');
+  act(() => { publish({ ...configValue, showTime: true }); });
+  assert.equal(thresholdInput().value, '14');
+  blurThreshold();
+  await flush();
+  assert.equal(configValue.nudgeAfter, 14);
+  changeThreshold('');
+  blurThreshold();
+  await flush();
+  assert.equal(configValue.nudgeAfter, 14);
+  assert.equal(thresholdInput().value, '14');
+});
+
+await test('配置卡：阈值被拒绝后保留输入，其他设置保存后仍可用原值重试', async () => {
+  reset();
+  thresholdWrite = () => false;
+  renderConfigCard();
+  changeThreshold('14');
+  blurThreshold();
+  await flush();
+  assert.equal(configValue.nudgeAfter, 10);
+  assert.equal(thresholdInput().value, '14');
+  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+
+  click(switchOf('显示时间'));
+  await flush();
+  assert.equal(thresholdInput().value, '14');
+  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+
+  thresholdWrite = undefined;
+  blurThreshold();
+  await flush();
+  assert.equal(configValue.nudgeAfter, 14);
+  assert.equal(thresholdInput().value, '14');
+  assert.equal(container.querySelector('[role="status"]'), null);
+});
+
+await test('配置卡：旧阈值写入落定时保留新草稿，并按最新宿主值保存', async () => {
+  reset();
+  const firstWrite = Promise.withResolvers();
+  thresholdWrite = () => firstWrite.promise;
+  renderConfigCard();
+  changeThreshold('14');
+  blurThreshold();
+  blurThreshold();
+  await flush();
+  assert.equal(thresholdInput().value, '14');
+  assert.deepEqual(writes, [['nudgeAfter', 14]]);
+
+  changeThreshold('10');
+  blurThreshold();
+  firstWrite.resolve(true);
+  await flush();
+  assert.deepEqual(writes, [['nudgeAfter', 14], ['nudgeAfter', 10]]);
+  assert.equal(configValue.nudgeAfter, 10);
+  assert.equal(thresholdInput().value, '10');
+});
+
+await test('配置卡：旧阈值提交失败也不覆盖较新的编辑，离开页面不重试失败值', async () => {
+  reset();
+  const firstWrite = Promise.withResolvers();
+  thresholdWrite = () => firstWrite.promise;
+  renderConfigCard();
+  changeThreshold('14');
+  blurThreshold();
+  await flush();
+  changeThreshold('17');
+  firstWrite.resolve(false);
+  await flush();
+  assert.equal(thresholdInput().value, '17');
+  assert.equal(container.querySelector('[role="status"]'), null);
+
+  blurThreshold();
+  await flush();
+  assert.equal(thresholdInput().value, '17');
+  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+  renderCard();
+  await flush();
+  assert.deepEqual(writes, [['nudgeAfter', 14], ['nudgeAfter', 17]]);
+});
+
+await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不会重新打开催办', async () => {
+  reset();
+  const firstWrite = Promise.withResolvers();
+  thresholdWrite = () => firstWrite.promise;
+  renderConfigCard();
+  changeThreshold('14');
+  blurThreshold();
+  await flush();
+  act(() => { publish({ ...configValue, nudgeAfter: 0 }); });
+  firstWrite.resolve(true);
+  await flush();
+  assert.equal(configValue.nudgeAfter, 0);
+  assert.equal(thresholdInput(), null);
+
+  thresholdWrite = undefined;
+  click(switchOf('催办提醒'));
+  await flush();
+  assert.equal(configValue.nudgeAfter, 10);
+  assert.equal(thresholdInput().value, '10');
+});
 
 await test('只报摘要：只有标题行，没有正文也没有折叠键', () => {
   reset({ summaryOnly: true });

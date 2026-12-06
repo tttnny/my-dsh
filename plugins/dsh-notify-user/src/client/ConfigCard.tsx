@@ -7,6 +7,7 @@ import {
   DEFAULT_NUDGE_AFTER,
   MAX_NUDGE_AFTER,
   SUMMARY_RENDERS,
+  enqueueConfigWrite,
   readConfig,
   type ClientConfig,
   type ConfigForm,
@@ -22,6 +23,11 @@ const REPORT_MODES = ['structured', 'summary'] as const;
 const BODY_MODES = ['always', 'collapsed', 'expanded'] as const;
 
 type BodyMode = typeof BODY_MODES[number];
+
+interface ThresholdDraft {
+  readonly text: string;
+  readonly status: 'editing' | 'pending' | 'rejected';
+}
 
 interface Choice<T extends string> {
   readonly id: T;
@@ -49,6 +55,23 @@ function bodyModeOf(config: ClientConfig): BodyMode {
   return config.bodyExpandedByDefault ? 'expanded' : 'collapsed';
 }
 
+function parseThreshold(text: string): number | undefined {
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 1 && value <= MAX_NUDGE_AFTER ? value : undefined;
+}
+
+function writeThreshold(form: ConfigForm, next: number): Promise<boolean> {
+  return enqueueConfigWrite(form, async () => {
+    const snapshot = form.getSnapshot();
+    if (snapshot.status !== 'ready') return false;
+    const current = readConfig(snapshot)?.nudgeAfter;
+    if (current === undefined || current === 0) return false;
+    return current === next || await form.mutate([
+      { op: 'set', path: ['nudgeAfter'], value: next },
+    ], snapshot.revision);
+  });
+}
+
 function ChoiceGroup<T extends string>({ label, options, value, onSelect }: {
   readonly label: string;
   readonly options: readonly Choice<T>[];
@@ -73,42 +96,40 @@ function ChoiceGroup<T extends string>({ label, options, value, onSelect }: {
 
 export function ConfigCard(props: ConfigCardProps): ReactElement {
   const { form, t } = props;
-  const [config, setConfig] = useState(() => readConfig(form));
-  const [text, setText] = useState<string>(() => String(readConfig(form)?.nudgeAfter ?? DEFAULT_NUDGE_AFTER));
+  const [config, setConfig] = useState(() => readConfig(form.getSnapshot()));
+  const [draft, setDraft] = useState<ThresholdDraft>();
   const [error, setError] = useState<string | null>(null);
   const [bodyModeDraft, setBodyModeDraft] = useState<{ mode: BodyMode }>();
-  const draftRef = useRef(text);
-  const committedRef = useRef(config?.nudgeAfter);
+  const draftRef = useRef<ThresholdDraft | undefined>(undefined);
 
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
-  const enqueue = (operation: () => Promise<boolean>): Promise<void> => {
-    queueRef.current = queueRef.current.then(async () => {
-      try {
-        setError(await operation() ? null : t('config.write.failed'));
-      } catch {
-        setError(t('config.write.failed'));
-      }
-    });
-    return queueRef.current;
+  const updateDraft = (next?: ThresholdDraft): void => {
+    draftRef.current = next;
+    setDraft(next);
+  };
+
+  const enqueue = async (operation: () => Promise<boolean>): Promise<void> => {
+    const accepted = await enqueueConfigWrite(form, operation).catch(() => false);
+    setError(accepted ? null : t('config.write.failed'));
   };
 
   useEffect(() => {
     const sync = (): void => {
-      const next = readConfig(form);
+      const next = readConfig(form.getSnapshot());
       setConfig(next);
-      if (next !== undefined) setText(String(next.nudgeAfter));
+      if (next?.nudgeAfter === 0 && draftRef.current !== undefined) {
+        draftRef.current = undefined;
+        setDraft(undefined);
+      }
     };
     sync();
     return form.subscribe(sync);
   }, [form]);
 
-  useEffect(() => { draftRef.current = text; }, [text]);
-  useEffect(() => { committedRef.current = config?.nudgeAfter; }, [config?.nudgeAfter]);
   useEffect(() => () => {
-    const parsed = Number(draftRef.current);
-    if (!Number.isFinite(parsed)) return;
-    const next = Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(parsed)));
-    if (next !== committedRef.current) void enqueue(() => form.set('nudgeAfter', next));
+    const draft = draftRef.current;
+    if (draft?.status !== 'editing') return;
+    const next = parseThreshold(draft.text);
+    if (next !== undefined) void writeThreshold(form, next).catch(() => false);
   }, [form]);
 
   if (config === undefined) {
@@ -121,6 +142,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
 
   const bodyMode = bodyModeDraft?.mode ?? bodyModeOf(config);
   const drawsCard = !(config.summaryOnly && config.summaryRender === 'prose');
+  const displayedError = draft?.status === 'rejected' ? t('config.write.failed') : error;
 
   const write = (field: string, value: unknown): void => { void enqueue(() => form.set(field, value)); };
 
@@ -136,16 +158,19 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   };
 
   const commitThreshold = (): void => {
-    const parsed = Number(text);
-    if (!Number.isFinite(parsed)) {
-      setText(String(config.nudgeAfter));
+    const current = draftRef.current;
+    if (current === undefined || current.status === 'pending') return;
+    const next = parseThreshold(current.text);
+    if (next === undefined || config.nudgeAfter === 0) {
+      updateDraft();
       return;
     }
-    const next = Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(parsed)));
-    setText(String(next));
-    if (next === config.nudgeAfter) return;
-    setConfig({ ...config, nudgeAfter: next });
-    write('nudgeAfter', next);
+    const pending: ThresholdDraft = { ...current, status: 'pending' };
+    updateDraft(pending);
+    void writeThreshold(form, next).catch(() => false).then((accepted) => {
+      if (draftRef.current !== pending) return;
+      updateDraft(accepted ? undefined : { ...pending, status: 'rejected' });
+    });
   };
 
   return (
@@ -168,6 +193,19 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
       </div>
       <div className="dsh-notify-config-row">
         <div className="dsh-notify-config-info">
+          <div className="dsh-notify-config-label">{t('config.nudgeEnabled.label')}</div>
+          <div className="dsh-notify-config-hint">{t('config.nudgeEnabled.hint')}</div>
+        </div>
+        <div className="dsh-notify-config-field">
+          <Switch
+            checked={config.nudgeAfter > 0}
+            label={t('config.nudgeEnabled.label')}
+            onChange={(next: boolean) => { write('nudgeAfter', next ? DEFAULT_NUDGE_AFTER : 0); }}
+          />
+        </div>
+      </div>
+      {config.nudgeAfter > 0 ? <div className="dsh-notify-config-row">
+        <div className="dsh-notify-config-info">
           <div className="dsh-notify-config-label">{t('config.threshold.label')}</div>
           <div className="dsh-notify-config-hint">{t('config.threshold.hint')}</div>
         </div>
@@ -176,12 +214,14 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
             className="dsh-notify-config-input"
             type="number"
             inputMode="numeric"
-            min={0}
+            min={1}
             max={MAX_NUDGE_AFTER}
             step={1}
-            value={text}
+            value={draft?.text ?? String(config.nudgeAfter)}
             aria-label={t('config.threshold.label')}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => { setText(event.target.value); }}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+              updateDraft({ text: event.target.value, status: 'editing' });
+            }}
             onBlur={commitThreshold}
             onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
               if (event.key === 'Enter') event.currentTarget.blur();
@@ -189,7 +229,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
           />
           <span className="dsh-notify-config-unit">{t('config.threshold.unit')}</span>
         </div>
-      </div>
+      </div> : null}
       <div className="dsh-notify-config-row">
         <div className="dsh-notify-config-info">
           <div className="dsh-notify-config-label">{t('config.resetOnProse.label')}</div>
@@ -289,7 +329,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
           </div>
         </div>
       ) : null}
-      {error === null ? null : <div className="dsh-notify-config-error" role="status">{error}</div>}
+      {displayedError === null ? null : <div className="dsh-notify-config-error" role="status">{displayedError}</div>}
     </div>
   );
 }

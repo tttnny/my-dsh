@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-const TMP_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'tmp');
+const TMP_ROOT = path.resolve(import.meta.dirname, '../../../../tmp');
 await fs.mkdir(TMP_ROOT, { recursive: true });
 const TMP_HOME = await fs.mkdtemp(path.join(TMP_ROOT, 'reply-'));
 process.env.DSH_HOME = TMP_HOME;

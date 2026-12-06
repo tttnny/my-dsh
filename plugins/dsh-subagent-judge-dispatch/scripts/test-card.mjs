@@ -106,8 +106,8 @@ function makeStore(options = {}) {
   const store = new DispatchCardStore();
   store.attach({
     form: host.form,
-    session: {
-      modelCatalog: async () => ({
+    models: {
+      catalog: async () => ({
         ok: true,
         value: {
           groups: [
@@ -198,7 +198,7 @@ await test('较晚返回的旧目录不会覆盖刚读到的模型目录', async
   const store = new DispatchCardStore();
   store.attach({
     form: null,
-    session: { modelCatalog: () => {
+    models: { catalog: () => {
       const request = Promise.withResolvers();
       requests.push(request);
       return request.promise;
@@ -217,6 +217,21 @@ await test('较晚返回的旧目录不会覆盖刚读到的模型目录', async
   const { models, catalogStatus } = store.getState();
   assert.deepEqual(models.map(({ model, label }) => [model, label]), [['new', 'New model']]);
   assert.equal(catalogStatus, 'ready');
+});
+
+await test('模型目录授权被拒绝时标为不可用，重新读取成功后恢复', async () => {
+  let response = { ok: false, error: { code: 'remote-access/denied', message: 'Access denied' } };
+  const store = new DispatchCardStore();
+  store.attach({ form: null, models: { catalog: async () => response }, remote: null, credentials: null, t: x => x });
+
+  await store.loadModels();
+  assert.equal(store.getState().catalogStatus, 'unavailable');
+  assert.deepEqual(store.getState().models, []);
+
+  response = { ok: true, value: { groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }] } };
+  await store.loadModels();
+  assert.equal(store.getState().catalogStatus, 'ready');
+  assert.deepEqual(store.getState().models.map(({ provider, model }) => [provider, model]), [['p', 'm']]);
 });
 
 await test('连续两次提交合并成一次写，写的是最新值', async () => {
@@ -521,7 +536,7 @@ await test('页面没有凭据通道时，密钥格标成不可用', async () =>
   const store = new DispatchCardStore();
   store.attach({
     form: host.form,
-    session: null,
+    models: null,
     remote: null,
     credentials: null,
     t: (key) => key,
@@ -714,7 +729,7 @@ await test('日志读取失败保留旧列表，重试成功后更新', async ()
   globalThis.fetch = async () => response;
   try {
     const store = new DispatchCardStore();
-    store.attach({ form: null, session: null, remote: createDispatchRemote(), credentials: null, t: x => x });
+    store.attach({ form: null, models: null, remote: createDispatchRemote(), credentials: null, t: x => x });
     await store.refreshLog();
     assert.equal(store.getState().logRecovered, true);
     response = new Response('failed', { status: 500 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { DEFAULT_ENABLED, enabledFor, overridesAfterWrite } from '../src/shared/config.ts';
+import { DEFAULT_ENABLED, enabledFor } from '../src/shared/config.ts';
 
 let passed = 0;
 let total = 0;
@@ -43,35 +43,6 @@ test('字典里的脏数据当没写', () => {
 test('原型上的同名键不算记录', () => {
   assert.equal(enabledFor({}, true, 'constructor'), true);
   assert.equal(enabledFor({}, false, 'toString'), false);
-});
-
-test('写成与默认值不同：记一条', () => {
-  assert.deepEqual(overridesAfterWrite({}, 's1', false, true), { s1: false });
-  assert.deepEqual(overridesAfterWrite({ s2: false }, 's1', false, true), { s2: false, s1: false });
-});
-
-test('写回默认值：删掉那条记录', () => {
-  assert.deepEqual(overridesAfterWrite({ s1: false }, 's1', true, true), {});
-  assert.deepEqual(overridesAfterWrite({ s1: false, s2: false }, 's1', true, true), { s2: false });
-});
-
-test('没有变化时返回同一个对象，调用方据此跳过写入', () => {
-  const none = {};
-  assert.equal(overridesAfterWrite(none, 's1', true, true), none);
-  const recorded = { s1: false };
-  assert.equal(overridesAfterWrite(recorded, 's1', false, true), recorded);
-});
-
-test('默认关掉时反过来：打开才记一条', () => {
-  assert.deepEqual(overridesAfterWrite({}, 's1', true, false), { s1: true });
-  assert.deepEqual(overridesAfterWrite({ s1: true }, 's1', false, false), {});
-});
-
-test('不改调用方手里那份', () => {
-  const before = { s1: false };
-  overridesAfterWrite(before, 's1', true, true);
-  overridesAfterWrite(before, 's2', false, true);
-  assert.deepEqual(before, { s1: false });
 });
 
 console.log(`${passed}/${total} passed`);

@@ -21,7 +21,17 @@ globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.HTMLElement = dom.window.HTMLElement;
 
-const primitivesStub = new Proxy({}, { get: (_target, key) => (key === '__esModule' ? true : () => null) });
+const { act, createElement, useSyncExternalStore } = require('react');
+const { createRoot } = require('react-dom/client');
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const primitivesStub = {
+  __esModule: true,
+  Button: ({ size, ...props }) => createElement('button', props),
+  Switch: ({ checked, disabled, label, onChange }) => createElement('button', {
+    'aria-label': label, 'aria-checked': checked, role: 'switch', disabled, onClick: () => onChange(!checked),
+  }),
+  MarkdownText: ({ text }) => createElement('div', { 'data-test-markdown': text }),
+};
 
 let exported;
 const requires = [];
@@ -48,10 +58,14 @@ function fakeForm(initial) {
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async set(field, value) {
       writes.push(['set', field, value]);
+      const response = this.responses.shift();
+      if (response instanceof Error) throw response;
+      if (response === false) return false;
       snapshot = { ...snapshot, value: { ...snapshot.value, [field]: value }, revision: snapshot.revision + 1 };
       for (const listener of listeners) listener();
       return true;
     },
+    responses: [],
     async mutate(ops) {
       writes.push(['mutate', ops]);
       const next = { ...snapshot.value };
@@ -165,7 +179,7 @@ check(
   JSON.stringify(styleKeys),
 );
 const pluginTags = [...document.head.querySelectorAll('style')].map((tag) => tag.getAttribute('data-plugin'));
-check('每张标签都带 data-plugin（卸载时按它清理）', pluginTags.every((value) => value === PKG), JSON.stringify(pluginTags));
+check('每张标签都显示包归属', pluginTags.every((value) => value === PKG), JSON.stringify(pluginTags));
 
 check('根元素带上了开启属性', rootElement.getAttribute('data-native-plus') === 'on', String(rootElement.getAttribute('data-native-plus')));
 check('标题装饰默认打开', rootElement.getAttribute('data-np-headings') === 'on');
@@ -205,10 +219,45 @@ const enKeys = Object.keys(dictionary?.en ?? {}).sort();
 check('zh/en 键集一致且非空', zhKeys.length > 0 && JSON.stringify(zhKeys) === JSON.stringify(enKeys));
 check('每条文案都非空', enKeys.every((key) => typeof dictionary.en[key] === 'string' && dictionary.en[key].length > 0));
 
+const cardHost = document.body.appendChild(document.createElement('div'));
+const cardRoot = createRoot(cardHost);
+const { hooks: { configuration }, setField } = slotRegistrations[0].inject();
+await act(async () => {
+  cardRoot.render(createElement(exported.NativePlusCard, {
+    t: (key) => dictionary.en[key],
+    useConfiguration: (select) => select(useSyncExternalStore(configuration.subscribe, configuration.getSnapshot)),
+    setField,
+  }));
+});
+const preview = cardHost.querySelector('.dsh-np-preview');
+const tint = cardHost.querySelector('[aria-label="Darker grey background"]');
+check('预览交给宿主的 Markdown 组件渲染', preview.querySelector('[data-test-markdown]')?.dataset.testMarkdown === dictionary.en['preview.markdown']);
+check('预览规则使用与正文相同的加深属性', preview.hasAttribute('data-np-inline-tint') && rootElement.hasAttribute('data-np-inline-tint'));
+form.responses.push(false, new Error('transport unavailable'));
+await act(async () => tint.click());
+check('宿主拒绝时保留草稿预览，正文继续使用已确认配置',
+  tint.getAttribute('aria-checked') === 'false' && !preview.hasAttribute('data-np-inline-tint')
+  && rootElement.hasAttribute('data-np-inline-tint') && cardHost.querySelector('[role="alert"]') !== null);
+const retry = () => [...cardHost.querySelectorAll('button')].find((button) => button.textContent === dictionary.en['action.retry']).click();
+await act(async () => retry());
+check('传输异常后仍可重试并保留草稿', !preview.hasAttribute('data-np-inline-tint')
+  && rootElement.hasAttribute('data-np-inline-tint') && cardHost.querySelector('[role="alert"]') !== null);
+await act(async () => retry());
+check('重试成功后更新正文并清除错误', !rootElement.hasAttribute('data-np-inline-tint')
+  && cardHost.querySelector('[role="alert"]') === null
+  && JSON.stringify(form.writes) === JSON.stringify(Array.from({ length: 3 }, () => ['set', 'inlineCodeTint', false])));
+await act(async () => cardRoot.unmount());
+cardHost.remove();
+
 const beforeUnload = ['data-native-plus']
   .filter((name) => rootElement.getAttribute(name) !== null);
 check('卸载前确实写满了属性（否则下面那条是空转）', beforeUnload.length === 1, beforeUnload.join('、'));
 
+const existing = document.createElement('style');
+existing.dataset.plugin = PKG;
+existing.dataset.pluginCss = PKG + '/tokens.css';
+existing.textContent = 'body { color: inherit; }';
+document.head.append(existing);
 for (const dispose of ctx.effects.splice(0)) dispose();
 const PROJECTED_ATTRIBUTES = [
   'data-native-plus',
@@ -224,7 +273,9 @@ const PROJECTED_ATTRIBUTES = [
 ];
 const leftover = PROJECTED_ATTRIBUTES.filter((name) => rootElement.getAttribute(name) !== null);
 check('卸载后根元素不留属性', leftover.length === 0, leftover.join('、'));
-check('卸载后样式标签全删了', document.head.querySelectorAll('style[data-plugin]').length === 0);
+const remaining = [...document.head.querySelectorAll('style[data-plugin]')];
+check('卸载只清理本次挂载插入的节点', remaining.length === 1 && remaining[0] === existing);
+existing.remove();
 
 const restarted = makeCtx('restarted', exported.inject ?? []);
 exported.apply(restarted);

@@ -20,10 +20,13 @@ type UpdateState =
 
 type RunState =
   | { kind: 'idle' }
+  | { kind: 'checking' | 'submitting' | 'unavailable' }
   | { kind: 'running'; stage: UpdateStage }
-  | { kind: 'interrupted' }
   | { kind: 'done'; upToDate: boolean; version: string | null; reconnect: 'done' | 'failed' | 'skipped' }
   | { kind: 'failed'; failure: UpdateFailureKind; raw: string };
+
+const STATUS_POLL_INTERVAL = 2_000;
+const STATUS_RETRY_DELAYS = [2_000, 4_000, 8_000, 16_000];
 
 const NOTE_KEYS = {
   'detection-failed': 'note.detection-failed',
@@ -111,37 +114,47 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [update, setUpdate] = useState<UpdateState>({ kind: 'checking' });
-  const [run, setRun] = useState<RunState>({ kind: 'interrupted' });
+  const [run, setRun] = useState<RunState>({ kind: 'checking' });
+  const [query, setQuery] = useState(0);
   const streaming = useRef(false);
 
   useEffect(() => {
-    if ((run.kind !== 'running' && run.kind !== 'interrupted') || streaming.current) return;
-    let alive = true;
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
     const poll = async (): Promise<void> => {
-      const operation = await fetchUpdateOperation();
-      if (!alive) return;
+      const operation = await fetchUpdateOperation(controller.signal);
+      if (controller.signal.aborted) return;
       if (operation === null) {
-        setRun({ kind: 'interrupted' });
-        timer = setTimeout(() => { void poll(); }, 2000);
-      } else if (operation.state === 'running') {
+        setRun({ kind: 'unavailable' });
+        const delay = STATUS_RETRY_DELAYS[failures++];
+        if (delay !== undefined) timer = setTimeout(() => { void poll(); }, delay);
+        return;
+      }
+      failures = 0;
+      if (operation.state === 'running') {
         setRun({ kind: 'running', stage: operation.stage });
-        timer = setTimeout(() => { void poll(); }, 2000);
+        timer = setTimeout(() => { void poll(); }, STATUS_POLL_INTERVAL);
       } else if (operation.state === 'idle') {
         setRun({ kind: 'idle' });
       } else if (operation.event.type === 'done') {
         const event = operation.event;
         setRun({ kind: 'done', upToDate: event.upToDate, version: event.version, reconnect: event.reconnect });
-        void fetchStatus(false).then((result) => { if (alive) setState(result); });
+        void fetchStatus(false).then((result) => { if (!controller.signal.aborted) setState(result); });
         loadUpdate();
       } else {
         setRun({ kind: 'failed', failure: operation.event.kind, raw: operation.event.raw });
-        void fetchStatus(false).then((result) => { if (alive) setState(result); });
+        void fetchStatus(false).then((result) => { if (!controller.signal.aborted) setState(result); });
       }
     };
     void poll();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [run.kind]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [query]);
+
+  const retryOperation = (): void => {
+    setRun({ kind: 'checking' });
+    setQuery((previous) => previous + 1);
+  };
 
   const loadUpdate = (): void => {
     setUpdate({ kind: 'checking' });
@@ -178,10 +191,11 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   }, [state]);
 
   const recheck = (): void => {
+    if (streaming.current) return;
     setState({ kind: 'loading' });
     setCopied(false);
     setCopyFailed(false);
-    setRun({ kind: 'interrupted' });
+    retryOperation();
     setUpdate({ kind: 'checking' });
     void fetchStatus(true).then((result) => {
       if (result.kind === 'ok') setShowAllChecks(true);
@@ -204,28 +218,29 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   };
 
   const updateNow = (): void => {
+    if (streaming.current || (run.kind !== 'idle' && run.kind !== 'failed')) return;
     streaming.current = true;
-    setRun({ kind: 'running', stage: 'checking' });
+    setRun({ kind: 'submitting' });
     void runUpdate((event) => {
       if (event.type === 'stage') {
         setRun({ kind: 'running', stage: event.stage });
         return;
       }
       if (event.type === 'error') {
-        streaming.current = false;
-        setRun(event.kind === 'timeout' || event.kind === 'busy'
-          ? { kind: 'interrupted' }
-          : { kind: 'failed', failure: event.kind, raw: event.raw });
+        if (event.kind === 'timeout' || event.kind === 'busy') retryOperation();
+        else setRun({ kind: 'failed', failure: event.kind, raw: event.raw });
         return;
       }
-      streaming.current = false;
       setRun({ kind: 'done', upToDate: event.upToDate, version: event.version, reconnect: event.reconnect });
       void fetchStatus(false).then((result) => setState(result));
       loadUpdate();
     }).then((outcome) => {
       streaming.current = false;
-      if (outcome.kind === 'interrupted') setRun({ kind: 'interrupted' });
-      if (outcome.kind === 'error') setRun({ kind: 'failed', failure: 'unknown', raw: outcome.message });
+      if (outcome.kind === 'rejected') {
+        setRun({ kind: 'failed', failure: 'unknown', raw: outcome.message });
+      } else if (outcome.kind === 'interrupted') {
+        retryOperation();
+      }
     });
   };
 
@@ -308,7 +323,9 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   const updateHint = ((): string => {
     if (run.kind === 'running') return tr('update.stage.' + run.stage);
     if (run.kind === 'failed') return tr('update.failed.' + run.failure);
-    if (run.kind === 'interrupted') return t('update.interrupted');
+    if (run.kind === 'unavailable') return t('update.statusUnavailable');
+    if (run.kind === 'checking') return t('update.statusChecking');
+    if (run.kind === 'submitting') return t('update.submitting');
     if (run.kind === 'done') {
       if (run.upToDate || run.version === null) return t('update.hint.latest');
       return t('update.done') + ' ' + run.version;
@@ -321,7 +338,9 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   const updateLabel = ((): string => {
     if (run.kind === 'running') return t('update.running');
     if (run.kind === 'failed') return t('status.retry');
-    if (run.kind === 'interrupted') return t('update.action');
+    if (run.kind === 'unavailable') return t('update.retryStatus');
+    if (run.kind === 'checking') return t('update.check');
+    if (run.kind === 'submitting') return t('update.action');
     if (run.kind === 'done') return t('update.latest');
     if (update.kind === 'ready') {
       return update.check.hasUpdate
@@ -332,12 +351,12 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     return t('update.check');
   })();
 
-  const updateDisabled = run.kind === 'running'
-    || run.kind === 'done'
-    || run.kind === 'interrupted'
+  const updateDisabled = run.kind !== 'unavailable' && (
+    (run.kind !== 'idle' && run.kind !== 'failed')
     || update.kind === 'checking'
-    || (update.kind === 'ready' && !update.check.hasUpdate);
-  const updateAction = update.kind === 'ready' && !update.check.hasUpdate ? loadUpdate : updateNow;
+    || (update.kind === 'ready' && !update.check.hasUpdate)
+  );
+  const updateAction = run.kind === 'unavailable' ? retryOperation : updateNow;
 
   return (
     <div className="dsh-kimi-cu-card">
@@ -357,7 +376,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
             : null)}
         </div>
         <div className="dsh-kimi-cu-control">
-          <Button variant="ghost" size="sm" disabled={run.kind === 'running'} onClick={recheck}>
+          <Button variant="ghost" size="sm" disabled={run.kind === 'running' || run.kind === 'submitting'} onClick={recheck}>
             {t('status.recheck')}
           </Button>
         </div>

@@ -8,7 +8,7 @@ import { TranslationDispatcher } from '../src/server/dispatcher.ts';
 import { CredentialsReader } from '../src/server/credentials.ts';
 import { createFakeSettingsEntry, createFakeCredentials, echoMarkers } from './test-helpers.mjs';
 
-const TMP_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'tmp');
+const TMP_ROOT = path.resolve(import.meta.dirname, '../../../../tmp');
 await fs.mkdir(TMP_ROOT, { recursive: true });
 const TMP_HOME = await fs.mkdtemp(path.join(TMP_ROOT, 'chtest-'));
 process.env.DSH_HOME = TMP_HOME;

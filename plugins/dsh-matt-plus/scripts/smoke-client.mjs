@@ -19,6 +19,7 @@ const opened = [];
 const servedRequests = [];
 const configReads = [];
 let forkRejects = false;
+let forkRejectsAfterCreation = false;
 
 const fakeConfigForm = {
   getSnapshot: () => ({ status: 'ready', value: { grillingEnhanced: false }, writable: true, revision: 1 }),
@@ -86,7 +87,13 @@ function makeCtx(declared = [], effects = []) {
       },
     },
     locale: { register: (ns, dictionary) => { locales.push(ns); dictionaries.push(dictionary); return () => {}; } },
-    sessions: { fork: (opts) => { forkCalls.push(opts); return forkRejects ? Promise.reject(new Error('fork failed')) : Promise.resolve('child-1'); } },
+    sessions: { fork: async ({ onCreated, ...opts }) => {
+      forkCalls.push(opts);
+      if (forkRejects) throw new Error('fork failed');
+      onCreated('child-1');
+      if (forkRejectsAfterCreation) throw new Error('rename failed');
+      return 'child-1';
+    } },
     uiWorkspace: { openSession: (sessionId) => { opened.push(sessionId); } },
     configForms: {
       get: (namespace) => { configReads.push(namespace); return fakeConfigForm; },
@@ -201,6 +208,20 @@ await testAsync('分叉失败原样抛给调用方，不在这一层吞掉', asy
   }
   assert.equal(forkCalls.length, before + 1, '失败那次也要真的发起过分叉');
   assert.deepEqual(opened, ['child-1'], '分叉失败时不该去开子会话');
+});
+await testAsync('分叉已创建子会话时，重试打开现有子会话', async () => {
+  const tail = registrations.find((entry) => entry.name === 'conversation.chat.turnTail');
+  const face = tail.inject('sess-1');
+  const before = forkCalls.length;
+  forkRejectsAfterCreation = true;
+  try {
+    await assert.rejects(() => face.forkAt(10), /rename failed/);
+  } finally {
+    forkRejectsAfterCreation = false;
+  }
+  await face.forkAt(10);
+  assert.equal(forkCalls.length, before + 1);
+  assert.deepEqual(opened, ['child-1', 'child-1']);
 });
 test('字典注册在本插件名字空间下', () => assert.deepEqual(locales, ['mattPlus']));
 test('中英文字典键集逐条对齐（丢一条就是页面上某一处空白，而渲染自检只跑中文）', () => {

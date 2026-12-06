@@ -45,9 +45,13 @@ function duration(ms: number, t: Translate): string {
   return t('ms').replace('{value}', String(ms));
 }
 
-function LogCell({ label, children }: { label: string; children: React.ReactNode }): React.ReactElement {
+function LogCell({ label, className, children }: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}): React.ReactElement {
   return (
-    <div role="cell" className="dsh-judge-log-cell">
+    <div role="cell" className={className === undefined ? 'dsh-judge-log-cell' : `dsh-judge-log-cell ${className}`}>
       <span className="dsh-judge-log-cell-label" aria-hidden="true">{label}</span>
       {children}
     </div>
@@ -219,15 +223,18 @@ export function LogPanel({ entries, loaded, failed, loading, recovered, onRefres
             const hasTime = entry.at > 0 && Number.isFinite(date.getTime());
             const timeLabel = hasTime ? timestamp.format(date) : t('log.timeMissing');
             const resultLabel = t(`log.result.${result}`);
+            const timingPhase = entry.phaseTimingsMs?.judge !== undefined ? 'judge' : entry.stage;
+            const phaseMs = timingPhase === undefined ? undefined : entry.phaseTimingsMs?.[timingPhase];
             return (
               <div className="dsh-judge-log-entry" role="row" data-result={result} key={key}>
                 <LogCell label={t('log.column.result')}>
                   <Tag className="dsh-judge-log-result" tone={RESULT_TONES[result]}>{resultLabel}</Tag>
                 </LogCell>
-                <LogCell label={t('log.column.reason')}>
-                  {reason(entry, t)}
+                <LogCell label={t('log.column.reason')} className="dsh-judge-log-reason">
+                  <strong>{reason(entry, t)}</strong>
+                  {entry.stage !== undefined && <span className="dsh-judge-log-secondary">{t(`log.phase.${entry.stage}`)}</span>}
                 </LogCell>
-                <LogCell label={t('log.column.model')}>
+                <LogCell label={t('log.column.model')} className="dsh-judge-log-model">
                   <strong>{entry.model.trim() || t('log.modelMissing')}</strong>
                 </LogCell>
                 <LogCell label={t('log.column.provider')}>
@@ -239,8 +246,11 @@ export function LogPanel({ entries, loaded, failed, loading, recovered, onRefres
                 <LogCell label={t('log.column.time')}>
                   {hasTime ? <time dateTime={date.toISOString()}>{timeLabel}</time> : timeLabel}
                 </LogCell>
-                <LogCell label={t('log.column.duration')}>
+                <LogCell label={t(entry.status === undefined ? 'log.column.duration' : 'log.totalDuration')} className="dsh-judge-log-timing">
                   <span className="dsh-judge-log-duration">{duration(entry.latencyMs, t)}</span>
+                  {timingPhase !== undefined && phaseMs !== undefined && (
+                    <span className="dsh-judge-log-secondary">{t(`log.phase.${timingPhase}`)} · {duration(phaseMs, t)}</span>
+                  )}
                 </LogCell>
                 <div role="cell" className="dsh-judge-log-row-action">
                   <Button
@@ -329,7 +339,8 @@ export const LOG_PANEL_CSS = `
 .dsh-judge-log-cell strong { color: var(--dsw-alias-label-primary); font-weight: 600; }
 .dsh-judge-log-cell .dsh-judge-log-result { box-sizing: border-box; max-width: 100%; white-space: normal; }
 .dsh-judge-log-cell-label { display: none; }
-.dsh-judge-log-cell time, .dsh-judge-log-duration, .dsh-judge-log-phases dd { font-variant-numeric: tabular-nums; }
+.dsh-judge-log-secondary { font: var(--dsw-font-xxs-12); }
+.dsh-judge-log-cell time, .dsh-judge-log-timing, .dsh-judge-log-phases dd { font-variant-numeric: tabular-nums; }
 .dsh-judge-log-head [role='columnheader']:last-child, .dsh-judge-log-row-action { justify-self: end; }
 @container (max-width: 54rem) {
   .dsh-judge-log-head { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; border: 0; overflow: hidden; clip-path: inset(50%); }
@@ -340,6 +351,7 @@ export const LOG_PANEL_CSS = `
 }
 @container (max-width: 34rem) {
   .dsh-judge-log-entry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-judge-log-model { grid-column: 1 / -1; }
 }
 .dsh-judge-log-dialog { width: min(540px, 100%); max-height: 100%; }
 .dsh-judge-log-dialog-content, .dsh-judge-log-dialog-content > :last-child { min-height: 0; }

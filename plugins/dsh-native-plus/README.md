@@ -18,11 +18,11 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 这条命令把包名写进 profile 的 `dependencies` 与 `dsh.profile.bundles`，包内 `cordis.patch.yml` 随之插入一条 root loader entry（`id: dsh-native-plus`）。
 
-开关就是这条 loader entry：在插件页或 `plugin_manager` 里把它关掉，样式表按 `data-plugin` 归属键整批删掉，`<html>` 上的属性一并撤掉，页面回到宿主原本的样子；重新打开时重新注入。行 id 同时是配置命名空间：宿主 `Config` 与浏览器 `ctx.configForms.get('dsh-native-plus')` 读写的是同一份值。
+在插件页或 `plugin_manager` 停用这条 loader entry 时，插件移除自己插入的样式表和写在 `<html>` 上的属性。重新启用时重新注入。行 id 同时是配置命名空间，宿主 `Config` 与浏览器 `ctx.configForms.get('dsh-native-plus')` 读写的是同一份值。
 
 ## 配置
 
-配置界面在宿主「插件」页本插件的详情页上。
+配置界面在宿主「插件」页本插件的详情页上。Markdown 预览随开关即时变化，对话正文使用宿主已确认的配置。保存失败时保留草稿，可以点「重试」。
 
 界面上的 10 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 里，宿主 schema 与配置卡片共用这些定义。
 
@@ -71,7 +71,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 宿主半边使用 `settings`。浏览器半边使用 `configForms` 读配置，通过 `slots` 与 `locale` 挂载配置卡片及翻译。`package.json` 的 `dsh.client.inject` 声明客户端依赖的插件契约包。
 
-样式表按「包名/文件名」拼归属键写在 `data-plugin` 与 `data-plugin-css` 上：热更时新内容覆盖旧标签，卸载时整批删。
+样式表用 `data-plugin` 与 `data-plugin-css` 标记来源，卸载时按本次挂载插入的实际节点移除。
 
 ### 正文装饰的作用范围
 
@@ -112,7 +112,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 ## 限制
 
-- 只改助手正文的装饰：推理块、工具行、侧边栏会话行与设置页都不受影响。
+- 正文装饰作用于助手回答和本插件的 Markdown 预览。文件改动卡片的外框效果在对话末尾查看。
 - 装饰依赖宿主那几个不带哈希的语义属性。宿主改名时样式不会报错，只会静默不生效——`scripts/test-anchors.mjs` 去宿主源码里逐个确认它们还在。
 - 表格外框挂在宿主包住表格的那层 div 上（`:has(> table)`）。宿主不再给表格包这一层时，外框静默消失，表格退回原来的样子；`scripts/test-anchors.mjs` 会去宿主源码里确认这层结构还在。
 - 不提供配色开关：颜色全部来自宿主令牌，插件没有自己的色板可以调。

@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client';
 import { bindProjection, BUNDLE_NAME, BUNDLE_CONFIG_SLOT, SETTINGS_NAMESPACE, type ConfigForm } from './binding.ts';
 import { CARD_CSS } from './card-css.ts';
-import { NativePlusCard } from './card.tsx';
+import { NativePlusCard, type NativePlusCardInjected } from './card.tsx';
 import { NS, en, zh } from './locales.ts';
 import tokens from './styles/tokens.css?inline';
 import markdown from './styles/markdown.css?inline';
@@ -31,22 +31,17 @@ const SHEETS: readonly (readonly [string, string])[] = [
   ['card.css', CARD_CSS],
 ];
 
-function injectStyles(): void {
-  if (typeof document === 'undefined') return;
-  for (const [file, css] of SHEETS) {
-    const key = `${name}/${file}`;
-    const existing = document.head.querySelector<HTMLStyleElement>(`style[data-plugin-css="${key}"]`);
-    const tag = existing ?? document.createElement('style');
+function injectStyles(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  const tags = SHEETS.map(([file, css]) => {
+    const tag = document.createElement('style');
     tag.dataset.plugin = name;
-    tag.dataset.pluginCss = key;
+    tag.dataset.pluginCss = `${name}/${file}`;
     tag.textContent = css;
-    if (existing === null) document.head.appendChild(tag);
-  }
-}
-
-function removeStyles(): void {
-  if (typeof document === 'undefined') return;
-  for (const tag of document.head.querySelectorAll(`style[data-plugin="${name}"]`)) tag.remove();
+    return tag;
+  });
+  document.head.append(...tags);
+  return () => { for (const tag of tags) tag.remove(); };
 }
 
 interface ClientServices {
@@ -66,10 +61,7 @@ interface ClientServices {
 export function apply(ctx: ClientContext): void {
   const services = ctx as unknown as ClientServices;
 
-  ctx.effect(() => {
-    injectStyles();
-    return () => { removeStyles(); };
-  }, 'dsh-native-plus: stylesheets');
+  ctx.effect(injectStyles, 'dsh-native-plus: stylesheets');
 
   ctx.effect(
     () => services.locale.register(NS, { zh, en }),
@@ -88,7 +80,10 @@ export function apply(ctx: ClientContext): void {
         name: BUNDLE_CONFIG_SLOT,
         key: BUNDLE_NAME,
         locale: NS,
-        inject: () => ({ form: services.configForms.get(SETTINGS_NAMESPACE) }),
+        inject: (): NativePlusCardInjected => {
+          const form = services.configForms.get(SETTINGS_NAMESPACE);
+          return { hooks: { configuration: form }, setField: (field, value) => form.set(field, value) };
+        },
       }, NativePlusCard),
     )),
     'dsh-native-plus: plugins page config',

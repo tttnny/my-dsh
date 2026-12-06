@@ -40,24 +40,6 @@ export function enabledFor(
   fallback: boolean,
   sessionId: string,
 ): boolean {
-  const explicit = overrides?.[sessionId];
+  const explicit = overrides !== undefined && Object.hasOwn(overrides, sessionId) ? overrides[sessionId] : undefined;
   return typeof explicit === 'boolean' ? explicit : fallback;
-}
-
-export function overridesAfterWrite(
-  overrides: SessionOverrides | undefined,
-  sessionId: string,
-  enabled: boolean,
-  fallback: boolean,
-): SessionOverrides {
-  const current = overrides ?? {};
-  const hasEntry = Object.hasOwn(current, sessionId);
-  if (enabled === fallback) {
-    if (!hasEntry) return current;
-    const next = { ...current };
-    delete next[sessionId];
-    return next;
-  }
-  if (hasEntry && current[sessionId] === enabled) return current;
-  return { ...current, [sessionId]: enabled };
 }

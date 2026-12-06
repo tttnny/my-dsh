@@ -9,6 +9,8 @@ export const CARD_CSS = `
 .dsh-np-row-field{flex:none;display:flex;align-items:center;gap:8px}
 .dsh-np-subrows{display:flex;flex-direction:column;padding-inline-start:14px;margin-inline-start:3px;border-inline-start:1px solid var(--dsw-alias-border-l1)}
 .dsh-np-subrows > .dsh-np-row{padding:6px 0}
-.dsh-np-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);padding-top:8px}
 .dsh-np-empty{font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+.dsh-np-feedback{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--dsw-alias-label-primary)}
+.dsh-np-preview-title{font-size:14px;margin:0 0 8px;color:var(--dsw-alias-label-primary)}
+.dsh-np-preview{min-width:0;padding:12px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md)}
 `;

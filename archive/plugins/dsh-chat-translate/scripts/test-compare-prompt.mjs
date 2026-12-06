@@ -9,7 +9,7 @@ import { buildUserMessage } from '../src/server/adapters/openai.ts';
 import { runComparison } from './compare-prompt.mjs';
 import { BAD_CHINESE, FOREIGN, GOOD_CHINESE, INJECTION, MARKDOWN, PARAGRAPH_KEEP } from './prompt-samples.mjs';
 
-const tmp = fileURLToPath(new URL('../../../tmp', import.meta.url));
+const tmp = fileURLToPath(new URL('../../../../tmp', import.meta.url));
 const translation = '@lynn123411/dsh-chat-translate';
 const credentials = '@deepseek-ai/dsh-credentials-local';
 const samples = new Map(
