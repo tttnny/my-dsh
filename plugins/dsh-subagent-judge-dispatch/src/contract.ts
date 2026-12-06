@@ -1,6 +1,10 @@
 import type { RouteRewrite } from './server/dispatch.ts';
 import type { DispatchLogReason, LogEntry, ProbeOutcome } from './server/types.ts';
 
+export const TAKEOVER_MODES = ['force', 'when-unspecified'] as const;
+export type TakeoverMode = typeof TAKEOVER_MODES[number];
+export const DEFAULT_TAKEOVER_MODE: TakeoverMode = 'force';
+
 const BASE_PATH = '/api/dsh-subagent-judge-dispatch';
 export const LOG_ROUTE_PATH = `${BASE_PATH}/log`;
 export const PREVIEW_ROUTE_PATH = `${BASE_PATH}/preview`;

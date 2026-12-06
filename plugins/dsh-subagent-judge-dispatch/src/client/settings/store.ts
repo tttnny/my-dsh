@@ -2,8 +2,8 @@ import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client';
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import { DEFAULT_ENABLED } from '../../enablement.ts';
 import {
-  KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
-  type LogResult, type SampleResult,
+  DEFAULT_TAKEOVER_MODE, KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
+  type LogResult, type SampleResult, type TakeoverMode,
 } from '../../contract.ts';
 import { isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
 import type { LogEntry as LogRow } from '../../server/types.ts';
@@ -32,7 +32,7 @@ export interface ModelOption {
 
 export type { LogEntry as LogRow } from '../../server/types.ts';
 
-export type Section = 'judge' | 'rows' | 'logEnabled' | 'logDetails';
+export type Section = 'judge' | 'rows' | 'takeoverMode' | 'logEnabled' | 'logDetails';
 
 export interface KeyState {
   text: string;
@@ -47,6 +47,7 @@ export interface PageState {
   available: boolean;
   writable: boolean;
   enabled: boolean;
+  takeoverMode: TakeoverMode;
   logEnabled: boolean;
   logDetails: boolean;
   endpointUrl: string;
@@ -57,6 +58,7 @@ export interface PageState {
   catalogStatus: 'loading' | 'ready' | 'unavailable';
   committed: {
     enabled: boolean;
+    takeoverMode: TakeoverMode;
     logEnabled: boolean;
     logDetails: boolean;
     endpointUrl: string;
@@ -373,6 +375,7 @@ export class DispatchCardStore {
     available: false,
     writable: false,
     enabled: DEFAULT_ENABLED,
+    takeoverMode: DEFAULT_TAKEOVER_MODE,
     logEnabled: true,
     logDetails: true,
     endpointUrl: '',
@@ -383,6 +386,7 @@ export class DispatchCardStore {
     catalogStatus: 'loading',
     committed: {
       enabled: DEFAULT_ENABLED,
+      takeoverMode: DEFAULT_TAKEOVER_MODE,
       logEnabled: true,
       logDetails: true,
       endpointUrl: '',
@@ -497,6 +501,7 @@ export class DispatchCardStore {
     const rows = Array.isArray(value.rows) ? (value.rows as unknown[]).map(readRow) : [];
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
+      takeoverMode: value.takeoverMode === 'when-unspecified' ? value.takeoverMode : DEFAULT_TAKEOVER_MODE,
       logEnabled: typeof value.logEnabled === 'boolean' ? value.logEnabled : true,
       logDetails: value.logDetails !== false,
       endpointUrl: typeof value.endpointUrl === 'string' ? value.endpointUrl : '',
@@ -522,6 +527,7 @@ export class DispatchCardStore {
       committed,
       connectionRevision: this.state.connectionRevision + Number(endpointChanged),
       enabled: staged('enabled') ? this.state.enabled : committed.enabled,
+      takeoverMode: staged('takeoverMode') ? this.state.takeoverMode : committed.takeoverMode,
       logEnabled: staged('logEnabled') ? this.state.logEnabled : committed.logEnabled,
       logDetails: staged('logDetails') ? this.state.logDetails : committed.logDetails,
       endpointUrl: staged('endpointUrl') ? this.state.endpointUrl : committed.endpointUrl,
@@ -545,6 +551,11 @@ export class DispatchCardStore {
   toggle(key: 'enabled' | 'logEnabled' | 'logDetails', value: boolean): void {
     this.stage({ [key]: value });
     void this.commit(key === 'enabled' ? 'judge' : key);
+  }
+
+  setTakeoverMode(takeoverMode: TakeoverMode): void {
+    this.stage({ takeoverMode });
+    void this.commit('takeoverMode');
   }
 
   key(text: string): void {

@@ -1,5 +1,5 @@
 import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection';
-import type { ProbeResult, SampleResult } from './contract.ts';
+import type { ProbeResult, SampleResult, TakeoverMode } from './contract.ts';
 import { enabledFor, SETTINGS_NAMESPACE } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
 import { judgeOrigin, type CredentialsServiceLike } from './server/credentials.ts';
@@ -160,11 +160,16 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       if (task === undefined) {
         return finish('skipped', hasRecordedRoute(agent.session, resumed) ? 'recorded-route' : 'unidentified-task');
       }
+      const preservesExplicitModel = (mode: TakeoverMode) => task.hasExplicitModel && mode === 'when-unspecified';
+      if (preservesExplicitModel(settings.takeoverMode)) return finish('skipped', 'explicit-route');
       judged.add(agent.id);
       taskText = task.text;
 
       const checkTask = (): DispatchLogReason | undefined => {
-        if (!dispatchEnabled(policy.settings())) return 'settings-changed';
+        const current = policy.settings();
+        if (!dispatchEnabled(current) || preservesExplicitModel(current.takeoverMode)) {
+          return 'settings-changed';
+        }
         if (hasRecordedRoute(agent.session, resumed)) return 'recorded-route';
       };
       stage = 'judge';

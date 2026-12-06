@@ -64,6 +64,7 @@ function makeConfig(overrides = {}) {
   const ref = (key) => ({ get: () => value[key] });
   return {
     enabled: ref('enabled'),
+    takeoverMode: ref('takeoverMode'),
     sessionOverrides: ref('sessionOverrides'),
     logEnabled: ref('logEnabled'),
     logDetails: ref('logDetails'),
@@ -541,6 +542,9 @@ await test('新安装默认开启，旧配置保留关闭状态且允许单个�
   const defaults = plugin.Config({});
   const existing = plugin.Config({ enabled: false });
   assert.equal(defaults.enabled.get(), true);
+  assert.equal(existing.takeoverMode.get(), 'force');
+  assert.equal(plugin.Config({ takeoverMode: 'when-unspecified' }).takeoverMode.get(), 'when-unspecified');
+  assert.throws(() => plugin.Config({ takeoverMode: 'invalid' }));
   assert.deepEqual(defaults.sessionOverrides.get(), {});
   assert.equal(existing.enabled.get(), false);
 
@@ -917,6 +921,47 @@ await test('新派工的规则可改写父代理指定的路线，判不成或�
     assert.deepEqual(resumed.model.current(), explicit);
     assert.equal(fetchJudge.mock.callCount(), 0);
   }
+});
+
+await test('仅在未指定模型时接管，父代理点名模型时跳过判断', async () => {
+  const task = { description: '跑一下测试', prompt: '把测试跑一遍' };
+  for (const parentCalls of [parentWithCalls, parentWithPtcCalls]) {
+    const fetchJudge = mock.fn(answer('2'));
+    for (const model of ['initial-model', ' ']) {
+      const explicit = { provider: 'explicit', model, reasoningEffort: 'medium' };
+      const { handlers, routes } = mount({ takeoverMode: 'when-unspecified' }, {
+        parentSession: parentCalls([{ ...task, provider: explicit.provider, model }]),
+      });
+      const child = freshChildAgent('child-specified', task.description, explicit);
+      assert.equal(await judgeOnce(handlers, child, fetchJudge), undefined);
+      assert.equal(fetchJudge.mock.callCount(), 0);
+      assert.deepEqual(child.model.current(), explicit);
+      const log = routes.find(route => route.path.endsWith('/log'));
+      const { entries } = await (await log.fetch()).json();
+      assert.deepEqual(entries.map(({ status, reason, provider, model }) => ({ status, reason, provider, model })), [
+        { status: 'skipped', reason: 'explicit-route', provider: explicit.provider, model },
+      ]);
+    }
+
+    for (const call of [task, { ...task, model: '' }]) {
+      const unspecified = mount({ takeoverMode: 'when-unspecified' }, { parentSession: parentCalls([call]) });
+      const inherited = freshChildAgent('child-unspecified', task.description, INHERITED);
+      assert.equal((await judgeOnce(unspecified.handlers, inherited, fetchJudge))?.model, 'kimi-k3');
+    }
+  }
+});
+
+await test('判断期间切换接管模式时保留父代理已指定的模型', async () => {
+  const explicit = { provider: 'explicit', model: 'initial-model' };
+  const task = { description: '跑一下测试', prompt: '把测试跑一遍', ...explicit };
+  const parentSession = parentWithCalls([task]);
+  const { handlers, config } = mount({}, { parentSession });
+  const child = freshChildAgent('child-mode-changed', task.description, explicit);
+  assert.equal(await judgeOnce(handlers, child, async () => {
+    config.takeoverMode.get = () => 'when-unspecified';
+    return answer('2')();
+  }), undefined);
+  assert.deepEqual(child.model.current(), explicit);
 });
 
 await test('同一模型服务的不同 Cordis 包装对象不会阻止分派', async () => {

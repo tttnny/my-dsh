@@ -74,6 +74,7 @@ const DELEGATION_TOOLS: ReadonlySet<unknown> = new Set(['subagent', 'subagent_fo
 interface DelegatedTask {
   label: string;
   text: string;
+  hasExplicitModel: boolean;
 }
 
 function matchingCall(data: Record<string, unknown>, label: string): DelegatedTask | undefined {
@@ -88,6 +89,7 @@ function matchingCall(data: Record<string, unknown>, label: string): DelegatedTa
   return {
     label,
     text: call.prompt.trim(),
+    hasExplicitModel: typeof call.model === 'string' && call.model !== '',
   };
 }
 

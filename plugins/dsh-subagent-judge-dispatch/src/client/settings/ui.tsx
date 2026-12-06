@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import { Button, CodeBlock, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, CodeBlock, IconChevronDownOutlineRegular, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { TAKEOVER_MODES } from '../../contract.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
 import { NS } from '../locales.ts';
 import { LogPanel, LOG_PANEL_CSS } from './LogPanel.tsx';
@@ -34,6 +35,9 @@ const CARD_CSS = `
 .dsh-judge-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .dsh-judge-field-group { display: grid; align-content: start; min-width: 0; gap: 5px; font: var(--dsw-font-xs-13); }
 .dsh-judge-field-label { font: var(--dsw-font-xs-strong-13); }
+.dsh-judge-field-group .dsh-judge-mode-trigger { box-sizing: border-box; width: fit-content; max-width: 100%; min-width: 0; gap: 12px; padding-inline: 12px; font: var(--dsw-font-xs-13); text-align: start; }
+.dsh-judge-mode-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-judge-mode-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
 .dsh-judge-field { display: flex; box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-field input { box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -152,7 +156,9 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const { t } = props;
   const state = useSyncExternalStore(subscribe, getState);
   const [tab, setTab] = useState<'design' | 'log'>('design');
-  const [menu, setMenu] = useState<ImportSection | null>(null);
+  const [menu, setMenu] = useState<ImportSection | 'takeover' | null>(null);
+  const takeoverTrigger = useRef<HTMLButtonElement | null>(null);
+  const takeoverMenuOpen = menu === 'takeover' && state.writable;
   const [importSection, setImportSection] = useState<ImportSection | null>(null);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
@@ -311,6 +317,25 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           <div><div className="dsh-judge-field-label">{t('switch.rewrite.title')}</div><p className="dsh-judge-desc">{t('switch.rewrite.desc')}</p></div>
           <Switch checked={state.enabled} onChange={value => dispatchCardStore.toggle('enabled', value)} label={t('switch.rewrite.title')} disabled={!state.writable} />
         </div>
+        <div className="dsh-judge-field-group">
+          <span id="judge-takeover-label" className="dsh-judge-field-label">{t('takeoverMode.label')}</span>
+          <Menu open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
+            selectedId={state.takeoverMode}
+            items={TAKEOVER_MODES.map(mode => ({ id: mode, label: t(`takeoverMode.${mode}`) }))}
+            anchor={<Button ref={takeoverTrigger} variant="outline" className="dsh-judge-mode-trigger" disabled={!state.writable}
+              aria-haspopup="menu" aria-expanded={takeoverMenuOpen} aria-labelledby="judge-takeover-label judge-takeover-value"
+              onClick={() => setMenu(takeoverMenuOpen ? null : 'takeover')}>
+              <span id="judge-takeover-value" className="dsh-judge-mode-value">{t(`takeoverMode.${state.takeoverMode}`)}</span>
+              <IconChevronDownOutlineRegular aria-hidden="true" className="dsh-judge-mode-chevron" />
+            </Button>}
+            onSelect={id => {
+              takeoverTrigger.current?.focus({ preventScroll: true });
+              setMenu(null);
+              const mode = TAKEOVER_MODES.find(value => value === id);
+              if (mode !== undefined && mode !== state.takeoverMode) dispatchCardStore.setTakeoverMode(mode);
+            }} />
+        </div>
+        {saveFeedback(state, 'takeoverMode', t, false)}
         <div className="dsh-judge-fields">
           <label className="dsh-judge-field-group" htmlFor="judge-service-address">
             <span className="dsh-judge-field-label">{t('judge.endpoint')}</span>

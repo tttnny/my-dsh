@@ -6,6 +6,7 @@ import { resolveEndpointUrl } from './endpoint.ts';
 import { numberTypeRows, selectableRows } from './judge-prompt.ts';
 import type { TypeRow } from './types.ts';
 import { DEFAULT_ENABLED, enabledFor, type SessionOverrides } from '../enablement.ts';
+import { DEFAULT_TAKEOVER_MODE, TAKEOVER_MODES, type TakeoverMode } from '../contract.ts';
 
 const TypeRowSchema = z.object({
   stableId: z.string().default(''),
@@ -19,6 +20,7 @@ const TypeRowSchema = z.object({
 
 export const Config: Schema = z.object({
   enabled: z.boolean().default(DEFAULT_ENABLED).volatile(),
+  takeoverMode: z.union(TAKEOVER_MODES.map(mode => z.const(mode))).default(DEFAULT_TAKEOVER_MODE).volatile(),
   sessionOverrides: z.dict(z.boolean()).default({}).volatile(),
   logEnabled: z.boolean().default(true).volatile(),
   logDetails: z.boolean().default(true).volatile(),
@@ -29,6 +31,7 @@ export const Config: Schema = z.object({
 
 export interface PluginConfigRefs {
   readonly enabled: Volatile<boolean>;
+  readonly takeoverMode: Volatile<TakeoverMode>;
   readonly sessionOverrides: Volatile<SessionOverrides>;
   readonly logEnabled: Volatile<boolean>;
   readonly logDetails?: Volatile<boolean>;
@@ -49,6 +52,7 @@ export interface StoredRow {
 
 export interface ResolvedConfig {
   enabled: boolean;
+  takeoverMode: TakeoverMode;
   sessionOverrides: SessionOverrides;
   logEnabled: boolean;
   logDetails: boolean;
@@ -77,6 +81,7 @@ export function readConfigState(refs: PluginConfigRefs): Omit<ResolvedConfig, 'r
   const judgeModel = refs.judgeModel.get();
   return {
     enabled: refs.enabled.get() ?? DEFAULT_ENABLED,
+    takeoverMode: refs.takeoverMode.get() ?? DEFAULT_TAKEOVER_MODE,
     sessionOverrides: refs.sessionOverrides.get(),
     logEnabled: refs.logEnabled.get() !== false,
     logDetails: refs.logDetails?.get() !== false,

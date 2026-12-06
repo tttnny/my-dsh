@@ -92,6 +92,7 @@ const primitives = primitivesStub({
     )
     : null,
   Input: ({ className, ...rest }) => createElement('input', { ...rest, className }),
+  IconChevronDownOutlineRegular: () => null,
   Button: ({ children, variant, size, icon, ...attributes }) => createElement(
     'button',
     { type: 'button', ...attributes },
@@ -330,6 +331,21 @@ await test('配置页默认开关初始打开，点击立即写入原有 enabled
   assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['enabled'], value: false }]);
   await click(control);
   assert.equal(control.checked, true);
+});
+
+await test('接管模式默认强制接管，切换后仅保存接管模式', async () => {
+  const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
+  assert.equal(control.textContent, zh['takeoverMode.force']);
+  assert.equal(control.getAttribute('aria-haspopup'), 'menu');
+  for (const mode of ['when-unspecified', 'force']) {
+    await click(control);
+    assert.equal(control.getAttribute('aria-expanded'), 'true');
+    await click(buttonIn(judgeSection().querySelector('[role="menu"]'), zh[`takeoverMode.${mode}`]));
+    assert.equal(control.getAttribute('aria-expanded'), 'false');
+    assert.equal(control.textContent, zh[`takeoverMode.${mode}`]);
+    assert.ok(document.activeElement === control, '选择后焦点应回到接管模式按钮');
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: mode }]);
+  }
 });
 
 await test('配置、规则与试判各有对应操作，继续自动保存', () => {
