@@ -87,6 +87,7 @@ const { FileSystemSkillProvider } = await import(pathToFileURL(join(packageDir, 
 const warnings = [];
 const ctx = {
   get: () => undefined,
+  inject: () => {},
   logger: {
     warn: (message) => warnings.push(String(message)),
     info: () => {},
