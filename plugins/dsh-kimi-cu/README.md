@@ -7,7 +7,7 @@
 - **读写本机界面**：macOS 通过 CodeAct 操作应用和浏览器，默认在后台执行；Windows 使用前台真实输入，会短暂占用鼠标键盘。
 - **安装检测与引导**：插件页详情页的状态卡显示安装、权限与 MCP 连接状态，给出当前平台的官方安装命令、复制按钮与重新检测；模型也可以用 `kimi_cu_status` 工具查同样的状态。
 - **一键更新**：卡片读 KimiCU 官方的更新清单，有新版时按钮显示「更新到 x.y.z」；点一下由 KimiCU 自己的 `upgrade` 通道下载、校验签名并替换安装，过程中显示阶段文字，完成后就地更新版本号并重连 MCP。
-- **随包带操作技能**：`kimi-cu` 技能说明怎么绑定目标窗口、什么时候重新观察、坐标与 index 怎么用、投递成功与真的生效怎么区分；macOS 与 Windows 各一份。
+- **随包带操作技能**：macOS 优先复用已有窗口，用控件树定位后执行后台操作，按需截图。Windows 使用独立的前台操作流程。
 
 ## 安装与开关
 
@@ -142,7 +142,7 @@ cd plugins/dsh-kimi-cu && pnpm check
 ## 上游
 
 - KimiCU（Kimi Computer Use）由 Moonshot AI 提供，许可 `Proprietary`。本包接入本机安装的 KimiCU MCP 服务和官方更新通道。Windows 技能按 Windows 工具面在本仓库维护。
-- macOS 技能引用 Moonshot AI 的 [KimiCU 0.7.8 官方插件包](https://cdn.kimi.com/kimi-computer-use/0.7.8/kimi-cu-plugin.zip) 中的 `skills/kimi-cu/SKILL.md`。官方正文首次调用时由本机向官方 CDN 获取。npm 包携带自有适配和备用技能，包括默认绑定窗口、首个后台动作触发原生预览，以及 DSH 的工具名、共享 JS 会话和接入排障流程。
+- macOS 技能引用 Moonshot AI 的 [KimiCU 0.7.8 官方插件包](https://cdn.kimi.com/kimi-computer-use/0.7.8/kimi-cu-plugin.zip) 中的 `skills/kimi-cu/SKILL.md`。官方正文首次调用时由本机向官方 CDN 获取。npm 包携带自有适配和备用技能，说明如何复用已有窗口、后台操作和触发原生预览，以及 DSH 的工具名、共享 JS 会话和接入排障流程。
 - macOS 使用 App 内的官方 `Contents/Resources/kimi-cu-mcp` 启动 CodeAct；Windows 使用 `kimi-cu.exe mcp`。实际工具取决于安装的服务版本。
 - 安装命令与更新清单：macOS `https://cdn.kimi.com/kimi-computer-use/latest/setup_macos.sh`、`https://cdn.kimi.com/kimi-computer-use/latest/version.json`；Windows `https://cdn.kimi.com/kimi-computer-use-windows/latest/setup_windows.ps1`、`https://cdn.kimi.com/kimi-computer-use-windows/latest/version.json`。
 - 上游文档：`https://www.kimi.com/code/docs/kimi-code-cli/customization/plugins.html`（英文版在 `/en/` 下同名路径）。
