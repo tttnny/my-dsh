@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-native-plus",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "在 DSH 自带的蓝白黑之上增强对话正文的装饰：六级标题的蓝阶、引用与表格、代码块。",
   "type": "module",
   "main": "lib/index.js",
