@@ -92,10 +92,10 @@ const primitives = primitivesStub({
     )
     : null,
   Input: ({ className, ...rest }) => createElement('input', { ...rest, className }),
-  IconChevronDownOutlineRegular: () => null,
+  IconChevronDownOutlineRegular: () => createElement('span', { 'data-host-chevron': '' }),
   Button: ({ children, variant, size, icon, ...attributes }) => createElement(
     'button',
-    { type: 'button', ...attributes },
+    { type: 'button', 'data-host-button-variant': variant, 'data-host-button-size': size ?? 'md', ...attributes },
     children,
   ),
   Switch: ({ checked, onChange, label, disabled }) => createElement('input', {
@@ -116,14 +116,17 @@ const primitives = primitivesStub({
       item.label,
     )),
   ),
-  Menu: ({ anchor, open, items = [], footer = [], onSelect, search }) => createElement(
+  Menu: ({ anchor, open, items = [], footer = [], onSelect, search, portal, autoFocus, minWidthFromAnchor, selectedId }) => createElement(
     'div',
     { className: 'menu-stub' },
     anchor,
     open
       ? createElement(
         'div',
-        { role: 'menu' },
+        {
+          role: 'menu', 'data-host-menu-portal': String(portal === true), 'data-host-menu-autofocus': String(autoFocus === true),
+          'data-host-menu-match-width': String(minWidthFromAnchor === true), 'data-host-menu-selection': selectedId,
+        },
         search && createElement('input', {
           'aria-label': search.label,
           value: search.value,
@@ -335,12 +338,23 @@ await test('配置页默认开关初始打开，点击立即写入原有 enabled
 
 await test('接管模式默认强制接管，切换后仅保存接管模式', async () => {
   const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
+  assert.ok(control, '接管模式应使用宿主按钮');
+  assert.equal(control.dataset.hostButtonVariant, 'outline');
+  assert.equal(control.dataset.hostButtonSize, 'md');
+  assert.ok(control.querySelector('[data-host-chevron]'), '接管模式应使用宿主箭头图标');
   assert.equal(control.textContent, zh['takeoverMode.force']);
   assert.equal(control.getAttribute('aria-haspopup'), 'menu');
   for (const mode of ['when-unspecified', 'force']) {
     await click(control);
     assert.equal(control.getAttribute('aria-expanded'), 'true');
-    await click(buttonIn(judgeSection().querySelector('[role="menu"]'), zh[`takeoverMode.${mode}`]));
+    const menu = judgeSection().querySelector('[role="menu"]');
+    assert.ok(menu, '接管模式应使用宿主菜单');
+    assert.equal(menu.dataset.hostMenuPortal, 'true');
+    assert.equal(menu.dataset.hostMenuAutofocus, 'true');
+    assert.equal(menu.dataset.hostMenuMatchWidth, 'false', '菜单应按选项内容定宽');
+    const selected = menu.dataset.hostMenuSelection;
+    assert.equal(control.textContent, zh[`takeoverMode.${selected}`]);
+    await click(buttonIn(menu, zh[`takeoverMode.${mode}`]));
     assert.equal(control.getAttribute('aria-expanded'), 'false');
     assert.equal(control.textContent, zh[`takeoverMode.${mode}`]);
     assert.ok(document.activeElement === control, '选择后焦点应回到接管模式按钮');

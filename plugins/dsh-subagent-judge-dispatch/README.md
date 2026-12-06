@@ -153,7 +153,8 @@ cd plugins/dsh-subagent-judge-dispatch && pnpm check
 - **`scripts/smoke-host.mjs`** 用 Cordis `Context` 验证 `agent/created` 的派工关联、原路线保留、实时允许名单、推理等级校验、共享时限与日志详情；模拟判断服务检查样例正文、路线校验和不记日志。使用真实 Connection 验证 `/api` 必须认证、匿名凭据被拒、非 owner 无法触发样例判断。
 - **`scripts/smoke-client.mjs`** 按 Web shell 的方式装载 `lib/client.js`（`window.__ModuleLoader__.load` 桩件），喂假 cordis 服务：断言卡片注册进 `plugins.bundle.config`、key 是包名、走 `slots.inject`、读本插件自己的命名空间与宿主那份「子代理可选用哪些模型」设置、以宿主在服务本条目为挂载条件、样式表在 `apply()` 追加一次且没写死色值，以及 zh/en 键集一致。它的守卫带反例断言（「守卫拒绝未声明的服务读取」必须抛）。
 - **`scripts/test-card.mjs`** 打的是 `src/`，守配置卡片状态机、失败的日志读取与重试、行标识在排序后保持不变，以及清单与判断服务设置的导入导出。
-- **`scripts/test-render.mjs`** 用 React 和 jsdom 验证配置状态、导入确认、试判和日志筛选。测试替换宿主控件，外观与浮层定位需要在浏览器里核对。
+- 接管模式检查覆盖按钮和浮层按内容定宽、宿主按钮和菜单接线，以及选择后返回焦点。`scripts/smoke-client.mjs` 检查构建后的样式，`scripts/test-render.mjs` 用宿主控件替身检查渲染和交互。实际尺寸和浮层定位仍需在浏览器里核对。
+- **`scripts/test-render.mjs`** 也用 React 和 jsdom 验证配置状态、导入确认、试判和日志筛选。
 - **`assert-lib-untracked.mjs`**：`lib/` 是构建镜像，不入 git。
 
 要肉眼确认页面上的形态，用仓库的 `node tools/verify-client.mjs dsh-subagent-judge-dispatch --needle '<你新写的文案>'`。
