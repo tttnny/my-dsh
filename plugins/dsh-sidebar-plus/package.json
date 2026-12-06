@@ -17,6 +17,7 @@
     "cordis.patch.yml",
     "README.md",
     "locale",
+    "docs",
     "assets"
   ],
   "license": "MIT",

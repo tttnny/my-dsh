@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "左侧边栏增强",
-    "description": "悬停临时展开左侧边栏，并标记有会话正在运行的工作区。"
+    "description": "悬停临时展开左侧边栏，并标记有会话正在运行的工作区。",
+    "detail": "docs/DETAIL.md"
   }
 }

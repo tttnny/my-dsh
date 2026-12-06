@@ -5,9 +5,19 @@
   gap: 16px;
 }
 
+.dsh-sbp-settings + .dsh-sbp-settings {
+  margin-top: 16px;
+}
+
+.dsh-sbp-setting-label {
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-s-14);
+  line-height: 20px;
+}
+
 .dsh-sbp-setting-hint {
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
+  font: var(--dsw-font-xxs-12);
   margin-top: 4px;
 }
 

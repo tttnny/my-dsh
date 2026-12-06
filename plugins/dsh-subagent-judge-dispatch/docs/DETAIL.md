@@ -1,1 +1,1 @@
-![A sample currency-rounding review matches type 2 and selects a model and reasoning effort. The log shows examples of a rule applied and the original model kept after a timeout.](preview.svg)
+![The judge checks a rounding review task against the rules. A match selects deepseek-v4-pro with high reasoning effort. If no rule matches or route validation fails, the subagent keeps its original model.](preview.svg)

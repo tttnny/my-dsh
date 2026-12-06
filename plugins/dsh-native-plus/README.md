@@ -58,7 +58,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 字段都标了 `.volatile()`，修改时直接更新 `<html>` 上的属性。宿主提供配置服务时，插件详情页会显示配置卡片。
 
-工作区运行标记现由[左侧边栏增强](../dsh-sidebar-plus/README.md)提供。原生增强的宿主配置保留旧 `workspaceActivity` 值，供左侧边栏增强读取已有偏好。
+工作区运行标记现由[左侧边栏增强](../dsh-sidebar-plus/README.md)提供。Markdown 增强的宿主配置保留旧 `workspaceActivity` 值，供左侧边栏增强读取已有偏好。
 
 ## 实现
 

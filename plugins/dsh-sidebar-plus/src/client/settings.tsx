@@ -65,7 +65,7 @@ export function SidebarPlusSettings({ settingsForm, activity, t }: Pick<PluginCo
   return <form onSubmit={event => { event.preventDefault(); void save(); }}>
     {fields.map(field => <div key={field} className="dsh-sbp-settings">
       <div>
-        <div>{t(`${field}.label`)}</div>
+        <div className="dsh-sbp-setting-label">{t(`${field}.label`)}</div>
         <div id={`${hintId}-${field}`} className="dsh-sbp-setting-hint">{t(`${field}.hint`)}</div>
       </div>
       <Switch label={t(`${field}.label`)} describedBy={`${hintId}-${field}`} checked={draft?.values[field] ?? preferences[field]} disabled={!editable}

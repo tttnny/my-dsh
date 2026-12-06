@@ -38,6 +38,10 @@ export function* pluginDetails(dir) {
     const documentFile = packageFile(root, detail, `${locale} 的 meta.detail`);
     if (!/\.(?:md|markdown)$/i.test(detail)) throw new DetailValidationError(`${detail} 应以 .md 或 .markdown 结尾`);
     const markdown = readFileSync(documentFile, 'utf8').trim();
+    if (!markdown) {
+      yield { locale, detail };
+      continue;
+    }
     const match = /^!\[([^\]\r\n]+)\]\(([^)\s]+)(?: "[^"\r\n]*")?\)$/.exec(markdown);
     if (!match || !match[1].trim()) throw new DetailValidationError(`${detail} 应只有一行图片引用，并带替代文字`);
     const target = match[2];

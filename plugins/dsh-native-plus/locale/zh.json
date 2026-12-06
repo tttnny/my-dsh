@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "原生增强",
+    "title": "Markdown 增强",
     "description": "在 DSH 原生的蓝白黑之上整理对话正文的装饰：六级标题的蓝色深浅、引用与表格、代码块。",
-    "detail": "docs/DETAIL.zh.md"
+    "detail": "docs/DETAIL.md"
   }
 }

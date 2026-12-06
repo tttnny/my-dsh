@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Left Sidebar Plus",
-    "description": "Preview the left sidebar on hover and see which workspaces have running sessions."
+    "description": "Preview the left sidebar on hover and see which workspaces have running sessions.",
+    "detail": "docs/DETAIL.md"
   }
 }
