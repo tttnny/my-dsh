@@ -41,7 +41,7 @@ dsh plugin --profile web add @lynn123411/dsh-claude-fonts
 
 - 三个 Anthropic 字体没有 CJK 字形，中文由 Noto Serif SC 补齐；它覆盖 7333 个常用简体汉字、常用标点与全角符号。扩展区汉字、繁体字和生僻字回退到 Songti SC 等系统衬线体。
 - 无衬线角色和等宽角色里的中文仍走系统字体（PingFang SC、Microsoft YaHei 等），不随插件携带；代码块里的中文注释因此是系统无衬线，不是中文等宽体。
-- 四个字体都只带 Regular 400，粗体由浏览器合成，笔画会比原生粗体略粗；Noto Serif SC 的 1.5 MB WOFF2 只在页面出现中文时下载。
+- 四个字体都只带 Regular 400，粗体由浏览器合成，笔画会比原生粗体略粗；Noto Serif SC 的 2.2 MB WOFF2 只在页面出现中文时下载。
 - 启用期间覆盖宿主设置里的文本字体与代码字体；停用后这两项设置重新生效。
 - 选择器依赖宿主的 `data-chat-flow-kind`、`data-phase`，以及 CSS Module 生成的 `_markdown`、`_titleGroup` 类名后缀；宿主升级改名时需要同步。
 - 与 `dsh-claude-style` 并存时，后者的字体栈本来就把 Anthropic 家族名排在最前，会直接命中本插件携带的字体。
@@ -60,5 +60,5 @@ cd plugins/dsh-claude-fonts && pnpm check
 ## 上游
 
 - 字体文件取自 [dsh-claude-style](https://github.com/Nwflower/dsh-claude-style) 的 `packages/assets/src/fonts/anthropic/`，原样复制，未做子集裁剪或字重改动：`AnthropicSerifWebText.ttf`、`AnthropicSansWebText.ttf`、`AnthropicMonoWeb.ttf`。
-- 中文衬线字体 `NotoSerifSC-Regular.woff2` 取自 [Fontsource](https://fontsource.org/fonts/noto-serif-sc) 的 Noto Serif SC 简体中文子集，按 SIL Open Font License 1.1 随包分发，许可全文见 `assets/fonts/LICENSE-NotoSerifSC.txt`。
+- 中文衬线字体 `NotoSerifSC-Regular.woff2` 从官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf` 用 fontTools 子集化，保留 7946 个常用简体汉字、标点与全角符号的码位，按 SIL Open Font License 1.1 随包分发，许可全文见 `assets/fonts/LICENSE-NotoSerifSC.txt`。
 - 字体版权归 Anthropic；本包的 MIT 许可只覆盖代码、文档与图标。授权与再分发范围见 [第三方说明](docs/THIRD_PARTY_NOTICES.md)。
