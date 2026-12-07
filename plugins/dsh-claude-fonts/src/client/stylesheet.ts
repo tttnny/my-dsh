@@ -68,6 +68,12 @@ export const STYLESHEET = [
     `  --dsh-claude-font-code: ${MONO_STACK};`,
     '  --dsw-font-family: var(--dsh-claude-font-ui);',
     '  --ds-font-family-code: var(--dsh-claude-font-code);',
+    '  --dsw-font-mono: var(--dsh-claude-font-code);',
+    '}',
+  ].join('\n'),
+  [
+    'html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4) {',
+    '  font-family: var(--dsh-claude-font-prose);',
     '}',
   ].join('\n'),
   [

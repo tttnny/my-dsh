@@ -20,7 +20,16 @@ globalThis.window = {
 };
 
 const styles = [];
+const rootAttributes = new Set();
 globalThis.document = {
+  documentElement: {
+    setAttribute(name) {
+      rootAttributes.add(name);
+    },
+    removeAttribute(name) {
+      rootAttributes.delete(name);
+    },
+  },
   head: {
     append(element) {
       styles.push(element);
@@ -44,6 +53,7 @@ await import(`${pathToFileURL(join(root, 'lib/client.js')).href}?smoke=${Date.no
 assert.equal(loaded[0], pkgName);
 assert.equal(exported.name, pkgName);
 assert.deepEqual(exported.inject, []);
+assert.equal(rootAttributes.size, 0);
 
 const cleanups = [];
 const ctx = {
@@ -55,6 +65,7 @@ const ctx = {
 exported.apply(ctx);
 
 assert.equal(styles.length, 1);
+assert.ok(rootAttributes.has('data-dsh-claude-fonts'));
 const css = styles[0].textContent;
 assert.equal((css.match(/@font-face/g) ?? []).length, 4);
 const files = {
@@ -69,10 +80,13 @@ for (const [file, format] of Object.entries(files)) {
 assert.ok(css.includes("font-family: 'Noto Serif SC'"));
 assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
 assert.ok(css.includes('--ds-font-family-code: var(--dsh-claude-font-code)'));
+assert.ok(css.includes('--dsw-font-mono: var(--dsh-claude-font-code)'));
+assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4)'));
 assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
 assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
 assert.ok(css.includes('h1, h2, h3, h4, h5, h6, table'));
 
 cleanups[0]();
 assert.equal(styles.length, 0);
+assert.equal(rootAttributes.size, 0);
 console.log('smoke-client: PASS');
