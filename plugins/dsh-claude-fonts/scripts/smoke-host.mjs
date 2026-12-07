@@ -60,6 +60,7 @@ const files = {
   'AnthropicSansWebText.ttf': 'font/ttf',
   'AnthropicMonoWeb.ttf': 'font/ttf',
   'NotoSerifSC-Regular.woff2': 'font/woff2',
+  'NotoSansSC-Regular.woff2': 'font/woff2',
 };
 
 for (const [file, type] of Object.entries(files)) {

@@ -67,21 +67,25 @@ exported.apply(ctx);
 assert.equal(styles.length, 1);
 assert.ok(rootAttributes.has('data-dsh-claude-fonts'));
 const css = styles[0].textContent;
-assert.equal((css.match(/@font-face/g) ?? []).length, 4);
+assert.equal((css.match(/@font-face/g) ?? []).length, 5);
 const files = {
   'AnthropicSerifWebText.ttf': 'truetype',
   'AnthropicSansWebText.ttf': 'truetype',
   'AnthropicMonoWeb.ttf': 'truetype',
   'NotoSerifSC-Regular.woff2': 'woff2',
+  'NotoSansSC-Regular.woff2': 'woff2',
 };
 for (const [file, format] of Object.entries(files)) {
   assert.ok(css.includes(`url('dsh-claude-fonts/fonts/${file}') format('${format}')`), file);
 }
 assert.ok(css.includes("font-family: 'Noto Serif SC'"));
+assert.ok(css.includes("font-family: 'Noto Sans SC'"));
 assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
 assert.ok(css.includes('--ds-font-family-code: var(--dsh-claude-font-code)'));
 assert.ok(css.includes('--dsw-font-mono: var(--dsh-claude-font-code)'));
 assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4)'));
+assert.ok(css.includes("[class*='_navTitle']"));
+assert.ok(css.includes("[class*='_titleCluster'] [class*='_crumbCurrent']"));
 assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
 assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
 assert.ok(css.includes('h1, h2, h3, h4, h5, h6, table'));

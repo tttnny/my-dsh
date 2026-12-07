@@ -7,6 +7,7 @@ export const FONT_FILES = {
   'AnthropicSansWebText.ttf': 'font/ttf',
   'AnthropicMonoWeb.ttf': 'font/ttf',
   'NotoSerifSC-Regular.woff2': 'font/woff2',
+  'NotoSansSC-Regular.woff2': 'font/woff2',
 } as const;
 
 export type FontFile = keyof typeof FONT_FILES;
@@ -16,4 +17,5 @@ export const FONT_FAMILY = {
   sans: 'Anthropic Sans Web Text',
   mono: 'Anthropic Mono Web',
   cjkSerif: 'Noto Serif SC',
+  cjkSans: 'Noto Sans SC',
 } as const;

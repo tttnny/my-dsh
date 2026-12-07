@@ -15,13 +15,13 @@ const SERIF_STACK = [
 
 const SANS_STACK = [
   `'${FONT_FAMILY.sans}'`,
+  `'${FONT_FAMILY.cjkSans}'`,
   '-apple-system',
   'BlinkMacSystemFont',
   "'Segoe UI'",
   "'PingFang SC'",
   "'Hiragino Sans GB'",
   "'Microsoft YaHei'",
-  "'Noto Sans SC'",
   "'Source Han Sans SC'",
   "'Helvetica Neue'",
   'Helvetica',
@@ -39,6 +39,7 @@ const MONO_STACK = [
   "'Liberation Mono'",
   'Menlo',
   'Courier',
+  `'${FONT_FAMILY.cjkSans}'`,
   "'PingFang SC'",
   "'Microsoft YaHei'",
   'monospace',
@@ -61,6 +62,7 @@ export const STYLESHEET = [
   face(FONT_FAMILY.sans, 'AnthropicSansWebText.ttf', 'truetype'),
   face(FONT_FAMILY.mono, 'AnthropicMonoWeb.ttf', 'truetype'),
   face(FONT_FAMILY.cjkSerif, 'NotoSerifSC-Regular.woff2', 'woff2'),
+  face(FONT_FAMILY.cjkSans, 'NotoSansSC-Regular.woff2', 'woff2'),
   [
     'html body {',
     `  --dsh-claude-font-prose: ${SERIF_STACK};`,
@@ -73,6 +75,11 @@ export const STYLESHEET = [
   ].join('\n'),
   [
     'html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4) {',
+    '  font-family: var(--dsh-claude-font-prose);',
+    '}',
+  ].join('\n'),
+  [
+    "html[data-dsh-claude-fonts] body :is([class*='_navTitle'], [class*='_titleCluster'] [class*='_crumbCurrent']) {",
     '  font-family: var(--dsh-claude-font-prose);',
     '}',
   ].join('\n'),

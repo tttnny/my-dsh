@@ -41,7 +41,7 @@
     <tr>
       <td><b>🔤 字体</b><br><i>对话与界面的字体分工</i></td>
       <td><a href="./plugins/dsh-claude-fonts"><code>@lynn123411/dsh-claude-fonts</code></a></td>
-      <td><b>Claude 字体</b><br>随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC 中文补字：对话回复与首页大标题用衬线体，界面控件与输入用无衬线体，代码用等宽体。</td>
+      <td><b>Claude 字体</b><br>随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC / Noto Sans SC 中文补字：对话回复与大标题用衬线体，界面控件与输入用无衬线体，代码用等宽体。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-claude-fonts</code></td>
     </tr>
     <tr>

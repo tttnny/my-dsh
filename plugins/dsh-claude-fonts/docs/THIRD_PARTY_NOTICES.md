@@ -11,3 +11,9 @@
 - 文件：`assets/fonts/NotoSerifSC-Regular.woff2`
 - 来源：官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf`，用 fontTools 子集化到 7946 个码位并转成 WOFF2。
 - 版权归 Adobe / Google 所有，按 SIL Open Font License 1.1 分发；许可全文见 `assets/fonts/LICENSE-NotoSerifSC.txt`。
+
+## Noto Sans SC
+
+- 文件：`assets/fonts/NotoSansSC-Regular.woff2`
+- 来源：官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Sans/SubsetOTF/SC/NotoSansSC-Regular.otf`，用 fontTools 子集化到 7946 个码位并转成 WOFF2。
+- 版权归 Adobe / Google 所有，按 SIL Open Font License 1.1 分发；许可全文见 `assets/fonts/LICENSE-NotoSansSC.txt`。
