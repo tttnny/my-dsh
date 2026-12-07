@@ -117,6 +117,16 @@ export const STYLESHEET = [
     '}',
   ].join('\n'),
   [
+    'html body [data-chat-flow] {',
+    '  -webkit-text-stroke: 0.25px currentColor;',
+    '}',
+  ].join('\n'),
+  [
+    'html body [data-chat-flow] :is(code, pre, kbd, samp, h1, h2, h3, h4, h5, h6, strong, b) {',
+    '  -webkit-text-stroke: 0;',
+    '}',
+  ].join('\n'),
+  [
     "html body [data-phase='hero'] [class*='_titleGroup'] {",
     '  font-family: var(--dsh-claude-font-prose);',
     '}',

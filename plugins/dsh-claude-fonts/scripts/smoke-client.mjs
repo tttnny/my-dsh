@@ -100,6 +100,8 @@ assert.ok(css.includes("[class*='_titleCluster'] [class*='_crumbCurrent']"));
 assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
 assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
 assert.ok(css.includes('table, th, td'));
+assert.ok(css.includes('-webkit-text-stroke: 0.25px currentColor'));
+assert.ok(css.includes('-webkit-text-stroke: 0'));
 assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(input, textarea, select, [contenteditable])'));
 assert.ok(css.includes('[data-queue-dock]'));
 assert.match(css, /\[data-chat-flow-kind='assistant-step'\] \[class\*='_markdown'\] \{[^}]*font-family: var\(--dsh-claude-font-prose\)/);
