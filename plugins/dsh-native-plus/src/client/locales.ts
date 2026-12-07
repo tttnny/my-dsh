@@ -3,7 +3,7 @@ export const NS = 'nativeplus';
 export const en = {
   'section.header': 'Session header',
   'section.markdown': 'Markdown enhancement',
-  'field.headerTabs': 'Tabs in the top-right',
+  'field.headerTabs': 'Header layout',
   'hint.headerTabs': 'Move Chat, Trajectory and Stats to the header’s right, bring More actions back beside the preset label, and keep the header on one row.',
   'field.headingList': 'Headings and lists',
   'field.quotes': 'Quoted blocks',
@@ -30,7 +30,7 @@ export const en = {
 export const zh: Record<keyof typeof en, string> = {
   'section.header': '会话头部',
   'section.markdown': 'Markdown 增强',
-  'field.headerTabs': '标签移到右上角',
+  'field.headerTabs': '头部布局',
   'hint.headerTabs': '对话、轨迹、统计移到头部右侧，更多操作回到标题旁，头部只保留一行。',
   'field.headingList': '标题与列表',
   'field.quotes': '引用卡片',

@@ -2,9 +2,12 @@ export interface Toggle {
   key: string;
   label: string;
   hint?: string;
-  section: 'header' | 'markdown';
+  section: Section;
   default: boolean;
 }
+
+export const SECTIONS = ['header', 'markdown'] as const;
+export type Section = (typeof SECTIONS)[number];
 
 export const INLINE_CODE_CHILDREN: readonly string[] = ['inlineCodeTint', 'inlineCodeStroke'];
 

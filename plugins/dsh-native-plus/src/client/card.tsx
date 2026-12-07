@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Button, MarkdownText, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { ConfigForm } from './binding.ts';
-import { INLINE_CODE_CHILDREN, SWITCHES, normalizeConfig, type Toggle } from './schema.ts';
+import { INLINE_CODE_CHILDREN, SECTIONS, SWITCHES, normalizeConfig, type Toggle } from './schema.ts';
 import { projectSettings } from './settings.ts';
 import { NS } from './locales.ts';
 
@@ -14,7 +14,6 @@ const INLINE_CHILDREN = INLINE_CODE_CHILDREN
   .filter((field): field is Toggle => field !== undefined);
 
 const TOP_LEVEL = SWITCHES.filter((field) => !INLINE_CODE_CHILDREN.includes(field.key));
-const SECTIONS = ['header', 'markdown'] as const;
 
 export interface NativePlusCardInjected {
   hooks: { configuration: HostObservable<Configuration> };

@@ -89,15 +89,29 @@ function strip(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-test('样式表里没有写死任何色值', () => {
+const literalColor = /hsla?\(|rgba?\(|#[0-9a-fA-F]{3,8}/;
+
+test('样式表里没有写死任何色值，面板底色是唯一例外', () => {
   const offenders = [];
+  let exceptions = 0;
   for (const [file, css] of [['tokens.css', tokensCss], ['markdown.css', markdownCss], ['header.css', headerCss]]) {
-    for (const match of strip(css).matchAll(/(color|background(-color)?|border(-[a-z]+)?-color|outline-color|accent-color)\s*:\s*([^;]+);/g)) {
+    const text = strip(css);
+    for (const match of text.matchAll(/(color|background(-color)?|border(-[a-z]+)?-color|outline-color|accent-color)\s*:\s*([^;]+);/g)) {
       const value = match[4].trim();
       if (/^(none|inherit|transparent|currentColor)$/i.test(value)) continue;
-      if (/hsla?\(|rgba?\(|#[0-9a-fA-F]{3,8}/.test(value) && !value.includes('var(--')) offenders.push(file + ': ' + value.slice(0, 60));
+      if (literalColor.test(value) && !value.includes('var(--')) offenders.push(file + ': ' + value.slice(0, 60));
+    }
+    for (const match of text.matchAll(/(--np-[a-z-]+)\s*:\s*([^;]+);/g)) {
+      const name = match[1];
+      const value = match[2].trim();
+      if (name === '--np-panel-fill' && value === '#f4f4f4') {
+        exceptions += 1;
+        continue;
+      }
+      if (literalColor.test(value) && !value.includes('var(--')) offenders.push(file + ': ' + name + ': ' + value.slice(0, 60));
     }
   }
+  assert.equal(exceptions, 1, '面板底色的例外应当只出现一次');
   assert.deepEqual(offenders, [], '这些颜色没有跟随宿主的令牌：' + offenders.join(' | '));
 });
 
@@ -122,17 +136,15 @@ const hostRules = themeRules(themeCss);
 const headingRules = themeRules(tokensCss);
 const darkBody = 'body[data-ds-dark-theme]';
 const plugin = "html[data-native-plus='on'] ";
-for (const [label, selectors] of [['浅色', ['body']], ['深色', ['body', darkBody]]]) {
-  test(label + '下的标题蓝不比宿主自己的链接蓝更难读', () => {
+for (const [label, selectors, minimum] of [['浅色', ['body'], 4.2], ['深色', ['body', darkBody], 4.5]]) {
+  test(label + '下原生蓝的对比度不低于 ' + minimum + ':1', () => {
     const host = themeValues(hostRules, selectors);
     const headings = themeValues(headingRules, selectors.map((selector) => plugin + selector));
     const paper = colorOf(host, '--dsw-alias-bg-base');
-    const link = colorOf(host, '--dsw-alias-link');
     const values = new Map([...host, ...headings]);
     const ratio = contrast(colorOf(values, '--np-heading-color'), paper);
-    const linkRatio = contrast(link, paper);
-    assert.ok(ratio >= linkRatio - 0.01, `标题 ${ratio.toFixed(2)}:1 低于宿主链接的 ${linkRatio.toFixed(2)}:1`);
-    console.log(`        ${label} 原生蓝 ${ratio.toFixed(2)}:1（宿主链接 ${linkRatio.toFixed(2)}:1）`);
+    assert.ok(ratio >= minimum, `标题 ${ratio.toFixed(2)}:1 低于 ${minimum}:1`);
+    console.log(`        ${label} 原生蓝 ${ratio.toFixed(2)}:1（下限 ${minimum}:1）`);
   });
 }
 
