@@ -6,7 +6,7 @@ import {
   INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, PROJECTED_ATTRIBUTES, ROOT_ATTRIBUTE,
   applyProjection, clearProjection, normalizeSettings, projectSettings,
 } from '../src/client/settings.ts';
-import { SWITCHES, defaultConfig } from '../src/client/schema.ts';
+import { MASTER_KEYS, SWITCHES, defaultConfig, masterOf } from '../src/client/schema.ts';
 
 let passed = 0;
 let total = 0;
@@ -79,6 +79,41 @@ test('行内代码的两个子项都受父开关约束', () => {
   assert.equal(parentOff.attributes[INLINE_STROKE_ATTRIBUTE], null);
 });
 
+test('Markdown 总开关挂在 markdown 分组上，默认打开', () => {
+  const master = masterOf('markdown');
+  assert.notEqual(master, undefined, 'markdown 分组没有总开关');
+  assert.equal(master.key, MASTER_KEYS.markdown);
+  assert.equal(master.default, true);
+  assert.equal(masterOf('header'), undefined, '只有一项的头部组不需要总开关');
+});
+
+test('总开关关掉后整组 Markdown 属性都撤掉，头部与根属性不动', () => {
+  const projection = projectSettings(normalizeSettings({ markdown: false }));
+  assert.equal(projection.attributes[ROOT_ATTRIBUTE], 'on');
+  assert.equal(projection.attributes[FEATURE_ATTRIBUTES.headerTabs], 'on');
+  const markdownKeys = SWITCHES
+    .filter((field) => field.section === 'markdown' && field.master !== true)
+    .map((field) => field.key)
+    .filter((key) => !['inlineCode', 'inlineCodeTint', 'inlineCodeStroke'].includes(key));
+  for (const key of markdownKeys) {
+    assert.equal(projection.attributes[FEATURE_ATTRIBUTES[key]], null, key + ' 没被总开关撤掉');
+  }
+  assert.equal(projection.attributes[INLINE_TINT_ATTRIBUTE], null);
+  assert.equal(projection.attributes[INLINE_STROKE_ATTRIBUTE], null);
+});
+
+test('总开关关掉时子项的选择原样保留，重新打开就回来', () => {
+  const remember = { markdown: false, tables: false, inlineCodeStroke: true };
+  const off = projectSettings(normalizeSettings(remember));
+  assert.equal(off.attributes[FEATURE_ATTRIBUTES.tables], null);
+  assert.equal(off.attributes[INLINE_STROKE_ATTRIBUTE], null);
+
+  const on = projectSettings(normalizeSettings({ ...remember, markdown: true }));
+  assert.equal(on.attributes[FEATURE_ATTRIBUTES.tables], null, '关掉的表格跟着总开关一起重开了');
+  assert.equal(on.attributes[INLINE_STROKE_ATTRIBUTE], 'on', '记住的描边没回来');
+  assert.equal(on.attributes[FEATURE_ATTRIBUTES.quotes], 'on');
+});
+
 test('整体停用时不留任何生效痕迹', () => {
   const projection = projectSettings(normalizeSettings({}), false);
   assert.ok(Object.values(projection.attributes).every((value) => value === null));
@@ -107,7 +142,7 @@ test('重复投影是幂等的，不会叠出第二份', () => {
 });
 
 test('配置项保持精简：开关数在预期内', () => {
-  assert.equal(SWITCHES.length, 11, `开关表长到了 ${SWITCHES.length} 条`);
+  assert.equal(SWITCHES.length, 13, `开关表长到了 ${SWITCHES.length} 条`);
 });
 
 console.log(`${passed}/${total} passed`);

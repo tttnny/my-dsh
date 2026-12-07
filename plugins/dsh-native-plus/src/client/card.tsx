@@ -3,7 +3,9 @@ import * as React from 'react';
 import { Button, MarkdownText, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { ConfigForm } from './binding.ts';
-import { INLINE_CODE_CHILDREN, SECTIONS, SWITCHES, normalizeConfig, type Toggle } from './schema.ts';
+import {
+  INLINE_CODE_CHILDREN, SECTIONS, SWITCHES, masterOf, normalizeConfig, type Section, type Toggle,
+} from './schema.ts';
 import { projectSettings } from './settings.ts';
 import { NS } from './locales.ts';
 
@@ -13,7 +15,9 @@ const INLINE_CHILDREN = INLINE_CODE_CHILDREN
   .map((key) => SWITCHES.find((field) => field.key === key))
   .filter((field): field is Toggle => field !== undefined);
 
-const TOP_LEVEL = SWITCHES.filter((field) => !INLINE_CODE_CHILDREN.includes(field.key));
+const TOP_LEVEL = SWITCHES.filter((field) => field.master !== true && !INLINE_CODE_CHILDREN.includes(field.key));
+
+const SECTION_OF = new Map(SWITCHES.map((field) => [field.key, field.section]));
 
 export interface NativePlusCardInjected {
   hooks: { configuration: HostObservable<Configuration> };
@@ -27,18 +31,35 @@ interface Edit {
   phase: 'saving' | 'failed';
 }
 
-function Row({ title, hint, children }: {
+const hintId = (key: string): string => `dsh-np-hint-${key}`;
+
+function Row({ title, hint, describedBy, children }: {
   title: string;
   hint?: string | undefined;
+  describedBy?: string | undefined;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
     <div className="dsh-np-row">
-      <div className="dsh-np-row-info">
+      <div className="dsh-np-row-text">
         <div className="dsh-np-row-title">{title}</div>
-        {hint !== undefined && <div className="dsh-np-row-hint">{hint}</div>}
+        {hint !== undefined && <p className="dsh-np-row-hint" id={describedBy}>{hint}</p>}
       </div>
       <div className="dsh-np-row-field">{children}</div>
+    </div>
+  );
+}
+
+function Alert({ text, action, disabled, onRetry }: {
+  text: string;
+  action: string;
+  disabled: boolean;
+  onRetry: () => void;
+}): React.ReactElement {
+  return (
+    <div className="dsh-np-alert">
+      <p className="dsh-np-alert-text" role="alert">{text}</p>
+      <Button size="sm" disabled={disabled} onClick={onRetry}>{action}</Button>
     </div>
   );
 }
@@ -56,7 +77,7 @@ export function NativePlusCard(
   const labels = useMemo(() => ({ code: { copyLabel, copiedLabel }, footnotes }), [copyLabel, copiedLabel, footnotes]);
 
   if (snapshot.status !== 'ready') {
-    return <div className="dsh-np-card"><div className="dsh-np-empty">{t(`state.${snapshot.status}`)}</div></div>;
+    return <p className="dsh-np-state">{t(`state.${snapshot.status}`)}</p>;
   }
 
   const current = normalizeConfig(snapshot.value);
@@ -83,52 +104,78 @@ export function NativePlusCard(
     }
   };
 
-  const renderSwitch = (field: Toggle): React.ReactElement => (
+  const renderSwitch = (field: Toggle, locked = false, describedBy?: string): React.ReactElement => (
     <Switch label={t(field.label)} checked={current[field.key] === true}
-      disabled={disabled}
+      disabled={disabled || locked}
+      describedBy={describedBy}
       onChange={(next: boolean) => { void write([[field.key, next]]); }} />
   );
 
+  const failedIn = (section: Section): [string, Edit][] =>
+    failed.filter(([key]) => SECTION_OF.get(key) === section);
+
   return (
-    <div className="dsh-np-card">
-      {SECTIONS.map((section) => (
-        <section key={section} className="dsh-np-section">
-          <h3 className="dsh-np-section-title">{t(`section.${section}`)}</h3>
-          <div className="dsh-np-rows">
-            {TOP_LEVEL.filter((field) => field.section === section).map((field) => (
-              <Fragment key={field.key}>
-                <Row
-                  title={t(field.label)}
-                  hint={field.hint === undefined ? undefined : t(field.hint)}
-                >
-                  {renderSwitch(field)}
-                </Row>
-                {field.key === 'inlineCode' && current.inlineCode === true && (
-                  <div className="dsh-np-subrows">
-                    {INLINE_CHILDREN.map((child) => (
-                      <Row key={child.key} title={t(child.label)}>
-                        {renderSwitch(child)}
-                      </Row>
-                    ))}
-                  </div>
-                )}
-              </Fragment>
-            ))}
-          </div>
-        </section>
-      ))}
-      {failed.length > 0 && (
-        <div className="dsh-np-feedback">
-          <span role="alert">{t('state.saveFailed')}</span>
-          <Button size="sm" disabled={disabled} onClick={() => {
-            void write(failed.map(([key, edit]) => [key, edit.value]));
-          }}>{t('action.retry')}</Button>
+    <div className="dsh-np-form">
+      {SECTIONS.map((section) => {
+        const master = masterOf(section);
+        const sectionOn = master === undefined || current[master.key] === true;
+        const groupFailed = failedIn(section);
+        const titleId = `dsh-np-group-${section}`;
+        return (
+          <section key={section} className="dsh-np-group" aria-labelledby={titleId}>
+            <div className="dsh-np-group-head">
+              <h3 className="dsh-np-group-title" id={titleId}>{t(`section.${section}`)}</h3>
+              {master !== undefined && (
+                <Switch
+                  className="dsh-np-master"
+                  label={t(`master.${section}`)}
+                  checked={sectionOn}
+                  disabled={disabled}
+                  onChange={(next: boolean) => { void write([[master.key, next]]); }}
+                />
+              )}
+            </div>
+            <div className="dsh-np-card">
+              {TOP_LEVEL.filter((field) => field.section === section).map((field) => {
+                const hint = field.hint === undefined ? undefined : t(field.hint);
+                const describedBy = field.hint === undefined ? undefined : hintId(field.key);
+                return (
+                  <Fragment key={field.key}>
+                    <Row title={t(field.label)} hint={hint} describedBy={describedBy}>
+                      {renderSwitch(field, !sectionOn, describedBy)}
+                    </Row>
+                    {field.key === 'inlineCode' && current.inlineCode === true && (
+                      <div className="dsh-np-subrows">
+                        {INLINE_CHILDREN.map((child) => (
+                          <Row key={child.key} title={t(child.label)}>
+                            {renderSwitch(child, !sectionOn)}
+                          </Row>
+                        ))}
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
+              {groupFailed.length > 0 && (
+                <Alert
+                  text={t('state.saveFailed')}
+                  action={t('action.retry')}
+                  disabled={disabled}
+                  onRetry={() => { void write(groupFailed.map(([key, edit]) => [key, edit.value])); }}
+                />
+              )}
+            </div>
+          </section>
+        );
+      })}
+      <section className="dsh-np-group" aria-labelledby="dsh-np-group-preview">
+        <div className="dsh-np-group-head">
+          <h3 className="dsh-np-group-title" id="dsh-np-group-preview">{t('preview.title')}</h3>
         </div>
-      )}
-      <section aria-label={t('preview.title')}>
-        <h3 className="dsh-np-preview-title">{t('preview.title')}</h3>
-        <div className="dsh-np-preview" {...previewAttributes}>
-          <MarkdownText text={t('preview.markdown')} labels={labels} />
+        <div className="dsh-np-card">
+          <div className="dsh-np-preview" {...previewAttributes}>
+            <MarkdownText text={t('preview.markdown')} labels={labels} />
+          </div>
         </div>
       </section>
     </div>

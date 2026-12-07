@@ -1,4 +1,4 @@
-import { defaultConfig, normalizeConfig, type Config } from './schema.ts';
+import { MASTER_KEYS, SWITCHES, defaultConfig, normalizeConfig, type Config, type Section } from './schema.ts';
 
 export const ROOT_ATTRIBUTE = 'data-native-plus';
 export const INLINE_TINT_ATTRIBUTE = 'data-np-inline-tint';
@@ -11,6 +11,7 @@ export const FEATURE_ATTRIBUTES: Readonly<Record<string, string>> = {
   tables: 'data-np-tables',
   codeBlocks: 'data-np-code',
   rules: 'data-np-rules',
+  images: 'data-np-images',
   changedFiles: 'data-np-changed-files',
   presentedFiles: 'data-np-presented-files',
 };
@@ -21,6 +22,10 @@ export const PROJECTED_ATTRIBUTES: readonly string[] = [
   INLINE_TINT_ATTRIBUTE,
   INLINE_STROKE_ATTRIBUTE,
 ];
+
+const SECTION_OF: Readonly<Record<string, Section>> = Object.fromEntries(
+  SWITCHES.map((field) => [field.key, field.section]),
+);
 
 export interface Projection {
   attributes: Record<string, string | null>;
@@ -34,14 +39,22 @@ export function normalizeSettings(raw: Partial<Record<string, unknown>> | undefi
   return normalizeConfig(raw);
 }
 
+export function sectionEnabled(settings: Settings, section: Section | undefined): boolean {
+  if (section === undefined) return true;
+  const master = MASTER_KEYS[section];
+  return master === undefined || settings[master] === true;
+}
+
 export function projectSettings(settings: Settings, enabled = true): Projection {
   const attributes: Record<string, string | null> = {};
   attributes[ROOT_ATTRIBUTE] = enabled ? 'on' : null;
+  const live = (key: string): boolean =>
+    enabled && settings[key] === true && sectionEnabled(settings, SECTION_OF[key]);
   for (const [key, attribute] of Object.entries(FEATURE_ATTRIBUTES)) {
-    attributes[attribute] = enabled && settings[key] === true ? 'on' : null;
+    attributes[attribute] = live(key) ? 'on' : null;
   }
-  attributes[INLINE_TINT_ATTRIBUTE] = enabled && settings.inlineCode === true && settings.inlineCodeTint === true ? 'on' : null;
-  attributes[INLINE_STROKE_ATTRIBUTE] = enabled && settings.inlineCode === true && settings.inlineCodeStroke === true ? 'on' : null;
+  attributes[INLINE_TINT_ATTRIBUTE] = live('inlineCode') && live('inlineCodeTint') ? 'on' : null;
+  attributes[INLINE_STROKE_ATTRIBUTE] = live('inlineCode') && live('inlineCodeStroke') ? 'on' : null;
   return { attributes };
 }
 

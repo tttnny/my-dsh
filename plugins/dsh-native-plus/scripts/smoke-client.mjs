@@ -27,8 +27,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const primitivesStub = {
   __esModule: true,
   Button: ({ size, ...props }) => createElement('button', props),
-  Switch: ({ checked, disabled, label, onChange }) => createElement('button', {
-    'aria-label': label, 'aria-checked': checked, role: 'switch', disabled, onClick: () => onChange(!checked),
+  Switch: ({ checked, disabled, label, describedBy, onChange }) => createElement('button', {
+    'aria-label': label, 'aria-describedby': describedBy, 'aria-checked': checked, role: 'switch', disabled,
+    onClick: () => onChange(!checked),
   }),
   MarkdownText: ({ text }) => createElement('div', { 'data-test-markdown': text }),
 };
@@ -186,6 +187,7 @@ check('头部标签默认打开', rootElement.getAttribute('data-np-header-tabs'
 check('标题与列表默认打开', rootElement.getAttribute('data-np-heading-list') === 'on');
 check('文件改动卡片默认打开', rootElement.getAttribute('data-np-changed-files') === 'on');
 check('presented 文件卡片默认打开', rootElement.getAttribute('data-np-presented-files') === 'on');
+check('图片描边默认打开', rootElement.getAttribute('data-np-images') === 'on');
 check('行内代码加深默认打开', rootElement.getAttribute('data-np-inline-tint') === 'on');
 check('行内代码描边默认关闭', rootElement.getAttribute('data-np-inline-stroke') === null);
 
@@ -205,6 +207,28 @@ check('关闭行内代码父项后两个子项都撤掉',
 form.push({ inlineCode: true, inlineCodeStroke: false });
 check('重新打开行内代码后加深回来、描边保持关闭',
   rootElement.getAttribute('data-np-inline-tint') === 'on'
+  && rootElement.getAttribute('data-np-inline-stroke') === null);
+
+const MARKDOWN_ATTRIBUTES = [
+  'data-np-heading-list',
+  'data-np-quotes',
+  'data-np-tables',
+  'data-np-code',
+  'data-np-rules',
+  'data-np-changed-files',
+  'data-np-presented-files',
+  'data-np-inline-tint',
+  'data-np-inline-stroke',
+];
+form.push({ markdown: false });
+check('关闭 Markdown 总开关后整组属性撤掉，头部布局与根属性留着',
+  MARKDOWN_ATTRIBUTES.every((name) => rootElement.getAttribute(name) === null)
+  && rootElement.getAttribute('data-np-header-tabs') === 'on'
+  && rootElement.getAttribute('data-native-plus') === 'on');
+form.push({ markdown: true });
+check('重新打开总开关后各组按各自记忆恢复',
+  rootElement.getAttribute('data-np-quotes') === 'on'
+  && rootElement.getAttribute('data-np-inline-tint') === 'on'
   && rootElement.getAttribute('data-np-inline-stroke') === null);
 
 check('主题通道一次都没被碰过', paletteLayers.length === 0, paletteLayers.length + ' 层');
@@ -233,6 +257,29 @@ await act(async () => {
 });
 const preview = cardHost.querySelector('.dsh-np-preview');
 const tint = cardHost.querySelector('[aria-label="Darker grey background"]');
+const master = cardHost.querySelector('[aria-label="Markdown enhancement master switch"]');
+const groups = [...cardHost.querySelectorAll('.dsh-np-group')];
+const groupHeads = [...cardHost.querySelectorAll('.dsh-np-group-head')];
+const cards = [...cardHost.querySelectorAll('.dsh-np-card')];
+const groupTitles = groups.map((group) => group.querySelector('.dsh-np-group-title').textContent);
+check('三组按「会话头部、Markdown 增强、预览」排列', groupTitles.join('|') === [
+  dictionary.en['section.header'], dictionary.en['section.markdown'], dictionary.en['preview.title'],
+].join('|'), groupTitles.join('|'));
+check('每组一张卡片，标题 id 带进无障碍树', groups.length === 3 && cards.length === 3
+  && groups.every((group, index) => group.querySelector('.dsh-np-card') === cards[index]
+    && group.getAttribute('aria-labelledby') === group.querySelector('.dsh-np-group-title').id));
+check('只有 Markdown 分组带总开关', groupHeads.length === 3 && master !== null
+  && groupHeads[1].contains(master)
+  && groupHeads[0].querySelector('[role="switch"]') === null
+  && groupHeads[2].querySelector('[role="switch"]') === null);
+check('总开关不重复出现在行里', [...cardHost.querySelectorAll('.dsh-np-row-title')]
+  .every((title) => title.textContent !== dictionary.en['field.markdown']));
+check('预览独占一张卡片', preview.closest('.dsh-np-card') === cards[2]);
+const headerSwitch = cardHost.querySelector('[aria-label="Header layout"]');
+check('行说明挂成开关的描述，说明文字只出现在需要的地方',
+  headerSwitch.getAttribute('aria-describedby') === 'dsh-np-hint-headerTabs'
+  && cardHost.querySelector('#dsh-np-hint-headerTabs')?.textContent === dictionary.en['hint.headerTabs']
+  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 2);
 check('预览交给宿主的 Markdown 组件渲染', preview.querySelector('[data-test-markdown]')?.dataset.testMarkdown === dictionary.en['preview.markdown']);
 check('预览规则使用与正文相同的加深属性', preview.hasAttribute('data-np-inline-tint') && rootElement.hasAttribute('data-np-inline-tint'));
 form.responses.push(false, new Error('transport unavailable'));
@@ -240,6 +287,9 @@ await act(async () => tint.click());
 check('宿主拒绝时保留草稿预览，正文继续使用已确认配置',
   tint.getAttribute('aria-checked') === 'false' && !preview.hasAttribute('data-np-inline-tint')
   && rootElement.hasAttribute('data-np-inline-tint') && cardHost.querySelector('[role="alert"]') !== null);
+check('保存失败写在出问题的分组卡片末尾，另一组不受牵连',
+  cardHost.querySelector('[role="alert"]').closest('.dsh-np-card') === cards[1]
+  && cards[0].querySelector('[role="alert"]') === null);
 const retry = () => [...cardHost.querySelectorAll('button')].find((button) => button.textContent === dictionary.en['action.retry']).click();
 await act(async () => retry());
 check('传输异常后仍可重试并保留草稿', !preview.hasAttribute('data-np-inline-tint')
@@ -248,6 +298,18 @@ await act(async () => retry());
 check('重试成功后更新正文并清除错误', !rootElement.hasAttribute('data-np-inline-tint')
   && cardHost.querySelector('[role="alert"]') === null
   && JSON.stringify(form.writes) === JSON.stringify(Array.from({ length: 3 }, () => ['set', 'inlineCodeTint', false])));
+await act(async () => master.click());
+const tablesRow = cardHost.querySelector('[aria-label="Tables"]');
+check('卡片上关掉总开关：组内开关置灰、预览撤掉全部装饰',
+  tablesRow.disabled === true
+  && !preview.hasAttribute('data-np-tables')
+  && !preview.hasAttribute('data-np-quotes')
+  && preview.hasAttribute('data-native-plus')
+  && !rootElement.hasAttribute('data-np-tables'));
+check('总开关只写自己那一个字段', JSON.stringify(form.writes.at(-1)) === JSON.stringify(['set', 'markdown', false]));
+await act(async () => master.click());
+check('重新打开总开关：组内开关复原、预览装饰回来', tablesRow.disabled === false
+  && preview.hasAttribute('data-np-tables') && rootElement.hasAttribute('data-np-tables'));
 await act(async () => cardRoot.unmount());
 cardHost.remove();
 

@@ -4,6 +4,10 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  FEATURE_ATTRIBUTES, INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, ROOT_ATTRIBUTE,
+} from '../src/client/settings.ts';
+
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
 let passed = 0;
@@ -107,6 +111,15 @@ test('样式表里不写颜色，只引用 --np-* 或 --dsw-* 令牌', () => {
     }
   }
   assert.deepEqual(offenders, [], '这些颜色是写死的：' + offenders.join(' | '));
+});
+
+test('样式表用的 data-np-* 属性与投影表一一对应', () => {
+  const used = [...new Set(Object.values(sheets).flatMap((css) => [...attributeNames(css)]))]
+    .filter((name) => name.startsWith('data-np-')).sort();
+  const projected = [...new Set([
+    ROOT_ATTRIBUTE, ...Object.values(FEATURE_ATTRIBUTES), INLINE_TINT_ATTRIBUTE, INLINE_STROKE_ATTRIBUTE,
+  ])].filter((name) => name.startsWith('data-np-')).sort();
+  assert.deepEqual(used, projected);
 });
 
 test('外形层只用宿主的圆角变量，没有字面 px', () => {

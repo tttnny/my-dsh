@@ -52,6 +52,7 @@ await test('Config 保留正文开关和供迁移读取的旧工作区开关', (
   assert.ok(!SWITCHES.some((field) => field.key === 'workspaceActivity'));
   assert.equal(valueOf(resolved, 'workspaceActivity'), true);
   assert.equal(valueOf(new plugin.Config({ workspaceActivity: false }), 'workspaceActivity'), false);
+  assert.equal(valueOf(resolved, 'markdown'), true, 'Markdown 总开关应当随字段表生成，默认打开');
 });
 
 await test('Config 的默认值与浏览器半边那份出厂配置逐字段一致', () => {

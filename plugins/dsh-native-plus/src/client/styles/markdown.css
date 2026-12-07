@@ -109,6 +109,10 @@
   color: var(--dsw-alias-label-caption);
 }
 
+:is(html[data-native-plus='on'][data-np-images] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-images]) :where(img) {
+  box-shadow: var(--dsw-elevation-panel);
+}
+
 :is(html[data-native-plus='on'][data-np-inline-tint] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-inline-tint]) :not(pre) > code {
   background-color: var(--np-inline-tint);
 }
