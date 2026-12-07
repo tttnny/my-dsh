@@ -55,13 +55,20 @@ assert.equal(rows.length, 1);
 assert.equal(rows[0][1], plugin.name);
 assert.equal(rows[0][2], pkgName);
 
-for (const file of ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'AnthropicMonoWeb.ttf']) {
+const files = {
+  'AnthropicSerifWebText.ttf': 'font/ttf',
+  'AnthropicSansWebText.ttf': 'font/ttf',
+  'AnthropicMonoWeb.ttf': 'font/ttf',
+  'NotoSerifSC-Regular.woff2': 'font/woff2',
+};
+
+for (const [file, type] of Object.entries(files)) {
   const request = { method: 'GET', url: `/dsh-claude-fonts/fonts/${file}` };
   const answer = response();
   routes[0].handler(request, answer);
   const expected = readFileSync(join(assets, file));
   assert.equal(answer.state.status, 200);
-  assert.equal(answer.state.headers['content-type'], 'font/ttf');
+  assert.equal(answer.state.headers['content-type'], type);
   assert.equal(answer.state.headers['content-length'], String(expected.byteLength));
   assert.equal(answer.state.headers['cache-control'], 'public, max-age=86400');
   assert.deepEqual(answer.state.body, expected);

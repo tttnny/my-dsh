@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Claude Fonts",
-    "description": "Ships Anthropic Serif, Sans and Mono with the plugin: serif for replies and page titles, sans for interface controls and input, mono for code.",
+    "description": "Ships Anthropic Serif, Sans and Mono plus Noto Serif SC: serif for replies and page titles (Chinese covered by Noto Serif SC), sans for interface controls and input, mono for code.",
     "detail": "docs/DETAIL.md"
   }
 }

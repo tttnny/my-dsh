@@ -1,7 +1,7 @@
 {
   "name": "@lynn123411/dsh-claude-fonts",
   "version": "0.1.0",
-  "description": "随包携带 Anthropic Serif / Sans / Mono 三套字体：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体。",
+  "description": "随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC 中文补字：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

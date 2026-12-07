@@ -56,10 +56,17 @@ exported.apply(ctx);
 
 assert.equal(styles.length, 1);
 const css = styles[0].textContent;
-assert.equal((css.match(/@font-face/g) ?? []).length, 3);
-for (const file of ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'AnthropicMonoWeb.ttf']) {
-  assert.ok(css.includes(`url('dsh-claude-fonts/fonts/${file}') format('truetype')`), file);
+assert.equal((css.match(/@font-face/g) ?? []).length, 4);
+const files = {
+  'AnthropicSerifWebText.ttf': 'truetype',
+  'AnthropicSansWebText.ttf': 'truetype',
+  'AnthropicMonoWeb.ttf': 'truetype',
+  'NotoSerifSC-Regular.woff2': 'woff2',
+};
+for (const [file, format] of Object.entries(files)) {
+  assert.ok(css.includes(`url('dsh-claude-fonts/fonts/${file}') format('${format}')`), file);
 }
+assert.ok(css.includes("font-family: 'Noto Serif SC'"));
 assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
 assert.ok(css.includes('--ds-font-family-code: var(--dsh-claude-font-code)'));
 assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));

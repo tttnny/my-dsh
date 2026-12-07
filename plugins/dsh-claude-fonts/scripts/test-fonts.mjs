@@ -16,4 +16,8 @@ for (const file of ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'An
   assert.ok(name.includes('Anthropic'), `${file} has no Anthropic name record`);
 }
 
+const cjk = join(directory, 'NotoSerifSC-Regular.woff2');
+assert.ok(statSync(cjk).size > 1_000_000, 'Noto Serif SC is too small');
+assert.equal(readFileSync(cjk).subarray(0, 4).toString('latin1'), 'wOF2');
+
 console.log('test-fonts: PASS');

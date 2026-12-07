@@ -4,11 +4,12 @@ const RELATIVE_FONTS = FONTS_PATH.startsWith('/') ? FONTS_PATH.slice(1) : FONTS_
 
 const SERIF_STACK = [
   `'${FONT_FAMILY.serif}'`,
-  "'PingFang SC'",
-  "'Hiragino Sans GB'",
-  "'Microsoft YaHei'",
-  "'Noto Sans SC'",
-  "'Source Han Sans SC'",
+  `'${FONT_FAMILY.cjkSerif}'`,
+  "'Noto Serif CJK SC'",
+  "'Source Han Serif SC'",
+  "'Songti SC'",
+  "'STSong'",
+  "'SimSun'",
   'serif',
 ].join(', ');
 
@@ -43,11 +44,11 @@ const MONO_STACK = [
   'monospace',
 ].join(', ');
 
-function face(family: string, file: string): string {
+function face(family: string, file: string, format: 'truetype' | 'woff2'): string {
   return [
     '@font-face {',
     `  font-family: '${family}';`,
-    `  src: url('${RELATIVE_FONTS}${file}') format('truetype');`,
+    `  src: url('${RELATIVE_FONTS}${file}') format('${format}');`,
     '  font-weight: 400;',
     '  font-style: normal;',
     '  font-display: swap;',
@@ -56,9 +57,10 @@ function face(family: string, file: string): string {
 }
 
 export const STYLESHEET = [
-  face(FONT_FAMILY.serif, 'AnthropicSerifWebText.ttf'),
-  face(FONT_FAMILY.sans, 'AnthropicSansWebText.ttf'),
-  face(FONT_FAMILY.mono, 'AnthropicMonoWeb.ttf'),
+  face(FONT_FAMILY.serif, 'AnthropicSerifWebText.ttf', 'truetype'),
+  face(FONT_FAMILY.sans, 'AnthropicSansWebText.ttf', 'truetype'),
+  face(FONT_FAMILY.mono, 'AnthropicMonoWeb.ttf', 'truetype'),
+  face(FONT_FAMILY.cjkSerif, 'NotoSerifSC-Regular.woff2', 'woff2'),
   [
     'html body {',
     `  --dsh-claude-font-prose: ${SERIF_STACK};`,
