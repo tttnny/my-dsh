@@ -33,7 +33,7 @@ dsh plugin --profile web add @lynn123411/dsh-claude-fonts
 - **页面标题**：`html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4)` 改为 Serif，覆盖设置页的 `h2`/`h3`、插件页的 `h3` 详情标题与 `h4` 分组标题；会话头部的 `_crumbCurrent` 和设置弹窗的 `_navTitle` 也改为 Serif。宿主用类名给这些标题设的字号、字重和行高都保留。
 - **中文补字**：Serif 栈依次是 Anthropic Serif、Noto Serif SC、Noto Serif CJK SC、Source Han Serif SC、Songti SC、STSong、SimSun、`serif`；Sans 栈在 Anthropic Sans 之后接 Noto Sans SC；Mono 栈在拉丁等宽字体之后接 Noto Sans SC。拉丁字母先命中 Anthropic 字体，中文与中文标点落到随包的 Noto 字体。
 - **对话回复**：助手步骤（`data-chat-flow-kind="assistant-step"`）里的 `_markdown` 容器及其 `h1`–`h6`、`table`、`th`、`td` 改为 Serif。容器内的代码仍走 `--ds-font-family-code`，工具条按钮使用自己的 UI 字体令牌，不受影响。
-- **对话加粗**：整个对话流 `[data-chat-flow]` 加 `0.25px` 文字描边，让正文比 Regular 400 略重；代码、行内代码与已经加粗的标题/`strong` 重置为 0，避免叠加。字体只有 Regular 400，`font-weight: 500` 不会触发浏览器合成粗体，所以用描边而不是字重。
+- **对话加粗**：整个对话流 `[data-chat-flow]` 加 `0.25px` 文字描边，让正文比 Regular 400 略重；标题与 `strong`/`b` 再加到 `0.4px`，已有的粗体也更重一档；代码与行内代码重置为 0。字体只有 Regular 400，`font-weight: 500` 不会触发浏览器合成粗体，所以用描边而不是字重。
 - **输入与队列**：`input`、`textarea`、`select`、`[contenteditable]` 以及队列条目的计数/预览统一为 Sans，覆盖宿主把 `Inter` 排在 UI 令牌之前的写法。
 - **首页大标题**：`data-phase="hero"` 内的 `_titleGroup` 改为 Serif。
 

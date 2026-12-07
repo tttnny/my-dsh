@@ -122,7 +122,12 @@ export const STYLESHEET = [
     '}',
   ].join('\n'),
   [
-    'html body [data-chat-flow] :is(code, pre, kbd, samp, h1, h2, h3, h4, h5, h6, strong, b) {',
+    'html body [data-chat-flow] :is(h1, h2, h3, h4, h5, h6, strong, b) {',
+    '  -webkit-text-stroke: 0.4px currentColor;',
+    '}',
+  ].join('\n'),
+  [
+    'html body [data-chat-flow] :is(code, pre, kbd, samp) {',
     '  -webkit-text-stroke: 0;',
     '}',
   ].join('\n'),
