@@ -1,7 +1,7 @@
 {
   "name": "@lynn123411/dsh-native-plus",
   "version": "0.5.2",
-  "description": "在 DSH 自带的蓝白黑之上增强对话正文的装饰：六级标题的蓝阶、引用与表格、代码块。",
+  "description": "对话界面增强：会话头部的标签与更多操作重排，Markdown 正文的标题、引用、表格与卡片统一配色。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

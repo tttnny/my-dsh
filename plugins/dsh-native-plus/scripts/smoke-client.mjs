@@ -172,27 +172,28 @@ try {
 check('apply 期间没有接线错误', errors.length === 0, errors.join('; '));
 
 const styleKeys = [...document.head.querySelectorAll('style[data-plugin]')].map((tag) => tag.getAttribute('data-plugin-css'));
-check('三张样式表都注入了', styleKeys.length === 3, JSON.stringify(styleKeys));
+check('四张样式表都注入了', styleKeys.length === 4, JSON.stringify(styleKeys));
 check(
   '样式表的归属键按「包名/文件名」拼',
-  ['tokens.css', 'markdown.css', 'card.css'].every((file) => styleKeys.includes(PKG + '/' + file)),
+  ['tokens.css', 'markdown.css', 'header.css', 'card.css'].every((file) => styleKeys.includes(PKG + '/' + file)),
   JSON.stringify(styleKeys),
 );
 const pluginTags = [...document.head.querySelectorAll('style')].map((tag) => tag.getAttribute('data-plugin'));
 check('每张标签都显示包归属', pluginTags.every((value) => value === PKG), JSON.stringify(pluginTags));
 
 check('根元素带上了开启属性', rootElement.getAttribute('data-native-plus') === 'on', String(rootElement.getAttribute('data-native-plus')));
-check('标题装饰默认打开', rootElement.getAttribute('data-np-headings') === 'on');
+check('头部标签默认打开', rootElement.getAttribute('data-np-header-tabs') === 'on');
+check('标题与列表默认打开', rootElement.getAttribute('data-np-heading-list') === 'on');
 check('文件改动卡片默认打开', rootElement.getAttribute('data-np-changed-files') === 'on');
 check('行内代码加深默认打开', rootElement.getAttribute('data-np-inline-tint') === 'on');
 check('行内代码描边默认关闭', rootElement.getAttribute('data-np-inline-stroke') === null);
 
-form.push({ headings: false });
-check('关闭标题装饰只撤掉它自己的属性', rootElement.getAttribute('data-np-headings') === null
+form.push({ headingList: false });
+check('关闭标题与列表只撤掉它自己的属性', rootElement.getAttribute('data-np-heading-list') === null
   && rootElement.getAttribute('data-native-plus') === 'on'
   && rootElement.getAttribute('data-np-quotes') === 'on');
-form.push({ headings: true });
-check('重新打开标题装饰恢复属性', rootElement.getAttribute('data-np-headings') === 'on');
+form.push({ headingList: true });
+check('重新打开标题与列表恢复属性', rootElement.getAttribute('data-np-heading-list') === 'on');
 
 form.push({ inlineCodeStroke: true });
 check('打开描边子项', rootElement.getAttribute('data-np-inline-stroke') === 'on');
@@ -261,11 +262,11 @@ document.head.append(existing);
 for (const dispose of ctx.effects.splice(0)) dispose();
 const PROJECTED_ATTRIBUTES = [
   'data-native-plus',
-  'data-np-headings',
+  'data-np-header-tabs',
+  'data-np-heading-list',
   'data-np-quotes',
   'data-np-tables',
   'data-np-code',
-  'data-np-lists',
   'data-np-rules',
   'data-np-changed-files',
   'data-np-inline-tint',

@@ -28,8 +28,8 @@ test('空配置落到出厂值', () => {
 });
 
 test('不是布尔值的脏值退回出厂值', () => {
-  const dirty = normalizeSettings({ headings: 'false', inlineCodeStroke: null });
-  assert.equal(dirty.headings, DEFAULT_SETTINGS.headings);
+  const dirty = normalizeSettings({ headingList: 'false', inlineCodeStroke: null });
+  assert.equal(dirty.headingList, DEFAULT_SETTINGS.headingList);
   assert.equal(dirty.inlineCodeStroke, DEFAULT_SETTINGS.inlineCodeStroke);
 });
 
@@ -103,7 +103,7 @@ test('重复投影是幂等的，不会叠出第二份', () => {
   applyProjection(root, projection);
   applyProjection(root, projection);
   assert.equal(root.getAttribute(ROOT_ATTRIBUTE), 'on');
-  assert.equal(root.getAttribute(FEATURE_ATTRIBUTES.lists), 'on');
+  assert.equal(root.getAttribute(FEATURE_ATTRIBUTES.headingList), 'on');
 });
 
 test('配置项保持精简：开关数在预期内', () => {

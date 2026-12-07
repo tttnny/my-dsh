@@ -1,5 +1,7 @@
 export const CARD_CSS = `
 .dsh-np-card{display:flex;flex-direction:column;gap:16px;padding:16px 0}
+.dsh-np-section{display:flex;flex-direction:column}
+.dsh-np-section-title{font-size:13px;font-weight:600;line-height:20px;margin:0 0 4px;color:var(--dsw-alias-label-primary)}
 .dsh-np-rows{display:flex;flex-direction:column}
 .dsh-np-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:0.5px solid var(--dsw-alias-border-l1)}
 .dsh-np-rows > .dsh-np-row:last-child{border-bottom:0}

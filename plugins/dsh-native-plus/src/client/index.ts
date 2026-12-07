@@ -9,6 +9,7 @@ import { NativePlusCard, type NativePlusCardInjected } from './card.tsx';
 import { NS, en, zh } from './locales.ts';
 import tokens from './styles/tokens.css?inline';
 import markdown from './styles/markdown.css?inline';
+import header from './styles/header.css?inline';
 
 export { NS } from './locales.ts';
 export {
@@ -28,6 +29,7 @@ export const inject = ['configForms', 'slots', 'locale'];
 const SHEETS: readonly (readonly [string, string])[] = [
   ['tokens.css', tokens],
   ['markdown.css', markdown],
+  ['header.css', header],
   ['card.css', CARD_CSS],
 ];
 

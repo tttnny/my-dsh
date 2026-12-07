@@ -21,7 +21,7 @@ function test(label, fn) {
 }
 
 const sheets = Object.fromEntries(
-  ['tokens.css', 'markdown.css'].map((file) => [
+  ['tokens.css', 'markdown.css', 'header.css'].map((file) => [
     file,
     readFileSync(join(root, 'src/client/styles', file), 'utf8'),
   ]),

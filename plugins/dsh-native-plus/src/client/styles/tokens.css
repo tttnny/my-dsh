@@ -1,24 +1,14 @@
-
 html[data-native-plus='on'] body {
-  --np-heading-strong: var(--dsw-static-blue-800);
-  --np-heading-soft: var(--dsw-static-blue-600);
+  --np-heading-color: var(--dsw-alias-link);
+  --np-panel-fill: #f4f4f4;
 
-  --np-h1: var(--np-heading-strong);
-  --np-h2: color-mix(in srgb, var(--np-heading-strong) 80%, var(--np-heading-soft));
-  --np-h3: color-mix(in srgb, var(--np-heading-strong) 60%, var(--np-heading-soft));
-  --np-h4: color-mix(in srgb, var(--np-heading-strong) 40%, var(--np-heading-soft));
-  --np-h5: color-mix(in srgb, var(--np-heading-strong) 20%, var(--np-heading-soft));
-  --np-h6: var(--np-heading-soft);
-
-  --np-tint-weak: color-mix(in srgb, var(--dsw-alias-link) 6%, var(--dsw-alias-bg-base));
-  --np-tint-strong: color-mix(in srgb, var(--dsw-alias-link) 10%, var(--dsw-alias-bg-base));
   --np-hairline: color-mix(in srgb, var(--dsw-alias-link) 22%, transparent);
   --np-rule: color-mix(in srgb, var(--dsw-alias-link) 30%, transparent);
 
-  --np-quote-fill: var(--np-tint-weak);
+  --np-quote-fill: var(--np-panel-fill);
   --np-quote-bar: var(--dsw-alias-link);
-  --np-table-head: var(--np-tint-strong);
-  --np-inline-tint: color-mix(in srgb, var(--dsw-alias-markdown-inline-code) 94%, var(--dsw-static-neutral-1000));
+  --np-table-head: var(--np-panel-fill);
+  --np-inline-tint: var(--np-panel-fill);
   --np-inline-code-glow:
     0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent),
     0 2px 6px color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
@@ -28,8 +18,7 @@ html[data-native-plus='on'] body {
 }
 
 html[data-native-plus='on'] body[data-ds-dark-theme] {
-  --np-heading-strong: var(--dsw-static-blue-300);
-  --np-heading-soft: var(--dsw-static-blue-500);
+  --np-panel-fill: var(--dsw-static-neutral-850);
   --np-inline-code-glow:
     0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 60%, transparent),
     0 2px 6px color-mix(in srgb, var(--dsw-static-neutral-1000) 40%, transparent);

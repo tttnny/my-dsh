@@ -30,7 +30,7 @@
     <tr>
       <td rowspan="2"><b>🎨 界面增强</b><br><i>对话正文与左侧边栏</i></td>
       <td><a href="./plugins/dsh-native-plus"><code>@lynn123411/dsh-native-plus</code></a></td>
-      <td><b>Markdown 增强</b><br>沿用 DSH 配色，调整对话的标题、引用、表格、代码块、列表、分隔线和文件改动卡片。</td>
+      <td><b>对话界面增强</b><br>把对话 / 轨迹 / 统计移到头部右侧，更多操作回到模式标签旁，并整理 Markdown 正文的标题、引用、表格与卡片。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-native-plus</code></td>
     </tr>
     <tr>

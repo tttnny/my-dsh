@@ -9,6 +9,7 @@ import { JSDOM } from 'jsdom';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const tokensCss = readFileSync(join(root, 'src/client/styles/tokens.css'), 'utf8');
 const markdownCss = readFileSync(join(root, 'src/client/styles/markdown.css'), 'utf8');
+const headerCss = readFileSync(join(root, 'src/client/styles/header.css'), 'utf8');
 const require = createRequire(import.meta.url);
 const themeCss = readFileSync(process.env.DSH_THEME_CSS ?? require.resolve(
   '@deepseek-ai/dsh-client-ui-theme/src/styles/design-platform.css',
@@ -90,7 +91,7 @@ function strip(css) {
 
 test('样式表里没有写死任何色值', () => {
   const offenders = [];
-  for (const [file, css] of [['tokens.css', tokensCss], ['markdown.css', markdownCss]]) {
+  for (const [file, css] of [['tokens.css', tokensCss], ['markdown.css', markdownCss], ['header.css', headerCss]]) {
     for (const match of strip(css).matchAll(/(color|background(-color)?|border(-[a-z]+)?-color|outline-color|accent-color)\s*:\s*([^;]+);/g)) {
       const value = match[4].trim();
       if (/^(none|inherit|transparent|currentColor)$/i.test(value)) continue;
@@ -100,22 +101,21 @@ test('样式表里没有写死任何色值', () => {
   assert.deepEqual(offenders, [], '这些颜色没有跟随宿主的令牌：' + offenders.join(' | '));
 });
 
-test('标题的六个档位都取 --np-* 变量，不是逐级写色值', () => {
-  for (let level = 1; level <= 6; level += 1) {
-    assert.match(tokensCss, new RegExp('--np-h' + level + ': '), '缺 --np-h' + level);
-    assert.match(
-      markdownCss,
-      new RegExp(':where\\(h' + level + '\\) \\{ color: var\\(--np-h' + level + '\\)'),
-      'h' + level + ' 没用 var(--np-h' + level + ')',
-    );
-  }
+test('标题与列表标记各取一个 --np-* 变量，标题不再分级', () => {
+  assert.match(tokensCss, /--np-heading-color: var\(--dsw-alias-link\)/);
+  assert.match(tokensCss, /--np-list-marker: var\(--dsw-alias-link\)/);
+  assert.ok(markdownCss.includes(':where(h1, h2, h3, h4, h5, h6) {\n  color: var(--np-heading-color);'),
+    '六档标题没有共用一个颜色变量');
+  assert.ok(markdownCss.includes(':where(li)::marker {\n  color: var(--np-list-marker);'),
+    '列表标记没有用颜色变量');
 });
 
-test('两套模式的蓝阶端点都是宿主的蓝阶令牌', () => {
-  assert.match(tokensCss, /--np-heading-strong: var\(--dsw-static-blue-800\)/);
-  assert.match(tokensCss, /--np-heading-soft: var\(--dsw-static-blue-600\)/);
-  assert.match(tokensCss, /body\[data-ds-dark-theme\][\s\S]*--np-heading-strong: var\(--dsw-static-blue-300\)/);
-  assert.match(tokensCss, /body\[data-ds-dark-theme\][\s\S]*--np-heading-soft: var\(--dsw-static-blue-500\)/);
+test('面板底色是固定的 #F4F4F4，深色下换宿主中性色', () => {
+  assert.match(tokensCss, /--np-panel-fill: #f4f4f4/);
+  assert.match(tokensCss, /body\[data-ds-dark-theme\][\s\S]*--np-panel-fill: var\(--dsw-static-neutral-850\)/);
+  for (const name of ['--np-quote-fill', '--np-table-head', '--np-inline-tint']) {
+    assert.match(tokensCss, new RegExp(name + ': var\\(--np-panel-fill\\)'));
+  }
 });
 
 const hostRules = themeRules(themeCss);
@@ -123,33 +123,21 @@ const headingRules = themeRules(tokensCss);
 const darkBody = 'body[data-ds-dark-theme]';
 const plugin = "html[data-native-plus='on'] ";
 for (const [label, selectors] of [['浅色', ['body']], ['深色', ['body', darkBody]]]) {
-  test(label + '下 h1 与 h6 均达到 4.5:1', () => {
+  test(label + '下的标题蓝不比宿主自己的链接蓝更难读', () => {
     const host = themeValues(hostRules, selectors);
     const headings = themeValues(headingRules, selectors.map((selector) => plugin + selector));
     const paper = colorOf(host, '--dsw-alias-bg-base');
+    const link = colorOf(host, '--dsw-alias-link');
     const values = new Map([...host, ...headings]);
-    for (const level of [1, 6]) {
-      const ratio = contrast(colorOf(values, '--np-h' + level), paper);
-      assert.ok(ratio >= 4.5, `h${level} 只有 ${ratio.toFixed(2)}:1`);
-      console.log(`        ${label} h${level} ${ratio.toFixed(2)}:1`);
-    }
+    const ratio = contrast(colorOf(values, '--np-heading-color'), paper);
+    const linkRatio = contrast(link, paper);
+    assert.ok(ratio >= linkRatio - 0.01, `标题 ${ratio.toFixed(2)}:1 低于宿主链接的 ${linkRatio.toFixed(2)}:1`);
+    console.log(`        ${label} 原生蓝 ${ratio.toFixed(2)}:1（宿主链接 ${linkRatio.toFixed(2)}:1）`);
   });
 }
 
-test('六档的插值步长均匀，逐级之间拉得开', () => {
-  const steps = [
-    '--np-h1: var(--np-heading-strong)',
-    '80%',
-    '60%',
-    '40%',
-    '20%',
-    '--np-h6: var(--np-heading-soft)',
-  ];
-  for (const step of steps) assert.ok(tokensCss.includes(step), '缺插值步长 ' + step);
-});
-
-test('正文纸面与线都从宿主令牌出发', () => {
-  for (const name of ['--np-tint-weak', '--np-tint-strong', '--np-hairline', '--np-rule', '--np-inline-tint']) {
+test('线与代码块条仍从宿主令牌出发', () => {
+  for (const name of ['--np-hairline', '--np-rule']) {
     assert.match(tokensCss, new RegExp(name + ': color-mix\\(in srgb, var\\(--dsw-'), name + ' 不是从宿主令牌混出来的');
   }
   assert.match(tokensCss, /--np-code-block: var\(--dsw-alias-markdown-code-block\)/);

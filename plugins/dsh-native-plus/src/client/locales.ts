@@ -1,11 +1,14 @@
 export const NS = 'nativeplus';
 
 export const en = {
-  'field.headings': 'Heading decoration',
+  'section.header': 'Session header',
+  'section.markdown': 'Markdown enhancement',
+  'field.headerTabs': 'Tabs in the top-right',
+  'hint.headerTabs': 'Move Chat, Trajectory and Stats to the header’s right, bring More actions back beside the preset label, and keep the header on one row.',
+  'field.headingList': 'Headings and lists',
   'field.quotes': 'Quoted blocks',
   'field.tables': 'Tables',
   'field.codeBlocks': 'Code blocks',
-  'field.lists': 'List markers',
   'field.rules': 'Dividers',
   'field.changedFiles': 'Changed files card',
   'field.inlineCode': 'Inline code',
@@ -25,11 +28,14 @@ export const en = {
 } as const;
 
 export const zh: Record<keyof typeof en, string> = {
-  'field.headings': '标题装饰',
+  'section.header': '会话头部',
+  'section.markdown': 'Markdown 增强',
+  'field.headerTabs': '标签移到右上角',
+  'hint.headerTabs': '对话、轨迹、统计移到头部右侧，更多操作回到标题旁，头部只保留一行。',
+  'field.headingList': '标题与列表',
   'field.quotes': '引用卡片',
   'field.tables': '表格卡片',
   'field.codeBlocks': '代码块',
-  'field.lists': '列表标记',
   'field.rules': '分隔线',
   'field.changedFiles': '文件改动卡片',
   'field.inlineCode': '行内代码',

@@ -1,36 +1,13 @@
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h1, h2, h3, h4, h5, h6) {
-  margin: 28px 0 12px;
-}
-
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h5) {
-  font-size: calc(var(--dsh-content-font-size, 14px) * 1.05);
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h6) {
-  font-size: var(--dsh-content-font-size, 14px);
-  font-weight: 600;
-  line-height: 1.6;
-}
-
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h1) { color: var(--np-h1); }
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h2) { color: var(--np-h2); }
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h3) { color: var(--np-h3); }
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h4) { color: var(--np-h4); }
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h5) { color: var(--np-h5); }
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h6) { color: var(--np-h6); }
-
-:is(html[data-native-plus='on'][data-np-headings] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-headings]) :where(h1, h2, h3, h4, h5, h6):first-child {
-  margin-top: 0;
+:is(html[data-native-plus='on'][data-np-heading-list] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-heading-list]) :where(h1, h2, h3, h4, h5, h6) {
+  color: var(--np-heading-color);
 }
 
 :is(html[data-native-plus='on'][data-np-quotes] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-quotes]) :where(blockquote) {
   position: relative;
   margin: 14px 0;
-  padding: 8px 14px 8px 18px;
+  padding: 8px 14px 8px 24px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-lg);
   background: var(--np-quote-fill);
   box-shadow: var(--dsw-elevation-panel);
 }
@@ -56,22 +33,12 @@
   background: color-mix(in srgb, var(--np-quote-fill) 70%, var(--dsw-alias-bg-base));
 }
 
-:is(html[data-native-plus='on'][data-np-lists] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-lists]) :where(li)::marker {
-  font-family: var(--ds-font-family-code);
+:is(html[data-native-plus='on'][data-np-heading-list] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-heading-list]) :where(li)::marker {
   color: var(--np-list-marker);
 }
 
-:is(html[data-native-plus='on'][data-np-lists] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-lists]) :where(ul) > :where(li)::marker {
-  font-size: 1.15em;
-}
-
-:is(html[data-native-plus='on'][data-np-lists] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-lists]) :where(li) {
-  margin: 3px 0;
-}
-
-:is(html[data-native-plus='on'][data-np-lists] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-lists]) :where(input[type='checkbox']) {
+:is(html[data-native-plus='on'][data-np-heading-list] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-heading-list]) :where(input[type='checkbox']) {
   accent-color: var(--np-list-marker);
-  margin-inline-end: 8px;
 }
 
 :is(html[data-native-plus='on'][data-np-tables] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-tables]) :where(table) {
@@ -81,7 +48,7 @@
 }
 
 :is(html[data-native-plus='on'][data-np-tables] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-tables]) :where(div):has(> table) {
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-elevation-panel);
 }
@@ -124,7 +91,7 @@
 }
 
 :is(html[data-native-plus='on'][data-np-code] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-code]) :where(.md-code-block) {
-  --dsl-code-block-border-radius: var(--dsw-radius-md);
+  --dsl-code-block-border-radius: var(--dsw-radius-lg);
   background: var(--np-code-block);
   box-shadow: var(--dsw-elevation-panel);
 }
@@ -152,6 +119,11 @@
 }
 
 html[data-native-plus='on'][data-np-changed-files] [data-changed-files] {
+  border-color: transparent;
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+html[data-native-plus='on'] [data-presented-file] {
   border-color: transparent;
   box-shadow: var(--dsw-elevation-panel);
 }

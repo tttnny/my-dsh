@@ -5,11 +5,11 @@ export const INLINE_TINT_ATTRIBUTE = 'data-np-inline-tint';
 export const INLINE_STROKE_ATTRIBUTE = 'data-np-inline-stroke';
 
 export const FEATURE_ATTRIBUTES: Readonly<Record<string, string>> = {
-  headings: 'data-np-headings',
+  headerTabs: 'data-np-header-tabs',
+  headingList: 'data-np-heading-list',
   quotes: 'data-np-quotes',
   tables: 'data-np-tables',
   codeBlocks: 'data-np-code',
-  lists: 'data-np-lists',
   rules: 'data-np-rules',
   changedFiles: 'data-np-changed-files',
 };

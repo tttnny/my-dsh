@@ -2,22 +2,23 @@ export interface Toggle {
   key: string;
   label: string;
   hint?: string;
+  section: 'header' | 'markdown';
   default: boolean;
 }
 
 export const INLINE_CODE_CHILDREN: readonly string[] = ['inlineCodeTint', 'inlineCodeStroke'];
 
 export const SWITCHES: readonly Toggle[] = [
-  { key: 'headings', label: 'field.headings', default: true },
-  { key: 'quotes', label: 'field.quotes', default: true },
-  { key: 'tables', label: 'field.tables', default: true },
-  { key: 'codeBlocks', label: 'field.codeBlocks', default: true },
-  { key: 'lists', label: 'field.lists', default: true },
-  { key: 'rules', label: 'field.rules', default: true },
-  { key: 'changedFiles', label: 'field.changedFiles', default: true },
-  { key: 'inlineCode', label: 'field.inlineCode', hint: 'hint.inlineCode', default: true },
-  { key: 'inlineCodeTint', label: 'field.inlineCodeTint', default: true },
-  { key: 'inlineCodeStroke', label: 'field.inlineCodeStroke', default: false },
+  { key: 'headerTabs', label: 'field.headerTabs', hint: 'hint.headerTabs', section: 'header', default: true },
+  { key: 'headingList', label: 'field.headingList', section: 'markdown', default: true },
+  { key: 'quotes', label: 'field.quotes', section: 'markdown', default: true },
+  { key: 'tables', label: 'field.tables', section: 'markdown', default: true },
+  { key: 'codeBlocks', label: 'field.codeBlocks', section: 'markdown', default: true },
+  { key: 'rules', label: 'field.rules', section: 'markdown', default: true },
+  { key: 'changedFiles', label: 'field.changedFiles', section: 'markdown', default: true },
+  { key: 'inlineCode', label: 'field.inlineCode', hint: 'hint.inlineCode', section: 'markdown', default: true },
+  { key: 'inlineCodeTint', label: 'field.inlineCodeTint', section: 'markdown', default: true },
+  { key: 'inlineCodeStroke', label: 'field.inlineCodeStroke', section: 'markdown', default: false },
 ];
 
 export type Config = Record<string, boolean>;

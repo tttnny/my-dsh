@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Markdown 增强",
-    "description": "在 DSH 原生的蓝白黑之上整理对话正文的装饰：六级标题的蓝色深浅、引用与表格、代码块。",
+    "title": "对话界面增强",
+    "description": "把对话 / 轨迹 / 统计移到头部右侧，更多操作回到模式标签旁，并整理 Markdown 正文的标题、引用、表格与卡片。",
     "detail": "docs/DETAIL.md"
   }
 }

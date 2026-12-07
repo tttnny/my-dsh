@@ -14,6 +14,7 @@ const INLINE_CHILDREN = INLINE_CODE_CHILDREN
   .filter((field): field is Toggle => field !== undefined);
 
 const TOP_LEVEL = SWITCHES.filter((field) => !INLINE_CODE_CHILDREN.includes(field.key));
+const SECTIONS = ['header', 'markdown'] as const;
 
 export interface NativePlusCardInjected {
   hooks: { configuration: HostObservable<Configuration> };
@@ -91,27 +92,32 @@ export function NativePlusCard(
 
   return (
     <div className="dsh-np-card">
-      <div className="dsh-np-rows">
-        {TOP_LEVEL.map((field) => (
-          <Fragment key={field.key}>
-            <Row
-              title={t(field.label)}
-              hint={field.hint === undefined ? undefined : t(field.hint)}
-            >
-              {renderSwitch(field)}
-            </Row>
-            {field.key === 'inlineCode' && current.inlineCode === true && (
-              <div className="dsh-np-subrows">
-                {INLINE_CHILDREN.map((child) => (
-                  <Row key={child.key} title={t(child.label)}>
-                    {renderSwitch(child)}
-                  </Row>
-                ))}
-              </div>
-            )}
-          </Fragment>
-        ))}
-      </div>
+      {SECTIONS.map((section) => (
+        <section key={section} className="dsh-np-section">
+          <h3 className="dsh-np-section-title">{t(`section.${section}`)}</h3>
+          <div className="dsh-np-rows">
+            {TOP_LEVEL.filter((field) => field.section === section).map((field) => (
+              <Fragment key={field.key}>
+                <Row
+                  title={t(field.label)}
+                  hint={field.hint === undefined ? undefined : t(field.hint)}
+                >
+                  {renderSwitch(field)}
+                </Row>
+                {field.key === 'inlineCode' && current.inlineCode === true && (
+                  <div className="dsh-np-subrows">
+                    {INLINE_CHILDREN.map((child) => (
+                      <Row key={child.key} title={t(child.label)}>
+                        {renderSwitch(child)}
+                      </Row>
+                    ))}
+                  </div>
+                )}
+              </Fragment>
+            ))}
+          </div>
+        </section>
+      ))}
       {failed.length > 0 && (
         <div className="dsh-np-feedback">
           <span role="alert">{t('state.saveFailed')}</span>
