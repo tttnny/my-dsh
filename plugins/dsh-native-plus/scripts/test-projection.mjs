@@ -107,7 +107,7 @@ test('重复投影是幂等的，不会叠出第二份', () => {
 });
 
 test('配置项保持精简：开关数在预期内', () => {
-  assert.equal(SWITCHES.length, 10, `开关表长到了 ${SWITCHES.length} 条`);
+  assert.equal(SWITCHES.length, 11, `开关表长到了 ${SWITCHES.length} 条`);
 });
 
 console.log(`${passed}/${total} passed`);

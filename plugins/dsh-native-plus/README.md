@@ -28,7 +28,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 配置界面在宿主「插件」页本插件的详情页上，按「会话头部」「Markdown 增强」两组排列。Markdown 预览随开关即时变化，对话正文使用宿主已确认的配置。保存失败时保留草稿，可以点「重试」。
 
-界面上的 10 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 里，宿主 schema 与配置卡片共用这些定义。
+界面上的 11 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 里，宿主 schema 与配置卡片共用这些定义。
 
 | 字段 | 范围 | 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -39,6 +39,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 | 代码块 | 开 / 关 | 开 | 代码块外框、标题条与行号颜色。 |
 | 分隔线 | 开 / 关 | 开 | 分隔线的渐变与间距。 |
 | 文件改动卡片 | 开 / 关 | 开 | 对话末尾「已编辑 N 个文件」那张卡片的外框描边。 |
+| presented 文件卡片 | 开 / 关 | 开 | presented 文件卡片的外框描边。 |
 | 行内代码 | 开 / 关 | 开 | 行内代码的总开关，打开后展开下面两项。 |
 | 加深灰色 | 开 / 关 | 开 | 把行内代码的底色换成面板色。 |
 | 描边样式 | 开 / 关 | 关 | 行内代码的卡片描边与柔光。 |
@@ -57,6 +58,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 | `data-np-code` | 代码块 |
 | `data-np-rules` | 分隔线 |
 | `data-np-changed-files` | 文件改动卡片 |
+| `data-np-presented-files` | presented 文件卡片 |
 | `data-np-inline-tint` | 行内代码：加深灰色（父子都打开时才有） |
 | `data-np-inline-stroke` | 行内代码：描边样式（父子都打开时才有） |
 
@@ -130,7 +132,6 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 - 头部布局依赖宿主的语义属性与 `display: contents` 的拍平。宿主改结构或改头部高度时样式会静默失效——`scripts/test-anchors.mjs` 去宿主源码里确认这些属性还在。
 - 窗口太窄时，标签的折叠仍按宿主规则把多余项收进「更多会话视图」，标题先截断。
 - 正文装饰作用于助手回答和本插件的 Markdown 预览。文件改动卡片与 presented 卡片的描边在对话末尾查看。
-- presented 文件卡片没有独立开关，插件启用就生效；「文件改动卡片」只控制 `data-changed-files` 那张。
 - 面板底色是插件唯一自有的颜色；宿主调整中性色时这里不会跟随，改色要改 `tokens.css`。
 - 不提供配色开关：标题与列表标记固定用原生蓝，面板底色固定。旧版的分级蓝阶已移除。
 - 行高、段落间距、标题字号与上下间距沿用宿主原样；行内代码只改底色、描边与投影，字体与字号仍是宿主的。

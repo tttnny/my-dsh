@@ -185,6 +185,7 @@ check('根元素带上了开启属性', rootElement.getAttribute('data-native-pl
 check('头部标签默认打开', rootElement.getAttribute('data-np-header-tabs') === 'on');
 check('标题与列表默认打开', rootElement.getAttribute('data-np-heading-list') === 'on');
 check('文件改动卡片默认打开', rootElement.getAttribute('data-np-changed-files') === 'on');
+check('presented 文件卡片默认打开', rootElement.getAttribute('data-np-presented-files') === 'on');
 check('行内代码加深默认打开', rootElement.getAttribute('data-np-inline-tint') === 'on');
 check('行内代码描边默认关闭', rootElement.getAttribute('data-np-inline-stroke') === null);
 
@@ -269,6 +270,7 @@ const PROJECTED_ATTRIBUTES = [
   'data-np-code',
   'data-np-rules',
   'data-np-changed-files',
+  'data-np-presented-files',
   'data-np-inline-tint',
   'data-np-inline-stroke',
 ];
