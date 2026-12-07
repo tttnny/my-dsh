@@ -5,6 +5,7 @@
 - 文件：`assets/fonts/AnthropicSerifWebText.ttf`、`assets/fonts/AnthropicSansWebText.ttf`、`assets/fonts/AnthropicMonoWeb.ttf`
 - 来源：`dsh-claude-style` 仓库的 `packages/assets/src/fonts/anthropic/`，原样复制，未做子集裁剪或字重改动。
 - 版权归 Anthropic 所有；上游未随文件提供独立许可文本。本包按维护者的分发决定随包携带，使用与再分发前请自行确认授权。
+- 上游根 LICENSE 明确：字体“for personal use only”“all rights remain with Anthropic”“The npm package does not ship these files.”。本包与他们不同，确实把字体放进了 npm 归档；公开再分发前需要取得权利人授权。
 
 ## Noto Serif SC
 

@@ -56,16 +56,26 @@ assert.deepEqual(exported.inject, []);
 assert.equal(rootAttributes.size, 0);
 
 const cleanups = [];
-const ctx = {
+const ctx = new Proxy({
   effect(callback) {
     cleanups.push(callback());
     return () => {};
   },
-};
+}, {
+  get(target, property) {
+    if (typeof property === 'symbol' || property === 'then') return undefined;
+    if (property in target) return target[property];
+    throw new Error(`cannot get property "${String(property)}" without inject`);
+  },
+});
+
+assert.throws(() => ctx.slots, /cannot get property "slots" without inject/);
+
 exported.apply(ctx);
 
 assert.equal(styles.length, 1);
 assert.ok(rootAttributes.has('data-dsh-claude-fonts'));
+
 const css = styles[0].textContent;
 assert.equal((css.match(/@font-face/g) ?? []).length, 5);
 const files = {
@@ -78,6 +88,7 @@ const files = {
 for (const [file, format] of Object.entries(files)) {
   assert.ok(css.includes(`url('dsh-claude-fonts/fonts/${file}') format('${format}')`), file);
 }
+assert.equal((css.match(/unicode-range:/g) ?? []).length, 2);
 assert.ok(css.includes("font-family: 'Noto Serif SC'"));
 assert.ok(css.includes("font-family: 'Noto Sans SC'"));
 assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
@@ -88,7 +99,10 @@ assert.ok(css.includes("[class*='_navTitle']"));
 assert.ok(css.includes("[class*='_titleCluster'] [class*='_crumbCurrent']"));
 assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
 assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
-assert.ok(css.includes('h1, h2, h3, h4, h5, h6, table'));
+assert.ok(css.includes('table, th, td'));
+assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(input, textarea, select, [contenteditable])'));
+assert.ok(css.includes('[data-queue-dock]'));
+assert.match(css, /\[data-chat-flow-kind='assistant-step'\] \[class\*='_markdown'\] \{[^}]*font-family: var\(--dsh-claude-font-prose\)/);
 
 cleanups[0]();
 assert.equal(styles.length, 0);

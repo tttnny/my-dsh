@@ -48,17 +48,23 @@ function readFont(name: string): Buffer | null {
   }
 }
 
-function answer(request: RouteRequest, response: RouteResponse): void {
+function serveFont(request: RouteRequest, response: RouteResponse): void {
   const method = request.method ?? 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
     response.writeHead(405, { allow: 'GET, HEAD' });
     response.end();
     return;
   }
+  const rawPath = (request.url ?? '/').split('?')[0];
   let pathname: string;
   try {
-    pathname = new URL(request.url ?? '/', 'http://local').pathname;
+    pathname = new URL(rawPath, 'http://local').pathname;
   } catch {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  if (rawPath !== pathname) {
     response.writeHead(404);
     response.end();
     return;
@@ -78,7 +84,7 @@ function answer(request: RouteRequest, response: RouteResponse): void {
   response.writeHead(200, {
     'content-type': FONT_FILES[file],
     'content-length': String(body.byteLength),
-    'cache-control': 'public, max-age=86400',
+    'cache-control': 'private, max-age=86400',
     'x-content-type-options': 'nosniff',
   });
   response.end(method === 'HEAD' ? undefined : body);
@@ -88,10 +94,7 @@ export function apply(ctx: Context): void {
   ctx.inject(['webServer'], (injected) => {
     const server = (injected as Context & { webServer: WebServerHandle }).webServer;
     try {
-      const dispose = server.register({ kind: 'prefix', path: ROUTE_PREFIX, handler: answer });
-      return () => {
-        if (typeof dispose === 'function') dispose();
-      };
+      return server.register({ kind: 'prefix', path: ROUTE_PREFIX, handler: serveFont });
     } catch (error) {
       ctx.logger?.warn?.(`${name}: font route unavailable: ${(error as { message?: string } | null)?.message ?? String(error)}`);
       return;

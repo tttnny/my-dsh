@@ -31,6 +31,7 @@ const SANS_STACK = [
 
 const MONO_STACK = [
   `'${FONT_FAMILY.mono}'`,
+  `'${FONT_FAMILY.cjkSans}'`,
   'ui-monospace',
   "'SF Mono'",
   "'JetBrains Mono'",
@@ -39,13 +40,24 @@ const MONO_STACK = [
   "'Liberation Mono'",
   'Menlo',
   'Courier',
-  `'${FONT_FAMILY.cjkSans}'`,
   "'PingFang SC'",
   "'Microsoft YaHei'",
   'monospace',
 ].join(', ');
 
-function face(family: string, file: string, format: 'truetype' | 'woff2'): string {
+const CJK_RANGE = [
+  'U+2E80-2EFF',
+  'U+3000-303F',
+  'U+31C0-31EF',
+  'U+3400-4DBF',
+  'U+4E00-9FFF',
+  'U+F900-FAFF',
+  'U+FE10-FE1F',
+  'U+FE30-FE4F',
+  'U+FF00-FFEF',
+].join(', ');
+
+function face(family: string, file: string, format: 'truetype' | 'woff2', unicodeRange?: string): string {
   return [
     '@font-face {',
     `  font-family: '${family}';`,
@@ -53,6 +65,7 @@ function face(family: string, file: string, format: 'truetype' | 'woff2'): strin
     '  font-weight: 400;',
     '  font-style: normal;',
     '  font-display: swap;',
+    ...(unicodeRange === undefined ? [] : [`  unicode-range: ${unicodeRange};`]),
     '}',
   ].join('\n');
 }
@@ -61,8 +74,8 @@ export const STYLESHEET = [
   face(FONT_FAMILY.serif, 'AnthropicSerifWebText.ttf', 'truetype'),
   face(FONT_FAMILY.sans, 'AnthropicSansWebText.ttf', 'truetype'),
   face(FONT_FAMILY.mono, 'AnthropicMonoWeb.ttf', 'truetype'),
-  face(FONT_FAMILY.cjkSerif, 'NotoSerifSC-Regular.woff2', 'woff2'),
-  face(FONT_FAMILY.cjkSans, 'NotoSansSC-Regular.woff2', 'woff2'),
+  face(FONT_FAMILY.cjkSerif, 'NotoSerifSC-Regular.woff2', 'woff2', CJK_RANGE),
+  face(FONT_FAMILY.cjkSans, 'NotoSansSC-Regular.woff2', 'woff2', CJK_RANGE),
   [
     'html body {',
     `  --dsh-claude-font-prose: ${SERIF_STACK};`,
@@ -84,12 +97,22 @@ export const STYLESHEET = [
     '}',
   ].join('\n'),
   [
+    'html[data-dsh-claude-fonts] body :is(input, textarea, select, [contenteditable]) {',
+    '  font-family: var(--dsh-claude-font-ui);',
+    '}',
+  ].join('\n'),
+  [
+    "html[data-dsh-claude-fonts] body [data-queue-dock] :is([class*='_count'], [class*='_preview']) {",
+    '  font-family: var(--dsh-claude-font-ui);',
+    '}',
+  ].join('\n'),
+  [
     "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] {",
     '  font-family: var(--dsh-claude-font-prose);',
     '}',
   ].join('\n'),
   [
-    "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] :is(h1, h2, h3, h4, h5, h6, table) {",
+    "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] :is(h1, h2, h3, h4, h5, h6, table, th, td) {",
     '  font-family: var(--dsh-claude-font-prose);',
     '}',
   ].join('\n'),

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { applyEntryPatches, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include';
+
 import * as plugin from '../lib/index.js';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -26,17 +28,22 @@ function response() {
 
 const routes = [];
 const warnings = [];
+let disposed = false;
+let routeDispose;
 const ctx = {
   inject(names, callback) {
     assert.deepEqual(names, ['webServer']);
-    return callback({
+    routeDispose = callback({
       webServer: {
         register(route) {
           routes.push(route);
-          return () => {};
+          return () => {
+            disposed = true;
+          };
         },
       },
     });
+    return routeDispose;
   },
   logger: { warn: (message) => warnings.push(message) },
 };
@@ -48,12 +55,17 @@ assert.deepEqual(plugin.inject, []);
 assert.equal(routes.length, 1);
 assert.equal(routes[0].kind, 'prefix');
 assert.equal(routes[0].path, '/dsh-claude-fonts');
+assert.equal(routes[0].auth, undefined);
+assert.equal(typeof routeDispose, 'function');
 
 const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8');
-const rows = [...patch.matchAll(/-\s*id:\s*(\S+)\s*\n\s*name:\s*'([^']+)'/g)];
-assert.equal(rows.length, 1);
-assert.equal(rows[0][1], plugin.name);
-assert.equal(rows[0][2], pkgName);
+const parsed = parseEntryYaml(patch);
+assert.deepEqual(parsed, [{ insert: [{ id: plugin.name, name: pkgName }] }]);
+const base = parseEntryYaml('- id: fixture\n  name: test-plugin\n');
+assert.deepEqual(applyEntryPatches(base, parsed).data, [
+  { id: 'fixture', name: 'test-plugin' },
+  { id: plugin.name, name: pkgName },
+]);
 
 const files = {
   'AnthropicSerifWebText.ttf': 'font/ttf',
@@ -71,7 +83,7 @@ for (const [file, type] of Object.entries(files)) {
   assert.equal(answer.state.status, 200);
   assert.equal(answer.state.headers['content-type'], type);
   assert.equal(answer.state.headers['content-length'], String(expected.byteLength));
-  assert.equal(answer.state.headers['cache-control'], 'public, max-age=86400');
+  assert.equal(answer.state.headers['cache-control'], 'private, max-age=86400');
   assert.deepEqual(answer.state.body, expected);
 }
 
@@ -83,6 +95,7 @@ assert.equal(head.state.body, undefined);
 for (const url of [
   '/dsh-claude-fonts/fonts/unknown.ttf',
   '/dsh-claude-fonts/fonts/../package.json',
+  '/dsh-claude-fonts/fonts/../fonts/AnthropicMonoWeb.ttf',
   '/dsh-claude-fonts/assets/icon.svg',
   '/elsewhere/AnthropicMonoWeb.ttf',
 ]) {
@@ -98,5 +111,7 @@ for (const method of ['POST', 'PUT', 'DELETE']) {
   assert.equal(refused.state.headers.allow, 'GET, HEAD');
 }
 
+routeDispose();
+assert.equal(disposed, true);
 assert.deepEqual(warnings, []);
 console.log('smoke-host: PASS');
