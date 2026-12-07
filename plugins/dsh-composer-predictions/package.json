@@ -1,0 +1,66 @@
+{
+  "name": "@lynn123411/dsh-composer-predictions",
+  "version": "0.1.0",
+  "description": "输入框的 Tab 自动补全：回复结束后建议下一句，输入停顿后续写草稿，Alt+↓ 切换候选。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./upstream/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/en.json": "./upstream/locale/en.json",
+    "./locale/zh.json": "./upstream/locale/zh.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "upstream",
+    "cordis.patch.yml",
+    "README.md",
+    "assets"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tttnny/my-dsh.git",
+    "directory": "plugins/dsh-composer-predictions"
+  },
+  "scripts": {
+    "check": "node --test 'test/*.test.mjs'"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    },
+    "catalog": {
+      "summary": {
+        "en": "Tab autocomplete for the composer: next-message ghost text, inline draft completion and keyboard candidate cycling.",
+        "zh": "输入框的 Tab 自动补全：回复后的下一句建议、输入停顿时的草稿续写，以及键盘切换候选。"
+      },
+      "category": "ui"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.3-alpha.4",
+    "node": "^22.19 || >=24"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "icon": "./assets/icon.svg"
+}

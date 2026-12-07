@@ -51,6 +51,12 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-model-submenu</code></td>
     </tr>
     <tr>
+      <td><b>⌨️ 输入补全</b><br><i>输入框里的幽灵建议</i></td>
+      <td><a href="./plugins/dsh-composer-predictions"><code>@lynn123411/dsh-composer-predictions</code></a></td>
+      <td><b>输入预测</b><br>回复结束后在空输入框里建议下一句，输入停顿后续写草稿，Tab 采纳、Alt+↓ 换候选，只补全不发送；开关按浏览器生效，模型与停顿时间存在 profile 里。</td>
+      <td><code>dsh plugin --profile web add @lynn123411/dsh-composer-predictions</code></td>
+    </tr>
+    <tr>
       <td rowspan="3"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
       <td><a href="./plugins/dsh-matt-plus"><code>@lynn123411/dsh-matt-plus</code></a></td>
       <td><b>Matt Plus</b><br>把 grilling 轮的问题作为一张可交互表单投在对话流轮次尾部，投出即结束本轮，作答由用户导入输入框后自行发送；随包提供 grilling、implement-spec、code-review、retro 四个技能的 DSH 适配版，插件页可分别关掉工具与 grilling 技能覆盖。</td>
