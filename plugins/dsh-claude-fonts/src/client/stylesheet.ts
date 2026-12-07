@@ -1,0 +1,86 @@
+import { FONT_FAMILY, FONTS_PATH } from '../shared/fonts.ts';
+
+const RELATIVE_FONTS = FONTS_PATH.startsWith('/') ? FONTS_PATH.slice(1) : FONTS_PATH;
+
+const SERIF_STACK = [
+  `'${FONT_FAMILY.serif}'`,
+  "'PingFang SC'",
+  "'Hiragino Sans GB'",
+  "'Microsoft YaHei'",
+  "'Noto Sans SC'",
+  "'Source Han Sans SC'",
+  'serif',
+].join(', ');
+
+const SANS_STACK = [
+  `'${FONT_FAMILY.sans}'`,
+  '-apple-system',
+  'BlinkMacSystemFont',
+  "'Segoe UI'",
+  "'PingFang SC'",
+  "'Hiragino Sans GB'",
+  "'Microsoft YaHei'",
+  "'Noto Sans SC'",
+  "'Source Han Sans SC'",
+  "'Helvetica Neue'",
+  'Helvetica',
+  'Arial',
+  'sans-serif',
+].join(', ');
+
+const MONO_STACK = [
+  `'${FONT_FAMILY.mono}'`,
+  'ui-monospace',
+  "'SF Mono'",
+  "'JetBrains Mono'",
+  "'Fira Code'",
+  'Consolas',
+  "'Liberation Mono'",
+  'Menlo',
+  'Courier',
+  "'PingFang SC'",
+  "'Microsoft YaHei'",
+  'monospace',
+].join(', ');
+
+function face(family: string, file: string): string {
+  return [
+    '@font-face {',
+    `  font-family: '${family}';`,
+    `  src: url('${RELATIVE_FONTS}${file}') format('truetype');`,
+    '  font-weight: 400;',
+    '  font-style: normal;',
+    '  font-display: swap;',
+    '}',
+  ].join('\n');
+}
+
+export const STYLESHEET = [
+  face(FONT_FAMILY.serif, 'AnthropicSerifWebText.ttf'),
+  face(FONT_FAMILY.sans, 'AnthropicSansWebText.ttf'),
+  face(FONT_FAMILY.mono, 'AnthropicMonoWeb.ttf'),
+  [
+    'html body {',
+    `  --dsh-claude-font-prose: ${SERIF_STACK};`,
+    `  --dsh-claude-font-ui: ${SANS_STACK};`,
+    `  --dsh-claude-font-code: ${MONO_STACK};`,
+    '  --dsw-font-family: var(--dsh-claude-font-ui);',
+    '  --ds-font-family-code: var(--dsh-claude-font-code);',
+    '}',
+  ].join('\n'),
+  [
+    "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] {",
+    '  font-family: var(--dsh-claude-font-prose);',
+    '}',
+  ].join('\n'),
+  [
+    "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] :is(h1, h2, h3, h4, h5, h6, table) {",
+    '  font-family: var(--dsh-claude-font-prose);',
+    '}',
+  ].join('\n'),
+  [
+    "html body [data-phase='hero'] [class*='_titleGroup'] {",
+    '  font-family: var(--dsh-claude-font-prose);',
+    '}',
+  ].join('\n'),
+].join('\n\n');

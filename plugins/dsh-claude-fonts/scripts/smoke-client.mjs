@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
+const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
+
+let exported;
+const loaded = [];
+globalThis.window = {
+  __ModuleLoader__: {
+    load({ id, factory }) {
+      loaded.push(id);
+      exported = factory((spec) => {
+        throw new Error(`unexpected require: ${spec}`);
+      });
+    },
+  },
+};
+
+const styles = [];
+globalThis.document = {
+  head: {
+    append(element) {
+      styles.push(element);
+    },
+  },
+  createElement() {
+    return {
+      id: '',
+      dataset: {},
+      textContent: '',
+      remove() {
+        const index = styles.indexOf(this);
+        if (index !== -1) styles.splice(index, 1);
+      },
+    };
+  },
+};
+
+await import(`${pathToFileURL(join(root, 'lib/client.js')).href}?smoke=${Date.now()}`);
+
+assert.equal(loaded[0], pkgName);
+assert.equal(exported.name, pkgName);
+assert.deepEqual(exported.inject, []);
+
+const cleanups = [];
+const ctx = {
+  effect(callback) {
+    cleanups.push(callback());
+    return () => {};
+  },
+};
+exported.apply(ctx);
+
+assert.equal(styles.length, 1);
+const css = styles[0].textContent;
+assert.equal((css.match(/@font-face/g) ?? []).length, 3);
+for (const file of ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'AnthropicMonoWeb.ttf']) {
+  assert.ok(css.includes(`url('dsh-claude-fonts/fonts/${file}') format('truetype')`), file);
+}
+assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
+assert.ok(css.includes('--ds-font-family-code: var(--dsh-claude-font-code)'));
+assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
+assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
+assert.ok(css.includes('h1, h2, h3, h4, h5, h6, table'));
+
+cleanups[0]();
+assert.equal(styles.length, 0);
+console.log('smoke-client: PASS');

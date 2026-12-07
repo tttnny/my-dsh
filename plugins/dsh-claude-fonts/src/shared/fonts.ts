@@ -1,0 +1,17 @@
+export const ROUTE_PREFIX = '/dsh-claude-fonts';
+
+export const FONTS_PATH = `${ROUTE_PREFIX}/fonts/`;
+
+export const FONT_FILES = {
+  'AnthropicSerifWebText.ttf': 'font/ttf',
+  'AnthropicSansWebText.ttf': 'font/ttf',
+  'AnthropicMonoWeb.ttf': 'font/ttf',
+} as const;
+
+export type FontFile = keyof typeof FONT_FILES;
+
+export const FONT_FAMILY = {
+  serif: 'Anthropic Serif Web Text',
+  sans: 'Anthropic Sans Web Text',
+  mono: 'Anthropic Mono Web',
+} as const;

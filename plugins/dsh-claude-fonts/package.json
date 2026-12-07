@@ -1,0 +1,75 @@
+{
+  "name": "@lynn123411/dsh-claude-fonts",
+  "version": "0.1.0",
+  "description": "随包携带 Anthropic Serif / Sans / Mono 三套字体：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "docs",
+    "locale",
+    "assets"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "font",
+    "typeface",
+    "anthropic",
+    "claude"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tttnny/my-dsh.git",
+    "directory": "plugins/dsh-claude-fonts"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/smoke-client.mjs && node scripts/test-fonts.mjs",
+    "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
+    "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [],
+      "immediately": true
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.2.0-alpha.3"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
+    "@types/node": "^22.20.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^6.0.0"
+  },
+  "engines": {
+    "dsh": ">=0.2.3-alpha.4",
+    "node": "^22.19 || >=24"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "icon": "./assets/icon.svg"
+}

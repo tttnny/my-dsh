@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Claude 字体",
+    "description": "随包携带 Anthropic Serif / Sans / Mono 三套字体：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体。",
+    "detail": "docs/DETAIL.md"
+  }
+}

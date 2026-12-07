@@ -39,6 +39,12 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-sidebar-plus</code></td>
     </tr>
     <tr>
+      <td><b>🔤 字体</b><br><i>对话与界面的字体分工</i></td>
+      <td><a href="./plugins/dsh-claude-fonts"><code>@lynn123411/dsh-claude-fonts</code></a></td>
+      <td><b>Claude 字体</b><br>随包携带 Anthropic Serif / Sans / Mono：对话回复与首页大标题用衬线体，界面控件与输入用无衬线体，代码用等宽体。</td>
+      <td><code>dsh plugin --profile web add @lynn123411/dsh-claude-fonts</code></td>
+    </tr>
+    <tr>
       <td><b>🎛️ 模型选择</b><br><i>输入框里模型选择器的形态</i></td>
       <td><a href="./plugins/dsh-model-submenu"><code>@lynn123411/dsh-model-submenu</code></a></td>
       <td><b>模型选择</b><br>在输入框的模型菜单里快捷切换收藏，点右侧箭头打开可搜索的完整模型目录，切换时恢复各模型上次使用的推理等级。</td>
