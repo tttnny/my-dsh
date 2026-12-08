@@ -1,7 +1,7 @@
 {
-  "name": "@lynn123411/dsh-composer-predictions",
-  "version": "0.1.0",
-  "description": "输入框的 Tab 自动补全：回复结束后建议下一句，输入停顿后续写草稿，Alt+↓ 切换候选。",
+  "name": "@lynn123411/dsh-enhance-prompt",
+  "version": "0.2.0",
+  "description": "输入框里的输入预测与提示词增强：回复后建议下一句、停顿后续写草稿，点按钮把草稿改写成更完整的提示词。",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -15,6 +15,7 @@
   "files": [
     "index.js",
     "upstream",
+    "templates",
     "cordis.patch.yml",
     "README.md",
     "assets"
@@ -24,12 +25,13 @@
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
-    "cordis"
+    "cordis",
+    "prompt"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tttnny/my-dsh.git",
-    "directory": "plugins/dsh-composer-predictions"
+    "directory": "plugins/dsh-enhance-prompt"
   },
   "scripts": {
     "check": "node --test 'test/*.test.mjs'"
@@ -43,13 +45,14 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
       ]
     },
     "catalog": {
       "summary": {
-        "en": "Tab autocomplete for the composer: next-message ghost text, inline draft completion and keyboard candidate cycling.",
-        "zh": "输入框的 Tab 自动补全：回复后的下一句建议、输入停顿时的草稿续写，以及键盘切换候选。"
+        "en": "Composer input assistance: next-message suggestions, inline draft continuation with independent switches, and one-click prompt enhancement in the same composer.",
+        "zh": "输入框里的输入辅助：回复后建议下一句、停顿后续写草稿（两项可分别关闭），也能点一下把当前草稿改写成更完整的提示词。"
       },
       "category": "ui"
     }

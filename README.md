@@ -51,10 +51,10 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-model-submenu</code></td>
     </tr>
     <tr>
-      <td><b>⌨️ 输入补全</b><br><i>输入框里的幽灵建议</i></td>
-      <td><a href="./plugins/dsh-composer-predictions"><code>@lynn123411/dsh-composer-predictions</code></a></td>
-      <td><b>输入预测</b><br>回复结束后在空输入框里建议下一句，输入停顿后续写草稿，Tab 采纳、Alt+↓ 换候选，只补全不发送；开关按浏览器生效，模型与停顿时间存在 profile 里。</td>
-      <td><code>dsh plugin --profile web add @lynn123411/dsh-composer-predictions</code></td>
+      <td><b>⌨️ 输入辅助</b><br><i>输入框里的补全与改写</i></td>
+      <td><a href="./plugins/dsh-enhance-prompt"><code>@lynn123411/dsh-enhance-prompt</code></a></td>
+      <td><b>增强提示词与输入预测</b><br>回复结束后建议下一句，输入停顿后续写草稿（两项可分别关闭），Tab 采纳；点模型选择器左侧的 ✨ 把当前草稿改写成更完整的提示词并直接替换。配置在插件详情页。</td>
+      <td><code>dsh plugin --profile web add @lynn123411/dsh-enhance-prompt</code></td>
     </tr>
     <tr>
       <td rowspan="3"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
