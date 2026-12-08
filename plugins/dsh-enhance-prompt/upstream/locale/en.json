@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Enhance prompt & composer prediction",
-    "description": "Suggests the next message and continues drafts while you type, each switchable; the ✨ left of the model selector rewrites the draft into a fuller prompt in place."
-  }
-}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Enhance prompt & composer prediction",
+    "description": "Suggests the next message after a turn, accepted with Tab; with a draft, the hexagram left of the model selector rewrites it into a fuller prompt in place.",
+    "detail": "docs/DETAIL.md"
+  }
+}

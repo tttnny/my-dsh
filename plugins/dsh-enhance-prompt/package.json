@@ -1,21 +1,22 @@
 {
   "name": "@lynn123411/dsh-enhance-prompt",
   "version": "0.2.0",
-  "description": "输入框里的输入预测与提示词增强：回复后建议下一句、停顿后续写草稿，点按钮把草稿改写成更完整的提示词。",
+  "description": "输入框里的输入预测与提示词增强：回复后建议下一句，有草稿时点六芒星按钮把草稿改写成更完整的提示词。",
   "type": "module",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./upstream/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./locale/en.json": "./upstream/locale/en.json",
-    "./locale/zh.json": "./upstream/locale/zh.json",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "upstream",
     "templates",
+    "locale",
+    "docs",
     "cordis.patch.yml",
     "README.md",
     "assets"
@@ -51,8 +52,8 @@
     },
     "catalog": {
       "summary": {
-        "en": "Composer input assistance: next-message suggestions, inline draft continuation with independent switches, and one-click prompt enhancement in the same composer.",
-        "zh": "输入框里的输入辅助：回复后建议下一句、停顿后续写草稿（两项可分别关闭），也能点一下把当前草稿改写成更完整的提示词。"
+        "en": "Composer input assistance: next-message suggestions after a turn, plus one-click prompt enhancement of the current draft.",
+        "zh": "输入框里的输入辅助：回复结束后建议下一句，有草稿时点六芒星按钮把它改写成更完整的提示词。"
       },
       "category": "ui"
     }

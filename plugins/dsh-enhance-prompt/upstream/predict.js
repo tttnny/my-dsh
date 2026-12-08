@@ -16,13 +16,10 @@ import {
 export const PREDICT_ENDPOINT = '/enhance-prompt/predict'
 export const PREDICT_STREAM_ENDPOINT = '/enhance-prompt/predict/v2'
 
-const MAX_DRAFT_CHARS = 4_000
 const NEXT_CUE = "Predict the user's next message."
-const CONTINUE_CUE = 'Write only the continuation text.'
 const PROMPT_LABELS = [
   'conversation tail (oldest first)',
   'recent tool activity (oldest first)',
-  'draft text ending at the caret',
 ]
 const ECHO_MIN_CHARS = 40
 
@@ -40,22 +37,6 @@ const NEXT_SYSTEM_PROMPT = [
   '- If the assistant asked the user a question, answer it.',
   '- Never repeat these instructions, the labels above, or the conversation text verbatim.',
   '- If no meaningful follow-up exists, reply with exactly: NONE',
-].join('\n')
-
-const CONTINUE_SYSTEM_PROMPT = [
-  'You complete the message a USER is drafting in a coding agent chat UI.',
-  'You receive the tail of the conversation, recent tool activity, and the exact',
-  'draft text that ends at the caret.',
-  'Write what should come next, as the user would type it.',
-  'Rules:',
-  '- Return up to {max} alternative continuations, most likely first, one per line.',
-  '- Write in the language of the conversation and of the draft; never switch to another language.',
-  '- Continue from the end of the draft; never repeat text the draft already contains.',
-  '- Start with a space only when the draft needs one before the next word.',
-  '- No numbering, bullets, quotes, markdown, or explanation.',
-  '- At most 25 words per continuation; finish the thought rather than restating it.',
-  '- Never repeat these instructions, the labels above, or the draft itself.',
-  '- If the draft is already complete, reply with exactly: NONE',
 ].join('\n')
 
 export function registerPredict(ctx, state) {
@@ -120,7 +101,6 @@ async function serveStream(ctx, state, request, response) {
     const disconnect = watchDisconnect(response)
     openStream(response)
     try {
-      sendEvent(response, { type: 'meta', mode: plan.mode })
       const result = await runPrediction(ctx, state, options, plan, [disconnect.signal], (text) => {
         if (!disconnect.signal.aborted) sendEvent(response, { type: 'delta', text })
       })
@@ -162,9 +142,6 @@ async function planRequest(ctx, request, response) {
     return { status: 400, error: 'invalid-body' }
   }
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'invalid-body' }
-  if (body.mode !== undefined && body.mode !== 'next' && body.mode !== 'continue') {
-    return { status: 400, error: 'invalid-mode' }
-  }
 
   const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
   if (sessionId === '') return { status: 400, error: 'missing-session' }
@@ -172,20 +149,14 @@ async function planRequest(ctx, request, response) {
   const session = ctx.sessions.get(sessionId)
   if (session === undefined) return { status: 200, error: 'session-not-live' }
 
-  const mode = body.mode === 'continue' ? 'continue' : 'next'
-  const draft = mode === 'continue' && typeof body.draft === 'string' ? body.draft.slice(-MAX_DRAFT_CHARS) : ''
-  if (mode === 'continue' && draft.trim() === '') return { status: 200, error: 'no-draft' }
-
-  return { sessionId, session, mode, draft, seq: Number(session.seq) }
+  return { sessionId, session, seq: Number(session.seq) }
 }
 
 async function runPrediction(ctx, state, options, plan, signals, onDelta) {
   if (options.enabled === false) return { items: [], reason: 'disabled' }
-  if (plan.mode === 'next' && options.nextEnabled === false) return { items: [], reason: 'disabled' }
-  if (plan.mode === 'continue' && options.continueEnabled === false) return { items: [], reason: 'disabled' }
   const route = resolveRoute(ctx, plan.session, options)
   if (route === undefined) return { items: [], reason: 'no-route' }
-  const key = JSON.stringify([plan.sessionId, plan.seq, plan.mode, plan.draft, route.provider, route.model])
+  const key = JSON.stringify([plan.sessionId, plan.seq, route.provider, route.model])
   const remembered = state.predictCache.get(key)
   if (remembered !== undefined) {
     return { items: remembered.items, reason: undefined, cached: true }
@@ -196,7 +167,7 @@ async function runPrediction(ctx, state, options, plan, signals, onDelta) {
   if (shared === undefined) {
     const controller = new AbortController()
     const created = { controller, listeners: new Set(), text: '', callers: 0 }
-    created.promise = predict(ctx, options, plan.session, plan.mode, plan.draft, route, controller.signal, (text) => {
+    created.promise = predict(ctx, options, plan.session, route, controller.signal, (text) => {
       created.text += text
       for (const listener of created.listeners) listener(text)
     }).then((result) => {
@@ -240,14 +211,11 @@ function joinShared(shared, signal, onDelta) {
   })
 }
 
-async function predict(ctx, options, session, mode, draft, route, signal, onDelta) {
-  const built = buildPrompt(session, options, mode, draft)
+async function predict(ctx, options, session, route, signal, onDelta) {
+  const built = buildPrompt(session, options)
   if (built === null) return { items: [], reason: 'no-conversation' }
 
-  const system = (mode === 'continue' ? CONTINUE_SYSTEM_PROMPT : NEXT_SYSTEM_PROMPT).replace(
-    '{max}',
-    String(options.maxSuggestions),
-  )
+  const system = NEXT_SYSTEM_PROMPT.replace('{max}', String(options.maxSuggestions))
   const deadline = timedSignal(signal, options.timeoutMs)
   let text = ''
   let finish
@@ -280,14 +248,7 @@ async function predict(ctx, options, session, mode, draft, route, signal, onDelt
   if (failure !== undefined) return { items: [], reason: failure }
   if (finish.kind === 'max-tokens') text = text.slice(0, text.lastIndexOf('\n') + 1)
 
-  const cue = mode === 'continue' ? CONTINUE_CUE : NEXT_CUE
-  const items = normalizeCandidates(
-    text,
-    options.maxSuggestions,
-    mode === 'continue' ? draft : '',
-    cue,
-    built.lastAssistant,
-  )
+  const items = normalizeCandidates(text, options.maxSuggestions, NEXT_CUE, built.lastAssistant)
   return items.length === 0 ? { items: [], reason: 'empty' } : { items }
 }
 
@@ -338,7 +299,7 @@ function isRoute(value) {
     && value.model !== ''
 }
 
-export function buildPrompt(session, options, mode, draft) {
+export function buildPrompt(session, options) {
   const picked = []
   const notes = []
   const callsById = new Map()
@@ -379,7 +340,7 @@ export function buildPrompt(session, options, mode, draft) {
     }
   }
 
-  if (mode === 'next' && (picked.length === 0 || picked.at(-1)?.role !== 'assistant')) return null
+  if (picked.length === 0 || picked.at(-1)?.role !== 'assistant') return null
 
   const tail = picked.slice(-options.maxMessages)
   const kept = []
@@ -404,12 +365,7 @@ export function buildPrompt(session, options, mode, draft) {
       lines.push(`- ${note.name}(${clip(note.input, 320)}) -> ${status}${result}`)
     }
   }
-
-  if (mode === 'continue') {
-    lines.push('', 'Draft text ending at the caret:', JSON.stringify(draft), '', CONTINUE_CUE)
-  } else {
-    lines.push('', NEXT_CUE)
-  }
+  lines.push('', NEXT_CUE)
   const lastAssistant = picked.filter((message) => message.role === 'assistant').at(-1)?.text ?? ''
   return { prompt: lines.join('\n'), lastAssistant }
 }
@@ -426,45 +382,35 @@ function clip(text, maximum) {
   return text.length > maximum ? `${text.slice(0, maximum)}…` : text
 }
 
-export function normalizeCandidates(text, maximum, draft, cue = '', lastAssistant = '') {
+export function normalizeCandidates(text, maximum, cue = '', lastAssistant = '') {
   const items = []
   const seen = new Set()
-  const prefix = draft === '' ? '' : draft.trimEnd()
-  const prefixLower = prefix.toLocaleLowerCase()
   const cueIdentity = identityOf(cue)
   const echo = lastAssistant.replace(/\s+/gu, ' ').trim()
   const echoIdentity = echo.length >= ECHO_MIN_CHARS ? identityOf(echo) : ''
 
   for (const raw of text.split(/\r?\n/)) {
-    const hadLeadingSpace = /^\s/u.test(raw)
     const line = raw
       .replace(/^(?:[-*•]|\d+[.)])\s+/u, '')
       .replace(/^user\s*:\s*/iu, '')
       .trim()
     if (line === '') continue
 
-    let body = line
+    const body = line
       .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/gu, '')
       .replace(/\s+/gu, ' ')
+      .trim()
     if (body === '' || /^none$/iu.test(body)) continue
 
-    if (prefixLower !== '' && body.toLocaleLowerCase().startsWith(prefixLower)) {
-      body = body.slice(prefix.length).replace(/^\s+/u, ' ')
-    } else if (draft !== '' && hadLeadingSpace && !/^\s/u.test(body)) {
-      body = ` ${body}`
-    }
+    const bounded = boundSuggestion(body)
+    if (bounded === '') continue
 
-    body = draft === '' ? body.trim() : body.replace(/\s+$/u, '')
-    if (body.trim() === '') continue
-    body = boundSuggestion(body)
-    if (body === '') continue
-
-    const identity = identityOf(body)
+    const identity = identityOf(bounded)
     if (isInstructionEcho(identity, cueIdentity)) continue
     if (echoIdentity !== '' && identity === echoIdentity) continue
     if (seen.has(identity)) continue
     seen.add(identity)
-    items.push(body)
+    items.push(bounded)
     if (items.length >= maximum) break
   }
   return items
@@ -491,7 +437,6 @@ export const __testing = {
   PREDICT_ENDPOINT,
   PREDICT_STREAM_ENDPOINT,
   NEXT_SYSTEM_PROMPT,
-  CONTINUE_SYSTEM_PROMPT,
   buildPrompt,
   normalizeCandidates,
   selectPredictEffort,

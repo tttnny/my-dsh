@@ -160,7 +160,7 @@ function validateFields(changes, fields, ranges, section) {
       }
       continue
     }
-    if (key === 'enabled' || key === 'nextEnabled' || key === 'continueEnabled' || key === 'shortcutEnabled') {
+    if (key === 'enabled') {
       if (typeof value !== 'boolean') return { reason: 'invalid-settings', field: `${section}.${key}` }
       continue
     }

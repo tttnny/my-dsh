@@ -11,12 +11,8 @@
           reasoningEffort: "off"
         predict:
           enabled: true
-          nextEnabled: true
-          continueEnabled: true
-          shortcutEnabled: true
           provider: ""
           model: ""
-          delaySeconds: 1
           maxOutputTokens: 220
           timeoutMs: 20000
           maxMessages: 10

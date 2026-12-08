@@ -51,7 +51,6 @@ const {
   saveErrorKey,
   routeKey,
   splitRouteKey,
-  joinContinuation,
   cleanLine,
   streamingCandidate,
   parseSseText,
@@ -230,32 +229,30 @@ test('the enhancement SSE reader reports an error event and unfinished streams',
 test('config forms round-trip settings and validate ranges', () => {
   const form = formFromSettings(undefined)
   assert.equal(form.enhance.timeoutMs, '20000')
-  assert.equal(form.predict.delaySeconds, '1')
-  assert.equal(form.predict.nextEnabled, true)
-  assert.equal(form.predict.continueEnabled, true)
-  assert.equal(form.predict.shortcutEnabled, true)
+  assert.equal(form.predict.enabled, true)
+  assert.equal(Object.hasOwn(form.predict, 'delaySeconds'), false)
+  assert.equal(Object.hasOwn(form.predict, 'nextEnabled'), false)
   const payload = payloadFromForm(form)
   assert.equal(payload.enhance.timeoutMs, 20000)
   assert.equal(payload.predict.enabled, true)
-  assert.equal(payload.predict.nextEnabled, true)
   assert.equal(validateForm(form).valid, true)
   assert.equal(sameSettings(payload, payloadFromForm(formFromSettings(payload))), true)
 
-  const badDelay = { ...form, predict: { ...form.predict, delaySeconds: '0' } }
-  assert.equal(validateForm(badDelay).errors['predict.delaySeconds'], true)
-  assert.equal(validateForm(badDelay).valid, false)
+  const badCandidates = { ...form, predict: { ...form.predict, maxSuggestions: '9' } }
+  assert.equal(validateForm(badCandidates).errors['predict.maxSuggestions'], true)
+  assert.equal(validateForm(badCandidates).valid, false)
 
   const halfPair = { ...form, predict: { ...form.predict, provider: 'mock', model: '' } }
   assert.equal(validateForm(halfPair).errors['predict.provider'], true)
   assert.equal(validateForm(halfPair).errors['predict.model'], true)
 
-  const badFlag = { ...form, predict: { ...form.predict, continueEnabled: 'yes' } }
-  assert.equal(validateForm(badFlag).errors['predict.continueEnabled'], true)
+  const badFlag = { ...form, predict: { ...form.predict, enabled: 'yes' } }
+  assert.equal(validateForm(badFlag).errors['predict.enabled'], true)
 
   const badEffort = { ...form, enhance: { ...form.enhance, reasoningEffort: 'thinking' } }
   assert.equal(validateForm(badEffort).errors['enhance.reasoningEffort'], true)
 
-  assert.equal(sameSettings(payload, { ...payload, predict: { ...payload.predict, delaySeconds: 2 } }), false)
+  assert.equal(sameSettings(payload, { ...payload, predict: { ...payload.predict, maxSuggestions: 2 } }), false)
   assert.equal(saveErrorKey({ reason: 'invalid-model' }), 'config.error.invalidModel')
   assert.equal(saveErrorKey({ reason: 'models-unavailable' }), 'config.error.modelsUnavailable')
   assert.equal(saveErrorKey({ reason: 'settings-unavailable' }), 'config.error.settingsUnavailable')
@@ -277,10 +274,7 @@ test('settings store publishes and reads one snapshot', () => {
   assert.deepEqual(readSettings(), value)
 })
 
-test('prediction helpers preserve continuations and stream candidates', async () => {
-  assert.equal(joinContinuation('write the', 'tests'), ' tests')
-  assert.equal(joinContinuation('write the ', 'tests'), 'tests')
-  assert.equal(joinContinuation('写', '测试'), '测试')
+test('prediction helpers clean candidates and stream them', async () => {
   assert.equal(cleanLine('- "try this"'), 'try this')
   assert.equal(streamingCandidate('  \n  more\n'), 'more')
   assert.deepEqual(

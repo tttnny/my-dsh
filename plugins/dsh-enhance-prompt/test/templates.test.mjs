@@ -64,12 +64,8 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
     },
     predict: {
       enabled: true,
-      nextEnabled: true,
-      continueEnabled: true,
-      shortcutEnabled: true,
       provider: '',
       model: '',
-      delaySeconds: 1,
       maxOutputTokens: 220,
       timeoutMs: 20000,
       maxMessages: 10,
@@ -85,7 +81,6 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
       enabled: false,
       provider: 'pp',
       model: 'mm',
-      delaySeconds: 2,
       maxOutputTokens: 100,
       timeoutMs: 5000,
       maxMessages: 4,
@@ -100,12 +95,8 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
   })
   assert.deepEqual(configured.predict, {
     enabled: false,
-    nextEnabled: true,
-    continueEnabled: true,
-    shortcutEnabled: true,
     provider: 'pp',
     model: 'mm',
-    delaySeconds: 2,
     maxOutputTokens: 100,
     timeoutMs: 5000,
     maxMessages: 4,
@@ -121,8 +112,9 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
   assert.equal(resolveOptions({ enhance: { minTextLength: 0 } }).enhance.minTextLength, 1)
   assert.equal(resolveOptions({ enhance: { reasoningEffort: 'thinking' } }).enhance.reasoningEffort, 'off')
   assert.equal(resolveOptions({ enhance: { reasoningEffort: '' } }).enhance.reasoningEffort, '')
-  assert.equal(resolveOptions({ predict: { delaySeconds: 0 } }).predict.delaySeconds, 1)
   assert.equal(resolveOptions({ predict: { maxChars: 1 } }).predict.maxChars, 8000)
+  assert.equal(resolveOptions({ predict: { nextEnabled: false } }).predict.enabled, false)
+  assert.equal(resolveOptions({ predict: { enabled: false, nextEnabled: true } }).predict.enabled, false)
   assert.equal(resolveOptions({ predict: { reasoningEffort: 'thinking' } }).predict.reasoningEffort, '')
   assert.equal(resolveOptions({ provider: 'legacy-p', model: 'legacy-m' }).enhance.provider, 'legacy-p')
   assert.deepEqual(

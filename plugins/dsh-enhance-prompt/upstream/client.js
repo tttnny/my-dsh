@@ -8,24 +8,15 @@ window.__ModuleLoader__.load({
       '.dep-config{--dep-font-size:var(--dsh-content-font-size,14px);--dep-font-delta:var(--dsh-content-font-delta,0px);display:grid;gap:16px;padding:4px 0 8px}',
       '.dep-config-head{display:grid;gap:4px}',
       '.dep-config-title{font-size:var(--dep-font-size);line-height:calc(20px + var(--dep-font-delta));font-weight:600;color:var(--dsw-alias-label-primary)}',
-      '.dep-config-description{font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-secondary)}',
       '.dep-config-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-secondary)}',
       '.dep-config-section{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px}',
       '.dep-config-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}',
       '.dep-config-section-title{font-size:calc(var(--dep-font-size) - 1px);line-height:calc(20px + var(--dep-font-delta));font-weight:600;color:var(--dsw-alias-label-primary)}',
       '.dep-config-section-description{margin-top:2px;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-secondary);max-width:56ch}',
-      '.dep-feature-list{display:grid;border-top:1px solid var(--dsw-alias-border-l1)}',
-      '.dep-feature{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}',
-      '.dep-feature:last-child{border-bottom:0}',
-      '.dep-feature[data-disabled]{opacity:.55}',
-      '.dep-feature-copy{display:grid;gap:2px;min-width:0}',
-      '.dep-feature-label{font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-primary)}',
-      '.dep-feature-note{font-size:calc(var(--dep-font-size) - 3px);line-height:calc(16px + var(--dep-font-delta));color:var(--dsw-alias-label-caption)}',
       '.dep-config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}',
       '.dep-field{display:grid;gap:4px;min-width:0}',
       '.dep-field-wide{grid-column:1/-1}',
       '.dep-field-label{font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-primary)}',
-      '.dep-field-note{font-size:calc(var(--dep-font-size) - 3px);line-height:calc(16px + var(--dep-font-delta));color:var(--dsw-alias-label-caption)}',
       '.dep-field-invalid .dep-input,.dep-field-invalid .dep-select{border-color:var(--dsw-alias-state-error-primary,#ec1313)}',
       '.dep-input,.dep-select{box-sizing:border-box;width:100%;min-height:32px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-fill-l3);color:var(--dsw-alias-label-primary);font:inherit;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(20px + var(--dep-font-delta))}',
       '.dep-input:focus-visible,.dep-select:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}',
@@ -99,9 +90,6 @@ window.__ModuleLoader__.load({
     const PACKAGE_NAME = '@lynn123411/dsh-enhance-prompt'
 
     const SETTLE_MS = 600
-    const CONTINUE_MIN_CHARS = 3
-    const DEFAULT_DELAY_SECONDS = 1
-    const MAX_DRAFT_CHARS = 4_000
     const MAX_ENHANCE_CHARS = 20_000
     const STREAM_MIN_CHARS = 3
     const ERROR_VISIBLE_MS = 6_000
@@ -123,12 +111,8 @@ window.__ModuleLoader__.load({
       },
       predict: {
         enabled: true,
-        nextEnabled: true,
-        continueEnabled: true,
-        shortcutEnabled: true,
         provider: '',
         model: '',
-        delaySeconds: 1,
         maxOutputTokens: 220,
         timeoutMs: 20_000,
         maxMessages: 10,
@@ -167,26 +151,14 @@ window.__ModuleLoader__.load({
         'error.noModel': 'No model is available. Choose a model in the composer first.',
         'error.draftChanged': 'The draft changed, so the enhanced prompt was not applied.',
         'config.label': 'Input assistance',
-        'config.description': 'Prediction and enhancement share one plugin configuration. Changes apply after saving.',
         'config.predict.title': 'Composer prediction',
-        'config.predict.description': 'Suggests the next message after a turn and completes drafts after a pause. Tab accepts, Alt+Down cycles, and nothing is sent.',
+        'config.predict.description': 'Suggests the next message after a turn. Tab accepts, Alt+Down cycles, and nothing is sent.',
         'config.predict.enabled': 'Enable composer prediction',
-        'config.predict.next': 'Next-message suggestions',
-        'config.predict.nextNote': 'After a turn settles, suggest the next message in the empty composer.',
-        'config.predict.continue': 'Inline draft continuation',
-        'config.predict.continueNote': 'After a typing pause, continue the draft at the caret.',
-        'config.predict.shortcut': 'Shortcut request',
-        'config.predict.shortcutNote': 'Ctrl+Alt+Enter (⌘⌥⏎ on Mac) asks at once instead of waiting for the pause.',
         'config.predict.model': 'Prediction model',
-        'config.predict.modelNote': 'Follow the conversation model, or pin a cheaper model for suggestions.',
-        'config.predict.delay': 'Typing pause',
-        'config.predict.delayNote': 'How long draft continuation waits after typing stops. 1–60 seconds.',
         'config.enhance.title': 'Prompt enhancement',
-        'config.enhance.description': 'Click the ✨ in the composer to rewrite the current draft into a fuller prompt and replace it in place.',
+        'config.enhance.description': 'With a draft, click the hexagram left of the model selector to rewrite it into a fuller prompt in place.',
         'config.enhance.model': 'Enhancement model',
-        'config.enhance.modelNote': 'Follow the conversation model, or pin a model for rewrites.',
         'config.enhance.reasoning': 'Reasoning effort',
-        'config.enhance.reasoningNote': 'Auxiliary rewrites default to no thinking to keep them fast and cheap.',
         'config.enhance.timeout': 'Timeout',
         'config.enhance.maxOutput': 'Output limit',
         'config.enhance.minLength': 'Minimum length',
@@ -213,7 +185,6 @@ window.__ModuleLoader__.load({
         'config.modelsLoading': 'Loading models...',
         'config.modelsFailed': 'The model list could not be loaded.',
         'config.invalid': 'Check the highlighted fields.',
-        'config.unit.seconds': 's',
         'config.unit.ms': 'ms',
         'config.unit.tokens': 'tokens',
         'config.unit.chars': 'chars',
@@ -255,26 +226,14 @@ window.__ModuleLoader__.load({
         'error.noModel': '没有可用的模型，请先在输入框选择模型',
         'error.draftChanged': '草稿已改动，未替换增强结果',
         'config.label': '输入辅助',
-        'config.description': '输入预测与增强提示词共用这一份插件配置，保存后生效。',
         'config.predict.title': '输入预测',
-        'config.predict.description': '回复结束后建议下一句，输入停顿后续写草稿。Tab 采纳，Alt+↓ 切换，只补全不发送。',
+        'config.predict.description': '回复结束后建议下一句。Tab 采纳，Alt+↓ 切换，只补全不发送。',
         'config.predict.enabled': '启用输入预测',
-        'config.predict.next': '下一句建议',
-        'config.predict.nextNote': '回合结束后，在空输入框里建议下一条消息。',
-        'config.predict.continue': '输入过程续写',
-        'config.predict.continueNote': '输入停顿时，续写光标处的草稿。',
-        'config.predict.shortcut': '快捷键立即请求',
-        'config.predict.shortcutNote': 'Ctrl+Alt+Enter（Mac 为 ⌘⌥⏎）不等停顿，立即请求当前模式。',
         'config.predict.model': '预测模型',
-        'config.predict.modelNote': '跟随会话时使用当前对话的模型，也可以固定一个更便宜的模型。',
-        'config.predict.delay': '输入停顿',
-        'config.predict.delayNote': '草稿续写等待多久再请求，可设 1–60 秒。',
         'config.enhance.title': '增强提示词',
-        'config.enhance.description': '点输入框右下角的 ✨，把当前草稿改写成更完整的提示词并直接替换。',
+        'config.enhance.description': '有草稿后，点模型选择器左侧的六芒星按钮，把当前草稿改写成更完整的提示词并直接替换。',
         'config.enhance.model': '增强模型',
-        'config.enhance.modelNote': '跟随会话时使用当前对话的模型，也可以固定一个模型。',
         'config.enhance.reasoning': '思考强度',
-        'config.enhance.reasoningNote': '辅助改写默认关闭思考，延迟和用量更低。',
         'config.enhance.timeout': '超时',
         'config.enhance.maxOutput': '输出上限',
         'config.enhance.minLength': '最短字数',
@@ -301,7 +260,6 @@ window.__ModuleLoader__.load({
         'config.modelsLoading': '正在加载模型…',
         'config.modelsFailed': '模型列表加载失败',
         'config.invalid': '请检查标红的字段',
-        'config.unit.seconds': '秒',
         'config.unit.ms': '毫秒',
         'config.unit.tokens': 'tokens',
         'config.unit.chars': '字符',
@@ -374,7 +332,7 @@ window.__ModuleLoader__.load({
 
     const GHOST_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
 
-    const NO_GHOST = { mode: 'next', items: [], index: 0, stream: '', active: false }
+    const NO_GHOST = { items: [], index: 0, stream: '', active: false }
 
     const NEXT_GHOST_STYLE = {
       position: 'absolute',
@@ -394,14 +352,6 @@ window.__ModuleLoader__.load({
       zIndex: 2,
     }
 
-    const CONTINUE_GHOST_STYLE = {
-      ...NEXT_GHOST_STYLE,
-      gap: '6px',
-      padding: '0 4px',
-      borderRadius: '4px',
-      zIndex: 3,
-    }
-
     const TEXT_STYLE = {
       flex: '1 1 auto',
       minWidth: 0,
@@ -409,11 +359,6 @@ window.__ModuleLoader__.load({
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
       opacity: 0.9,
-    }
-
-    const CONTINUE_TEXT_STYLE = {
-      ...TEXT_STYLE,
-      flex: '0 1 auto',
     }
 
     const KEYCAP_STYLE = {
@@ -444,67 +389,6 @@ window.__ModuleLoader__.load({
       return editor === null ? null : { card, editor }
     }
 
-    function readCaret(editor) {
-      if (typeof window === 'undefined' || typeof document === 'undefined') return null
-      const selection = window.getSelection()
-      if (selection === null || selection.rangeCount === 0) return null
-      const range = selection.getRangeAt(0)
-      if (range === null || !range.collapsed) return null
-      if (!editor.contains(range.startContainer)) return null
-
-      const prefixRange = document.createRange()
-      prefixRange.selectNodeContents(editor)
-      prefixRange.setEnd(range.startContainer, range.startOffset)
-      const prefix = prefixRange.toString()
-
-      const rect = caretRect(range)
-      if (rect === null) return null
-      return { prefix, left: rect.left, top: rect.top, height: rect.height }
-    }
-
-    function caretRect(range) {
-      let rect = range.getBoundingClientRect()
-      if (rect.width === 0 && rect.height === 0) {
-        const rects = range.getClientRects()
-        if (rects.length > 0) rect = rects[0]
-      }
-      if ((rect.width === 0 && rect.height === 0) || rect.top === 0 && rect.left === 0) {
-        const fallback = rectBeforeCaret(range)
-        if (fallback !== null) return fallback
-      }
-      if (rect.width === 0 && rect.height === 0) return null
-      return { left: rect.left, top: rect.top, height: rect.height }
-    }
-
-    function rectBeforeCaret(range) {
-      const node = range.startContainer
-      const offset = range.startOffset
-      if (typeof Node === 'undefined' || node === null || node.nodeType !== Node.TEXT_NODE || offset <= 0) return null
-      const probe = document.createRange()
-      probe.setStart(node, offset - 1)
-      probe.setEnd(node, offset)
-      const rect = probe.getBoundingClientRect()
-      if (rect.width === 0 && rect.height === 0) return null
-      return { left: rect.right, top: rect.top, height: rect.height }
-    }
-
-    function caretAtEnd(editor, draft) {
-      const caret = readCaret(editor)
-      if (caret === null) return null
-      const draftText = collapse(draft.trimEnd())
-      const prefix = collapse(caret.prefix.trimEnd())
-      if (prefix === '') return null
-      return draftText === prefix ? caret : null
-    }
-
-    function collapse(text) {
-      return text.replace(/\s+/gu, ' ').trim()
-    }
-
-    function isTriggerToken(draft) {
-      return /(?:^|\s)\/[^\s]*$/u.test(draft) || /(?:^|\s)@"?[^\s]*$/u.test(draft)
-    }
-
     function streamingCandidate(stream) {
       if (stream.trim().length < STREAM_MIN_CHARS) return ''
       for (const raw of stream.split(/\r?\n/u)) {
@@ -526,22 +410,6 @@ window.__ModuleLoader__.load({
         .trim()
     }
 
-    function joinContinuation(draft, value) {
-      if (draft === '' || value === '') return value
-      if (/\s$/u.test(draft)) return value.replace(/^\s+/u, '')
-      if (/^\s/u.test(value)) return value
-      const last = draft.slice(-1)
-      const first = value.slice(0, 1)
-      if (isCjk(last) || isCjk(first)) return value
-      if (/[([{/\-—"'`]$/u.test(last)) return value
-      if (/^[,.;:!?)\]}%]/u.test(first)) return value
-      return ` ${value}`
-    }
-
-    function isCjk(character) {
-      return /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(character)
-    }
-
     function sameBox(left, right) {
       return (
         left !== null &&
@@ -549,8 +417,7 @@ window.__ModuleLoader__.load({
         left.top === right.top &&
         left.left === right.left &&
         left.height === right.height &&
-        left.right === right.right &&
-        left.maxWidth === right.maxWidth
+        left.right === right.right
       )
     }
 
@@ -627,7 +494,7 @@ window.__ModuleLoader__.load({
       '.dse-error{position:absolute;right:0;bottom:calc(100% + 10px);z-index:20;width:max-content;max-width:min(280px,60vw);padding:6px 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;white-space:normal;cursor:pointer}',
     ].join('')
 
-    function SparkleIcon() {
+    function StarIcon() {
       return h('svg', {
         width: 18,
         height: 18,
@@ -636,8 +503,11 @@ window.__ModuleLoader__.load({
         'aria-hidden': 'true',
       },
       h('path', {
-        d: 'M12 2 14.8 9.2 22 12 14.8 14.8 12 22 9.2 14.8 2 12 9.2 9.2Z',
-        fill: 'currentColor',
+        d: 'M12 2 20.66 17 3.34 17Z M12 22 3.34 7 20.66 7Z',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinejoin: 'round',
       }))
     }
 
@@ -966,6 +836,8 @@ window.__ModuleLoader__.load({
       const state = buttonState({ busy, phase, draft, revert })
       const label = t(state.label)
 
+      if (state.mode === 'empty') return null
+
       return h('span', {
         className: 'dse-root',
         'data-enhance-prompt': state.mode,
@@ -984,7 +856,7 @@ window.__ModuleLoader__.load({
         disabled: state.disabled,
         'data-state': state.mode,
         onClick: state.mode === 'restore' ? restore : start,
-      }, busy ? h(SpinnerIcon) : state.mode === 'restore' ? h(RestoreIcon) : h(SparkleIcon)))
+      }, busy ? h(SpinnerIcon) : state.mode === 'restore' ? h(RestoreIcon) : h(StarIcon)))
     }
 
     function ComposerPrediction(props) {
@@ -992,42 +864,36 @@ window.__ModuleLoader__.load({
       const settings = useSettings()
       const prediction = settings?.predict
       const predictionsEnabled = prediction?.enabled === true
-      const nextEnabled = prediction?.nextEnabled !== false
-      const continueEnabled = prediction?.continueEnabled !== false
-      const shortcutEnabled = prediction?.shortcutEnabled !== false
-      const delaySeconds = prediction?.delaySeconds ?? DEFAULT_DELAY_SECONDS
       const provider = prediction?.provider
       const model = prediction?.model
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const running = useSessionStatus((state) => (state === undefined ? false : state.get(sessionId)?.running === true))
       const [ghost, setGhost] = React.useState(NO_GHOST)
       const [box, setBox] = React.useState(null)
-      const [compositionEnd, setCompositionEnd] = React.useState(0)
 
       const anchorRef = React.useRef(null)
       const elements = () => composerElementsNear(anchorRef.current)
       const abortRef = React.useRef(null)
-      const composingRef = React.useRef(false)
       const dismissedRef = React.useRef(null)
       const acceptRef = React.useRef(null)
       const cycleRef = React.useRef(null)
       const currentRef = React.useRef('')
 
       const request = React.useCallback(
-        async (mode, draftText) => {
+        async () => {
           if (sessionId === undefined || sessionId === null) return
           if (typeof document !== 'undefined' && document.hidden) return
           abortRef.current?.abort()
           const controller = new AbortController()
           abortRef.current = controller
-          setGhost({ mode, items: [], index: 0, stream: '', active: true })
+          setGhost({ items: [], index: 0, stream: '', active: true })
 
           const settle = (items) => {
             if (controller.signal.aborted) return
             setGhost((previous) => {
-              if (previous.mode !== mode) return previous
+              if (!previous.active) return previous
               if (items.length === 0) return NO_GHOST
-              return { mode, items, index: 0, stream: '', active: false }
+              return { items, index: 0, stream: '', active: false }
             })
           }
 
@@ -1035,7 +901,7 @@ window.__ModuleLoader__.load({
             const response = await fetch(PREDICT_ENDPOINT, {
               method: 'POST',
               headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-              body: JSON.stringify({ sessionId, mode, draft: draftText }),
+              body: JSON.stringify({ sessionId }),
               signal: controller.signal,
             })
             if (!response.ok || controller.signal.aborted) {
@@ -1070,7 +936,7 @@ window.__ModuleLoader__.load({
               if (controller.signal.aborted) return
               if (event.type === 'delta' && typeof event.text === 'string') {
                 setGhost((previous) =>
-                  previous.active && previous.mode === mode
+                  previous.active
                     ? { ...previous, stream: previous.stream + event.text }
                     : previous,
                 )
@@ -1097,35 +963,6 @@ window.__ModuleLoader__.load({
         setGhost(NO_GHOST)
         setBox(null)
       }, [predictionsEnabled])
-
-      React.useEffect(() => {
-        const showing = ghost.active || ghost.stream !== '' || ghost.items.length > 0
-        if (!showing) return
-        if ((ghost.mode === 'next' && !nextEnabled) || (ghost.mode === 'continue' && !continueEnabled)) {
-          abortRef.current?.abort()
-          setGhost(NO_GHOST)
-          setBox(null)
-        }
-      }, [nextEnabled, continueEnabled, ghost.active, ghost.stream, ghost.items.length, ghost.mode])
-
-      React.useEffect(() => {
-        const onCompositionStart = () => {
-          composingRef.current = true
-          abortRef.current?.abort()
-          setGhost(NO_GHOST)
-          setBox(null)
-        }
-        const onCompositionEnd = () => {
-          composingRef.current = false
-          setCompositionEnd(value => value + 1)
-        }
-        document.addEventListener('compositionstart', onCompositionStart, true)
-        document.addEventListener('compositionend', onCompositionEnd, true)
-        return () => {
-          document.removeEventListener('compositionstart', onCompositionStart, true)
-          document.removeEventListener('compositionend', onCompositionEnd, true)
-        }
-      }, [])
 
       React.useEffect(() => {
         dismissedRef.current = null
@@ -1166,93 +1003,35 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (sessionId === undefined || sessionId === null) return undefined
-        if (!predictionsEnabled || !nextEnabled || running || draft !== '') return undefined
+        if (!predictionsEnabled || running || draft !== '') return undefined
         if (dismissedRef.current !== null && dismissedRef.current.draft === draft) return undefined
         const timer = setTimeout(() => {
-          if (composingRef.current) return
-          void request('next', '')
+          void request()
         }, SETTLE_MS)
         return () => clearTimeout(timer)
-      }, [sessionId, running, draft, request, predictionsEnabled, nextEnabled, compositionEnd, routeRevision])
-
-      React.useEffect(() => {
-        if (sessionId === undefined || sessionId === null) return undefined
-        if (!predictionsEnabled || !continueEnabled || delaySeconds === undefined || draft.trim() === '' || draft.length < CONTINUE_MIN_CHARS) return undefined
-        if (isTriggerToken(draft)) return undefined
-        if (dismissedRef.current !== null && dismissedRef.current.draft === draft) return undefined
-        const timer = setTimeout(() => {
-          if (composingRef.current) return
-          const found = elements()
-          if (found === null) return
-          if (caretAtEnd(found.editor, draft) === null) return
-          void request('continue', draft.slice(-MAX_DRAFT_CHARS))
-        }, delaySeconds * 1000)
-        return () => clearTimeout(timer)
-      }, [sessionId, draft, request, predictionsEnabled, continueEnabled, compositionEnd, delaySeconds, provider, model])
-
-      React.useEffect(() => {
-        const onKeyDown = (event) => {
-          if (!event.altKey || (!event.ctrlKey && !event.metaKey) || event.key !== 'Enter') return
-          if (!predictionsEnabled || !shortcutEnabled || event.defaultPrevented) return
-          if (event.isComposing === true || event.keyCode === 229 || composingRef.current) return
-          if (sessionId === undefined || sessionId === null) return
-          if (document.hidden) return
-          const found = elements()
-          if (found === null) return
-          const target = typeof Node !== 'undefined' && event.target instanceof Node ? event.target : null
-          const inCard =
-            found.card.contains(document.activeElement) || (target !== null && found.card.contains(target))
-          if (!inCard) return
-          if (draft === '') {
-            if (!nextEnabled || running) return
-            event.preventDefault()
-            event.stopPropagation()
-            dismissedRef.current = null
-            void request('next', '')
-            return
-          }
-          if (!continueEnabled) return
-          if (caretAtEnd(found.editor, draft) === null) return
-          if (isTriggerToken(draft)) return
-          event.preventDefault()
-          event.stopPropagation()
-          dismissedRef.current = null
-          void request('continue', draft.slice(-MAX_DRAFT_CHARS))
-        }
-        document.addEventListener('keydown', onKeyDown, true)
-        return () => document.removeEventListener('keydown', onKeyDown, true)
-      }, [sessionId, draft, running, request, predictionsEnabled, shortcutEnabled, nextEnabled, continueEnabled])
+      }, [sessionId, running, draft, request, predictionsEnabled, routeRevision])
 
       React.useEffect(() => {
         const onVisibility = () => {
-          if (!predictionsEnabled || !nextEnabled || document.hidden) return
+          if (!predictionsEnabled || document.hidden) return
           if (draft !== '' || running) return
           if (currentRef.current !== '' || dismissedRef.current !== null) return
           if (sessionId === undefined || sessionId === null) return
-          void request('next', '')
+          void request()
         }
         document.addEventListener('visibilitychange', onVisibility)
         return () => document.removeEventListener('visibilitychange', onVisibility)
-      }, [draft, running, sessionId, request, predictionsEnabled, nextEnabled])
+      }, [draft, running, sessionId, request, predictionsEnabled])
 
-      const rawCandidate = ghost.items.length > 0
+      const current = ghost.items.length > 0
         ? ghost.items[Math.min(ghost.index, ghost.items.length - 1)] ?? ''
         : streamingCandidate(ghost.stream)
-      const current = ghost.mode === 'continue' ? joinContinuation(draft, rawCandidate) : rawCandidate
       currentRef.current = current
       const hasCandidate = current !== ''
 
-      const visible =
-        predictionsEnabled &&
-        (ghost.mode === 'next' ? nextEnabled : continueEnabled) &&
-        current !== '' &&
-        box !== null &&
-        (ghost.mode === 'next'
-          ? draft === '' && !running
-          : draft.trim() !== '' && !isTriggerToken(draft))
+      const visible = predictionsEnabled && current !== '' && box !== null && draft === '' && !running
 
       React.useLayoutEffect(() => {
-        if (ghost.mode !== 'next') return undefined
         const measure = () => {
           const found = elements()
           if (found === null) {
@@ -1292,85 +1071,12 @@ window.__ModuleLoader__.load({
           observer?.disconnect()
           window.removeEventListener('resize', measure)
         }
-      }, [ghost.mode, draft, sessionId, running, hasCandidate])
-
-      React.useLayoutEffect(() => {
-        if (ghost.mode !== 'continue') return undefined
-        let frame = 0
-        const measure = () => {
-          frame = 0
-          const found = elements()
-          if (found === null) {
-            setBox((previous) => (previous === null ? previous : null))
-            return
-          }
-          const caret = caretAtEnd(found.editor, draft)
-          if (caret === null) {
-            setBox((previous) => (previous === null ? previous : null))
-            return
-          }
-          const editorRect = found.editor.getBoundingClientRect()
-          if (editorRect.width <= 0 || editorRect.height <= 0) {
-            setBox((previous) => (previous === null ? previous : null))
-            return
-          }
-          const cardRect = found.card.getBoundingClientRect()
-          const computed = window.getComputedStyle(found.editor)
-          const lineHeight = Number.parseFloat(computed.lineHeight)
-          const height =
-            Number.isFinite(caret.height) && caret.height > 0
-              ? Math.round(caret.height)
-              : Number.isFinite(lineHeight) && lineHeight > 0
-                ? Math.round(lineHeight)
-                : FALLBACK_LINE_HEIGHT
-          const desired = caret.left - cardRect.left
-          const left = Math.max(0, desired)
-          const maxWidth = cardRect.right - (cardRect.left + left) - 16
-          if (maxWidth < 48) {
-            setBox((previous) => (previous === null ? previous : null))
-            return
-          }
-          const top = caret.top - cardRect.top
-          if (top < 0 || top > cardRect.height - 8) {
-            setBox((previous) => (previous === null ? previous : null))
-            return
-          }
-          const next = {
-            top: Math.round(top),
-            left: Math.round(left),
-            maxWidth: Math.round(maxWidth),
-            height,
-          }
-          setBox((previous) => (sameBox(previous, next) ? previous : next))
-        }
-        const schedule = () => {
-          if (frame === 0) frame = requestAnimationFrame(measure)
-        }
-        measure()
-        document.addEventListener('selectionchange', schedule)
-        document.addEventListener('scroll', schedule, true)
-        const found = elements()
-        window.addEventListener('resize', schedule)
-        let observer
-        if (found !== null && typeof ResizeObserver === 'function') {
-          observer = new ResizeObserver(schedule)
-          observer.observe(found.card)
-          observer.observe(found.editor)
-        }
-        return () => {
-          if (frame !== 0) cancelAnimationFrame(frame)
-          document.removeEventListener('selectionchange', schedule)
-          document.removeEventListener('scroll', schedule, true)
-          window.removeEventListener('resize', schedule)
-          observer?.disconnect()
-        }
-      }, [ghost.mode, draft, sessionId, running, hasCandidate])
+      }, [draft, sessionId, running, hasCandidate, ghost.active])
 
       const accept = () => {
         const value = currentRef.current
         if (value === '' || ghost.active) return
-        const expected = ghost.mode === 'continue' ? draft + value : value
-        dismissedRef.current = { draft: expected }
+        dismissedRef.current = { draft: value }
         abortRef.current?.abort()
         setGhost(NO_GHOST)
         setBox(null)
@@ -1426,14 +1132,13 @@ window.__ModuleLoader__.load({
           }
           if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
           if (!inEditor || ghost.active) return
-          if (ghost.mode === 'continue' && caretAtEnd(found.editor, draft) === null) return
           event.preventDefault()
           event.stopPropagation()
           acceptRef.current?.()
         }
         document.addEventListener('keydown', onKeyDown, true)
         return () => document.removeEventListener('keydown', onKeyDown, true)
-      }, [visible, draft, ghost.items.length, ghost.active, ghost.mode])
+      }, [visible, draft, ghost.items.length, ghost.active])
 
       const anchor = h('span', {
         ref: anchorRef,
@@ -1444,23 +1149,18 @@ window.__ModuleLoader__.load({
 
       if (!visible || box === null) return anchor
 
-      const continuation = ghost.mode === 'continue'
-      const style = continuation ? CONTINUE_GHOST_STYLE : NEXT_GHOST_STYLE
-      const showKeycap = !ghost.active && (!continuation || (box.maxWidth ?? 0) >= 96)
-      const showBadge = ghost.items.length > 1
-
       return h(React.Fragment, null,
         h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, ghost.active ? '' : t('ready').replace('{text}', current)),
         h('div',
           {
-            style: { ...style, ...box, pointerEvents: 'none' },
+            style: { ...NEXT_GHOST_STYLE, ...box, pointerEvents: 'none' },
             'aria-hidden': 'true',
-            'data-composer-prediction': ghost.mode,
+            'data-composer-prediction': 'next',
             title: current,
           },
-          h('span', { style: continuation ? CONTINUE_TEXT_STYLE : TEXT_STYLE }, current),
-          showBadge ? h('span', { style: BADGE_STYLE, title: t('more') }, `${ghost.index + 1}/${ghost.items.length}`) : null,
-          showKeycap ? h('kbd', { style: KEYCAP_STYLE, title: t('accept') }, 'Tab') : null,
+          h('span', { style: TEXT_STYLE }, current),
+          ghost.items.length > 1 ? h('span', { style: BADGE_STYLE, title: t('more') }, `${ghost.index + 1}/${ghost.items.length}`) : null,
+          h('kbd', { style: KEYCAP_STYLE, title: t('accept') }, 'Tab'),
         ),
         h('style', null, GHOST_CSS),
         anchor,
@@ -1484,7 +1184,6 @@ window.__ModuleLoader__.load({
       minTextLength: [1, 10_000],
     }
     const PREDICT_NUMBERS = {
-      delaySeconds: [1, 60],
       maxOutputTokens: [16, 4_096],
       timeoutMs: [1_000, 120_000],
       maxMessages: [2, 40],
@@ -1508,12 +1207,8 @@ window.__ModuleLoader__.load({
         },
         predict: {
           enabled: predict.enabled === true,
-          nextEnabled: predict.nextEnabled !== false,
-          continueEnabled: predict.continueEnabled !== false,
-          shortcutEnabled: predict.shortcutEnabled !== false,
           provider: predict.provider ?? '',
           model: predict.model ?? '',
-          delaySeconds: String(predict.delaySeconds ?? DEFAULT_SETTINGS.predict.delaySeconds),
           maxOutputTokens: String(predict.maxOutputTokens ?? DEFAULT_SETTINGS.predict.maxOutputTokens),
           timeoutMs: String(predict.timeoutMs ?? DEFAULT_SETTINGS.predict.timeoutMs),
           maxMessages: String(predict.maxMessages ?? DEFAULT_SETTINGS.predict.maxMessages),
@@ -1539,12 +1234,8 @@ window.__ModuleLoader__.load({
         },
         predict: {
           enabled: predict.enabled === true,
-          nextEnabled: predict.nextEnabled === true,
-          continueEnabled: predict.continueEnabled === true,
-          shortcutEnabled: predict.shortcutEnabled === true,
           provider: predict.provider,
           model: predict.model,
-          delaySeconds: Number(predict.delaySeconds),
           maxOutputTokens: Number(predict.maxOutputTokens),
           timeoutMs: Number(predict.timeoutMs),
           maxMessages: Number(predict.maxMessages),
@@ -1583,7 +1274,7 @@ window.__ModuleLoader__.load({
           errors[`${section}.reasoningEffort`] = true
         }
       }
-      for (const field of ['enabled', 'nextEnabled', 'continueEnabled', 'shortcutEnabled']) {
+      for (const field of ['enabled']) {
         if (typeof form.predict[field] !== 'boolean') errors[`predict.${field}`] = true
       }
       return { errors, payload: payloadFromForm(form), valid: Object.keys(errors).length === 0 }
@@ -1636,11 +1327,10 @@ window.__ModuleLoader__.load({
         h('span', { className: 'dep-number-unit', 'aria-hidden': 'true' }, unit))
     }
 
-    function Field({ id, label, note, wide, invalid, children, t }) {
+    function Field({ id, label, wide, invalid, children, t }) {
       return h('div', { className: `dep-field${wide ? ' dep-field-wide' : ''}${invalid ? ' dep-field-invalid' : ''}` },
         h('label', { className: 'dep-field-label', htmlFor: id }, label),
-        children,
-        note !== undefined ? h('div', { className: 'dep-field-note' }, note) : null)
+        children)
     }
 
     function EffortSelect({ id, value, options, labels = EFFORT_LABELS, disabled, invalid, onChange, t }) {
@@ -1660,14 +1350,6 @@ window.__ModuleLoader__.load({
       if (error?.reason === 'settings-unavailable') return 'config.error.settingsUnavailable'
       if (error?.reason === 'invalid-settings' || error?.reason === 'invalid-field') return 'config.invalid'
       return 'config.saveFailed'
-    }
-
-    function FeatureRow({ label, note, checked, disabled, onChange }) {
-      return h('div', { className: 'dep-feature', 'data-disabled': disabled ? '' : undefined },
-        h('div', { className: 'dep-feature-copy' },
-          h('div', { className: 'dep-feature-label' }, label),
-          h('div', { className: 'dep-feature-note' }, note)),
-        h(Switch, { checked, label, disabled, onChange }))
     }
 
     function PluginConfig({ t }) {
@@ -1741,15 +1423,13 @@ window.__ModuleLoader__.load({
       if (phase === 'loading') {
         return h('div', { className: 'dep-config' },
           h('div', { className: 'dep-config-head' },
-            h('div', { className: 'dep-config-title' }, t('config.label')),
-            h('div', { className: 'dep-config-description' }, t('config.description'))),
+            h('div', { className: 'dep-config-title' }, t('config.label'))),
           h('div', { className: 'dep-config-status', role: 'status' }, t('config.loading')))
       }
       if (phase === 'failed' || form === null || saved === null) {
         return h('div', { className: 'dep-config' },
           h('div', { className: 'dep-config-head' },
-            h('div', { className: 'dep-config-title' }, t('config.label')),
-            h('div', { className: 'dep-config-description' }, t('config.description'))),
+            h('div', { className: 'dep-config-title' }, t('config.label'))),
           h('div', { className: 'dep-config-status', role: 'status' }, t('config.loadFailed'),
             h('button', { type: 'button', className: 'dep-btn dep-btn-small', onClick: retrySettings }, t('config.retry'))))
       }
@@ -1830,8 +1510,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'dep-config' },
         h('div', { className: 'dep-config-head' },
-          h('div', { className: 'dep-config-title' }, t('config.label')),
-          h('div', { className: 'dep-config-description' }, t('config.description'))),
+          h('div', { className: 'dep-config-title' }, t('config.label'))),
 
         catalog === null ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsLoading')) : null,
         modelsFailed ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsFailed'),
@@ -1848,33 +1527,10 @@ window.__ModuleLoader__.load({
               disabled: saving,
               onChange: (value) => update('predict', 'enabled', value),
             })),
-          h('div', { className: 'dep-feature-list' },
-            h(FeatureRow, {
-              label: t('config.predict.next'),
-              note: t('config.predict.nextNote'),
-              checked: predict.nextEnabled,
-              disabled: saving || !predict.enabled,
-              onChange: (value) => update('predict', 'nextEnabled', value),
-            }),
-            h(FeatureRow, {
-              label: t('config.predict.continue'),
-              note: t('config.predict.continueNote'),
-              checked: predict.continueEnabled,
-              disabled: saving || !predict.enabled,
-              onChange: (value) => update('predict', 'continueEnabled', value),
-            }),
-            h(FeatureRow, {
-              label: t('config.predict.shortcut'),
-              note: t('config.predict.shortcutNote'),
-              checked: predict.shortcutEnabled,
-              disabled: saving || !predict.enabled,
-              onChange: (value) => update('predict', 'shortcutEnabled', value),
-            })),
           h('div', { className: 'dep-config-grid' },
             h(Field, {
               id: 'dep-predict-model',
               label: t('config.predict.model'),
-              note: t('config.predict.modelNote'),
               wide: true,
               invalid: errors['predict.provider'] || errors['predict.model'],
               t,
@@ -1889,23 +1545,6 @@ window.__ModuleLoader__.load({
                 update('predict', 'provider', route.provider)
                 update('predict', 'model', route.model)
               },
-            })),
-            h(Field, {
-              id: 'dep-predict-delay',
-              label: t('config.predict.delay'),
-              note: t('config.predict.delayNote'),
-              invalid: errors['predict.delaySeconds'],
-              t,
-            }, h(NumberField, {
-              id: 'dep-predict-delay',
-              value: predict.delaySeconds,
-              unit: t('config.unit.seconds'),
-              min: 1,
-              max: 60,
-              disabled: saving,
-              invalid: errors['predict.delaySeconds'],
-              onChange: (value) => update('predict', 'delaySeconds', value),
-              t,
             }))),
 
           h('details', { className: 'dep-advanced' },
@@ -2032,7 +1671,6 @@ window.__ModuleLoader__.load({
             h(Field, {
               id: 'dep-enhance-model',
               label: t('config.enhance.model'),
-              note: t('config.enhance.modelNote'),
               wide: true,
               invalid: errors['enhance.provider'] || errors['enhance.model'],
               t,
@@ -2051,7 +1689,6 @@ window.__ModuleLoader__.load({
             h(Field, {
               id: 'dep-enhance-effort',
               label: t('config.enhance.reasoning'),
-              note: t('config.enhance.reasoningNote'),
               invalid: errors['enhance.reasoningEffort'],
               t,
             }, h(EffortSelect, {
@@ -2131,7 +1768,6 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       __testing: {
-        joinContinuation,
         parseSseText,
         streamingCandidate,
         cleanLine,

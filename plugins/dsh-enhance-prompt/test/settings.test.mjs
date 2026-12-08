@@ -119,7 +119,7 @@ test('the owner reads the combined settings', async () => {
   const { routes } = mount({
     config: {
       enhance: { provider: 'mock', model: 'mock-model', minTextLength: 2 },
-      predict: { enabled: false, delaySeconds: 4 },
+      predict: { enabled: false, maxSuggestions: 4 },
     },
   })
   const response = await call(routes, SETTINGS, undefined, { method: 'GET' })
@@ -128,28 +128,22 @@ test('the owner reads the combined settings', async () => {
   assert.equal(settings.enhance.provider, 'mock')
   assert.equal(settings.enhance.minTextLength, 2)
   assert.equal(settings.predict.enabled, false)
-  assert.equal(settings.predict.nextEnabled, true)
-  assert.equal(settings.predict.continueEnabled, true)
-  assert.equal(settings.predict.shortcutEnabled, true)
-  assert.equal(settings.predict.delaySeconds, 4)
-  assert.equal(settings.predict.maxSuggestions, 3)
+  assert.equal(settings.predict.maxSuggestions, 4)
+  assert.equal(Object.hasOwn(settings.predict, 'delaySeconds'), false)
+  assert.equal(Object.hasOwn(settings.predict, 'nextEnabled'), false)
 })
 
 test('settings writes merge into the patch config and take effect at once', async () => {
   const { routes, current } = mount({ config: { enhance: { provider: '', model: '' }, predict: { enabled: true } } })
   const response = await call(routes, SETTINGS, {
     enhance: { provider: 'mock', model: 'mock-model', timeoutMs: 5000 },
-    predict: { enabled: false, nextEnabled: false, continueEnabled: true, shortcutEnabled: false, delaySeconds: 3, maxSuggestions: 2 },
+    predict: { enabled: false, maxSuggestions: 2 },
   })
   assert.equal(response.status, 200)
   const saved = json(response)
   assert.equal(saved.enhance.provider, 'mock')
   assert.equal(saved.enhance.timeoutMs, 5000)
   assert.equal(saved.predict.enabled, false)
-  assert.equal(saved.predict.nextEnabled, false)
-  assert.equal(saved.predict.continueEnabled, true)
-  assert.equal(saved.predict.shortcutEnabled, false)
-  assert.equal(saved.predict.delaySeconds, 3)
   assert.equal(saved.predict.maxSuggestions, 2)
   assert.equal(current().enhance.provider, 'mock')
   assert.equal(current().predict.enabled, false)
@@ -160,17 +154,17 @@ test('settings writes merge into the patch config and take effect at once', asyn
 
 test('settings refuse invalid values with a field path', async () => {
   const { routes } = mount({})
-  const badDelay = await call(routes, SETTINGS, { predict: { delaySeconds: 0 } })
-  assert.equal(badDelay.status, 400)
-  assert.deepEqual(json(badDelay), { reason: 'invalid-settings', field: 'predict.delaySeconds' })
+  const badCandidates = await call(routes, SETTINGS, { predict: { maxSuggestions: 9 } })
+  assert.equal(badCandidates.status, 400)
+  assert.deepEqual(json(badCandidates), { reason: 'invalid-settings', field: 'predict.maxSuggestions' })
 
   const badNumber = await call(routes, SETTINGS, { enhance: { maxOutputTokens: 'many' } })
   assert.equal(badNumber.status, 400)
   assert.deepEqual(json(badNumber), { reason: 'invalid-settings', field: 'enhance.maxOutputTokens' })
 
-  const badBoolean = await call(routes, SETTINGS, { predict: { nextEnabled: 'yes' } })
+  const badBoolean = await call(routes, SETTINGS, { predict: { enabled: 'yes' } })
   assert.equal(badBoolean.status, 400)
-  assert.deepEqual(json(badBoolean), { reason: 'invalid-settings', field: 'predict.nextEnabled' })
+  assert.deepEqual(json(badBoolean), { reason: 'invalid-settings', field: 'predict.enabled' })
 
   const badEffort = await call(routes, SETTINGS, { predict: { reasoningEffort: 'thinking' } })
   assert.equal(badEffort.status, 400)

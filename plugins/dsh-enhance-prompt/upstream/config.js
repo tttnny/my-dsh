@@ -12,12 +12,8 @@ export const ENHANCE_DEFAULTS = {
 
 export const PREDICT_DEFAULTS = {
   enabled: true,
-  nextEnabled: true,
-  continueEnabled: true,
-  shortcutEnabled: true,
   provider: '',
   model: '',
-  delaySeconds: 1,
   maxOutputTokens: 220,
   timeoutMs: 20_000,
   maxMessages: 10,
@@ -34,7 +30,6 @@ export const ENHANCE_RANGES = {
 }
 
 export const PREDICT_RANGES = {
-  delaySeconds: [1, 60],
   maxOutputTokens: [16, 4_096],
   timeoutMs: [1_000, 120_000],
   maxMessages: [2, 40],
@@ -46,12 +41,8 @@ export const PREDICT_RANGES = {
 export const ENHANCE_FIELDS = ['provider', 'model', 'timeoutMs', 'maxOutputTokens', 'minTextLength', 'reasoningEffort']
 export const PREDICT_FIELDS = [
   'enabled',
-  'nextEnabled',
-  'continueEnabled',
-  'shortcutEnabled',
   'provider',
   'model',
-  'delaySeconds',
   'maxOutputTokens',
   'timeoutMs',
   'maxMessages',
@@ -95,14 +86,12 @@ export function resolvePredict(source) {
   const provider = textOption(value.provider, 200)
   const model = textOption(value.model, 200)
   const followsSession = provider === '' || model === ''
+  const enabled = typeof value.enabled === 'boolean' ? value.enabled : PREDICT_DEFAULTS.enabled
   return {
-    enabled: typeof value.enabled === 'boolean' ? value.enabled : PREDICT_DEFAULTS.enabled,
-    nextEnabled: typeof value.nextEnabled === 'boolean' ? value.nextEnabled : PREDICT_DEFAULTS.nextEnabled,
-    continueEnabled: typeof value.continueEnabled === 'boolean' ? value.continueEnabled : PREDICT_DEFAULTS.continueEnabled,
-    shortcutEnabled: typeof value.shortcutEnabled === 'boolean' ? value.shortcutEnabled : PREDICT_DEFAULTS.shortcutEnabled,
+    // The removed per-feature switch still turns prediction off when a saved config disabled it.
+    enabled: enabled && value.nextEnabled !== false,
     provider: followsSession ? '' : provider,
     model: followsSession ? '' : model,
-    delaySeconds: integerOption(value.delaySeconds, PREDICT_RANGES.delaySeconds, PREDICT_DEFAULTS.delaySeconds),
     maxOutputTokens: integerOption(value.maxOutputTokens, PREDICT_RANGES.maxOutputTokens, PREDICT_DEFAULTS.maxOutputTokens),
     timeoutMs: numberOption(value.timeoutMs, PREDICT_RANGES.timeoutMs, PREDICT_DEFAULTS.timeoutMs),
     maxMessages: integerOption(value.maxMessages, PREDICT_RANGES.maxMessages, PREDICT_DEFAULTS.maxMessages),
