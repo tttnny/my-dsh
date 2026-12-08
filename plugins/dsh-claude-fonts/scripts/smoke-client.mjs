@@ -77,32 +77,38 @@ assert.equal(styles.length, 1);
 assert.ok(rootAttributes.has('data-dsh-claude-fonts'));
 
 const css = styles[0].textContent;
-assert.equal((css.match(/@font-face/g) ?? []).length, 5);
+assert.equal((css.match(/@font-face/g) ?? []).length, 8);
 const files = {
   'AnthropicSerifWebText.ttf': 'truetype',
   'AnthropicSansWebText.ttf': 'truetype',
   'AnthropicMonoWeb.ttf': 'truetype',
-  'NotoSerifSC-Regular.woff2': 'woff2',
+  'NotoSerifSC-Medium.woff2': 'woff2',
+  'NotoSerifSC-Bold.woff2': 'woff2',
   'NotoSansSC-Regular.woff2': 'woff2',
+  'NotoSansSC-Medium.woff2': 'woff2',
+  'NotoSansSC-Bold.woff2': 'woff2',
 };
 for (const [file, format] of Object.entries(files)) {
   assert.ok(css.includes(`url('dsh-claude-fonts/fonts/${file}') format('${format}')`), file);
 }
-assert.equal((css.match(/unicode-range:/g) ?? []).length, 2);
+assert.equal((css.match(/unicode-range:/g) ?? []).length, 5);
+assert.equal((css.match(/font-weight: 400 500;/g) ?? []).length, 1);
+assert.equal((css.match(/font-weight: 500;/g) ?? []).length, 1);
+assert.equal((css.match(/font-weight: 600 900;/g) ?? []).length, 2);
 assert.ok(css.includes("font-family: 'Noto Serif SC'"));
 assert.ok(css.includes("font-family: 'Noto Sans SC'"));
 assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
 assert.ok(css.includes('--ds-font-family-code: var(--dsh-claude-font-code)'));
 assert.ok(css.includes('--dsw-font-mono: var(--dsh-claude-font-code)'));
+assert.ok(css.includes('--dsh-font-mono: var(--dsh-claude-font-code)'));
 assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4)'));
+assert.ok(css.includes("html[data-dsh-claude-fonts] body [data-chat-flow-kind]:not([data-chat-flow-kind='assistant-step']) :is(h1, h2, h3, h4)"));
 assert.ok(css.includes("[class*='_navTitle']"));
 assert.ok(css.includes("[class*='_titleCluster'] [class*='_crumbCurrent']"));
 assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
 assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
 assert.ok(css.includes('table, th, td'));
-assert.ok(css.includes('-webkit-text-stroke: 0.25px currentColor'));
-assert.ok(css.includes('-webkit-text-stroke: 0.4px currentColor'));
-assert.ok(css.includes('-webkit-text-stroke: 0'));
+assert.ok(!css.includes('-webkit-text-stroke'));
 assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(input, textarea, select, [contenteditable])'));
 assert.ok(css.includes('[data-queue-dock]'));
 assert.match(css, /\[data-chat-flow-kind='assistant-step'\] \[class\*='_markdown'\] \{[^}]*font-family: var\(--dsh-claude-font-prose\)/);

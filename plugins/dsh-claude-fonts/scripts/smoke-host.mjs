@@ -71,8 +71,11 @@ const files = {
   'AnthropicSerifWebText.ttf': 'font/ttf',
   'AnthropicSansWebText.ttf': 'font/ttf',
   'AnthropicMonoWeb.ttf': 'font/ttf',
-  'NotoSerifSC-Regular.woff2': 'font/woff2',
+  'NotoSerifSC-Medium.woff2': 'font/woff2',
+  'NotoSerifSC-Bold.woff2': 'font/woff2',
   'NotoSansSC-Regular.woff2': 'font/woff2',
+  'NotoSansSC-Medium.woff2': 'font/woff2',
+  'NotoSansSC-Bold.woff2': 'font/woff2',
 };
 
 for (const [file, type] of Object.entries(files)) {
@@ -94,6 +97,7 @@ assert.equal(head.state.body, undefined);
 
 for (const url of [
   '/dsh-claude-fonts/fonts/unknown.ttf',
+  '/dsh-claude-fonts/fonts/NotoSerifSC-Regular.woff2',
   '/dsh-claude-fonts/fonts/../package.json',
   '/dsh-claude-fonts/fonts/../fonts/AnthropicMonoWeb.ttf',
   '/dsh-claude-fonts/assets/icon.svg',

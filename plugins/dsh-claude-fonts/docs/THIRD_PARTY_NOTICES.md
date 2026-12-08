@@ -9,12 +9,12 @@
 
 ## Noto Serif SC
 
-- 文件：`assets/fonts/NotoSerifSC-Regular.woff2`
-- 来源：官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf`，用 fontTools 子集化到 7946 个码位并转成 WOFF2。
+- 文件：`assets/fonts/NotoSerifSC-Medium.woff2`、`assets/fonts/NotoSerifSC-Bold.woff2`
+- 来源：官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Serif/SubsetOTF/SC/NotoSerifSC-Medium.otf` 与 `NotoSerifSC-Bold.otf`，用 fontTools 去 hint 子集化到 8439 个码位（GB2312 与 Unicode Unihan `kTGH`《通用规范汉字表》并集 8230 汉字 + 209 中文标点与全角符号）并编码为 WOFF2。
 - 版权归 Adobe / Google 所有，按 SIL Open Font License 1.1 分发；许可全文见 `assets/fonts/LICENSE-NotoSerifSC.txt`。
 
 ## Noto Sans SC
 
-- 文件：`assets/fonts/NotoSansSC-Regular.woff2`
-- 来源：官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Sans/SubsetOTF/SC/NotoSansSC-Regular.otf`，用 fontTools 子集化到 7946 个码位并转成 WOFF2。
+- 文件：`assets/fonts/NotoSansSC-Regular.woff2`、`assets/fonts/NotoSansSC-Medium.woff2`、`assets/fonts/NotoSansSC-Bold.woff2`
+- 来源：官方 [noto-cjk](https://github.com/notofonts/noto-cjk) 的 `Sans/SubsetOTF/SC/NotoSansSC-Regular.otf`、`NotoSansSC-Medium.otf` 与 `NotoSansSC-Bold.otf`，用 fontTools 去 hint 子集化到同样的 8439 个码位并编码为 WOFF2。
 - 版权归 Adobe / Google 所有，按 SIL Open Font License 1.1 分发；许可全文见 `assets/fonts/LICENSE-NotoSansSC.txt`。
