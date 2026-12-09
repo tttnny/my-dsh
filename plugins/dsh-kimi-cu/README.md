@@ -7,7 +7,7 @@
 - **读写本机界面**：macOS 通过 CodeAct 操作桌面应用，默认在后台执行，不移动真实指针；Windows 使用前台真实输入，会短暂占用鼠标键盘。
 - **安装检测与引导**：插件页详情页的状态卡显示安装、权限与 MCP 连接状态，给出当前平台的官方安装命令、复制按钮与重新检测；模型也可以用 `kimi_cu_status` 工具查同样的状态。
 - **一键更新**：卡片读 KimiCU 官方的更新清单，有新版时按钮显示「更新到 x.y.z」；点一下由 KimiCU 自己的 `upgrade` 通道下载、校验签名并替换安装，过程中显示阶段文字，完成后就地更新版本号并重连 MCP。
-- **随包带操作技能**：macOS 优先复用已有窗口，用控件树定位后执行后台操作，按需截图。Windows 使用独立的前台操作流程。
+- **随包带操作技能**：macOS 用 CodeAct 读取 AX 树并执行后台操作，按需截图。Windows 使用独立的前台操作流程。
 
 ## 安装与开关
 
@@ -39,14 +39,13 @@ dsh plugin --profile web add @lynn123411/dsh-kimi-cu
 
 ## 实现
 
-### 装配：三行都在根层
+### 装配：两行都在根层
 
-`cordis.patch.yml` 只有一层 `insert`，三行都在根层，profile 里每个 preset 的 agent 都能看到这批工具与这个技能：
+`cordis.patch.yml` 只有一层 `insert`，两行都在根层，profile 里每个 preset 的 agent 都能看到这批工具与这个技能：
 
 | 行 id | 挂的包 | 作用 |
 | --- | --- | --- |
-| `dsh-kimi-cu` | 本包 | 宿主半边（`kimi_cu_status` 工具、状态与更新两条 `/api` 路由、MCP 注册）与浏览器半边（插件页状态卡） |
-| `skill-kimi-cu-macos` | `@deepseek-ai/dsh-skill-filesystem` | 只扫本包 `skills/macos`，平台守卫关掉非 macOS |
+| `dsh-kimi-cu` | 本包 | 宿主半边（`kimi_cu_status` 工具、状态与更新两条 `/api` 路由、MCP 注册、macOS 技能提供者）与插件页状态卡 |
 | `skill-kimi-cu-windows` | `@deepseek-ai/dsh-skill-filesystem` | 只扫本包 `skills/windows`，平台守卫关掉非 Windows |
 
 MCP 连接不占 patch 行：宿主半边探测到可执行文件之后调用 `mcpManager.register('kimi-cu', …)`，命令与参数取自同一次探测，状态卡、`kimi_cu_status` 与真正的连接读的是同一份结果。管理器缺失时 `ctx.inject(['mcpManager'])` 整块不激活，插件其余部分照常加载，只是没有 `mcp__kimi-cu__*` 工具。
@@ -87,9 +86,9 @@ macOS 与 Windows 各有一份更新清单，版本号互不可比。页面打�
 
 ### 技能按平台分两条
 
-两份技能的工具面与操作语义不同：macOS 使用 CodeAct 的 `js` / `js_reset` 和 AX 树，Windows 使用直接工具、前台真实输入和 UIA 树。各平台分别扫描对应目录，技能名都叫 `kimi-cu`；实际工具以已连接服务的 schema 为准。
+两份技能的工具面与操作语义不同：macOS 使用 CodeAct 的 `mcp__kimi-cu__js` / `mcp__kimi-cu__js_reset` 和 AX 树，Windows 使用直接工具、前台真实输入和 UIA 树。各平台分别加载对应目录下的同名技能，技能名都叫 `kimi-cu`；实际工具以已连接服务的 schema 为准。
 
-macOS 由宿主注册技能提供者。首次读取技能时从官方 CDN 取得固定版本插件包，验证 SHA-256，在本机组合官方通用说明与 DSH 的绑定、预览和接入流程。组合时剔除官方正文的浏览器网页与 WebBridge 章节，组合结果若仍含浏览器 API 提及则整体回退到随包技能，本包技能只覆盖桌面应用。官方包不可用时，加载随包的自有 macOS 技能。Windows 由 bundle patch 通过 `dsh-skill-filesystem` 加载，路径以已解析的包目录为准。
+macOS 由宿主注册技能提供者。首次读取技能时从官方 CDN 取得固定版本插件包，验证 SHA-256，以官方原文为底，仅删除浏览器网页与 WebBridge 章节，并把工具名、真实指针兜底、状态检测与恢复流程适配到 DSH。适配结果若仍含浏览器内容则整体回退到随包技能，本包技能只覆盖桌面应用。官方包不可用时，加载随包的 macOS 技能。Windows 由 bundle patch 通过 `dsh-skill-filesystem` 加载，路径以已解析的包目录为准。
 
 ### 工具调用上限与连接数
 
@@ -109,7 +108,7 @@ MCP 工具在模型侧的名字是 `mcp__kimi-cu__<name>`（例如 macOS 的 `mc
 
 ## 限制
 
-- **macOS 后台操作不移动真实指针**：`app.click`、`app.drag` 默认走后台注入，不能验证原生悬停路径或窗口拖动区命中；这类验收用系统级输入，先取得用户同意，结束后恢复指针与窗口状态。
+- **macOS 后台操作不移动真实指针**：`app.click`、`app.drag` 默认走后台注入，不能验证原生悬停路径或窗口拖动区命中；这类验收用系统级输入兜底，先取得用户同意，结束后恢复指针与窗口状态。
 - **结果以回读为准**：`ok` 只代表投递；`user_intervened:true` 表示真实光标移动，不能把投递当验证成功。
 - **macOS 窗口级快捷键需要 key window**：后台应用没有 key window 时，`cmd+w` 等快捷键失败；改用 AX 控件动作，或先取得前台授权。
 - **只覆盖桌面应用**：本包提供本机桌面应用的观察与操作（定位窗口、读取界面、截图、操作控件）；网页标签页控制不在本包范围内。本包只接入 KimiCU 的桌面操作入口，其可用性取决于本机 KimiCU 服务与系统权限，与上游 Browser Use 的连接状态无关。
@@ -138,7 +137,7 @@ cd plugins/dsh-kimi-cu && pnpm check
 - `test-status.mjs`：检测的纯逻辑（缓存与单飞、`refresh` 绕过缓存、两平台的路径公式、覆盖值与旧目录的附注）。
 - `test-update.mjs`：更新链路（清单解析、版本比较、阶段映射、失败分类、单飞锁与超时），以及真实 Connection 对匿名、普通认证与 owner 请求的准入。
 - `test-card.mjs`：用真 react 把状态卡画进 jsdom（四种状态、安装块、检查项、更新按钮的四种文案、失败与原始输出）。
-- `test-skill.mjs`：技能拼接（官方正文的浏览器章节被剔除、桌面章节保留）与双平台随包技能不含浏览器指导。
+- `test-skill.mjs`：官方原文的浏览器章节被剔除、桌面章节保留，以及双平台随包技能不含浏览器指导。
 - `assert:lib-untracked.mjs`：`lib/` 是构建产物镜像，不入 git。
 - `check-bundle.mjs`：用 Include 解析 YAML 与 `!!js`，核对插件入口、Windows 技能行、平台守卫和技能目录。本机已装内核时也调用真实的 `Config` schema。
 - `tools/probes/preset-skills.mjs` 各跑一次 `skills/macos` 与 `skills/windows`：随包技能能被内核的技能发现机制找到。
@@ -148,7 +147,7 @@ cd plugins/dsh-kimi-cu && pnpm check
 ## 上游
 
 - KimiCU（Kimi Computer Use）由 Moonshot AI 提供，许可 `Proprietary`。本包接入本机安装的 KimiCU MCP 服务和官方更新通道。Windows 技能按 Windows 工具面在本仓库维护。
-- macOS 技能引用 Moonshot AI 的 [KimiCU 0.7.8 官方插件包](https://cdn.kimi.com/kimi-computer-use/0.7.8/kimi-cu-plugin.zip) 中的 `skills/kimi-cu/SKILL.md`。官方正文首次调用时由本机向官方 CDN 获取。npm 包携带自有适配和备用技能，说明如何复用已有窗口、后台操作和触发原生预览，以及 DSH 的工具名、共享 JS 会话和接入排障流程。
+- macOS 技能引用 Moonshot AI 的 [KimiCU 0.7.8 官方插件包](https://cdn.kimi.com/kimi-computer-use/0.7.8/kimi-cu-plugin.zip) 中的 `skills/kimi-cu/SKILL.md`。官方正文首次调用时由本机向官方 CDN 获取。npm 包携带同一份适配稿作离线备用：以官方原文为底，删除浏览器章节，换成 DSH 的工具名、真实指针兜底、共享 JS 会话约束和接入排障流程。
 - macOS 使用 App 内的官方 `Contents/Resources/kimi-cu-mcp` 启动 CodeAct；Windows 使用 `kimi-cu.exe mcp`。实际工具取决于安装的服务版本。
 - 安装命令与更新清单：macOS `https://cdn.kimi.com/kimi-computer-use/latest/setup_macos.sh`、`https://cdn.kimi.com/kimi-computer-use/latest/version.json`；Windows `https://cdn.kimi.com/kimi-computer-use-windows/latest/setup_windows.ps1`、`https://cdn.kimi.com/kimi-computer-use-windows/latest/version.json`。
 - 上游文档：`https://www.kimi.com/code/docs/kimi-code-cli/customization/plugins.html`（英文版在 `/en/` 下同名路径）。
