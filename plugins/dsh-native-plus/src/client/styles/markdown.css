@@ -42,9 +42,15 @@
 }
 
 :is(html[data-native-plus='on'][data-np-tables] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-tables]) :where(table) {
+  width: 100%;
+  max-width: none;
   border-collapse: separate;
   border-spacing: 0;
   font-size: calc(var(--dsh-content-font-size, 14px) - 1px);
+}
+
+:is(html[data-native-plus='on'][data-np-tables] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-tables]) :where(.md-table-wide > table) {
+  min-width: max-content;
 }
 
 :is(html[data-native-plus='on'][data-np-tables] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-tables]) :where(div):has(> table) {

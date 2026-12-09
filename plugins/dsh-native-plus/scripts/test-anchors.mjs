@@ -146,6 +146,12 @@ test('药丸与整圆的每条规则都配了 corner-shape: round', () => {
   }
 });
 
+test('表格撑满卡片外框，超宽的宿主宽表格仍保住横向滚动的自然宽度', () => {
+  const css = sheets['markdown.css'];
+  assert.match(css, /:where\(table\) \{[^}]*width:\s*100%;[^}]*max-width:\s*none;/, '表格规则没有把表格撑满外框：宿主四列以上表格用自然宽度，卡片底色会空出一截');
+  assert.match(css, /:where\(\.md-table-wide > table\) \{[^}]*min-width:\s*max-content;/, '宽表格没有 min-width: max-content：撑满会把超宽表格压扁，横向滚动失效');
+});
+
 test('文档里写死的数字与实际一致', () => {
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   const schema = readFileSync(join(root, 'src/client/schema.ts'), 'utf8');
