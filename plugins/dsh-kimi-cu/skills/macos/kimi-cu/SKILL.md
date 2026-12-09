@@ -25,6 +25,14 @@ description: |
 3. **做第一个任务动作，回读结果。** 后台点击用 `app.click({index, snapshot_id, window_id, allow_foreground_fallback:false})`。用坐标时传图片的 `screenshot_id` 与 `window_id`，也关闭前台回退。输入文字和按键传 `activate:false`。在适用操作中，KimiCU 会打开原生预览小窗。动作后重新观察同一窗口，核对实际效果。
 4. **后台受阻时保留用户的前台。** 遇到窗口在另一桌面、投递被拒或结果不明时，先核对目标和效果，仍受阻就报告原因。`app.activateWindow()` 和 `activate:true` 只用于任务确实需要前台且用户已授权的操作。冷启动时，有些应用会自行把新窗口排到前面，`foreground_changed:false` 只说明前台应用未切换，仍要留意窗口遮挡。
 
+### 能力边界
+
+- **后台注入，不移动真实指针。** `app.click`、`app.drag` 和 `app.typeText` 默认走后台输入；SDK 明确写 `app.click` 不移动真实指针。KimiCU 与 CDP 的合成点击都不经过 macOS 原生拖动区命中测试。需要验证原生悬停路径或窗口拖动区命中时，先取得用户同意，用系统级输入走完整路径，结束后恢复指针、窗口和侧栏状态。
+- **结果以回读为准。** `ok` 只代表投递；`verified:false` 和 `effect:unverifiable` 常见。`user_intervened:true` 表示真实光标在动作期间移动过，界面可能混入物理输入；重新观察，不重放动作。
+- **窗口级快捷键要 key window。** 后台应用没有 key window 时，`cmd+w` 等窗口快捷键直接失败；改用关闭按钮等 AX 控件动作，或先取得前台授权。
+- **CodeAct 的 JS 内核受 TCC 限制。** 内核可读 Node 内置模块，但写 Desktop、仓库等受保护路径可能返回 EPERM；证据用 DSH 的文件工具落盘，以实际错误为准。
+- **浏览器控制依赖扩展。** Kimi browser extension 未连接时，`createTab` 和页面控制不可用；让用户打开 KimiCU → Browser Use 完成连接，不要改用桌面 CU 绕过。
+
 ### 操作窗口
 
 - **元素与截图。** 优先按 AX 元素操作。使用 index 时传这次 AX 观察的 `snapshot_id` 和已核对的 `window_id`。画布或缺少可靠 AX 元素时用 `app.getScreenshot({window_id})`，按返回图片的像素定位，并将该图的 `window_id`、`screenshot_id` 随坐标传给动作。AX 的边界框以窗口内点为单位。

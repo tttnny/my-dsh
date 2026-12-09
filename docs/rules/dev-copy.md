@@ -1,6 +1,6 @@
 # 开发副本（`link:` 软链接）
 
-本仓只在 `web` 开发 profile 把自有包 `link:` 到仓库目录。`DEV_PROFILE` 定义在 [tools/lib/repo.mjs](../../tools/lib/repo.mjs)。其他 profile 按发布版管理。
+本仓只在 `web` 开发 profile 把自有包 `link:` 到仓库目录。`DEV_PROFILE` 定义在 [tools/lib/repo.mjs](../../tools/lib/repo.mjs)。其他 profile 按发布版管理；用户报告桌面缺陷、需要实测未发布构建时，按[桌面验收](./desktop-verification.md)的受控步骤操作。
 
 ## 建立与校验
 
@@ -9,6 +9,10 @@
 ## 保持软链
 
 更新后用 `dev-link` 核对开发副本。需要固定到发布版时显式指定版本。依赖目录和 worktree 的依赖软链接按 [ADR 0003](../adr/0003-ignore-dependency-symlinks.md) 忽略。
+
+## 工作树
+
+在 git 工作树里提交或跑仓库检查前，先跑 `node tools/worktree-links.mjs`，把主 checkout 已装的 `node_modules` 按包软链过来。不补软链时，pre-commit 的注释检查因缺 `typescript` 解析器无法运行，整个闸门只能用 `SKIP_CHECK=1` 跳过；仓库级 check 也会把缺依赖的包报成未运行。主 checkout 自己缺依赖时，先在那里跑 `node tools/install-dependencies.mjs`，再回工作树重跑。
 
 ## 生效时机
 

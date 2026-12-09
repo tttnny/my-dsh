@@ -15,6 +15,7 @@
 | 抄本与官方 preset：差异 / 两版官方差异 / 重抄 / 提示词变量 | `node tools/preset-copy.mjs <id> [--diff \| --official-diff \| --recopy \| --variables]` |
 | preset 随包技能的真装载（只装载内核的 skill provider，不起第二实例） | `node tools/probes/preset-skills.mjs --preset <id>`（另有 `--skills <目录>`、`--kernel <内核树>`、`--dsh <版本>`） |
 | 在每个声明了依赖的包目录冻结安装（要联网） | `node tools/install-dependencies.mjs` |
+| 给 git 工作树补依赖软链：把主 checkout 已装的 `node_modules` 链过来（[ADR 0003](../docs/adr/0003-ignore-dependency-symlinks.md)） | `node tools/worktree-links.mjs [--dry-run] [--json]` |
 | 按 CI 的方式重跑安装与 check（要联网）；适用条件见 [plugins.md](../docs/rules/plugins.md)「仓库级 check 与 CI」 | `npm run check:reproduce-ci -- [--keep]` |
 | 发布前挑包：列出本地版本 registry 上还没有的包，并说明哪些包发不了（版本没改、缺 `publishConfig.access`）；Actions 的 `publish` 工作流第一步就是它 | `node tools/publish-plan.mjs [--packages <包名或目录>] [--dry-run] [--json]` |
 | 生成插件索引（DSH「发现」页的索引源）：从 npm registry 取本仓各包已发布的版本，连同图标写到输出目录。读取 preset 展示文字时借用 `dsh-model-submenu` 已装依赖或本机 DSH 的 Include 解析器 | `node tools/market-index.mjs [--out <目录>] [--url <索引 URL>] [--registry <registry>] [--expected '<JSON>'] [--json]` |
@@ -27,6 +28,7 @@
 | 直接拍某个会话的页面（会话页没有 URL 路由，它替你展开侧栏组再点进去） | `node tools/gui-shot.mjs --session session-<id> --shot tmp/session.png` |
 | 不碰正在服务的实例，把**真的**插件组件单独渲染出来拍图（ui-primitives 用薄壳替身、样式取宿主真表） | `node tools/ui-preview.mjs --pkg <plugins/dsh-xxx> --entry src/client/X.jsx --mount Xxx --props tmp/p.json --shot tmp/x.png`（`--props` 收 JSON，也收 `.mjs` 模块） |
 | 创造模式下验收 DSH 界面 | 优先使用已连接的 DSH 页面，见[界面验收](../docs/rules/plugin-ui.md#看一眼界面) |
+| 看 macOS 桌面壳的 DOM 状态或截图（不替代真实指针验收；启动或重启桌面 App 前取得用户同意） | `node tools/dsh-desktop.mjs state\|eval\|screenshot\|launch\|restart [--port <端口>] [--app <路径>]` |
 | 只读检查开发软链、bundle 登记与孤儿软链。默认查 `web`，可指定单个或全部 profile | `node tools/dev-link.mjs [--all-profiles \| --profile <name>] [--package <包名或目录名>]` |
 | 修复 `web` 的软链，见[开发副本](../docs/rules/dev-copy.md#建立与校验) | `node tools/dev-link.mjs --write [--package <包名或目录名>]` |
 | 一个会话（连同它派出去的子会话）改过哪些文件、提交过什么 | `node tools/session-changes.mjs [<会话 id>] [--json] [--since <毫秒>]` |

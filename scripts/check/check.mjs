@@ -159,6 +159,8 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
     runCheck('（详情文档与配图）', 'assert-detail.mjs');
     runCheck('（详情配图门禁回归）', 'test-plugin-details.mjs', ['--test']);
     runCheck('（开发软链写入范围）', 'test-dev-link.mjs', ['--test']);
+    runCheck('（工作树依赖软链）', 'test-worktree-links.mjs', ['--test']);
+    runCheck('（桌面壳目标选择）', 'test-dsh-desktop.mjs', ['--test']);
     runCheck('（环境诊断脱敏）', 'test-dsh-env.mjs', ['--test']);
     runCheck('（客户端清单解析）', 'test-client-bundles.mjs', ['--test']);
     runCheck('（检查范围）', 'test-check-scope.mjs', ['--test']);
