@@ -496,8 +496,8 @@ window.__ModuleLoader__.load({
 
     function StarIcon() {
       return h('svg', {
-        width: 18,
-        height: 18,
+        width: 15,
+        height: 15,
         viewBox: '0 0 24 24',
         fill: 'none',
         'aria-hidden': 'true',
@@ -513,8 +513,8 @@ window.__ModuleLoader__.load({
 
     function RestoreIcon() {
       return h('svg', {
-        width: 18,
-        height: 18,
+        width: 15,
+        height: 15,
         viewBox: '0 0 24 24',
         fill: 'none',
         'aria-hidden': 'true',
@@ -537,8 +537,8 @@ window.__ModuleLoader__.load({
     function SpinnerIcon() {
       return h('svg', {
         className: 'dse-spinner',
-        width: 18,
-        height: 18,
+        width: 15,
+        height: 15,
         viewBox: '0 0 24 24',
         fill: 'none',
         'aria-hidden': 'true',
