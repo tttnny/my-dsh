@@ -1,6 +1,6 @@
 # 开发副本（`link:` 软链接）
 
-本仓只在 `web` 开发 profile 把自有包 `link:` 到仓库目录。`DEV_PROFILE` 定义在 [tools/lib/repo.mjs](../../tools/lib/repo.mjs)。其他 profile 按发布版管理；用户报告桌面缺陷、需要实测未发布构建时，按[桌面验收](./desktop-verification.md)的受控步骤操作。
+本仓只在 `web` 开发 profile 把自有包 `link:` 到仓库目录。`DEV_PROFILE` 定义在 [tools/lib/repo.mjs](../../tools/lib/repo.mjs)。其他 profile 按发布版管理。
 
 ## 建立与校验
 
