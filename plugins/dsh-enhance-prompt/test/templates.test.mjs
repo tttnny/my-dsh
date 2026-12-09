@@ -18,7 +18,7 @@ const {
   publicSettings,
 } = __testing
 
-const SYSTEM_HASH = 'a79102cc85e455ae2fbbb9b6cbf6d3e02c4176169fd29747186fc8b5f3060bfa'
+const SYSTEM_HASH = '2a0509c2f9a859de1a253e41efa434e34f55310404d1acb1ef11f363596a7532'
 const USER_HASH = 'd8da3f95bf16d470d3423d15c681047b5a409e2f28e9e94693422356060fd632'
 
 async function hash(path) {
@@ -28,9 +28,10 @@ async function hash(path) {
 test('prompt templates match expected hashes and constraints', async () => {
   assert.equal(await hash(new URL('../templates/enhance-prompt-system.txt', import.meta.url)), SYSTEM_HASH)
   assert.equal(await hash(new URL('../templates/enhance-prompt-user.txt', import.meta.url)), USER_HASH)
-  assert.equal(Buffer.byteLength(SYSTEM_TEMPLATE), 3616)
+  assert.equal(Buffer.byteLength(SYSTEM_TEMPLATE), 5076)
   assert.equal(Buffer.byteLength(USER_TEMPLATE), 1248)
   assert.equal(USER_TEMPLATE.split('{input}').length - 1, 1)
+  assert.match(SYSTEM_TEMPLATE, /Match structure to complexity/)
   assert.match(SYSTEM_TEMPLATE, /Preserve special command and reference tokens/)
 })
 
