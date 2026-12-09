@@ -16,8 +16,8 @@ function test(label, fn) {
   }
 }
 
-test('默认值是开启', () => {
-  assert.equal(DEFAULT_ENABLED, true);
+test('默认值是关闭', () => {
+  assert.equal(DEFAULT_ENABLED, false);
 });
 
 test('没有记录时用默认值', () => {

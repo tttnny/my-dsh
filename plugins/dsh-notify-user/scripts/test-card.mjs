@@ -275,7 +275,7 @@ await test('配置卡：用单独的开关关闭催办，零值重新打开后�
   assert.equal(container.querySelector('input[type="number"]'), null);
   click(switchOf('催办提醒'));
   await flush();
-  assert.equal(configValue.nudgeAfter, 10);
+  assert.equal(configValue.nudgeAfter, 12);
   assert.equal(container.querySelector('input[type="number"]').min, '1');
   click(switchOf('催办提醒'));
   await flush();
@@ -383,8 +383,8 @@ await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不�
   thresholdWrite = undefined;
   click(switchOf('催办提醒'));
   await flush();
-  assert.equal(configValue.nudgeAfter, 10);
-  assert.equal(thresholdInput().value, '10');
+  assert.equal(configValue.nudgeAfter, 12);
+  assert.equal(thresholdInput().value, '12');
 });
 
 await test('只报摘要：不画卡片、圆点和正文，标题按蓝色散文渲染', () => {

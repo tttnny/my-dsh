@@ -3,7 +3,7 @@ export const SETTINGS_NAMESPACE = 'dsh-notify-user';
 
 export const NOTIFY_TOOL_NAME = 'notify_user';
 
-export const DEFAULT_NUDGE_AFTER = 10;
+export const DEFAULT_NUDGE_AFTER = 12;
 
 export const MAX_NUDGE_AFTER = 100;
 
@@ -11,9 +11,9 @@ export const DEFAULT_RESET_ON_PROSE = true;
 
 export const DEFAULT_COLLAPSIBLE = true;
 
-export const DEFAULT_SUMMARY_ONLY = false;
+export const DEFAULT_SUMMARY_ONLY = true;
 
-export const DEFAULT_BODY_EXPANDED_BY_DEFAULT = false;
+export const DEFAULT_BODY_EXPANDED_BY_DEFAULT = true;
 
 export const DEFAULT_SHOW_TIME = false;
 
@@ -33,7 +33,7 @@ export type CardPlacement = typeof CARD_PLACEMENTS[number];
 
 export const DEFAULT_CARD_PLACEMENT: CardPlacement = 'boundary';
 
-export const DEFAULT_ENABLED = true;
+export const DEFAULT_ENABLED = false;
 
 export type SessionOverrides = Readonly<Record<string, boolean>>;
 

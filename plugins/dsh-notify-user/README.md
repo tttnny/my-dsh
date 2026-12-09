@@ -38,14 +38,14 @@ dsh plugin --profile web add @lynn123411/dsh-notify-user
 
 | 字段 | 默认 | 范围 | 说明 |
 | --- | --- | --- | --- |
-| `defaultEnabled` | true | 布尔 | 会话没有自己的选择时，主动汇报开不开。 |
+| `defaultEnabled` | false | 布尔 | 会话没有自己的选择时，主动汇报开不开。 |
 | `sessionOverrides` | `{}` | 会话 id → 布尔 | 按会话覆盖继承值。 |
-| `nudgeAfter` | 10 | 0–100 | 配置页的催办阈值接受 1–100 次根工具调用。关闭「催办提醒」写入 0，仍可主动汇报。重新打开后从默认的 10 次开始。 |
+| `nudgeAfter` | 12 | 0–100 | 配置页的催办阈值接受 1–100 次根工具调用。关闭「催办提醒」写入 0，仍可主动汇报。重新打开后从默认的 12 次开始。 |
 | `resetOnProse` | true | 布尔 | 助手消息里写了正文就清零计数。 |
 | `collapsible` | true | 布尔 | 卡片带不带折叠键；关掉后正文始终展开。 |
-| `summaryOnly` | false | 布尔 | 模型只写一行标题，摘要只显示标题行。 |
+| `summaryOnly` | true | 布尔 | 模型只写一行标题，摘要只显示标题行。 |
 | `summaryRender` | `blue` | `blue` / `prose` | 只报摘要时的呈现：蓝色散文，或按普通段落渲染。 |
-| `bodyExpandedByDefault` | false | 布尔 | 结构化正文模式下卡片是否默认展开。 |
+| `bodyExpandedByDefault` | true | 布尔 | 结构化正文模式下卡片是否默认展开。 |
 | `showTime` | false | 布尔 | 标题行右侧画不画汇报时间。 |
 | `cardPlacement` | `boundary` | `boundary` / `inline` | 进度卡位置：站在步骤组边界，或跟随工具行。 |
 
@@ -160,4 +160,4 @@ cd plugins/dsh-notify-user && pnpm check
 
 浏览器里验收：打开跑过 `notify_user` 的会话，展开回合后进度卡应站在步骤组外、前后各有一条折叠组。DOM 判据是 `[data-chat-flow-kind="notify-user"]` 的节点不在 `[data-step-process-body]` 里，`[data-step-process]` 的组头成对出现在卡片之间。
 
-按会话开关：打开模型与推理等级菜单，模型与推理等级两格之后应有「主动汇报」一行；关掉它之后当前会话不再出现催办提示，`notify_user` 也从下一步的工具清单里消失；切回插件页把「默认开启」关掉，新会话的菜单开关应当默认是关的。
+按会话开关：打开模型与推理等级菜单，模型与推理等级两格之后应有「主动汇报」一行；关掉它之后当前会话不再出现催办提示，`notify_user` 也从下一步的工具清单里消失。插件页的「默认开启」默认是关的，新会话的菜单开关应当默认是关的。

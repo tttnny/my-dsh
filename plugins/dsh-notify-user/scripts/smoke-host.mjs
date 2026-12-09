@@ -40,7 +40,7 @@ function host(existing = []) {
   return ctx;
 }
 
-function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter: threshold, ...extra }), existing = []) {
+function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter: threshold, summaryOnly: false, defaultEnabled: true, ...extra }), existing = []) {
   const ctx = host(existing);
   plugin.apply(ctx, config);
   const signal = new AbortController().signal;
@@ -112,8 +112,8 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['tools', 'agents']);
 });
 
-await test('配置形状：阈值默认 10 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认关，摘要默认蓝色散文，正文默认收起，时间默认关，位置默认边界，主动汇报默认开', () => {
-  assert.equal(new plugin.Config({}).nudgeAfter.get(), 10);
+await test('配置形状：阈值默认 12 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认开，摘要默认蓝色散文，正文默认展开，时间默认关，位置默认边界，主动汇报默认关', () => {
+  assert.equal(new plugin.Config({}).nudgeAfter.get(), 12);
   assert.equal(new plugin.Config({ nudgeAfter: 0 }).nudgeAfter.get(), 0);
   assert.equal(new plugin.Config({ nudgeAfter: 12 }).nudgeAfter.get(), 12);
   assert.throws(() => new plugin.Config({ nudgeAfter: -1 }), /nudgeAfter/);
@@ -122,21 +122,21 @@ await test('配置形状：阈值默认 10 / 0 合法 / 越界抛错，折叠默
   assert.equal(new plugin.Config({ resetOnProse: false }).resetOnProse.get(), false);
   assert.equal(new plugin.Config({}).collapsible.get(), true);
   assert.equal(new plugin.Config({ collapsible: false }).collapsible.get(), false);
-  assert.equal(new plugin.Config({}).summaryOnly.get(), false);
-  assert.equal(new plugin.Config({ summaryOnly: true }).summaryOnly.get(), true);
+  assert.equal(new plugin.Config({}).summaryOnly.get(), true);
+  assert.equal(new plugin.Config({ summaryOnly: false }).summaryOnly.get(), false);
   assert.equal(new plugin.Config({}).summaryRender.get(), 'blue');
   assert.equal(new plugin.Config({ summaryRender: 'prose' }).summaryRender.get(), 'prose');
   assert.equal(new plugin.Config({ summaryRender: 'card' }).summaryRender.get(), 'card');
   assert.throws(() => new plugin.Config({ summaryRender: 'nope' }), /summaryRender/);
-  assert.equal(new plugin.Config({}).bodyExpandedByDefault.get(), false);
-  assert.equal(new plugin.Config({ bodyExpandedByDefault: true }).bodyExpandedByDefault.get(), true);
+  assert.equal(new plugin.Config({}).bodyExpandedByDefault.get(), true);
+  assert.equal(new plugin.Config({ bodyExpandedByDefault: false }).bodyExpandedByDefault.get(), false);
   assert.equal(new plugin.Config({}).showTime.get(), false);
   assert.equal(new plugin.Config({ showTime: true }).showTime.get(), true);
   assert.equal(new plugin.Config({}).cardPlacement.get(), 'boundary');
   assert.equal(new plugin.Config({ cardPlacement: 'inline' }).cardPlacement.get(), 'inline');
   assert.throws(() => new plugin.Config({ cardPlacement: 'nope' }), /cardPlacement/);
-  assert.equal(new plugin.Config({}).defaultEnabled.get(), true);
-  assert.equal(new plugin.Config({ defaultEnabled: false }).defaultEnabled.get(), false);
+  assert.equal(new plugin.Config({}).defaultEnabled.get(), false);
+  assert.equal(new plugin.Config({ defaultEnabled: true }).defaultEnabled.get(), true);
   assert.deepEqual(new plugin.Config({}).sessionOverrides.get(), {});
   assert.deepEqual(new plugin.Config({ sessionOverrides: { 'session-main': false } }).sessionOverrides.get(), { 'session-main': false });
   assert.throws(() => new plugin.Config({ sessionOverrides: { 'session-main': 'no' } }), /sessionOverrides/);
@@ -165,7 +165,7 @@ await test('散文一直清零时不催办，仍可主动汇报', async () => {
 });
 
 await test('关掉的会话到阈值也不放行工具', async () => {
-  const config = new plugin.Config({ nudgeAfter: 3, sessionOverrides: { 'session-main': false } });
+  const config = new plugin.Config({ nudgeAfter: 3, summaryOnly: false, defaultEnabled: true, sessionOverrides: { 'session-main': false } });
   const h = harness(3, {}, config);
   const agent = mainAgent();
   for (let index = 0; index < 5; index += 1) await h.rootCall(agent);
