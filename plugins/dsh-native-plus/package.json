@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-native-plus",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "对话界面增强：会话头部的标签与更多操作重排，Markdown 正文的标题、引用、表格、图片与卡片统一配色。",
   "type": "module",
   "main": "lib/index.js",

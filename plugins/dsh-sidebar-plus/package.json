@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-sidebar-plus",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "悬停临时展开左侧边栏，并标记有会话正在运行的工作区。",
   "type": "module",
   "main": "lib/index.js",
