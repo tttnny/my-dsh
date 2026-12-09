@@ -1,27 +1,11 @@
 # AGENTS.md
 
-`my-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件和 preset 合集。开发从[插件规则](docs/rules/plugins.md)开始。
+`my-dsh` 是 DeepSeek Harness（DSH）插件与 preset 合集。
 
-**规则最小化**。规则只记录本仓必须明示的决策、权限边界和验收判据。能由创造模式自带工具、`dsh-doc` 或源码与配置查证的内容，按任务查询。需要引导查询时只留入口。
+## 自动化检查无法覆盖的硬约束
 
-## 硬约束
-
-- **发布听令，发完即止**。`npm publish`、`npm deprecate` 和 `git push` 只在用户下令后执行。发布完成条件见[发版与退役](docs/rules/release.md#发完即止)。
-- **开发副本用 `link:`**。`web` 是本仓唯一开发 profile，见[开发副本](docs/rules/dev-copy.md)。
-- **仓库检查集中在 `scripts/check/`**。Git 钩子和 CI 共用检查入口，根入口保持零依赖，依赖安装留在包目录。见[提交闸门与 CI](docs/rules/plugins.md#提交闸门)。
-- **状态只登记一处**。包版本以各包清单为准，功能域以根 `README.md` 为准，preset 排序查[台账](docs/rules/presets.md#order-台账)。
-- **按读者写文档**。根与各包的 `README.md` 面向用户，规则和技能面向 agent。
-
-## 文档地图
-
-| 这一步在做什么 | 文档 |
-| --- | --- |
-| 发布、产物门禁或退役 | [发版与退役](docs/rules/release.md) |
-| 改 `presets/` | [Preset 规则](docs/rules/presets.md) |
-| 改根 README 的骨架或插件表 | [根 README 规则](docs/rules/to-readme.md) |
-| 找仓库检查命令或修改检查范围 | [仓库级 check 与 CI](docs/rules/plugins.md#仓库级-check-与-ci) |
-| 找或改其他仓库工具 | [工具索引](tools/README.md) |
-| DSH 升版、插件兼容性校验或更新 preset 抄本 | [内核升版](docs/rules/kernel-upgrade.md) |
-| 桌面端窗口布局的改动与重叠排查 | [DSH 桌面端](docs/rules/desktop.md) |
-| 处理 issue、wayfinder 或 triage label | [Issue 规则](docs/agents/issue-tracker.md)、[标签表](docs/agents/triage-labels.md) |
-| 查领域术语或设计决策 | [术语表](GLOSSARY.md)、[领域文档规则](docs/agents/domain.md) |
+- **发布听令，发完即止**：`npm publish`、`npm deprecate` 与 `git push` 仅在用户明确下令后执行。
+- **开发副本只连 `web` profile**：`web` 是唯一开发 profile，使用 `link:` 本地开发副本；其他 profile 按发布版管理。
+- **测试不依赖本机环境**：单测用可注入的探测或替身覆盖平台分支；新增或翻转断言时用反例或旧行为证实断言会失败。
+- **校验入口**：仓库与包级约束由 `npm run check`、包内 `pnpm check` 及 `.githooks` 强制执行（新建插件可用 `node tools/new-plugin.mjs`；git 工作树缺依赖先跑 `node tools/worktree-links.mjs`）。
+- **桌面端渲染刷新**：修改桌面端渲染后需用户刷新窗口确认时，先征询用户。
