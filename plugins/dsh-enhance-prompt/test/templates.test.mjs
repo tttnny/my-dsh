@@ -18,19 +18,20 @@ const {
   publicSettings,
 } = __testing
 
-const SYSTEM_HASH = '14227948d6914a078e6ccc5efe811de260dbf0d44b1ad89ba0a67d8b44fd009a'
+const SYSTEM_HASH = 'a79102cc85e455ae2fbbb9b6cbf6d3e02c4176169fd29747186fc8b5f3060bfa'
 const USER_HASH = 'd8da3f95bf16d470d3423d15c681047b5a409e2f28e9e94693422356060fd632'
 
 async function hash(path) {
   return createHash('sha256').update(await readFile(path)).digest('hex')
 }
 
-test('prompt templates stay byte-identical to CodeBuddy', async () => {
+test('prompt templates match expected hashes and constraints', async () => {
   assert.equal(await hash(new URL('../templates/enhance-prompt-system.txt', import.meta.url)), SYSTEM_HASH)
   assert.equal(await hash(new URL('../templates/enhance-prompt-user.txt', import.meta.url)), USER_HASH)
-  assert.equal(Buffer.byteLength(SYSTEM_TEMPLATE), 2986)
+  assert.equal(Buffer.byteLength(SYSTEM_TEMPLATE), 3616)
   assert.equal(Buffer.byteLength(USER_TEMPLATE), 1248)
   assert.equal(USER_TEMPLATE.split('{input}').length - 1, 1)
+  assert.match(SYSTEM_TEMPLATE, /Preserve special command and reference tokens/)
 })
 
 test('user prompt replaces the placeholder without a template engine', () => {
