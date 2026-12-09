@@ -4,7 +4,7 @@
 
 ## 概述
 
-- **读写本机界面**：macOS 通过 CodeAct 操作应用和浏览器，默认在后台执行，不移动真实指针；Windows 使用前台真实输入，会短暂占用鼠标键盘。
+- **读写本机界面**：macOS 通过 CodeAct 操作桌面应用，默认在后台执行，不移动真实指针；Windows 使用前台真实输入，会短暂占用鼠标键盘。
 - **安装检测与引导**：插件页详情页的状态卡显示安装、权限与 MCP 连接状态，给出当前平台的官方安装命令、复制按钮与重新检测；模型也可以用 `kimi_cu_status` 工具查同样的状态。
 - **一键更新**：卡片读 KimiCU 官方的更新清单，有新版时按钮显示「更新到 x.y.z」；点一下由 KimiCU 自己的 `upgrade` 通道下载、校验签名并替换安装，过程中显示阶段文字，完成后就地更新版本号并重连 MCP。
 - **随包带操作技能**：macOS 优先复用已有窗口，用控件树定位后执行后台操作，按需截图。Windows 使用独立的前台操作流程。
@@ -89,7 +89,7 @@ macOS 与 Windows 各有一份更新清单，版本号互不可比。页面打�
 
 两份技能的工具面与操作语义不同：macOS 使用 CodeAct 的 `js` / `js_reset` 和 AX 树，Windows 使用直接工具、前台真实输入和 UIA 树。各平台分别扫描对应目录，技能名都叫 `kimi-cu`；实际工具以已连接服务的 schema 为准。
 
-macOS 由宿主注册技能提供者。首次读取技能时从官方 CDN 取得固定版本插件包，验证 SHA-256，在本机组合官方通用说明与 DSH 的绑定、预览和接入流程。官方包不可用时，加载随包的自有 macOS 技能。Windows 由 bundle patch 通过 `dsh-skill-filesystem` 加载，路径以已解析的包目录为准。
+macOS 由宿主注册技能提供者。首次读取技能时从官方 CDN 取得固定版本插件包，验证 SHA-256，在本机组合官方通用说明与 DSH 的绑定、预览和接入流程。组合时剔除官方正文的浏览器网页与 WebBridge 章节，本包技能只覆盖桌面应用。官方包不可用时，加载随包的自有 macOS 技能。Windows 由 bundle patch 通过 `dsh-skill-filesystem` 加载，路径以已解析的包目录为准。
 
 ### 工具调用上限与连接数
 
@@ -109,10 +109,10 @@ MCP 工具在模型侧的名字是 `mcp__kimi-cu__<name>`（例如 macOS 的 `mc
 
 ## 限制
 
-- **macOS 后台操作不移动真实指针**：`app.click`、`app.drag` 默认走后台注入，不能验证原生悬停路径或窗口拖动区命中。KimiCU 与 CDP 的合成点击都不经过原生命中测试；这类验收用系统级输入，先取得用户同意，结束后恢复指针与窗口状态。
+- **macOS 后台操作不移动真实指针**：`app.click`、`app.drag` 默认走后台注入，不能验证原生悬停路径或窗口拖动区命中；这类验收用系统级输入，先取得用户同意，结束后恢复指针与窗口状态。
 - **结果以回读为准**：`ok` 只代表投递；`user_intervened:true` 表示真实光标移动，不能把投递当验证成功。
 - **macOS 窗口级快捷键需要 key window**：后台应用没有 key window 时，`cmd+w` 等快捷键失败；改用 AX 控件动作，或先取得前台授权。
-- **macOS 浏览器控制依赖 Kimi browser extension**：扩展未连接时 `createTab` 报错；需要用户在 KimiCU 的 Browser Use 完成连接。
+- **只覆盖桌面应用**：本包提供本机桌面应用的观察与操作（定位窗口、读取界面、截图、操作控件）；网页标签页控制不在本包范围内，上游的 Browser Use 连接状态不影响本包工具。
 - **macOS CodeAct 的 JS 内核受 TCC 限制**：写 Desktop、仓库等受保护路径可能 EPERM；证据由 DSH 的文件工具落盘。
 - **桌面操作是独占能力**：槽位被其他后端占用时会显示冲突。对方释放后，可点「重新检测」补连。
 - **一条连接服务所有 session**：macOS 的持久 JS 变量、句柄和 reset 在会话间共享，`scope:"cell"` 也能读取已有持久变量；多个 session 必须错开操作，无法保证会话隔离。
@@ -138,6 +138,7 @@ cd plugins/dsh-kimi-cu && pnpm check
 - `test-status.mjs`：检测的纯逻辑（缓存与单飞、`refresh` 绕过缓存、两平台的路径公式、覆盖值与旧目录的附注）。
 - `test-update.mjs`：更新链路（清单解析、版本比较、阶段映射、失败分类、单飞锁与超时），以及真实 Connection 对匿名、普通认证与 owner 请求的准入。
 - `test-card.mjs`：用真 react 把状态卡画进 jsdom（四种状态、安装块、检查项、更新按钮的四种文案、失败与原始输出）。
+- `test-skill.mjs`：技能拼接（官方正文的浏览器章节被剔除、桌面章节保留）与双平台随包技能不含浏览器指导。
 - `assert:lib-untracked.mjs`：`lib/` 是构建产物镜像，不入 git。
 - `check-bundle.mjs`：用 Include 解析 YAML 与 `!!js`，核对插件入口、Windows 技能行、平台守卫和技能目录。本机已装内核时也调用真实的 `Config` schema。
 - `tools/probes/preset-skills.mjs` 各跑一次 `skills/macos` 与 `skills/windows`：随包技能能被内核的技能发现机制找到。

@@ -18,7 +18,7 @@ DSH 通过 `kimi-cu.exe mcp` 接入直接工具，下文短名 `get_app_state` �
 ## 输入、选择与滚动
 
 - **原生字段。** 控件有可赋值的 UIA 模式时用 `set_value`。调用成功后回读控件值，确认应用实际采用了新值。
-- **网页、Electron 与富文本。** 用 `type_text` 指定可编辑 `index` 或截图坐标，工具会尝试聚焦目标再粘贴。文本会覆盖系统剪贴板并留在那里。替换内容时先确认字段可编辑，再显式使用 `clear:true`。只在任务包含提交时另行提交。`verification.status` 不可用或未匹配时先核对内容，返回的 `submitted` 表示本次是否已发送提交按键。
+- **Electron 与富文本。** 用 `type_text` 指定可编辑 `index` 或截图坐标，工具会尝试聚焦目标再粘贴。文本会覆盖系统剪贴板并留在那里。替换内容时先确认字段可编辑，再显式使用 `clear:true`。只在任务包含提交时另行提交。`verification.status` 不可用或未匹配时先核对内容，返回的 `submitted` 表示本次是否已发送提交按键。
 - **UIA 无法识别输入区域时。** 先用截图确认输入区域。点击点被不透明的 `Document`、`Group`、`Pane` 或 `Custom` 控件覆盖，或 UIA 未暴露焦点元素时，可按坐标尝试 `clear:false`、`submit:false`，再用 `get_app_state` 验证文本和位置。工具若报告目标是非文本控件或焦点落在点击点外，重新观察并定位正确的输入目标。
 - **选择控件。** `perform_secondary_action` 只用于元素实际支持的 UIA 动作。给当前焦点发送 `press_key` 前确认焦点在正确控件。Chromium/Electron 的组合框可聚焦后用方向键和 Enter 选择，再回读选中值。
 - **滚动与拖拽。** `scroll` 的 `dy` 正数向上、负数向下，结合 `movement_detected`、`movement_evidence` 和新观察判断是否到达目标。拖拽用同一张图的起止坐标，布局变化后重新截图。

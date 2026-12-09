@@ -17,6 +17,26 @@ function heading(text: string, title: string): number {
   return index;
 }
 
+const BROWSER_HEADING = /^(?:Chrome\b|浏览器网页|Browser Use|WebBridge)/;
+
+export function stripBrowserSections(text: string): string {
+  const kept: string[] = [];
+  let dropLevel: number | undefined;
+  for (const line of text.split('\n')) {
+    const match = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (match !== null) {
+      const level = match[1].length;
+      if (dropLevel !== undefined && level <= dropLevel) dropLevel = undefined;
+      if (dropLevel === undefined && BROWSER_HEADING.test(match[2])) {
+        dropLevel = level;
+        continue;
+      }
+    }
+    if (dropLevel === undefined) kept.push(line);
+  }
+  return kept.join('\n');
+}
+
 async function loadOfficialSkill(signal: AbortSignal): Promise<string> {
   const response = await fetch(originalUrl, { signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]) });
   if (!response.ok) throw new Error(`KimiCU skill archive returned HTTP ${response.status}`);
@@ -37,18 +57,18 @@ async function loadOfficialSkill(signal: AbortSignal): Promise<string> {
   }
 }
 
-function adaptSkill(local: string, official: string): string {
+export function adaptSkill(local: string, official: string): string {
   const workflow = local.slice(0, heading(local, '### 操作窗口'));
   const recovery = local.slice(heading(local, '## 恢复'));
-  const reference = official.slice(heading(official, '## 坐标与目标绑定'), heading(official, '## CodeAct 入口迁移与排障'));
-  const troubleshooting = official.slice(heading(official, '## 服务和权限'));
+  const reference = stripBrowserSections(official.slice(heading(official, '## 坐标与目标绑定'), heading(official, '## CodeAct 入口迁移与排障')));
+  const troubleshooting = stripBrowserSections(official.slice(heading(official, '## 服务和权限')));
   return `${workflow}${reference}${recovery}${troubleshooting}`;
 }
 
 export function createMacosSkillProvider(signal: AbortSignal, warn: (message: string) => void) {
   const candidate = {
     name: 'kimi-cu',
-    description: '代用户观察和操作本机 macOS 应用，或使用 KimiCU 操作 Chrome 网页。',
+    description: '代用户观察和操作本机 macOS 应用。',
     invocation: { modelInvocable: true, userInvocable: true },
     provider: 'kimi-cu',
     source: 'custom',
