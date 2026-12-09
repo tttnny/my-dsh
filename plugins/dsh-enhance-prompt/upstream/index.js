@@ -13,6 +13,7 @@ export function apply(ctx, config) {
     predictDispatches: new Set(),
     predictStore: undefined,
     lastTurns: new Map(),
+    lastTurnAt: new Map(),
   }
 
   registerEnhance(ctx, state)

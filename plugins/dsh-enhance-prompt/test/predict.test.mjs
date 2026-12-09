@@ -443,6 +443,51 @@ test('the prediction state endpoint validates its request and reports idle witho
   assert.equal(wrongType.status, 415)
 })
 
+test('legacy prediction routes reuse the persisted record for a completed turn', async () => {
+  let calls = 0
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  session.snapshotEvents = () => [{ type: 'turn/end', data: { turn: 2 }, time: Date.now() }]
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      return streamCall('Persisted suggestion\n')(options)
+    },
+  })
+
+  const first = await call(routes, JSON_ENDPOINT, { sessionId: 's1' })
+  assert.deepEqual(JSON.parse(first.chunks.join('')), {
+    suggestion: 'Persisted suggestion',
+    suggestions: ['Persisted suggestion'],
+    cached: false,
+  })
+  const second = await call(routes, JSON_ENDPOINT, { sessionId: 's1' })
+  assert.deepEqual(JSON.parse(second.chunks.join('')), {
+    suggestion: 'Persisted suggestion',
+    suggestions: ['Persisted suggestion'],
+    cached: true,
+  })
+  assert.equal(calls, 1)
+  assert.deepEqual(await predictionState(routes), {
+    status: 'ready',
+    turn: 2,
+    items: ['Persisted suggestion'],
+  })
+})
+
+test('the state endpoint does not keep old unpredicted turns waiting', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  session.snapshotEvents = () => [{ type: 'turn/end', data: { turn: 7 }, time: Date.now() - 60_000 }]
+  const routes = mount({ session, prepareCall: streamCall('x\n') })
+  assert.deepEqual(await predictionState(routes), { status: 'idle', turn: 7, items: [] })
+})
+
 test('the plugin applies and predicts in a Web-less headless composition', async () => {
   let calls = 0
   const listeners = new Map()

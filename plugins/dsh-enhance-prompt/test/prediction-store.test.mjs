@@ -33,6 +33,8 @@ test('begin records a turn once and finish persists its settled result', async (
 
   assert.equal(await store.begin('session-a', 1), true)
   assert.equal(await store.begin('session-a', 1), false)
+  assert.equal(store.get('session-a', 1).status, 'pending')
+  assert.equal(store.get('session-a', 2), undefined)
   assert.equal(store.latest('session-a').status, 'pending')
 
   await store.finish('session-a', 1, { status: 'ready', items: ['first', 'second'] })

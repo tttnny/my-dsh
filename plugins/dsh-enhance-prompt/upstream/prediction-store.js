@@ -63,8 +63,8 @@ export function createPredictionStore(unit, initial) {
       return latest
     },
 
-    has(sessionId, turn) {
-      return entries.has(recordKey(sessionId, turn))
+    get(sessionId, turn) {
+      return entries.get(recordKey(sessionId, turn))
     },
 
     async begin(sessionId, turn) {

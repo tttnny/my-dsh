@@ -67,6 +67,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 - 默认沿用主会话的模型、思考强度与 `maxTokens`；只有显式配置 `predict.provider` / `predict.model` 时才切换到自定义路由。
 - 预测中输入框显示「正在预测中……」；有预测结果且输入框为空时，聚焦后光标在首位、预测词以灰色留在后面；输入与预测开头一致时，已输入的部分保持黑色，未匹配的预测后缀保持灰色；失焦后按状态显示提示或预测词。
 - 宿主监听 `session/event` 的 `turn/end`，为每个完成的回合在持久化 KV 存储里先写一条 `pending` 记录，再调用模型；结果按 `sessionId + turn` 落盘为 `ready`、`none` 或 `error`。同一回合的 `turn/end` 重复到达时，第二次会被已有记录挡住，因此最多只触发一次预测。
+- 旧的 `/enhance-prompt/predict` 与 `/enhance-prompt/predict/v2` 入口也会先查当前回合的持久化记录；已有记录直接复用，不会再次调用模型。
 - 预测过程中关闭浏览器或整个 Web 界面都不影响宿主任务；重新打开页面时会从 `/enhance-prompt/prediction` 读回持久化结果。无头运行同样走宿主事件触发，不需要浏览器参与。
 - 预测请求失败时持久化为 `error` 状态，输入框以灰色显示「预测请求错误」。
 - 模型输出按行清理：去编号/项目符号、引号、`user:` 前缀、`NONE`、重复项、提示词自身的标签和任务句。

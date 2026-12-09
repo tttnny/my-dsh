@@ -26,6 +26,7 @@ const PROMPT_LABELS = [
   'rules:',
 ]
 const ECHO_MIN_CHARS = 40
+const PREDICTION_WAIT_MS = 8_000
 
 const PREDICT_INSTRUCTIONS = [
   'You are the follow-up suggestion engine inside a coding agent chat UI.',
@@ -48,9 +49,6 @@ function instructionText(maximum) {
 }
 
 export function registerPredict(ctx, state) {
-  state.predictStore = openPredictionStore(ctx).catch(() => createMemoryPredictionStore())
-
-  const headless = webServerOf(ctx) === undefined
   withWebServices(ctx, (scope) => {
     scope.effect(() => scope.webServer.register({
       kind: 'exact',
@@ -70,19 +68,18 @@ export function registerPredict(ctx, state) {
       handler: (request, response) => serveState(ctx, scope, state, request, response),
     }))
   })
-  if (headless && typeof ctx.on === 'function') {
-    // A headless composition has no long-lived UI keeping the process open.
-    // Await the prediction before the turn boundary commits so a one-shot
-    // `dsh --profile headless ...` run persists its result before exit.
+  if (typeof ctx.on === 'function') {
     ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
+      // A headless composition has no long-lived UI keeping the process open.
+      // Await the prediction before the turn boundary commits so a one-shot
+      // `dsh --profile headless ...` run persists its result before exit. In a
+      // web composition `session/event` owns the turn-end trigger.
+      if (webServerOf(ctx) !== undefined) return
       if (state.options.predict.enabled === false) return
       const session = agent?.session ?? ctx.sessions?.get?.(agent?.id)
       if (session === undefined || session.header?.origin === 'subagent') return
       await startTurnPrediction(ctx, state, session, turn)
     })
-  }
-
-  if (typeof ctx.on === 'function') {
     ctx.on('session/event', (session, event) => onSessionEvent(ctx, state, session, event))
   }
 }
@@ -104,25 +101,36 @@ function onSessionEvent(ctx, state, session, event) {
   if (event.type === 'turn/start' || event.type === 'turn/end') {
     state.lastTurns.set(session.id, event.data.turn)
   }
+  if (event.type === 'turn/end') state.lastTurnAt.set(session.id, event.time ?? Date.now())
   if (event.type !== 'turn/end') return
   if (session.header?.origin === 'subagent') return
   if (state.options.predict.enabled === false) return
 
   const turn = event.data.turn
-  if (!predictsTurnEnd(event.data.reason)) {
-    void settleSkippedTurn(state, session.id, turn, event.data.reason?.kind)
+  if (!shouldPredictTurnEnd(event.data.reason)) {
+    void settleSkippedTurn(ctx, state, session.id, turn, event.data.reason?.kind)
     return
   }
   void startTurnPrediction(ctx, state, session, turn)
 }
 
-function predictsTurnEnd(reason) {
+function shouldPredictTurnEnd(reason) {
   return reason?.kind === 'completed' || reason?.kind === 'max-tokens'
 }
 
-async function settleSkippedTurn(state, sessionId, turn, reason) {
+function ensurePredictionStore(ctx, state) {
+  if (state.predictStore === undefined) {
+    state.predictStore = openPredictionStore(ctx).catch((error) => {
+      ctx.logger?.warn?.('enhance-prompt: prediction persistence unavailable', error)
+      return createMemoryPredictionStore()
+    })
+  }
+  return state.predictStore
+}
+
+async function settleSkippedTurn(ctx, state, sessionId, turn, reason) {
   try {
-    const store = await state.predictStore
+    const store = await ensurePredictionStore(ctx, state)
     if (!(await store.begin(sessionId, turn))) return
     await store.finish(sessionId, turn, {
       status: 'none',
@@ -132,33 +140,37 @@ async function settleSkippedTurn(state, sessionId, turn, reason) {
   }
 }
 
-async function startTurnPrediction(ctx, state, session, turn) {
+async function startTurnPrediction(ctx, state, session, turn, onDelta) {
   let store
   try {
-    store = await state.predictStore
-    if (!(await store.begin(session.id, turn))) return
+    store = await ensurePredictionStore(ctx, state)
+    if (!(await store.begin(session.id, turn))) {
+      return { record: store.get(session.id, turn), created: false }
+    }
   } catch {
-    return
+    return { record: undefined, created: false }
   }
 
   const controller = new AbortController()
   state.predictDispatches.add(controller)
   const plan = { sessionId: session.id, session, seq: Number(session.seq) }
   try {
-    const result = await runPrediction(ctx, state, state.options.predict, plan, [controller.signal])
+    const result = await runPrediction(ctx, state, state.options.predict, plan, [controller.signal], onDelta)
     const status = result.items.length > 0 ? 'ready' : isBenignReason(result.reason) ? 'none' : 'error'
-    await store.finish(session.id, turn, {
+    const record = await store.finish(session.id, turn, {
       status,
       items: result.items,
       reason: result.reason,
     })
+    return { record, created: true }
   } catch (error) {
-    if (controller.signal.aborted) return
-    await store.finish(session.id, turn, {
+    if (controller.signal.aborted) return { record: store.get(session.id, turn), created: true }
+    const record = await store.finish(session.id, turn, {
       status: 'error',
       items: [],
       reason: describeError(error),
-    }).catch(() => {})
+    }).catch(() => undefined)
+    return { record, created: true }
   } finally {
     state.predictDispatches.delete(controller)
   }
@@ -173,8 +185,23 @@ function isBenignReason(reason) {
     || reason === 'empty'
 }
 
+async function resolveLegacyPrediction(ctx, state, plan, signal, onDelta) {
+  const turn = latestTurnOf(plan.session)
+  if (turn <= 0) {
+    const result = await runPrediction(ctx, state, state.options.predict, plan, [signal], onDelta)
+    return { result, turn }
+  }
+
+  const store = await ensurePredictionStore(ctx, state)
+  const existing = store.get(plan.sessionId, turn)
+  if (existing !== undefined && existing.status !== 'pending') {
+    return { record: existing, created: false, turn }
+  }
+  const { record, created } = await startTurnPrediction(ctx, state, plan.session, turn, onDelta)
+  return { record, created, turn }
+}
+
 async function serveJson(ctx, requestCtx, state, request, response) {
-  const options = state.options.predict
   try {
     const plan = await planRequest(ctx, requestCtx, request, response)
     if (plan === null) return
@@ -185,13 +212,26 @@ async function serveJson(ctx, requestCtx, state, request, response) {
 
     const disconnect = watchDisconnect(response)
     try {
-      const result = await runPrediction(ctx, state, options, plan, [disconnect.signal])
+      const resolved = await resolveLegacyPrediction(ctx, state, plan, disconnect.signal)
       if (disconnect.signal.aborted) return
+      if (resolved.result !== undefined) {
+        respondJson(response, 200, {
+          suggestion: resolved.result.items[0] ?? null,
+          suggestions: resolved.result.items,
+          reason: resolved.result.reason,
+          cached: resolved.result.cached === true,
+        })
+        return
+      }
+      if (resolved.record === undefined) {
+        respondJson(response, 200, { suggestion: null, suggestions: [], reason: 'no-conversation', cached: false })
+        return
+      }
       respondJson(response, 200, {
-        suggestion: result.items[0] ?? null,
-        suggestions: result.items,
-        reason: result.reason,
-        cached: result.cached === true,
+        suggestion: resolved.record.items[0] ?? null,
+        suggestions: resolved.record.items,
+        reason: resolved.record.status === 'pending' ? 'pending' : resolved.record.reason,
+        cached: resolved.created !== true,
       })
     } catch (error) {
       if (disconnect.signal.aborted) return
@@ -203,7 +243,6 @@ async function serveJson(ctx, requestCtx, state, request, response) {
 }
 
 async function serveStream(ctx, requestCtx, state, request, response) {
-  const options = state.options.predict
   try {
     const plan = await planRequest(ctx, requestCtx, request, response)
     if (plan === null) return
@@ -215,14 +254,22 @@ async function serveStream(ctx, requestCtx, state, request, response) {
     const disconnect = watchDisconnect(response)
     openStream(response)
     try {
-      const result = await runPrediction(ctx, state, options, plan, [disconnect.signal], (text) => {
+      const resolved = await resolveLegacyPrediction(ctx, state, plan, disconnect.signal, (text) => {
         if (!disconnect.signal.aborted) sendEvent(response, { type: 'delta', text })
       })
       if (disconnect.signal.aborted) return
-      if (result.reason !== undefined && result.items.length === 0) {
-        sendEvent(response, { type: 'error', reason: result.reason })
+      if (resolved.result !== undefined) {
+        if (resolved.result.reason !== undefined && resolved.result.items.length === 0) {
+          sendEvent(response, { type: 'error', reason: resolved.result.reason })
+        } else {
+          sendEvent(response, { type: 'done', items: resolved.result.items, cached: resolved.result.cached === true })
+        }
+      } else if (resolved.record === undefined) {
+        sendEvent(response, { type: 'error', reason: 'no-conversation' })
+      } else if (resolved.record.status === 'ready') {
+        sendEvent(response, { type: 'done', items: resolved.record.items, cached: resolved.created !== true })
       } else {
-        sendEvent(response, { type: 'done', items: result.items, cached: result.cached === true })
+        sendEvent(response, { type: 'error', reason: resolved.record.status === 'pending' ? 'pending' : resolved.record.reason ?? 'empty' })
       }
     } catch (error) {
       if (!disconnect.signal.aborted) sendEvent(response, { type: 'error', reason: describeError(error) })
@@ -268,20 +315,21 @@ async function serveState(ctx, requestCtx, state, request, response) {
       return
     }
 
-    const store = await state.predictStore
+    const store = await ensurePredictionStore(ctx, state)
     const record = store.latest(sessionId)
     const live = ctx.sessions.get(sessionId)
     let currentTurn = state.lastTurns.get(sessionId)
+    let currentTurnAt = state.lastTurnAt.get(sessionId)
     if (currentTurn === undefined) {
-      currentTurn = live === undefined ? 0 : latestTurnOf(live)
+      const latest = live === undefined ? { turn: 0, time: 0 } : latestTurnEndOf(live)
+      currentTurn = latest.turn
+      currentTurnAt = latest.time
       state.lastTurns.set(sessionId, currentTurn)
+      state.lastTurnAt.set(sessionId, currentTurnAt)
     }
-    if (record === undefined) {
-      respondJson(response, 200, { status: currentTurn > 0 ? 'waiting' : 'idle', turn: currentTurn, items: [] })
-      return
-    }
-    if (currentTurn > record.turn) {
-      respondJson(response, 200, { status: 'waiting', turn: currentTurn, items: [] })
+    if (record === undefined || currentTurn > record.turn) {
+      const fresh = currentTurn > 0 && Date.now() - (currentTurnAt ?? 0) < PREDICTION_WAIT_MS
+      respondJson(response, 200, { status: fresh ? 'waiting' : 'idle', turn: currentTurn, items: [] })
       return
     }
     respondJson(response, 200, {
@@ -294,16 +342,22 @@ async function serveState(ctx, requestCtx, state, request, response) {
   }
 }
 
-function latestTurnOf(session) {
+function latestTurnEndOf(session) {
   try {
     const events = session.snapshotEvents()
     for (let index = events.length - 1; index >= 0; index -= 1) {
       const event = events[index]
-      if (event?.type === 'turn/end' && Number.isInteger(event.data?.turn)) return event.data.turn
+      if (event?.type === 'turn/end' && Number.isInteger(event.data?.turn)) {
+        return { turn: event.data.turn, time: Number.isFinite(event.time) ? event.time : 0 }
+      }
     }
   } catch {
   }
-  return 0
+  return { turn: 0, time: 0 }
+}
+
+function latestTurnOf(session) {
+  return latestTurnEndOf(session).turn
 }
 
 async function planRequest(ctx, requestCtx, request, response) {
@@ -605,7 +659,7 @@ export const __testing = {
   normalizeCandidates,
   selectPredictEffort,
   finishFailure,
-  predictsTurnEnd,
+  shouldPredictTurnEnd,
   isBenignReason,
   latestTurnOf,
 }

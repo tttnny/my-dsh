@@ -58,6 +58,7 @@ const {
   nextGhost,
   NO_GHOST,
   PREDICTION_STATE_ENDPOINT,
+  PREDICTION_POLL_LIMIT,
   parseSseText,
   consumeStream,
   publishSettings,
@@ -310,6 +311,7 @@ test('prediction helpers clean candidates and stream them', async () => {
 
 test('prediction snapshots distinguish pending, ready, error, and idle states', () => {
   assert.equal(PREDICTION_STATE_ENDPOINT, '/enhance-prompt/prediction')
+  assert.equal(PREDICTION_POLL_LIMIT, 300)
   assert.deepEqual(predictionSnapshot({ status: 'ready', turn: 2, items: ['a', '', 3] }), {
     status: 'ready',
     turn: 2,

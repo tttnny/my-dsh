@@ -118,8 +118,8 @@ function streamCall(chunks, capture) {
   }
 }
 
-test('the root entry only hard-requires the services prediction needs', () => {
-  assert.deepEqual([...inject].sort(), ['llm', 'sessions'])
+test('the root entry hard-requires the services prediction needs', () => {
+  assert.deepEqual([...inject].sort(), ['llm', 'sessions', 'storage'])
 })
 
 test('anonymous requests are rejected before the model call', async () => {

@@ -90,7 +90,7 @@ window.__ModuleLoader__.load({
     const PACKAGE_NAME = '@lynn123411/dsh-enhance-prompt'
 
     const PREDICTION_POLL_MS = 500
-    const PREDICTION_POLL_LIMIT = 120
+    const PREDICTION_POLL_LIMIT = 300
     const MAX_ENHANCE_CHARS = 20_000
     const STREAM_MIN_CHARS = 3
     const ERROR_VISIBLE_MS = 6_000
@@ -970,6 +970,10 @@ window.__ModuleLoader__.load({
 
         const tick = async () => {
           let snapshot = null
+          const fail = () => {
+            if (cancelled || controller.signal.aborted) return
+            setGhost({ items: [], index: 0, active: false, error: true, turn: 0 })
+          }
           try {
             const response = await fetch(PREDICTION_STATE_ENDPOINT, {
               method: 'POST',
@@ -977,12 +981,20 @@ window.__ModuleLoader__.load({
               body: JSON.stringify({ sessionId }),
               signal: controller.signal,
             })
-            if (!response.ok) return
+            if (!response.ok) {
+              fail()
+              return
+            }
             snapshot = predictionSnapshot(await response.json().catch(() => null))
           } catch {
+            fail()
             return
           }
-          if (cancelled || snapshot === null) return
+          if (cancelled) return
+          if (snapshot === null) {
+            fail()
+            return
+          }
           setGhost((previous) => {
             const dismissed = dismissedRef.current
             if (dismissed !== null && dismissed.turn === snapshot.turn && dismissed.draft === draftRef.current) {
@@ -1792,6 +1804,7 @@ window.__ModuleLoader__.load({
         publishSettings,
         readSettings,
         PREDICTION_STATE_ENDPOINT,
+        PREDICTION_POLL_LIMIT,
         NO_GHOST,
         PREDICTION_CSS,
         DICTIONARIES,
