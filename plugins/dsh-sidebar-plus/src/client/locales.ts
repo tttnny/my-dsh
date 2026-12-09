@@ -7,8 +7,6 @@ export const zh = {
   'hoverPreview.label': '悬停预览侧边栏',
   'hoverPreview.hint': '收起侧边栏后，把鼠标移到展开按钮上即可临时预览。',
   'activity.running': '有会话正在运行',
-  'settings.save': '保存',
-  'settings.saving': '正在保存…',
   'settings.failed': '保存失败，请重试。',
 };
 
@@ -19,8 +17,6 @@ export const en = {
   'hoverPreview.label': 'Preview sidebar on hover',
   'hoverPreview.hint': 'Hover over the collapsed sidebar button to preview the sidebar.',
   'activity.running': 'A session is running',
-  'settings.save': 'Save',
-  'settings.saving': 'Saving…',
   'settings.failed': 'Could not save the setting. Try again.',
 };
 

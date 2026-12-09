@@ -1,5 +1,5 @@
 import { useId, useState, useSyncExternalStore } from 'react';
-import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client';
@@ -35,55 +35,40 @@ export function SidebarPlusSettings({ settingsForm, activity, t }: Pick<PluginCo
   const hintId = useId();
   const enabled = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
   const formState = useSyncExternalStore(listener => settingsForm.subscribe(listener), () => settingsForm.getSnapshot());
-  const [draft, setDraft] = useState<{ values: SidebarPreferences; revision: number | undefined }>();
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<Partial<SidebarPreferences>>({});
   const [failed, setFailed] = useState(false);
-  const editable = formState.status === 'ready' && formState.writable && !saving;
+  const editable = formState.status === 'ready' && formState.writable;
   const preferences = { workspaceActivity: enabled, hoverPreview: formState.value?.hoverPreview !== false };
   const fields = ['workspaceActivity', 'hoverPreview'] as const;
-  const changes = fields.flatMap(field => {
-    const value = draft?.values[field];
-    return value === undefined || value === preferences[field] ? [] : [{ op: 'set' as const, path: [field], value }];
-  });
 
-  async function save(): Promise<void> {
-    if (!editable || !draft || changes.length === 0) return;
-    setSaving(true);
+  async function update(field: (typeof fields)[number], value: boolean): Promise<void> {
+    if (!editable) return;
     setFailed(false);
+    setPending(previous => ({ ...previous, [field]: value }));
     try {
-      const revision = failed ? formState.revision : draft.revision;
-      const accepted = await settingsForm.mutate(changes, revision);
-      if (accepted) setDraft(undefined);
-      else setFailed(true);
+      const accepted = await settingsForm.mutate([{ op: 'set', path: [field], value }]);
+      if (!accepted) setFailed(true);
     } catch {
       setFailed(true);
     } finally {
-      setSaving(false);
+      setPending(previous => {
+        if (!(field in previous)) return previous;
+        const next = { ...previous };
+        delete next[field];
+        return next;
+      });
     }
   }
 
-  return <form onSubmit={event => { event.preventDefault(); void save(); }}>
+  return <div>
     {fields.map(field => <div key={field} className="dsh-sbp-settings">
       <div>
         <div className="dsh-sbp-setting-label">{t(`${field}.label`)}</div>
         <div id={`${hintId}-${field}`} className="dsh-sbp-setting-hint">{t(`${field}.hint`)}</div>
       </div>
-      <Switch label={t(`${field}.label`)} describedBy={`${hintId}-${field}`} checked={draft?.values[field] ?? preferences[field]} disabled={!editable}
-        onChange={(value: boolean) => {
-          setDraft(previous => {
-            const values = { ...previous?.values };
-            if (value === preferences[field]) delete values[field];
-            else values[field] = value;
-            return Object.keys(values).length ? { values, revision: previous ? previous.revision : formState.revision } : undefined;
-          });
-          setFailed(false);
-        }} />
+      <Switch label={t(`${field}.label`)} describedBy={`${hintId}-${field}`} checked={pending[field] ?? preferences[field]} disabled={!editable}
+        onChange={(value: boolean) => { void update(field, value); }} />
     </div>)}
-    <div className="dsh-sbp-settings-actions">
-      {failed && <div role="status">{t('settings.failed')}</div>}
-      <Button type="submit" variant="primary" disabled={!editable || changes.length === 0} aria-busy={saving}>
-        {t(saving ? 'settings.saving' : 'settings.save')}
-      </Button>
-    </div>
-  </form>;
+    {failed && <div role="status" className="dsh-sbp-settings-status">{t('settings.failed')}</div>}
+  </div>;
 }

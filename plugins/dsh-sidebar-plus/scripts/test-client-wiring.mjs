@@ -50,10 +50,11 @@ function source(snapshot) {
 const current = source({ status: 'ready', value: {}, revision: 1, writable: true });
 const writes = [];
 current.mutate = async (changes, revision) => {
-  writes.push({ changes: structuredClone(changes), revision });
+  const baseRevision = revision ?? current.getSnapshot().revision;
+  writes.push({ changes: structuredClone(changes), revision: baseRevision });
   const value = { ...current.getSnapshot().value };
   for (const change of changes) value[change.path[0]] = change.value;
-  current.set({ ...current.getSnapshot(), value, revision: revision + 1 });
+  current.set({ ...current.getSnapshot(), value, revision: baseRevision + 1 });
   return true;
 };
 const legacy = source({ status: 'ready', value: {}, revision: 1, writable: true });
@@ -292,6 +293,8 @@ async function verifySettingsSave() {
     await act(() => root.render(createElement(component, { ...options.inject(), t, view: 'page' })));
     const switches = [...container.querySelectorAll('input[type="checkbox"]')];
     assert.deepEqual(switches.map(input => input.checked), [true, true]);
+    assert.equal(container.querySelector('form'), null, 'settings save without an explicit Save button');
+    assert.equal(container.querySelector('button'), null, 'no separate save control remains');
     const rules = [...document.querySelector('[data-plugin-css$="/settings.css"]').sheet.cssRules];
     for (const input of switches) {
       const label = input.closest('.dsh-sbp-settings').querySelector('.dsh-sbp-setting-label');
@@ -303,10 +306,12 @@ async function verifySettingsSave() {
         assert.equal(rule?.style.getPropertyValue('font'), `var(${token})`, `host typography for ${node.textContent}`);
       }
     }
-    await act(() => switches[1].click());
-    assert.deepEqual(writes, [], 'editing a preference waits for Save');
-    await act(() => container.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
-    assert.deepEqual(writes, [{ changes: [{ op: 'set', path: ['hoverPreview'], value: false }], revision: 1 }]);
+    await act(async () => { switches[1].click(); });
+    assert.deepEqual(
+      writes,
+      [{ changes: [{ op: 'set', path: ['hoverPreview'], value: false }], revision: 1 }],
+      'toggling a preference saves it immediately',
+    );
     assert.equal(document.querySelector('[data-plugin-css$="/preview.css"]'), null);
     await act(() => current.set({ ...current.getSnapshot(), value: {} }));
   } finally {

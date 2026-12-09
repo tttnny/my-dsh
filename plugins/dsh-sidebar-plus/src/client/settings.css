@@ -21,10 +21,8 @@
   margin-top: 4px;
 }
 
-.dsh-sbp-settings-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 12px;
+.dsh-sbp-settings-status {
+  color: var(--dsw-alias-state-error-primary);
+  font: var(--dsw-font-xxs-12);
   margin-top: 12px;
 }
