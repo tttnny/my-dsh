@@ -224,6 +224,13 @@ if (source === undefined) {
     assert.ok(end > start, 'renderTable 与 renderTableRow 的关系变了');
     assert.match(text.slice(start, end), /<div[\s\S]*?<table>/, '表格外面不再包一层 div，表格卡片外框会失效');
   });
+
+  test('宿主仍发 md-table-wide 与 md-code-block 钩子', () => {
+    for (const hook of ['md-table-wide', 'md-code-block']) {
+      const hit = findLiteral(clientDir, hook);
+      assert.notEqual(hit, undefined, '宿主源码里再也找不到 ' + hook + '——挂在它上面的样式会静默失效');
+    }
+  });
 }
 
 console.log(passed + '/' + total + ' passed');
