@@ -44,8 +44,8 @@ test('投影写的就是那一组根属性，没有别的', () => {
   assert.deepEqual(Object.keys(projection).sort(), ['attributes']);
   assert.deepEqual(Object.keys(projection.attributes).sort(), [...PROJECTED_ATTRIBUTES].sort());
   assert.equal(projection.attributes[ROOT_ATTRIBUTE], 'on');
-  for (const attribute of Object.values(FEATURE_ATTRIBUTES)) {
-    assert.equal(projection.attributes[attribute], 'on', attribute + ' 默认应当打开');
+  for (const [key, attribute] of Object.entries(FEATURE_ATTRIBUTES)) {
+    assert.equal(projection.attributes[attribute], DEFAULT_SETTINGS[key] ? 'on' : null, attribute + ' 默认值与 schema 不一致');
   }
   assert.equal(projection.attributes[INLINE_TINT_ATTRIBUTE], 'on');
   assert.equal(projection.attributes[INLINE_STROKE_ATTRIBUTE], null);
@@ -58,7 +58,8 @@ test('每项装饰都能单独关掉，互不影响', () => {
     assert.equal(projection.attributes[ROOT_ATTRIBUTE], 'on', key + ' 关掉后根属性没了');
     for (const [otherKey, otherAttribute] of Object.entries(FEATURE_ATTRIBUTES)) {
       if (otherKey === key) continue;
-      assert.equal(projection.attributes[otherAttribute], 'on', key + ' 关掉把 ' + otherKey + ' 也关了');
+      const expected = DEFAULT_SETTINGS[otherKey] ? 'on' : null;
+      assert.equal(projection.attributes[otherAttribute], expected, key + ' 关掉把 ' + otherKey + ' 也改了');
     }
   }
 });
@@ -138,7 +139,7 @@ test('重复投影是幂等的，不会叠出第二份', () => {
   applyProjection(root, projection);
   applyProjection(root, projection);
   assert.equal(root.getAttribute(ROOT_ATTRIBUTE), 'on');
-  assert.equal(root.getAttribute(FEATURE_ATTRIBUTES.headingList), 'on');
+  assert.equal(root.getAttribute(FEATURE_ATTRIBUTES.quotes), 'on');
 });
 
 test('配置项保持精简：开关数在预期内', () => {

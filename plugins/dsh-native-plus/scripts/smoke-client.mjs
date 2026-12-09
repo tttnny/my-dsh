@@ -184,7 +184,7 @@ check('每张标签都显示包归属', pluginTags.every((value) => value === PK
 
 check('根元素带上了开启属性', rootElement.getAttribute('data-native-plus') === 'on', String(rootElement.getAttribute('data-native-plus')));
 check('头部标签默认打开', rootElement.getAttribute('data-np-header-tabs') === 'on');
-check('标题与列表默认打开', rootElement.getAttribute('data-np-heading-list') === 'on');
+check('标题与列表默认关闭', rootElement.getAttribute('data-np-heading-list') === null);
 check('文件改动卡片默认打开', rootElement.getAttribute('data-np-changed-files') === 'on');
 check('presented 文件卡片默认打开', rootElement.getAttribute('data-np-presented-files') === 'on');
 check('图片描边默认打开', rootElement.getAttribute('data-np-images') === 'on');

@@ -15,7 +15,7 @@ export const INLINE_CODE_CHILDREN: readonly string[] = ['inlineCodeTint', 'inlin
 export const SWITCHES: readonly Toggle[] = [
   { key: 'headerTabs', label: 'field.headerTabs', hint: 'hint.headerTabs', section: 'header', default: true },
   { key: 'markdown', label: 'field.markdown', section: 'markdown', default: true, master: true },
-  { key: 'headingList', label: 'field.headingList', section: 'markdown', default: true },
+  { key: 'headingList', label: 'field.headingList', section: 'markdown', default: false },
   { key: 'quotes', label: 'field.quotes', section: 'markdown', default: true },
   { key: 'tables', label: 'field.tables', section: 'markdown', default: true },
   { key: 'codeBlocks', label: 'field.codeBlocks', section: 'markdown', default: true },
