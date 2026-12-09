@@ -20,6 +20,7 @@ export const AUTO_COLLAPSE_WIDTH = 1024;
 type Preview = {
   frame: HTMLElement;
   column: HTMLElement;
+  guard: HTMLElement;
   opener: HTMLElement;
   clickGuard: DOMRect | null;
   mode: 'rail' | 'drawer';
@@ -52,13 +53,14 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     closeTimer = undefined;
     removePin();
     if (closingPreview === undefined) return;
-    const { frame, column, opener, mode } = closingPreview;
+    const { frame, column, guard, opener, mode } = closingPreview;
     preview = undefined;
     if (mode === 'drawer' && frame.hasAttribute(COLLAPSED)) column.inert = true;
     frame.removeAttribute(PREVIEW);
     frame.style.removeProperty('--sbp-preview-tracks');
     column.removeAttribute(COLUMN);
     column.style.removeProperty('--sbp-preview-width');
+    guard.remove();
     if (returnFocus && opener.isConnected) opener.focus({ preventScroll: true });
   }
 
@@ -87,6 +89,11 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     }
     if (preview.phase === 'closing') return;
     preview.phase = 'visible';
+    const bounds = column.getBoundingClientRect();
+    preview.guard.style.left = `${bounds.left}px`;
+    preview.guard.style.top = `${bounds.top}px`;
+    preview.guard.style.width = `${bounds.width}px`;
+    preview.guard.style.height = `${bounds.height}px`;
     const nativeToggle = column.querySelector<HTMLButtonElement>(TOGGLE);
     if (nativeToggle === null) {
       close();
@@ -171,7 +178,17 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     const geometry = previewGeometry(trigger);
     if (geometry === undefined) return;
     const { frame, column, toggleParent, tracks, mode, frameWidth } = geometry;
-    preview = { frame, column, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode, phase: 'opening' };
+    const guard = doc.createElement('div');
+    guard.dataset.sbpDragGuard = '';
+    const bounds = column.getBoundingClientRect();
+    const width = Number.parseFloat(tracks.match(TRACK_WIDTH)?.[0] ?? '') || bounds.width;
+    guard.style.left = `${bounds.left}px`;
+    guard.style.top = `${bounds.top}px`;
+    guard.style.width = `${width}px`;
+    guard.style.height = `${bounds.height}px`;
+    guard.style.pointerEvents = 'none';
+    doc.body.append(guard);
+    preview = { frame, column, guard, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode, phase: 'opening' };
     if (mode === 'rail') frame.style.setProperty('--sbp-preview-tracks', tracks);
     frame.setAttribute(PREVIEW, mode);
     column.setAttribute(COLUMN, '');

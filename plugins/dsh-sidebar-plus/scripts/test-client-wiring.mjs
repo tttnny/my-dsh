@@ -182,8 +182,22 @@ async function verifyPinHint() {
     opener.dispatchEvent(pointer('pointerover', true));
     await new Promise(resolve => window.setTimeout(resolve, 100));
     assert.equal(frame.getAttribute('data-sbp-preview'), 'drawer');
+    const dragGuard = document.querySelector('[data-sbp-drag-guard]');
+    assert.ok(dragGuard, 'preview mounts a no-drag guard after the app drag bands');
+    assert.equal(dragGuard.style.pointerEvents, 'none', 'the drag guard does not intercept pointer input');
+    assert.match(
+      document.querySelector('[data-plugin-css$="/preview.css"]').textContent,
+      /\[data-sbp-drag-guard\][^}]*app-region: no-drag/,
+      'the drag guard is a native no-drag region',
+    );
+    assert.equal(
+      document.body.lastElementChild,
+      dragGuard,
+      'the drag guard follows every app drag band in document order',
+    );
     await act(() => current.set({ ...current.getSnapshot(), value: { hoverPreview: false } }));
     assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'disabling hover closes an open preview');
+    assert.equal(document.querySelector('[data-sbp-drag-guard]'), null, 'closing preview removes the drag guard');
     assert.equal(document.querySelector('[data-plugin-css$="/preview.css"]'), null);
     opener.dispatchEvent(pointer('pointerover', true));
     await new Promise(resolve => window.setTimeout(resolve, 100));

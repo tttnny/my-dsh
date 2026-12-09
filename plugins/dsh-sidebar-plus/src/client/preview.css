@@ -27,6 +27,12 @@
   background: var(--dsw-specific-sidebar-fill) !important;
 }
 
+[data-sbp-drag-guard] {
+  position: fixed;
+  background: transparent;
+  -webkit-app-region: no-drag !important;
+}
+
 [data-sbp-preview='rail'] > [data-sbp-column] [data-sidebar-animating] {
   transition-property: none;
 }
