@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'enhance-prompt'
     const ENHANCE_ENDPOINT = '/enhance-prompt/v1'
-    const PREDICT_ENDPOINT = '/enhance-prompt/predict/v2'
+    const PREDICTION_STATE_ENDPOINT = '/enhance-prompt/prediction'
     const SETTINGS_ENDPOINT = '/enhance-prompt/settings'
     const MODELS_ENDPOINT = '/enhance-prompt/models'
     const SETTINGS_CHANGED_KEY = 'dsh-enhance-prompt.settings-changed'
@@ -89,7 +89,8 @@ window.__ModuleLoader__.load({
     const CONFIG_SLOT = 'plugins.bundle.config'
     const PACKAGE_NAME = '@lynn123411/dsh-enhance-prompt'
 
-    const SETTLE_MS = 600
+    const PREDICTION_POLL_MS = 500
+    const PREDICTION_POLL_LIMIT = 120
     const MAX_ENHANCE_CHARS = 20_000
     const STREAM_MIN_CHARS = 3
     const ERROR_VISIBLE_MS = 6_000
@@ -115,10 +116,7 @@ window.__ModuleLoader__.load({
         model: '',
         maxOutputTokens: 220,
         timeoutMs: 20_000,
-        maxMessages: 10,
-        maxChars: 8_000,
         maxSuggestions: 3,
-        maxToolNotes: 6,
         reasoningEffort: '',
       },
     }
@@ -135,6 +133,8 @@ window.__ModuleLoader__.load({
         accept: 'Press Tab to accept this suggestion',
         more: 'Alt+Down for the next suggestion',
         ready: 'Suggestion: {text}. Press Tab to accept. Alt+Down or Alt+Up changes candidates. Escape dismisses.',
+        predicting: 'Predicting…',
+        predictError: 'Prediction request failed',
         followSession: 'Follow the conversation model',
         unavailableModel: 'Saved model (not listed)',
         modelsFailed: 'Model list could not be loaded.',
@@ -152,7 +152,7 @@ window.__ModuleLoader__.load({
         'error.draftChanged': 'The draft changed, so the enhanced prompt was not applied.',
         'config.label': 'Input assistance',
         'config.predict.title': 'Composer prediction',
-        'config.predict.description': 'Suggests the next message after a turn. Tab accepts, Alt+Down cycles, and nothing is sent.',
+        'config.predict.description': 'Suggests the next message after a turn, reusing the session context and model. Tab accepts, Alt+Down cycles, and nothing is sent.',
         'config.predict.enabled': 'Enable composer prediction',
         'config.predict.model': 'Prediction model',
         'config.enhance.title': 'Prompt enhancement',
@@ -163,11 +163,8 @@ window.__ModuleLoader__.load({
         'config.enhance.maxOutput': 'Output limit',
         'config.enhance.minLength': 'Minimum length',
         'config.predict.timeout': 'Timeout',
-        'config.predict.maxOutput': 'Output limit',
+        'config.predict.maxOutput': 'Output limit (custom model)',
         'config.predict.candidates': 'Candidates',
-        'config.predict.maxMessages': 'Recent messages',
-        'config.predict.maxChars': 'Context limit',
-        'config.predict.toolNotes': 'Tool notes',
         'config.predict.reasoning': 'Reasoning effort',
         'config.advanced': 'Advanced limits',
         'config.save': 'Save',
@@ -188,9 +185,8 @@ window.__ModuleLoader__.load({
         'config.unit.ms': 'ms',
         'config.unit.tokens': 'tokens',
         'config.unit.chars': 'chars',
-        'config.unit.messages': 'messages',
         'config.unit.items': 'items',
-        'config.effort.follow': 'Lowest supported',
+        'config.effort.follow': 'Follow session',
         'config.effort.modelDefault': 'Model default',
         'config.effort.off': 'Off',
         'config.effort.minimal': 'Minimal',
@@ -210,6 +206,8 @@ window.__ModuleLoader__.load({
         accept: '按 Tab 采纳该建议',
         more: '按 Alt+↓ 查看下一条建议',
         ready: '建议：{text}。按 Tab 采纳，Alt+↓ 或 Alt+↑ 切换，Escape 关闭。',
+        predicting: '正在预测中……',
+        predictError: '预测请求错误',
         followSession: '跟随当前会话模型',
         unavailableModel: '已保存的模型（不在目录）',
         modelsFailed: '模型列表加载失败',
@@ -227,7 +225,7 @@ window.__ModuleLoader__.load({
         'error.draftChanged': '草稿已改动，未替换增强结果',
         'config.label': '输入辅助',
         'config.predict.title': '输入预测',
-        'config.predict.description': '回复结束后建议下一句。Tab 采纳，Alt+↓ 切换，只补全不发送。',
+        'config.predict.description': '回复结束后沿用当前会话上下文与模型建议下一句。Tab 采纳，Alt+↓ 切换，只补全不发送。',
         'config.predict.enabled': '启用输入预测',
         'config.predict.model': '预测模型',
         'config.enhance.title': '增强提示词',
@@ -238,11 +236,8 @@ window.__ModuleLoader__.load({
         'config.enhance.maxOutput': '输出上限',
         'config.enhance.minLength': '最短字数',
         'config.predict.timeout': '超时',
-        'config.predict.maxOutput': '输出上限',
+        'config.predict.maxOutput': '输出上限（自定义模型）',
         'config.predict.candidates': '候选数',
-        'config.predict.maxMessages': '最近消息',
-        'config.predict.maxChars': '上下文上限',
-        'config.predict.toolNotes': '工具记录',
         'config.predict.reasoning': '思考强度',
         'config.advanced': '高级限制',
         'config.save': '保存',
@@ -263,9 +258,8 @@ window.__ModuleLoader__.load({
         'config.unit.ms': '毫秒',
         'config.unit.tokens': 'tokens',
         'config.unit.chars': '字符',
-        'config.unit.messages': '条',
         'config.unit.items': '条',
-        'config.effort.follow': '跟随模型最低档',
+        'config.effort.follow': '跟随会话',
         'config.effort.modelDefault': '跟随模型默认',
         'config.effort.off': '关闭思考',
         'config.effort.minimal': '最低',
@@ -331,8 +325,11 @@ window.__ModuleLoader__.load({
     }
 
     const GHOST_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
+    const PREDICTION_CSS = [
+      '[data-composer-card]:has([data-composer-input]:focus) [data-composer-placeholder]{visibility:hidden !important}',
+    ].join('\n')
 
-    const NO_GHOST = { items: [], index: 0, stream: '', active: false }
+    const NO_GHOST = { items: [], index: 0, active: false, error: false, turn: 0 }
 
     const NEXT_GHOST_STYLE = {
       position: 'absolute',
@@ -402,6 +399,39 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    function predictionSuffix(candidate, draft) {
+      if (candidate === '' || (draft !== '' && !candidate.startsWith(draft))) return ''
+      return candidate.slice(draft.length)
+    }
+
+    function predictionSnapshot(value) {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+      const status = value.status
+      const turn = Number.isInteger(value.turn) ? value.turn : 0
+      const items = Array.isArray(value.items)
+        ? value.items.filter((item) => typeof item === 'string' && item !== '')
+        : []
+      if (status === 'ready' && items.length > 0) return { status, turn, items }
+      if (status === 'error') return { status, turn, items: [] }
+      if (status === 'pending' || status === 'waiting') return { status: 'pending', turn, items: [] }
+      return { status: 'idle', turn, items: [] }
+    }
+
+    function nextGhost(previous, snapshot) {
+      if (snapshot === null) return previous
+      if (snapshot.status === 'ready') {
+        const index = previous.turn === snapshot.turn ? Math.min(previous.index, snapshot.items.length - 1) : 0
+        return { items: snapshot.items, index, active: false, error: false, turn: snapshot.turn }
+      }
+      if (snapshot.status === 'pending') {
+        return { items: [], index: 0, active: true, error: false, turn: snapshot.turn }
+      }
+      if (snapshot.status === 'error') {
+        return { items: [], index: 0, active: false, error: true, turn: snapshot.turn }
+      }
+      return NO_GHOST
+    }
+
     function cleanLine(line) {
       return line
         .replace(/^(?:[-*•]|\d+[.)])\s+/u, '')
@@ -418,6 +448,16 @@ window.__ModuleLoader__.load({
         left.left === right.left &&
         left.height === right.height &&
         left.right === right.right
+      )
+    }
+
+    function sameCaret(left, right) {
+      return (
+        left !== null &&
+        left !== undefined &&
+        left.top === right.top &&
+        left.left === right.left &&
+        left.height === right.height
       )
     }
 
@@ -864,131 +904,52 @@ window.__ModuleLoader__.load({
       const settings = useSettings()
       const prediction = settings?.predict
       const predictionsEnabled = prediction?.enabled === true
-      const provider = prediction?.provider
-      const model = prediction?.model
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const running = useSessionStatus((state) => (state === undefined ? false : state.get(sessionId)?.running === true))
       const [ghost, setGhost] = React.useState(NO_GHOST)
       const [box, setBox] = React.useState(null)
+      const [focused, setFocused] = React.useState(false)
+      const [caret, setCaret] = React.useState(null)
+      const [caretAtEnd, setCaretAtEnd] = React.useState(true)
+      const [stateRevision, setStateRevision] = React.useState(0)
 
       const anchorRef = React.useRef(null)
       const elements = () => composerElementsNear(anchorRef.current)
-      const abortRef = React.useRef(null)
       const dismissedRef = React.useRef(null)
       const acceptRef = React.useRef(null)
       const cycleRef = React.useRef(null)
       const currentRef = React.useRef('')
+      const draftRef = React.useRef('')
+      draftRef.current = draft
 
-      const request = React.useCallback(
-        async () => {
-          if (sessionId === undefined || sessionId === null) return
-          if (typeof document !== 'undefined' && document.hidden) return
-          abortRef.current?.abort()
-          const controller = new AbortController()
-          abortRef.current = controller
-          setGhost({ items: [], index: 0, stream: '', active: true })
-
-          const settle = (items) => {
-            if (controller.signal.aborted) return
-            setGhost((previous) => {
-              if (!previous.active) return previous
-              if (items.length === 0) return NO_GHOST
-              return { items, index: 0, stream: '', active: false }
-            })
-          }
-
-          try {
-            const response = await fetch(PREDICT_ENDPOINT, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-              body: JSON.stringify({ sessionId }),
-              signal: controller.signal,
-            })
-            if (!response.ok || controller.signal.aborted) {
-              settle([])
-              return
-            }
-
-            const contentType = response.headers.get('content-type') || ''
-            if (!contentType.includes('text/event-stream')) {
-              const payload = await response.json().catch(() => null)
-              const items = Array.isArray(payload?.suggestions)
-                ? payload.suggestions.filter((item) => typeof item === 'string' && item !== '')
-                : typeof payload?.suggestion === 'string' && payload.suggestion !== ''
-                  ? [payload.suggestion]
-                  : []
-              settle(items)
-              return
-            }
-
-            if (response.body === null) {
-              const text = await response.text().catch(() => '')
-              const done = parseSseText(text).find((event) => event.type === 'done')
-              settle(
-                Array.isArray(done?.items)
-                  ? done.items.filter((item) => typeof item === 'string' && item !== '')
-                  : [],
-              )
-              return
-            }
-
-            const terminal = await consumeStream(response.body, controller.signal, (event) => {
-              if (controller.signal.aborted) return
-              if (event.type === 'delta' && typeof event.text === 'string') {
-                setGhost((previous) =>
-                  previous.active
-                    ? { ...previous, stream: previous.stream + event.text }
-                    : previous,
-                )
-              } else if (event.type === 'done') {
-                const items = Array.isArray(event.items)
-                  ? event.items.filter((item) => typeof item === 'string' && item !== '')
-                  : []
-                settle(items)
-              } else if (event.type === 'error') {
-                settle([])
-              }
-            })
-            if (!terminal) settle([])
-          } catch {
-            if (!controller.signal.aborted) settle([])
-          }
-        },
-        [sessionId],
-      )
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const update = () => {
+          const found = elements()
+          setFocused(found !== null && found.editor.contains(document.activeElement))
+        }
+        update()
+        document.addEventListener('focusin', update, true)
+        document.addEventListener('focusout', update, true)
+        return () => {
+          document.removeEventListener('focusin', update, true)
+          document.removeEventListener('focusout', update, true)
+        }
+      }, [sessionId])
 
       React.useEffect(() => {
         if (predictionsEnabled) return
-        abortRef.current?.abort()
         setGhost(NO_GHOST)
         setBox(null)
       }, [predictionsEnabled])
 
       React.useEffect(() => {
         dismissedRef.current = null
-        abortRef.current?.abort()
         setGhost(NO_GHOST)
         setBox(null)
-        return () => abortRef.current?.abort()
       }, [sessionId])
 
-      const priorRoute = React.useRef(null)
-      const [routeRevision, setRouteRevision] = React.useState(0)
       React.useEffect(() => {
-        if (provider === undefined || model === undefined) return
-        const nextRoute = modelKey({ provider, model })
-        if (priorRoute.current !== null && priorRoute.current !== nextRoute) {
-          abortRef.current?.abort()
-          setGhost(NO_GHOST)
-          dismissedRef.current = null
-          setRouteRevision((value) => value + 1)
-        }
-        priorRoute.current = nextRoute
-      }, [provider, model])
-
-      React.useEffect(() => {
-        abortRef.current?.abort()
-        setGhost(NO_GHOST)
         if (dismissedRef.current !== null && dismissedRef.current.draft !== draft) {
           dismissedRef.current = null
         }
@@ -996,40 +957,76 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (!running) return
-        abortRef.current?.abort()
-        setGhost(NO_GHOST)
         dismissedRef.current = null
+        setGhost(NO_GHOST)
       }, [running])
 
       React.useEffect(() => {
-        if (sessionId === undefined || sessionId === null) return undefined
-        if (!predictionsEnabled || running || draft !== '') return undefined
-        if (dismissedRef.current !== null && dismissedRef.current.draft === draft) return undefined
-        const timer = setTimeout(() => {
-          void request()
-        }, SETTLE_MS)
-        return () => clearTimeout(timer)
-      }, [sessionId, running, draft, request, predictionsEnabled, routeRevision])
+        if (sessionId === undefined || sessionId === null || !predictionsEnabled || running) return undefined
+        const controller = new AbortController()
+        let cancelled = false
+        let timer = null
+        let polls = 0
+
+        const tick = async () => {
+          let snapshot = null
+          try {
+            const response = await fetch(PREDICTION_STATE_ENDPOINT, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', accept: 'application/json' },
+              body: JSON.stringify({ sessionId }),
+              signal: controller.signal,
+            })
+            if (!response.ok) return
+            snapshot = predictionSnapshot(await response.json().catch(() => null))
+          } catch {
+            return
+          }
+          if (cancelled || snapshot === null) return
+          setGhost((previous) => {
+            const dismissed = dismissedRef.current
+            if (dismissed !== null && dismissed.turn === snapshot.turn && dismissed.draft === draftRef.current) {
+              return NO_GHOST
+            }
+            return nextGhost(previous, snapshot)
+          })
+          if (snapshot.status === 'pending' && polls < PREDICTION_POLL_LIMIT) {
+            polls += 1
+            timer = setTimeout(() => { void tick() }, PREDICTION_POLL_MS)
+          }
+        }
+
+        void tick()
+        return () => {
+          cancelled = true
+          if (timer !== null) clearTimeout(timer)
+          controller.abort()
+        }
+      }, [sessionId, running, predictionsEnabled, stateRevision])
 
       React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
         const onVisibility = () => {
-          if (!predictionsEnabled || document.hidden) return
-          if (draft !== '' || running) return
-          if (currentRef.current !== '' || dismissedRef.current !== null) return
+          if (document.hidden || !predictionsEnabled || running) return
           if (sessionId === undefined || sessionId === null) return
-          void request()
+          setStateRevision((value) => value + 1)
         }
         document.addEventListener('visibilitychange', onVisibility)
         return () => document.removeEventListener('visibilitychange', onVisibility)
-      }, [draft, running, sessionId, request, predictionsEnabled])
+      }, [running, sessionId, predictionsEnabled])
 
       const current = ghost.items.length > 0
         ? ghost.items[Math.min(ghost.index, ghost.items.length - 1)] ?? ''
-        : streamingCandidate(ghost.stream)
+        : ''
       currentRef.current = current
       const hasCandidate = current !== ''
-
-      const visible = predictionsEnabled && current !== '' && box !== null && draft === '' && !running
+      const suffix = predictionSuffix(current, draft)
+      const predictingVisible = predictionsEnabled && ghost.active && box !== null && draft === '' && !running && !focused
+      const errorVisible = predictionsEnabled && ghost.error && box !== null && draft === '' && !running
+      const predictionVisible = predictionsEnabled && !ghost.active && !ghost.error && current !== '' && box !== null && !running
+        && (focused ? suffix !== '' && caretAtEnd : draft === '')
+      const visible = predictingVisible || errorVisible || predictionVisible
+      const statusText = ghost.active ? t('predicting') : ghost.error ? t('predictError') : focused ? suffix : current
 
       React.useLayoutEffect(() => {
         const measure = () => {
@@ -1073,15 +1070,75 @@ window.__ModuleLoader__.load({
         }
       }, [draft, sessionId, running, hasCandidate, ghost.active])
 
+      React.useLayoutEffect(() => {
+        if (!focused || typeof document === 'undefined') {
+          setCaret((previous) => (previous === null ? previous : null))
+          return undefined
+        }
+        const measure = () => {
+          const found = elements()
+          if (found === null) {
+            setCaret((previous) => (previous === null ? previous : null))
+            return
+          }
+          const selection = window.getSelection()
+          if (selection === null || selection.rangeCount === 0 || !selection.isCollapsed) {
+            setCaret((previous) => (previous === null ? previous : null))
+            return
+          }
+          const range = selection.getRangeAt(0)
+          if (!found.editor.contains(range.startContainer)) {
+            setCaret((previous) => (previous === null ? previous : null))
+            return
+          }
+          const before = range.cloneRange()
+          before.selectNodeContents(found.editor)
+          before.setEnd(range.startContainer, range.startOffset)
+          setCaretAtEnd(before.toString().length >= draft.length)
+          const editorRect = found.editor.getBoundingClientRect()
+          const cardRect = found.card.getBoundingClientRect()
+          if (editorRect.width <= 0 || editorRect.height <= 0) {
+            setCaret((previous) => (previous === null ? previous : null))
+            return
+          }
+          const computed = window.getComputedStyle(found.editor)
+          const lineHeight = Number.parseFloat(computed.lineHeight)
+          const paddingTop = Number.parseFloat(computed.paddingTop)
+          const paddingLeft = Number.parseFloat(computed.paddingLeft)
+          const rect = range.getBoundingClientRect()
+          const hasRect = rect.height > 0
+          const top = hasRect
+            ? rect.top - cardRect.top
+            : editorRect.top - cardRect.top + (Number.isFinite(paddingTop) ? paddingTop : EDITOR_INSET_TOP)
+          const left = hasRect
+            ? rect.right - cardRect.left + 1
+            : editorRect.left - cardRect.left + (Number.isFinite(paddingLeft) ? paddingLeft : EDITOR_INSET_LEFT) + 1
+          const next = {
+            top: Math.max(0, Math.round(top)),
+            left: Math.max(0, Math.round(left)),
+            height: Number.isFinite(lineHeight) && lineHeight > 0 ? Math.round(lineHeight) : FALLBACK_LINE_HEIGHT,
+          }
+          setCaret((previous) => (sameCaret(previous, next) ? previous : next))
+        }
+        measure()
+        document.addEventListener('selectionchange', measure)
+        window.addEventListener('resize', measure)
+        return () => {
+          document.removeEventListener('selectionchange', measure)
+          window.removeEventListener('resize', measure)
+        }
+      }, [focused, draft, current, sessionId])
+
       const accept = () => {
         const value = currentRef.current
-        if (value === '' || ghost.active) return
-        dismissedRef.current = { draft: value }
-        abortRef.current?.abort()
+        if (value === '' || ghost.active || ghost.error) return
+        const suffix = predictionSuffix(value, draft)
+        if (suffix === '' || (focused && !caretAtEnd)) return
+        dismissedRef.current = { draft: value, turn: ghost.turn }
         setGhost(NO_GHOST)
         setBox(null)
         try {
-          if (inputActions.insertText(value, inputActions.captureInsertion()) !== true) return
+          if (inputActions.insertText(suffix, inputActions.captureInsertion()) !== true) return
         } catch {
           return
         }
@@ -1117,8 +1174,7 @@ window.__ModuleLoader__.load({
           if (event.key === 'Escape') {
             event.preventDefault()
             event.stopPropagation()
-            dismissedRef.current = { draft }
-            abortRef.current?.abort()
+            dismissedRef.current = { draft, turn: ghost.turn }
             setGhost(NO_GHOST)
             setBox(null)
             return
@@ -1131,14 +1187,14 @@ window.__ModuleLoader__.load({
             return
           }
           if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
-          if (!inEditor || ghost.active) return
+          if (!inEditor || ghost.active || ghost.error) return
           event.preventDefault()
           event.stopPropagation()
           acceptRef.current?.()
         }
         document.addEventListener('keydown', onKeyDown, true)
         return () => document.removeEventListener('keydown', onKeyDown, true)
-      }, [visible, draft, ghost.items.length, ghost.active])
+      }, [visible, draft, ghost.items.length, ghost.active, ghost.error, ghost.turn])
 
       const anchor = h('span', {
         ref: anchorRef,
@@ -1147,20 +1203,22 @@ window.__ModuleLoader__.load({
         style: { display: 'none' },
       })
 
-      if (!visible || box === null) return anchor
+      const ghostPosition = focused && caret !== null && box !== null ? { ...caret, right: box.right } : box
+      if (!visible || ghostPosition === null) return anchor
 
       return h(React.Fragment, null,
-        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, ghost.active ? '' : t('ready').replace('{text}', current)),
+        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, ghost.active ? t('predicting') : ghost.error ? t('predictError') : t('ready').replace('{text}', current)),
         h('div',
           {
-            style: { ...NEXT_GHOST_STYLE, ...box, pointerEvents: 'none' },
+            style: { ...NEXT_GHOST_STYLE, ...ghostPosition, pointerEvents: 'none' },
             'aria-hidden': 'true',
             'data-composer-prediction': 'next',
-            title: current,
+            'data-state': ghost.active ? 'pending' : ghost.error ? 'error' : 'ready',
+            title: statusText,
           },
-          h('span', { style: TEXT_STYLE }, current),
-          ghost.items.length > 1 ? h('span', { style: BADGE_STYLE, title: t('more') }, `${ghost.index + 1}/${ghost.items.length}`) : null,
-          h('kbd', { style: KEYCAP_STYLE, title: t('accept') }, 'Tab'),
+          h('span', { style: TEXT_STYLE }, statusText),
+          ghost.active || ghost.error ? null : ghost.items.length > 1 ? h('span', { style: BADGE_STYLE, title: t('more') }, `${ghost.index + 1}/${ghost.items.length}`) : null,
+          ghost.active || ghost.error ? null : h('kbd', { style: KEYCAP_STYLE, title: t('accept') }, 'Tab'),
         ),
         h('style', null, GHOST_CSS),
         anchor,
@@ -1186,10 +1244,7 @@ window.__ModuleLoader__.load({
     const PREDICT_NUMBERS = {
       maxOutputTokens: [16, 4_096],
       timeoutMs: [1_000, 120_000],
-      maxMessages: [2, 40],
-      maxChars: [500, 40_000],
       maxSuggestions: [1, 5],
-      maxToolNotes: [0, 20],
     }
 
     function formFromSettings(value) {
@@ -1211,10 +1266,7 @@ window.__ModuleLoader__.load({
           model: predict.model ?? '',
           maxOutputTokens: String(predict.maxOutputTokens ?? DEFAULT_SETTINGS.predict.maxOutputTokens),
           timeoutMs: String(predict.timeoutMs ?? DEFAULT_SETTINGS.predict.timeoutMs),
-          maxMessages: String(predict.maxMessages ?? DEFAULT_SETTINGS.predict.maxMessages),
-          maxChars: String(predict.maxChars ?? DEFAULT_SETTINGS.predict.maxChars),
           maxSuggestions: String(predict.maxSuggestions ?? DEFAULT_SETTINGS.predict.maxSuggestions),
-          maxToolNotes: String(predict.maxToolNotes ?? DEFAULT_SETTINGS.predict.maxToolNotes),
           reasoningEffort: predict.reasoningEffort ?? DEFAULT_SETTINGS.predict.reasoningEffort,
         },
       }
@@ -1238,10 +1290,7 @@ window.__ModuleLoader__.load({
           model: predict.model,
           maxOutputTokens: Number(predict.maxOutputTokens),
           timeoutMs: Number(predict.timeoutMs),
-          maxMessages: Number(predict.maxMessages),
-          maxChars: Number(predict.maxChars),
           maxSuggestions: Number(predict.maxSuggestions),
-          maxToolNotes: Number(predict.maxToolNotes),
           reasoningEffort: predict.reasoningEffort,
         },
       }
@@ -1599,54 +1648,6 @@ window.__ModuleLoader__.load({
                 t,
               })),
               h(Field, {
-                id: 'dep-predict-messages',
-                label: t('config.predict.maxMessages'),
-                invalid: errors['predict.maxMessages'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-predict-messages',
-                value: predict.maxMessages,
-                unit: t('config.unit.messages'),
-                min: 2,
-                max: 40,
-                disabled: saving,
-                invalid: errors['predict.maxMessages'],
-                onChange: (value) => update('predict', 'maxMessages', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-predict-chars',
-                label: t('config.predict.maxChars'),
-                invalid: errors['predict.maxChars'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-predict-chars',
-                value: predict.maxChars,
-                unit: t('config.unit.chars'),
-                min: 500,
-                max: 40000,
-                disabled: saving,
-                invalid: errors['predict.maxChars'],
-                onChange: (value) => update('predict', 'maxChars', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-predict-tools',
-                label: t('config.predict.toolNotes'),
-                invalid: errors['predict.maxToolNotes'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-predict-tools',
-                value: predict.maxToolNotes,
-                unit: t('config.unit.items'),
-                min: 0,
-                max: 20,
-                disabled: saving,
-                invalid: errors['predict.maxToolNotes'],
-                onChange: (value) => update('predict', 'maxToolNotes', value),
-                t,
-              })),
-              h(Field, {
                 id: 'dep-predict-effort',
                 label: t('config.predict.reasoning'),
                 invalid: errors['predict.reasoningEffort'],
@@ -1770,6 +1771,9 @@ window.__ModuleLoader__.load({
       __testing: {
         parseSseText,
         streamingCandidate,
+        predictionSuffix,
+        predictionSnapshot,
+        nextGhost,
         cleanLine,
         consumeStream,
         buttonState,
@@ -1787,6 +1791,9 @@ window.__ModuleLoader__.load({
         splitRouteKey,
         publishSettings,
         readSettings,
+        PREDICTION_STATE_ENDPOINT,
+        NO_GHOST,
+        PREDICTION_CSS,
         DICTIONARIES,
       },
       apply(ctx) {
@@ -1796,7 +1803,7 @@ window.__ModuleLoader__.load({
           if (typeof document === 'undefined') return undefined
           const style = document.createElement('style')
           style.dataset.plugin = PACKAGE_NAME
-          style.textContent = CONFIG_CSS + SWITCH_CSS + ENHANCE_CSS
+          style.textContent = CONFIG_CSS + SWITCH_CSS + ENHANCE_CSS + PREDICTION_CSS
           document.head.append(style)
           return () => style.remove()
         })

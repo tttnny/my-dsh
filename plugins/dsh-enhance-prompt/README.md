@@ -9,7 +9,7 @@
 - **输入预测**：回合结束后在空输入框里给出下一句建议，一个开关控制。Tab 采纳当前候选，Alt+↓ / Alt+↑ 换候选，Escape 关闭。只补全草稿，不发送消息。
 - **增强提示词**：有草稿时，点输入框右下角、模型选择器左侧的六芒星按钮，按 CodeBuddy 的两段模板把当前草稿改写成更完整的提示词，成功后直接替换；按钮变成「恢复原文」，再点一次回到增强前的草稿。草稿为空时按钮不显示。
 
-两种功能都只改草稿，不写会话历史，也不碰附件。模型调用走宿主 `ctx.llm`，浏览器不发 HTTP，也没有第二份凭据。
+两种功能都只改草稿，不写会话历史，也不碰附件。模型调用走宿主 `ctx.llm`，浏览器只向同源宿主路由读取状态，没有第二份凭据。输入预测由宿主在回合结束时触发并持久化，浏览器刷新、关闭页面或无界面运行都不会打断宿主侧的预测。
 
 ## 安装与开关
 
@@ -31,13 +31,10 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 | --- | --- | --- | --- |
 | `predict.enabled` | true | 布尔 | 输入预测开关。关掉后不再请求，也不再显示下一句建议。 |
 | `predict.provider` / `predict.model` | `""` / `""` | 字符串 | 预测模型。两个都空表示跟随当前会话；只填一个不会被接受。 |
-| `predict.maxOutputTokens` | 220 | 16–4096 | 预测的输出上限。 |
+| `predict.maxOutputTokens` | 220 | 16–4096 | 自定义预测模型时的输出上限；跟随会话时沿用主会话请求的 `maxTokens`。 |
 | `predict.timeoutMs` | 20000 | 1000–120000 | 单次预测超时。 |
-| `predict.maxMessages` | 10 | 2–40 | 拼进提示词的最近消息条数。 |
-| `predict.maxChars` | 8000 | 500–40000 | 会话尾部的字符预算。 |
 | `predict.maxSuggestions` | 3 | 1–5 | 一次返回的候选数。 |
-| `predict.maxToolNotes` | 6 | 0–20 | 拼进提示词的近期工具调用条数。 |
-| `predict.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `max` | 空表示用模型支持的最低档；预测是辅助调用，默认不烧高思考。 |
+| `predict.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `max` | 空表示跟随主会话的思考强度；指定值会覆盖。 |
 | `enhance.provider` / `enhance.model` | `""` / `""` | 字符串 | 增强模型。两个都空表示跟随当前会话。 |
 | `enhance.timeoutMs` | 20000 | 500–120000 | 单次增强超时。 |
 | `enhance.maxOutputTokens` | 1000 | 64–4096 | 输出上限；命中时整次失败，不写半截。 |
@@ -54,21 +51,29 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 一条根层 Loader 行同时装载两个半边：
 
-- 宿主半边注册五条同源路由：`POST /enhance-prompt/v1`（增强，SSE）、`POST /enhance-prompt/predict`（预测，JSON）、`POST /enhance-prompt/predict/v2`（预测，SSE）、`GET/POST /enhance-prompt/settings`、`GET /enhance-prompt/models`。
+- 宿主半边注册六条同源路由：`POST /enhance-prompt/v1`（增强，SSE）、`POST /enhance-prompt/predict`（预测，JSON）、`POST /enhance-prompt/predict/v2`（预测，SSE）、`POST /enhance-prompt/prediction`（持久化预测状态）、`GET/POST /enhance-prompt/settings`、`GET /enhance-prompt/models`。
 - 浏览器半边注册 `conversation.input.overlay`（下一句建议的幽灵）、`conversation.input.right`（增强按钮，`order: -10`，在模型选择器之前）和 `plugins.bundle.config`（key 是包名，配置卡）。
 
 宿主路由都要求 owner：`ctx.connection.admit(request)` 拒绝匿名与非 owner，被拒时不会走到模型调用。预测与增强共用同一份 `state.options`，配置保存时同步替换，后续请求立即用新值。
 
+没有 `webServer` 的组合（例如 `headless` profile）会跳过全部 HTTP 路由，只保留宿主侧的回合事件监听、预测调用和持久化；因此无头模式不需要浏览器，也不会因为缺少路由服务而启动失败。
+
 ### 输入预测
 
-宿主把会话尾部与近期工具调用拼成一次小请求：
+宿主复用主会话的完整请求前缀，并在 history 末尾追加一条 user 预测指令：
 
 - `next`：只在最近一条消息是助手回复时工作；给下一条用户消息建议。
+- 前缀由 `session.deriveMessages()`、`session.requestHeader()?.tools` 与 `session.toolHistory()` 组成；不改写 system 消息，也不把预测指令放进 `system` 参数。
+- 默认沿用主会话的模型、思考强度与 `maxTokens`；只有显式配置 `predict.provider` / `predict.model` 时才切换到自定义路由。
+- 预测中输入框显示「正在预测中……」；有预测结果且输入框为空时，聚焦后光标在首位、预测词以灰色留在后面；输入与预测开头一致时，已输入的部分保持黑色，未匹配的预测后缀保持灰色；失焦后按状态显示提示或预测词。
+- 宿主监听 `session/event` 的 `turn/end`，为每个完成的回合在持久化 KV 存储里先写一条 `pending` 记录，再调用模型；结果按 `sessionId + turn` 落盘为 `ready`、`none` 或 `error`。同一回合的 `turn/end` 重复到达时，第二次会被已有记录挡住，因此最多只触发一次预测。
+- 预测过程中关闭浏览器或整个 Web 界面都不影响宿主任务；重新打开页面时会从 `/enhance-prompt/prediction` 读回持久化结果。无头运行同样走宿主事件触发，不需要浏览器参与。
+- 预测请求失败时持久化为 `error` 状态，输入框以灰色显示「预测请求错误」。
 - 模型输出按行清理：去编号/项目符号、引号、`user:` 前缀、`NONE`、重复项、提示词自身的标签和任务句。
 - 相同请求共享一次调用并有上限 200 的结果缓存；每个调用方可以单独取消，全部离开时中止共享调用。
 - 流式返回 `delta`、`done` / `error` 事件。
 
-浏览器半边量着原生编辑器的内边距与行高，在空输入框里横跨文本列画幽灵。输入、会话切换或回合开始都会中止在途预测并收起幽灵。Tab 只接受编辑器里的当前候选，不接管输入框控件上的焦点遍历。
+浏览器半边量着原生编辑器的内边距与行高，在空输入框里横跨文本列画幽灵。它只读取宿主持久化状态；`pending` 状态每 500ms 重新读取一次，页面刷新会恢复同一回合已有的建议，绝不会因此再次触发预测。输入、会话切换或回合开始只收起幽灵，不会中止宿主的预测任务。Tab 只接受编辑器里的当前候选，不接管输入框控件上的焦点遍历。
 
 ### 增强提示词
 
@@ -95,19 +100,20 @@ system:   systemTemplate
 - user 是 `templates/enhance-prompt-user.txt`，把用户原话填进 `{input}`，并用一段语言一致性指令压住翻译成英文的倾向。
 - 默认 `reasoningEffort: "off"`，输出上限 1000 tokens；实测中文结果通常在 150–500 字符。
 
-**预测**也是辅助调用，不带工具，不写会话：
+**预测**复用主会话前缀，不写会话：
 
-- `next` 的 system 要求按对话语言预测用户最可能发的下一条消息，每行一个候选，最多 20 词，不要编号、引号或解释。
-- 预测用会话尾部与近期工具调用做上下文，默认输出 220 tokens，最多 3 个候选。
+- `next` 的末尾预测指令要求按对话语言预测用户最可能发的下一条消息，每行一个候选，最多 20 词，不要编号、引号或解释。
+- 预测完整复用主会话的 system、tools、toolHistory 与全部消息，然后把预测指令追加在末尾；默认沿用主会话模型和思考强度，最多 3 个候选。
 
 ## 限制
 
 - `setDraft` 是整体替换，增强后草稿里的文件/对话引用 chip 会消失。预测采纳走 `insertText`。
 - 增强没有手动「停止」按钮；切会话、组件卸载、页面关闭和超时都会中止请求。
 - 等待增强期间草稿被改动时不覆盖，这次模型调用白花。
-- 输入预测现在是 profile 级开关，不再按浏览器本地生效；关掉后所有页面都不再请求。
+- 输入预测现在是 profile 级开关，不再按浏览器本地生效；关掉后宿主不再为新回合触发预测，所有页面也不再显示建议。
 - 预测只在输入框为空时工作；草稿非空就收起建议，`/` 指令和 `@` 引用中间也不请求。
-- 关掉「输入预测」后，回合结束不再请求。
+- 预测请求会读取完整会话前缀；长上下文下 cache read 成本仍随上下文长度增长。默认沿用主会话的高思考强度时，预测可能比原来的最低档更慢、更贵。
+- 关掉「输入预测」后，回合结束不再触发预测。
 - 增强按钮只在草稿非空时渲染；草稿清空后按钮隐藏，不给一个不能点的灰图标。
 - 如果 Codex UI 或其他插件自带一份输入预测，仍可能出现第二个幽灵；本插件不探测、也不自动关闭别的插件，关掉其中一个即可。
 - 增强的 system 模板基于上游原版演进，已重写结构化排版规则与 few-shot 示例（移除了上游遗留的 `Next.js` 与 `genie router` / `Use canvas` 样例），补充了按复杂度分点与保留 `/`、`@` 符号及前后空格的约束。
@@ -121,15 +127,16 @@ system:   systemTemplate
 cd plugins/dsh-enhance-prompt && pnpm check
 ```
 
-`check` 跑五组 `node:test`：
+`check` 跑六组 `node:test`：
 
 - `templates.test.mjs`：两份增强模板的 sha256 与字节数、占位符替换、trim/剥引号、合并配置的默认值与钳制、推理档位回退、错误分类、模型路线优先级。
 - `host.test.mjs`：增强路由的匿名 401、非 owner 403 且业务回调未执行、owner 流式成功、会话模型回退、`max-tokens` 不写半截、provider 错误分类、超时、缺少模型、客户端断开中止、请求形状校验。
-- `predict.test.mjs`：预测 JSON/SSE 路由、结果缓存、会话缺失与无模型路线、候选清理、提示词拼装、预测档位与终止原因。
+- `predict.test.mjs`：预测 JSON/SSE 路由、结果缓存、会话缺失与无模型路线、候选清理、完整前缀与末尾指令、预测档位与终止原因、回合结束单次触发、错误状态落盘、无 Web 服务的 headless 组合。
+- `prediction-store.test.mjs`：按 `sessionId + turn` 的幂等写入、重新打开读取最新结果、过期 `pending` 恢复为错误、KV 后端选择与脏记录清理。
 - `settings.test.mjs`：设置读写合并、数值/字段/模型校验、模型目录失败、非 owner、缺 configEditor、写入失败。
-- `client.test.mjs`：三处座位注册（预测幽灵、增强按钮、配置卡）、增强四态、错误码映射、两套 SSE 解析、配置表单默认值与校验、设置快照发布、预测候选清理与流。
+- `client.test.mjs`：三处座位注册（预测幽灵、增强按钮、配置卡）、增强四态、错误码映射、两套 SSE 解析、配置表单默认值与校验、设置快照发布、预测候选清理与流、预测快照/幽灵状态、错误文案。
 
-在已连接的 Web 页面核对过：配置卡能读到真实模型目录，只剩「输入预测」一个开关，字段下面没有说明小字；插件详情页显示本仓库生成的配图；输入框为空时不显示增强按钮，有草稿时出现六芒星。下一句建议和增强提示词的真实模型回路由上面的测试覆盖；改成仅保留 `next` 后，没有在页面里发消息重跑回合结束后的建议。
+在已连接的 Web 页面核对过：配置卡能读到真实模型目录，只剩「输入预测」一个开关，字段下面没有说明小字；插件详情页显示本仓库生成的配图；输入框为空时不显示增强按钮，有草稿时出现六芒星。输入预测在真实回合结束后会落盘，刷新页面会从持久化记录恢复同一条建议且不重新触发模型；关闭浏览器后重新打开仍能看到该回合结果；错误状态显示灰色「预测请求错误」。headless 组合也实际运行过：`dsh --profile headless --patch ...` 能在退出前完成预测并落盘。
 
 ## 上游
 

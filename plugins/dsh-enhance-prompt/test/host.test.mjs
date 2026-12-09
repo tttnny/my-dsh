@@ -118,8 +118,8 @@ function streamCall(chunks, capture) {
   }
 }
 
-test('the root entry declares the nested auth service', () => {
-  assert.ok(inject.includes('connection.authentication'))
+test('the root entry only hard-requires the services prediction needs', () => {
+  assert.deepEqual([...inject].sort(), ['llm', 'sessions'])
 })
 
 test('anonymous requests are rejected before the model call', async () => {

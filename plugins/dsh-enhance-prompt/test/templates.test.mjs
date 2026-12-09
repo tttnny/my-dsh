@@ -70,10 +70,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
       model: '',
       maxOutputTokens: 220,
       timeoutMs: 20000,
-      maxMessages: 10,
-      maxChars: 8000,
       maxSuggestions: 3,
-      maxToolNotes: 6,
       reasoningEffort: '',
     },
   })
@@ -85,10 +82,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
       model: 'mm',
       maxOutputTokens: 100,
       timeoutMs: 5000,
-      maxMessages: 4,
-      maxChars: 1000,
       maxSuggestions: 2,
-      maxToolNotes: 1,
       reasoningEffort: 'high',
     },
   })
@@ -101,10 +95,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
     model: 'mm',
     maxOutputTokens: 100,
     timeoutMs: 5000,
-    maxMessages: 4,
-    maxChars: 1000,
     maxSuggestions: 2,
-    maxToolNotes: 1,
     reasoningEffort: 'high',
   })
   assert.equal(resolveOptions({ enhance: { provider: 'p' } }).enhance.model, '')
@@ -114,7 +105,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
   assert.equal(resolveOptions({ enhance: { minTextLength: 0 } }).enhance.minTextLength, 1)
   assert.equal(resolveOptions({ enhance: { reasoningEffort: 'thinking' } }).enhance.reasoningEffort, 'off')
   assert.equal(resolveOptions({ enhance: { reasoningEffort: '' } }).enhance.reasoningEffort, '')
-  assert.equal(resolveOptions({ predict: { maxChars: 1 } }).predict.maxChars, 8000)
+  assert.equal(Object.hasOwn(resolveOptions({ predict: { maxChars: 1 } }).predict, 'maxChars'), false)
   assert.equal(resolveOptions({ predict: { nextEnabled: false } }).predict.enabled, false)
   assert.equal(resolveOptions({ predict: { enabled: false, nextEnabled: true } }).predict.enabled, false)
   assert.equal(resolveOptions({ predict: { reasoningEffort: 'thinking' } }).predict.reasoningEffort, '')
@@ -138,8 +129,9 @@ test('selectEffort prefers the request and falls back to the lowest supported le
 test('prediction effort falls back to the lowest supported level', () => {
   const model = { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] } }
   assert.equal(selectPredictEffort(model, 'high'), 'high')
+  assert.equal(selectPredictEffort(model, '', 'high'), 'high')
   assert.equal(selectPredictEffort(model, 'max'), 'off')
-  assert.equal(selectPredictEffort(model, ''), 'off')
+  assert.equal(selectPredictEffort(model, ''), undefined)
   assert.equal(selectPredictEffort({ reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }, 'off'), 'low')
   assert.equal(selectPredictEffort({}, 'off'), undefined)
 })

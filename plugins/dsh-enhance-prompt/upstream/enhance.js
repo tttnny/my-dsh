@@ -9,6 +9,7 @@ import {
   respondJson,
   sendEvent,
   timedSignal,
+  withWebServices,
 } from './transport.js'
 
 export const ENHANCE_ENDPOINT = '/enhance-prompt/v1'
@@ -41,11 +42,13 @@ const USER_TEMPLATE = readFileSync(
 )
 
 export function registerEnhance(ctx, state) {
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: ENHANCE_ENDPOINT,
-    handler: (request, response) => serveEnhance(ctx, state, request, response),
-  }))
+  withWebServices(ctx, (scope) => {
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: ENHANCE_ENDPOINT,
+      handler: (request, response) => serveEnhance(ctx, scope, state, request, response),
+    }))
+  })
 }
 
 export function disposeEnhance(state) {
@@ -53,9 +56,9 @@ export function disposeEnhance(state) {
   state.enhanceInflight.clear()
 }
 
-async function serveEnhance(ctx, state, request, response) {
+async function serveEnhance(ctx, requestCtx, state, request, response) {
   const options = state.options.enhance
-  const rejection = ownerRejection(ctx, request)
+  const rejection = ownerRejection(requestCtx, request)
   if (rejection !== undefined) {
     respondJson(response, rejection.status, { reason: rejection.error })
     return

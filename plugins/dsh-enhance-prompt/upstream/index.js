@@ -10,15 +10,18 @@ export function apply(ctx, config) {
     enhanceInflight: new Map(),
     predictCache: new Map(),
     predictInflight: new Map(),
+    predictDispatches: new Set(),
+    predictStore: undefined,
+    lastTurns: new Map(),
   }
 
   registerEnhance(ctx, state)
   registerPredict(ctx, state)
   registerSettings(ctx, state)
 
-  ctx.effect(() => () => {
+  ctx.effect(() => async () => {
     disposeEnhance(state)
-    disposePredict(state)
+    await disposePredict(state)
   })
 }
 

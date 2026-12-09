@@ -16,10 +16,7 @@ export const PREDICT_DEFAULTS = {
   model: '',
   maxOutputTokens: 220,
   timeoutMs: 20_000,
-  maxMessages: 10,
-  maxChars: 8_000,
   maxSuggestions: 3,
-  maxToolNotes: 6,
   reasoningEffort: '',
 }
 
@@ -32,10 +29,7 @@ export const ENHANCE_RANGES = {
 export const PREDICT_RANGES = {
   maxOutputTokens: [16, 4_096],
   timeoutMs: [1_000, 120_000],
-  maxMessages: [2, 40],
-  maxChars: [500, 40_000],
   maxSuggestions: [1, 5],
-  maxToolNotes: [0, 20],
 }
 
 export const ENHANCE_FIELDS = ['provider', 'model', 'timeoutMs', 'maxOutputTokens', 'minTextLength', 'reasoningEffort']
@@ -45,10 +39,7 @@ export const PREDICT_FIELDS = [
   'model',
   'maxOutputTokens',
   'timeoutMs',
-  'maxMessages',
-  'maxChars',
   'maxSuggestions',
-  'maxToolNotes',
   'reasoningEffort',
 ]
 
@@ -94,10 +85,7 @@ export function resolvePredict(source) {
     model: followsSession ? '' : model,
     maxOutputTokens: integerOption(value.maxOutputTokens, PREDICT_RANGES.maxOutputTokens, PREDICT_DEFAULTS.maxOutputTokens),
     timeoutMs: numberOption(value.timeoutMs, PREDICT_RANGES.timeoutMs, PREDICT_DEFAULTS.timeoutMs),
-    maxMessages: integerOption(value.maxMessages, PREDICT_RANGES.maxMessages, PREDICT_DEFAULTS.maxMessages),
-    maxChars: integerOption(value.maxChars, PREDICT_RANGES.maxChars, PREDICT_DEFAULTS.maxChars),
     maxSuggestions: integerOption(value.maxSuggestions, PREDICT_RANGES.maxSuggestions, PREDICT_DEFAULTS.maxSuggestions),
-    maxToolNotes: integerOption(value.maxToolNotes, PREDICT_RANGES.maxToolNotes, PREDICT_DEFAULTS.maxToolNotes),
     reasoningEffort: effortOption(value.reasoningEffort, PREDICT_DEFAULTS.reasoningEffort),
   }
 }

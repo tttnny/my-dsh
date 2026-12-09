@@ -1,12 +1,44 @@
 export const MAX_BODY_BYTES = 256 * 1024
 
+export function webServerOf(ctx) {
+  return serviceOf(ctx, 'webServer')
+}
+
+export function withWebServices(ctx, callback) {
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection', 'connection.authentication', 'webServer'], (scope) => {
+      callback(scope)
+    })
+    return
+  }
+  const server = webServerOf(ctx)
+  if (server !== undefined) callback(ctx)
+}
+
 export function ownerRejection(ctx, request) {
-  const admission = ctx.connection.admit(request)
+  const connection = serviceOf(ctx, 'connection')
+  if (connection === undefined) return { status: 500, error: 'connection-unavailable' }
+  const admission = connection.admit(request)
   if ('rejection' in admission) {
     return { status: admission.rejection, error: admission.rejection === 401 ? 'unauthorized' : 'forbidden' }
   }
   if (admission.peer.principal.kind !== 'owner') return { status: 403, error: 'forbidden' }
   return undefined
+}
+
+function serviceOf(ctx, name) {
+  if (typeof ctx.get === 'function') {
+    try {
+      const service = ctx.get(name)
+      if (service !== undefined) return service
+    } catch {
+    }
+  }
+  try {
+    return ctx[name]
+  } catch {
+    return undefined
+  }
 }
 
 export function isJsonRequest(request) {

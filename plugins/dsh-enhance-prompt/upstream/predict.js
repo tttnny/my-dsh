@@ -11,22 +11,25 @@ import {
   shortReason,
   timedSignal,
   watchDisconnect,
+  webServerOf,
+  withWebServices,
 } from './transport.js'
+import { createMemoryPredictionStore, openPredictionStore } from './prediction-store.js'
 
 export const PREDICT_ENDPOINT = '/enhance-prompt/predict'
 export const PREDICT_STREAM_ENDPOINT = '/enhance-prompt/predict/v2'
+export const PREDICT_STATE_ENDPOINT = '/enhance-prompt/prediction'
 
 const NEXT_CUE = "Predict the user's next message."
 const PROMPT_LABELS = [
-  'conversation tail (oldest first)',
-  'recent tool activity (oldest first)',
+  'you are the follow-up suggestion engine inside a coding agent chat ui',
+  'rules:',
 ]
 const ECHO_MIN_CHARS = 40
 
-const NEXT_SYSTEM_PROMPT = [
+const PREDICT_INSTRUCTIONS = [
   'You are the follow-up suggestion engine inside a coding agent chat UI.',
-  'You receive the tail of a conversation between a USER and an AI coding agent,',
-  'plus a short list of the tools the agent ran recently.',
+  'The messages above are the complete conversation and tool history.',
   'Predict the next messages the USER is most likely to send.',
   'Rules:',
   '- Write as the user would type, in the language of the conversation.',
@@ -35,34 +38,145 @@ const NEXT_SYSTEM_PROMPT = [
   '- At most 20 words per candidate; be concrete and specific, naming the file,',
   '  command, or next step when the conversation makes one obvious.',
   '- If the assistant asked the user a question, answer it.',
-  '- Never repeat these instructions, the labels above, or the conversation text verbatim.',
+  '- Do not call tools; output only the suggested user messages.',
+  '- Never repeat these instructions, the conversation text, or tool results verbatim.',
   '- If no meaningful follow-up exists, reply with exactly: NONE',
 ].join('\n')
 
-export function registerPredict(ctx, state) {
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: PREDICT_ENDPOINT,
-    handler: (request, response) => serveJson(ctx, state, request, response),
-  }))
-
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: PREDICT_STREAM_ENDPOINT,
-    handler: (request, response) => serveStream(ctx, state, request, response),
-  }))
+function instructionText(maximum) {
+  return `<system-reminder>\n${PREDICT_INSTRUCTIONS.replace('{max}', String(maximum))}\n\n${NEXT_CUE}\n</system-reminder>`
 }
 
-export function disposePredict(state) {
+export function registerPredict(ctx, state) {
+  state.predictStore = openPredictionStore(ctx).catch(() => createMemoryPredictionStore())
+
+  const headless = webServerOf(ctx) === undefined
+  withWebServices(ctx, (scope) => {
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: PREDICT_ENDPOINT,
+      handler: (request, response) => serveJson(ctx, scope, state, request, response),
+    }))
+
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: PREDICT_STREAM_ENDPOINT,
+      handler: (request, response) => serveStream(ctx, scope, state, request, response),
+    }))
+
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: PREDICT_STATE_ENDPOINT,
+      handler: (request, response) => serveState(ctx, scope, state, request, response),
+    }))
+  })
+  if (headless && typeof ctx.on === 'function') {
+    // A headless composition has no long-lived UI keeping the process open.
+    // Await the prediction before the turn boundary commits so a one-shot
+    // `dsh --profile headless ...` run persists its result before exit.
+    ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
+      if (state.options.predict.enabled === false) return
+      const session = agent?.session ?? ctx.sessions?.get?.(agent?.id)
+      if (session === undefined || session.header?.origin === 'subagent') return
+      await startTurnPrediction(ctx, state, session, turn)
+    })
+  }
+
+  if (typeof ctx.on === 'function') {
+    ctx.on('session/event', (session, event) => onSessionEvent(ctx, state, session, event))
+  }
+}
+
+export async function disposePredict(state) {
   for (const shared of state.predictInflight.values()) shared.controller.abort(new Error('disposed'))
   state.predictInflight.clear()
   state.predictCache.clear()
+  for (const controller of state.predictDispatches ?? []) controller.abort(new Error('disposed'))
+  state.predictDispatches?.clear()
+  try {
+    const store = await state.predictStore
+    await store?.close()
+  } catch {
+  }
 }
 
-async function serveJson(ctx, state, request, response) {
+function onSessionEvent(ctx, state, session, event) {
+  if (event.type === 'turn/start' || event.type === 'turn/end') {
+    state.lastTurns.set(session.id, event.data.turn)
+  }
+  if (event.type !== 'turn/end') return
+  if (session.header?.origin === 'subagent') return
+  if (state.options.predict.enabled === false) return
+
+  const turn = event.data.turn
+  if (!predictsTurnEnd(event.data.reason)) {
+    void settleSkippedTurn(state, session.id, turn, event.data.reason?.kind)
+    return
+  }
+  void startTurnPrediction(ctx, state, session, turn)
+}
+
+function predictsTurnEnd(reason) {
+  return reason?.kind === 'completed' || reason?.kind === 'max-tokens'
+}
+
+async function settleSkippedTurn(state, sessionId, turn, reason) {
+  try {
+    const store = await state.predictStore
+    if (!(await store.begin(sessionId, turn))) return
+    await store.finish(sessionId, turn, {
+      status: 'none',
+      reason: typeof reason === 'string' ? `turn-${reason}` : 'turn-skipped',
+    })
+  } catch {
+  }
+}
+
+async function startTurnPrediction(ctx, state, session, turn) {
+  let store
+  try {
+    store = await state.predictStore
+    if (!(await store.begin(session.id, turn))) return
+  } catch {
+    return
+  }
+
+  const controller = new AbortController()
+  state.predictDispatches.add(controller)
+  const plan = { sessionId: session.id, session, seq: Number(session.seq) }
+  try {
+    const result = await runPrediction(ctx, state, state.options.predict, plan, [controller.signal])
+    const status = result.items.length > 0 ? 'ready' : isBenignReason(result.reason) ? 'none' : 'error'
+    await store.finish(session.id, turn, {
+      status,
+      items: result.items,
+      reason: result.reason,
+    })
+  } catch (error) {
+    if (controller.signal.aborted) return
+    await store.finish(session.id, turn, {
+      status: 'error',
+      items: [],
+      reason: describeError(error),
+    }).catch(() => {})
+  } finally {
+    state.predictDispatches.delete(controller)
+  }
+}
+
+function isBenignReason(reason) {
+  return reason === undefined
+    || reason === 'disabled'
+    || reason === 'session-changed'
+    || reason === 'no-route'
+    || reason === 'no-conversation'
+    || reason === 'empty'
+}
+
+async function serveJson(ctx, requestCtx, state, request, response) {
   const options = state.options.predict
   try {
-    const plan = await planRequest(ctx, request, response)
+    const plan = await planRequest(ctx, requestCtx, request, response)
     if (plan === null) return
     if (plan.error !== undefined) {
       respondJson(response, plan.status, { suggestion: null, suggestions: [], reason: plan.error })
@@ -88,10 +202,10 @@ async function serveJson(ctx, state, request, response) {
   }
 }
 
-async function serveStream(ctx, state, request, response) {
+async function serveStream(ctx, requestCtx, state, request, response) {
   const options = state.options.predict
   try {
-    const plan = await planRequest(ctx, request, response)
+    const plan = await planRequest(ctx, requestCtx, request, response)
     if (plan === null) return
     if (plan.error !== undefined) {
       respondJson(response, plan.status, { suggestion: null, suggestions: [], reason: plan.error })
@@ -121,8 +235,79 @@ async function serveStream(ctx, state, request, response) {
   }
 }
 
-async function planRequest(ctx, request, response) {
-  const rejection = ownerRejection(ctx, request)
+async function serveState(ctx, requestCtx, state, request, response) {
+  try {
+    const rejection = ownerRejection(requestCtx, request)
+    if (rejection !== undefined) {
+      respondJson(response, rejection.status, { status: 'idle', turn: 0, items: [], reason: rejection.error })
+      return
+    }
+    if (request.method !== 'POST') {
+      respondJson(response, 405, { status: 'idle', turn: 0, items: [], reason: 'method-not-allowed' })
+      return
+    }
+    if (!isJsonRequest(request)) {
+      respondJson(response, 415, { status: 'idle', turn: 0, items: [], reason: 'unsupported-media-type' })
+      return
+    }
+
+    let body
+    try {
+      body = await readJsonBody(request)
+    } catch {
+      respondJson(response, 400, { status: 'idle', turn: 0, items: [], reason: 'invalid-body' })
+      return
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      respondJson(response, 400, { status: 'idle', turn: 0, items: [], reason: 'invalid-body' })
+      return
+    }
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
+    if (sessionId === '') {
+      respondJson(response, 400, { status: 'idle', turn: 0, items: [], reason: 'missing-session' })
+      return
+    }
+
+    const store = await state.predictStore
+    const record = store.latest(sessionId)
+    const live = ctx.sessions.get(sessionId)
+    let currentTurn = state.lastTurns.get(sessionId)
+    if (currentTurn === undefined) {
+      currentTurn = live === undefined ? 0 : latestTurnOf(live)
+      state.lastTurns.set(sessionId, currentTurn)
+    }
+    if (record === undefined) {
+      respondJson(response, 200, { status: currentTurn > 0 ? 'waiting' : 'idle', turn: currentTurn, items: [] })
+      return
+    }
+    if (currentTurn > record.turn) {
+      respondJson(response, 200, { status: 'waiting', turn: currentTurn, items: [] })
+      return
+    }
+    respondJson(response, 200, {
+      status: record.status,
+      turn: record.turn,
+      items: record.status === 'ready' ? record.items : [],
+    })
+  } catch (error) {
+    respondJson(response, 500, { status: 'idle', turn: 0, items: [], reason: describeError(error) })
+  }
+}
+
+function latestTurnOf(session) {
+  try {
+    const events = session.snapshotEvents()
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event?.type === 'turn/end' && Number.isInteger(event.data?.turn)) return event.data.turn
+    }
+  } catch {
+  }
+  return 0
+}
+
+async function planRequest(ctx, requestCtx, request, response) {
+  const rejection = ownerRejection(requestCtx, request)
   if (rejection !== undefined) {
     respondJson(response, rejection.status, { suggestion: null, suggestions: [], reason: rejection.error })
     return null
@@ -154,9 +339,17 @@ async function planRequest(ctx, request, response) {
 
 async function runPrediction(ctx, state, options, plan, signals, onDelta) {
   if (options.enabled === false) return { items: [], reason: 'disabled' }
+  if (Number(plan.session.seq) !== plan.seq) return { items: [], reason: 'session-changed' }
   const route = resolveRoute(ctx, plan.session, options)
   if (route === undefined) return { items: [], reason: 'no-route' }
-  const key = JSON.stringify([plan.sessionId, plan.seq, route.provider, route.model])
+  const key = JSON.stringify([
+    plan.sessionId,
+    plan.seq,
+    route.provider,
+    route.model,
+    options.reasoningEffort,
+    options.maxOutputTokens,
+  ])
   const remembered = state.predictCache.get(key)
   if (remembered !== undefined) {
     return { items: remembered.items, reason: undefined, cached: true }
@@ -212,25 +405,32 @@ function joinShared(shared, signal, onDelta) {
 }
 
 async function predict(ctx, options, session, route, signal, onDelta) {
-  const built = buildPrompt(session, options)
+  const built = buildPredictionRequest(session, options)
   if (built === null) return { items: [], reason: 'no-conversation' }
 
-  const system = NEXT_SYSTEM_PROMPT.replace('{max}', String(options.maxSuggestions))
+  const config = resolveCallConfig(session, route, options)
   const deadline = timedSignal(signal, options.timeoutMs)
   let text = ''
   let finish
   try {
     deadline.signal.throwIfAborted()
     const call = await ctx.llm.prepareCall(
-      { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens },
+      config,
       deadline.signal,
       (controls, model) => {
-        const effort = selectPredictEffort(model, options.reasoningEffort)
+        const effort = selectPredictEffort(model, options.reasoningEffort, controls.reasoningEffort)
         return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
       },
     )
-    const messages = [{ role: 'user', content: [{ type: 'text', text: built.prompt }] }]
-    for await (const chunk of call.stream({ ...call.config, messages, system, signal: deadline.signal })) {
+    const request = {
+      ...call.config,
+      messages: built.messages,
+      ...built.tools === undefined ? {} : { tools: built.tools },
+      ...built.toolHistory === undefined ? {} : { toolHistory: built.toolHistory },
+      ...session.id === undefined ? {} : { sessionId: session.id },
+      signal: deadline.signal,
+    }
+    for await (const chunk of call.stream(request)) {
       deadline.signal.throwIfAborted()
       if (chunk.type === 'text-delta') {
         text += chunk.text
@@ -261,14 +461,16 @@ function finishFailure(finish) {
   return typeof finish.kind === 'string' ? finish.kind : 'unfinished'
 }
 
-export function selectPredictEffort(model, requested) {
+export function selectPredictEffort(model, requested, fallback = '') {
   const efforts = model?.reasoning?.efforts
   if (!Array.isArray(efforts) || efforts.length === 0) return undefined
   const ids = efforts.map((effort) => effort?.id).filter((id) => typeof id === 'string' && id !== '')
   if (ids.length === 0) return undefined
   if (requested !== '' && ids.includes(requested)) return requested
-  for (const fallback of ['off', 'minimal', 'low', 'medium', 'high', 'max']) {
-    if (ids.includes(fallback)) return fallback
+  if (fallback !== '' && ids.includes(fallback)) return fallback
+  if (requested === '' && fallback === '') return undefined
+  for (const level of ['off', 'minimal', 'low', 'medium', 'high', 'max']) {
+    if (ids.includes(level)) return level
   }
   return ids[0]
 }
@@ -292,6 +494,21 @@ function resolveRoute(ctx, session, options) {
   return undefined
 }
 
+function resolveCallConfig(session, route, options) {
+  const header = session.requestHeader()
+  const followsSession = header?.config?.provider === route.provider && header?.config?.model === route.model
+  if (!followsSession) {
+    return { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens }
+  }
+  const config = { provider: route.provider, model: route.model }
+  if (typeof header.config.reasoningEffort === 'string' && header.config.reasoningEffort !== '') {
+    config.reasoningEffort = header.config.reasoningEffort
+  }
+  if (Number.isInteger(header.config.maxTokens)) config.maxTokens = header.config.maxTokens
+  if (typeof header.config.temperature === 'number') config.temperature = header.config.temperature
+  return config
+}
+
 function isRoute(value) {
   return typeof value?.provider === 'string'
     && value.provider !== ''
@@ -299,75 +516,25 @@ function isRoute(value) {
     && value.model !== ''
 }
 
-export function buildPrompt(session, options) {
-  const picked = []
-  const notes = []
-  const callsById = new Map()
+export function buildPredictionRequest(session, options = {}) {
+  const messages = session.deriveMessages()
+  if (!Array.isArray(messages) || messages.length === 0) return null
 
-  for (const message of session.deriveMessages()) {
-    if (message === null || typeof message !== 'object') continue
-    const blocks = Array.isArray(message.content) ? message.content : []
+  const last = messages[messages.length - 1]
+  if (last === null || typeof last !== 'object' || last.role !== 'assistant') return null
+  const blocks = Array.isArray(last.content) ? last.content : []
+  if (blocks.some((block) => block !== null && typeof block === 'object' && block.type === 'tool-call')) return null
+  const lastAssistant = plainText(blocks)
+  if (lastAssistant === '') return null
 
-    if (message.role === 'user' || message.role === 'assistant') {
-      const text = plainText(blocks)
-      if (text !== '') picked.push({ role: message.role, text: clip(text, 1_500) })
-      if (message.role === 'assistant' && options.maxToolNotes > 0) {
-        for (const block of blocks) {
-          if (block === null || typeof block !== 'object' || block.type !== 'tool-call') continue
-          const note = {
-            name: typeof block.name === 'string' ? block.name : 'tool',
-            input: clip(typeof block.arguments === 'string' ? block.arguments : '', 400),
-            result: '',
-            failed: false,
-          }
-          notes.push(note)
-          if (typeof block.id === 'string') callsById.set(block.id, note)
-        }
-      }
-      continue
-    }
-
-    if (message.role === 'tool' && options.maxToolNotes > 0) {
-      const text = clip(plainText(blocks), 500)
-      const callId = typeof message.toolCallId === 'string' ? message.toolCallId : ''
-      const note = callId !== '' ? callsById.get(callId) : undefined
-      if (note !== undefined) {
-        note.result = text
-        note.failed = message.isError === true
-      } else {
-        notes.push({ name: 'tool', input: '', result: text, failed: message.isError === true })
-      }
-    }
+  const header = typeof session.requestHeader === 'function' ? session.requestHeader() : undefined
+  const tools = Array.isArray(header?.tools) && header.tools.length > 0 ? header.tools : undefined
+  const toolHistory = typeof session.toolHistory === 'function' ? session.toolHistory() : undefined
+  const instruction = {
+    role: 'user',
+    content: [{ type: 'text', text: instructionText(options.maxSuggestions ?? 3) }],
   }
-
-  if (picked.length === 0 || picked.at(-1)?.role !== 'assistant') return null
-
-  const tail = picked.slice(-options.maxMessages)
-  const kept = []
-  let budget = options.maxChars
-  for (let index = tail.length - 1; index >= 0; index -= 1) {
-    const message = tail[index]
-    if (message.text.length > budget) {
-      if (budget > 200) kept.unshift({ role: message.role, text: `…${message.text.slice(-budget)}` })
-      break
-    }
-    budget -= message.text.length
-    kept.unshift(message)
-  }
-
-  const lines = ['Conversation tail (oldest first):', JSON.stringify(kept)]
-  const recent = options.maxToolNotes > 0 ? notes.slice(-options.maxToolNotes) : []
-  if (recent.length > 0) {
-    lines.push('', 'Recent tool activity (oldest first):')
-    for (const note of recent) {
-      const status = note.failed ? 'failed' : 'ok'
-      const result = note.result === '' ? '' : ` result=${JSON.stringify(clip(note.result, 320))}`
-      lines.push(`- ${note.name}(${clip(note.input, 320)}) -> ${status}${result}`)
-    }
-  }
-  lines.push('', NEXT_CUE)
-  const lastAssistant = picked.filter((message) => message.role === 'assistant').at(-1)?.text ?? ''
-  return { prompt: lines.join('\n'), lastAssistant }
+  return { messages: [...messages, instruction], lastAssistant, tools, toolHistory }
 }
 
 function plainText(blocks) {
@@ -376,10 +543,6 @@ function plainText(blocks) {
     .map((block) => block.text)
     .join('\n')
     .trim()
-}
-
-function clip(text, maximum) {
-  return text.length > maximum ? `${text.slice(0, maximum)}…` : text
 }
 
 export function normalizeCandidates(text, maximum, cue = '', lastAssistant = '') {
@@ -436,9 +599,13 @@ function boundSuggestion(line) {
 export const __testing = {
   PREDICT_ENDPOINT,
   PREDICT_STREAM_ENDPOINT,
-  NEXT_SYSTEM_PROMPT,
-  buildPrompt,
+  PREDICT_STATE_ENDPOINT,
+  PREDICT_INSTRUCTIONS,
+  buildPredictionRequest,
   normalizeCandidates,
   selectPredictEffort,
   finishFailure,
+  predictsTurnEnd,
+  isBenignReason,
+  latestTurnOf,
 }

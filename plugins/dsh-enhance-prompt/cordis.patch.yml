@@ -15,8 +15,5 @@
           model: ""
           maxOutputTokens: 220
           timeoutMs: 20000
-          maxMessages: 10
-          maxChars: 8000
           maxSuggestions: 3
-          maxToolNotes: 6
           reasoningEffort: ""

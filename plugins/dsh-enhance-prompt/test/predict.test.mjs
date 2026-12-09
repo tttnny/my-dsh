@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 
 import { apply, __testing } from '../upstream/index.js'
 
-const { normalizeCandidates, buildPrompt, selectPredictEffort, finishFailure } = __testing
+const { normalizeCandidates, buildPredictionRequest, selectPredictEffort, finishFailure } = __testing
 
 const JSON_ENDPOINT = '/enhance-prompt/predict'
 const STREAM_ENDPOINT = '/enhance-prompt/predict/v2'
@@ -53,10 +53,16 @@ function createRequest(body, { method = 'POST', contentType = 'application/json'
   return request
 }
 
-function sessionOf(messages, seq = 1) {
+function sessionOf(messages, seq = 1, {
+  config = { provider: 'mock', model: 'mock-model', reasoningEffort: 'high', maxTokens: 4096 },
+  tools = [{ name: 'read', description: 'Read a file', parameters: { type: 'object' } }],
+  toolHistory = { tools: [], updates: [] },
+} = {}) {
   return {
+    id: 's1',
     seq,
-    requestHeader: () => ({ config: { provider: 'mock', model: 'mock-model' } }),
+    requestHeader: () => ({ config, tools }),
+    toolHistory: () => toolHistory,
     deriveMessages: () => messages,
   }
 }
@@ -71,6 +77,7 @@ function mount({
   admission = { peer: { principal: { kind: 'owner' } } },
 } = {}) {
   const routes = new Map()
+  const listeners = new Map()
   const ctx = {
     effect(fn) {
       const cleanup = fn()
@@ -86,8 +93,15 @@ function mount({
     llm: { prepareCall },
     sessions: { get: () => session },
     get: () => undefined,
+    on(event, listener) {
+      const list = listeners.get(event) ?? []
+      list.push(listener)
+      listeners.set(event, list)
+      return () => {}
+    },
   }
   apply(ctx, config)
+  routes.listeners = listeners
   return routes
 }
 
@@ -98,6 +112,12 @@ async function call(routes, path, body, options) {
   request.send()
   await pending
   return response
+}
+
+function emitTurnEnd(routes, session, turn, reason = { kind: 'completed' }) {
+  for (const listener of routes.listeners.get('session/event') ?? []) {
+    listener(session, { type: 'turn/end', data: { turn, reason } })
+  }
 }
 
 function sseEvents(response) {
@@ -119,18 +139,35 @@ function streamCall(text, capture) {
   })
 }
 
+async function predictionState(routes, sessionId = 's1') {
+  const response = await call(routes, '/enhance-prompt/prediction', { sessionId })
+  return JSON.parse(response.chunks.join(''))
+}
+
+async function waitForPrediction(routes, sessionId = 's1') {
+  const started = Date.now()
+  while (Date.now() - started < 500) {
+    const state = await predictionState(routes, sessionId)
+    if (state.status !== 'waiting' && state.status !== 'pending') return state
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error('prediction did not settle')
+}
+
 test('next suggestions come back as JSON and are cached', async () => {
   let calls = 0
   const capture = {}
+  const messages = [
+    { role: 'system', content: [{ type: 'text', text: 'You are the main agent.' }] },
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ]
   const routes = mount({
     prepareCall: (options) => {
       calls += 1
       return streamCall('Try this\nSecond idea\n', capture)(options)
     },
-    session: sessionOf([
-      { role: 'user', content: [{ type: 'text', text: 'hello' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
-    ], 4),
+    session: sessionOf(messages, 4),
   })
   const first = await call(routes, JSON_ENDPOINT, { sessionId: 's1' })
   assert.equal(first.status, 200)
@@ -146,8 +183,19 @@ test('next suggestions come back as JSON and are cached', async () => {
     cached: true,
   })
   assert.equal(calls, 1)
-  assert.match(capture.request.system, /follow-up suggestion engine/)
-  assert.match(capture.request.messages[0].content[0].text, /Conversation tail/)
+  assert.equal(capture.request.system, undefined)
+  assert.equal(capture.request.provider, 'mock')
+  assert.equal(capture.request.model, 'mock-model')
+  assert.equal(capture.request.reasoningEffort, 'high')
+  assert.equal(capture.request.maxTokens, 4096)
+  assert.equal(capture.request.sessionId, 's1')
+  assert.deepEqual(capture.request.tools, [{ name: 'read', description: 'Read a file', parameters: { type: 'object' } }])
+  assert.deepEqual(capture.request.toolHistory, { tools: [], updates: [] })
+  assert.deepEqual(capture.request.messages.slice(0, -1), messages)
+  assert.equal(capture.request.messages.length, 4)
+  assert.equal(capture.request.messages.at(-1).role, 'user')
+  assert.match(capture.request.messages.at(-1).content[0].text, /follow-up suggestion engine/)
+  assert.match(capture.request.messages.at(-1).content[0].text, /Predict the user's next message\./)
 })
 
 test('next suggestions stream over SSE', async () => {
@@ -159,6 +207,20 @@ test('next suggestions stream over SSE', async () => {
   const events = sseEvents(response)
   assert.equal(events.filter((event) => event.type === 'delta').length, 1)
   assert.deepEqual(events.at(-1), { type: 'done', items: ['Try this', 'Another path'], cached: false })
+})
+
+test('a custom prediction route keeps its configured output cap', async () => {
+  const capture = {}
+  const routes = mount({
+    config: { predict: { provider: 'custom-p', model: 'custom-m', maxOutputTokens: 100 } },
+    prepareCall: (options) => streamCall('Custom\n', capture)(options),
+  })
+  const response = await call(routes, JSON_ENDPOINT, { sessionId: 's1' })
+  assert.equal(response.status, 200)
+  assert.equal(capture.request.provider, 'custom-p')
+  assert.equal(capture.request.model, 'custom-m')
+  assert.equal(capture.request.maxTokens, 100)
+  assert.equal(capture.request.reasoningEffort, undefined)
 })
 
 test('a missing Session and a missing route report their reasons', async () => {
@@ -230,24 +292,39 @@ test('candidate normalisation handles bullets, quotes, NONE and echoes', () => {
   assert.deepEqual(normalizeCandidates('first\nsecond\nthird\n', 2), ['first', 'second'])
 })
 
-test('buildPrompt needs an assistant reply and bounds the tail', () => {
-  const userOnly = sessionOf([{ role: 'user', content: [{ type: 'text', text: 'hello' }] }])
-  assert.equal(buildPrompt(userOnly, { maxMessages: 10, maxChars: 8000, maxToolNotes: 6 }), null)
-  const session = sessionOf([
-    { role: 'user', content: [{ type: 'text', text: 'u'.repeat(500) }] },
-    { role: 'assistant', content: [{ type: 'text', text: 'a'.repeat(500) }] },
-  ])
-  const built = buildPrompt(session, { maxMessages: 10, maxChars: 500, maxToolNotes: 6 })
-  assert.match(built.prompt, /Conversation tail/)
-  assert.match(built.prompt, /Predict the user's next message/)
-  assert.ok(built.prompt.length < 1500)
-  assert.equal(built.lastAssistant.length, 500)
+test('buildPredictionRequest keeps the full prefix and appends the instruction', () => {
+  const messages = [
+    { role: 'system', content: [{ type: 'text', text: 'You are the main agent.' }] },
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ]
+  const tools = [{ name: 'read', description: 'Read a file', parameters: { type: 'object' } }]
+  const toolHistory = { tools: [], updates: [] }
+  const built = buildPredictionRequest({
+    deriveMessages: () => messages,
+    requestHeader: () => ({ config: { provider: 'mock', model: 'mock-model' }, tools }),
+    toolHistory: () => toolHistory,
+  }, { maxSuggestions: 2 })
+
+  assert.equal(built.messages.length, 4)
+  assert.deepEqual(built.messages.slice(0, 3), messages)
+  assert.equal(built.messages[3].role, 'user')
+  assert.match(built.messages[3].content[0].text, /Return up to 2 candidates/)
+  assert.match(built.messages[3].content[0].text, /Predict the user's next message\./)
+  assert.equal(built.lastAssistant, 'hi there')
+  assert.deepEqual(built.tools, tools)
+  assert.deepEqual(built.toolHistory, toolHistory)
+
+  assert.equal(buildPredictionRequest({ deriveMessages: () => [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] }), null)
+  assert.equal(buildPredictionRequest({ deriveMessages: () => [{ role: 'assistant', content: [] }] }), null)
+  assert.equal(buildPredictionRequest({ deriveMessages: () => [{ role: 'assistant', content: [{ type: 'tool-call', id: '1', name: 'read', arguments: '{}' }] }] }), null)
 })
 
 test('prediction effort picks the requested level or the lowest', () => {
   const model = { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] } }
   assert.equal(selectPredictEffort(model, 'high'), 'high')
-  assert.equal(selectPredictEffort(model, ''), 'off')
+  assert.equal(selectPredictEffort(model, '', 'high'), 'high')
+  assert.equal(selectPredictEffort(model, ''), undefined)
   assert.equal(selectPredictEffort({}, 'high'), undefined)
   assert.equal(finishFailure(undefined), 'unfinished')
   assert.equal(finishFailure({ kind: 'stop' }), undefined)
@@ -296,4 +373,111 @@ test('an empty Session route is not a usable prediction route', async () => {
     cached: false,
   })
   assert.equal(calls, 0)
+})
+
+test('a completed turn triggers exactly one host prediction without any client request', async () => {
+  let calls = 0
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      return streamCall('Try this\nAnother idea\n')(options)
+    },
+  })
+
+  emitTurnEnd(routes, session, 2)
+  emitTurnEnd(routes, session, 2)
+
+  const state = await waitForPrediction(routes)
+  assert.deepEqual(state, { status: 'ready', turn: 2, items: ['Try this', 'Another idea'] })
+  assert.equal(calls, 1)
+})
+
+test('a failed prediction is persisted as an error state', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({
+    session,
+    prepareCall: () => {
+      throw new Error('provider exploded')
+    },
+  })
+
+  emitTurnEnd(routes, session, 1)
+  assert.deepEqual(await waitForPrediction(routes), { status: 'error', turn: 1, items: [] })
+})
+
+test('non-completed turns persist a settled empty state and never call the model', async () => {
+  let calls = 0
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      return streamCall('x\n')(options)
+    },
+  })
+
+  emitTurnEnd(routes, session, 3, { kind: 'aborted', reason: { kind: 'user' } })
+  assert.deepEqual(await waitForPrediction(routes), { status: 'none', turn: 3, items: [] })
+  assert.equal(calls, 0)
+})
+
+test('the prediction state endpoint validates its request and reports idle without a record', async () => {
+  const routes = mount({ prepareCall: streamCall('x\n') })
+  const idle = await predictionState(routes, 's1')
+  assert.deepEqual(idle, { status: 'idle', turn: 0, items: [] })
+
+  const missing = await call(routes, '/enhance-prompt/prediction', {})
+  assert.equal(missing.status, 400)
+  const wrongType = await call(routes, '/enhance-prompt/prediction', undefined, { contentType: 'text/plain' })
+  assert.equal(wrongType.status, 415)
+})
+
+test('the plugin applies and predicts in a Web-less headless composition', async () => {
+  let calls = 0
+  const listeners = new Map()
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const ctx = {
+    effect(fn) {
+      const cleanup = fn()
+      return typeof cleanup === 'function' ? cleanup : () => {}
+    },
+    get: () => undefined,
+    llm: {
+      prepareCall: (options) => {
+        calls += 1
+        return streamCall('Headless suggestion\n')(options)
+      },
+    },
+    sessions: { get: () => session },
+    on(event, fn) {
+      const list = listeners.get(event) ?? []
+      list.push(fn)
+      listeners.set(event, list)
+      return () => {}
+    },
+  }
+
+  assert.doesNotThrow(() => apply(ctx, {}))
+  const stopping = listeners.get('agent/turn-stopping')?.[0]
+  assert.equal(typeof stopping, 'function')
+  await stopping({ agent: { id: session.id, session }, turn: 1 })
+  for (const listener of listeners.get('session/event') ?? []) {
+    listener(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(calls, 1)
 })

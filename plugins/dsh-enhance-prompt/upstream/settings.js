@@ -13,6 +13,7 @@ import {
   ownerRejection,
   readJsonBody,
   respondJson,
+  withWebServices,
 } from './transport.js'
 
 export const SETTINGS_ENDPOINT = '/enhance-prompt/settings'
@@ -20,20 +21,22 @@ export const MODELS_ENDPOINT = '/enhance-prompt/models'
 
 const TOP_FIELDS = ['enhance', 'predict']
 export function registerSettings(ctx, state) {
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: SETTINGS_ENDPOINT,
-    handler: (request, response) => serveSettings(ctx, state, request, response),
-  }))
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: MODELS_ENDPOINT,
-    handler: (request, response) => serveModels(ctx, request, response),
-  }))
+  withWebServices(ctx, (scope) => {
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: SETTINGS_ENDPOINT,
+      handler: (request, response) => serveSettings(ctx, scope, state, request, response),
+    }))
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: MODELS_ENDPOINT,
+      handler: (request, response) => serveModels(ctx, scope, request, response),
+    }))
+  })
 }
 
-async function serveSettings(ctx, state, request, response) {
-  const rejection = ownerRejection(ctx, request)
+async function serveSettings(ctx, requestCtx, state, request, response) {
+  const rejection = ownerRejection(requestCtx, request)
   if (rejection !== undefined) {
     respondJson(response, rejection.status, { reason: rejection.error })
     return
@@ -211,8 +214,8 @@ async function validateModelPair(ctx, provider, model) {
   return undefined
 }
 
-async function serveModels(ctx, request, response) {
-  const rejection = ownerRejection(ctx, request)
+async function serveModels(ctx, requestCtx, request, response) {
+  const rejection = ownerRejection(requestCtx, request)
   if (rejection !== undefined) {
     respondJson(response, rejection.status, { reason: rejection.error })
     return

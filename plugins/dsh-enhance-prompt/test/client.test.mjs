@@ -53,6 +53,11 @@ const {
   splitRouteKey,
   cleanLine,
   streamingCandidate,
+  predictionSuffix,
+  predictionSnapshot,
+  nextGhost,
+  NO_GHOST,
+  PREDICTION_STATE_ENDPOINT,
   parseSseText,
   consumeStream,
   publishSettings,
@@ -124,6 +129,11 @@ test('registers prediction, enhancement, and the bundle config card', () => {
 
 test('dictionaries have the same keys in both languages', () => {
   assert.deepEqual(Object.keys(DICTIONARIES.en).sort(), Object.keys(DICTIONARIES.zh).sort())
+  assert.equal(DICTIONARIES.zh.predicting, '正在预测中……')
+  assert.equal(DICTIONARIES.en.predicting, 'Predicting…')
+  assert.equal(DICTIONARIES.zh.predictError, '预测请求错误')
+  assert.equal(DICTIONARIES.en.predictError, 'Prediction request failed')
+  assert.match(client.__testing.PREDICTION_CSS, /\[data-composer-input\]:focus/)
 })
 
 test('the client test stand-in rejects undeclared services', () => {
@@ -232,6 +242,9 @@ test('config forms round-trip settings and validate ranges', () => {
   assert.equal(form.predict.enabled, true)
   assert.equal(Object.hasOwn(form.predict, 'delaySeconds'), false)
   assert.equal(Object.hasOwn(form.predict, 'nextEnabled'), false)
+  assert.equal(Object.hasOwn(form.predict, 'maxMessages'), false)
+  assert.equal(Object.hasOwn(form.predict, 'maxChars'), false)
+  assert.equal(Object.hasOwn(form.predict, 'maxToolNotes'), false)
   const payload = payloadFromForm(form)
   assert.equal(payload.enhance.timeoutMs, 20000)
   assert.equal(payload.predict.enabled, true)
@@ -277,6 +290,10 @@ test('settings store publishes and reads one snapshot', () => {
 test('prediction helpers clean candidates and stream them', async () => {
   assert.equal(cleanLine('- "try this"'), 'try this')
   assert.equal(streamingCandidate('  \n  more\n'), 'more')
+  assert.equal(predictionSuffix('hello world', ''), 'hello world')
+  assert.equal(predictionSuffix('hello world', 'hello'), ' world')
+  assert.equal(predictionSuffix('hello world', 'hello world'), '')
+  assert.equal(predictionSuffix('hello world', 'goodbye'), '')
   assert.deepEqual(
     parseSseText('data: {"type":"done","items":["a"]}\n\n'),
     [{ type: 'done', items: ['a'] }],
@@ -289,4 +306,50 @@ test('prediction helpers clean candidates and stream them', async () => {
   const terminal = await consumeStream(body, new AbortController().signal, (event) => seen.push(event))
   assert.equal(terminal, true)
   assert.deepEqual(seen.at(-1), { type: 'done', items: ['a'] })
+})
+
+test('prediction snapshots distinguish pending, ready, error, and idle states', () => {
+  assert.equal(PREDICTION_STATE_ENDPOINT, '/enhance-prompt/prediction')
+  assert.deepEqual(predictionSnapshot({ status: 'ready', turn: 2, items: ['a', '', 3] }), {
+    status: 'ready',
+    turn: 2,
+    items: ['a'],
+  })
+  assert.deepEqual(predictionSnapshot({ status: 'pending', turn: 2, items: ['ignored'] }), {
+    status: 'pending',
+    turn: 2,
+    items: [],
+  })
+  assert.deepEqual(predictionSnapshot({ status: 'waiting', turn: 3 }), {
+    status: 'pending',
+    turn: 3,
+    items: [],
+  })
+  assert.deepEqual(predictionSnapshot({ status: 'error', turn: 2 }), {
+    status: 'error',
+    turn: 2,
+    items: [],
+  })
+  assert.deepEqual(predictionSnapshot({ status: 'none', turn: 2 }), {
+    status: 'idle',
+    turn: 2,
+    items: [],
+  })
+  assert.equal(predictionSnapshot(null), null)
+})
+
+test('ghost state follows prediction snapshots and keeps the selected candidate', () => {
+  const pending = nextGhost(NO_GHOST, { status: 'pending', turn: 1, items: [] })
+  assert.equal(pending.active, true)
+  assert.equal(pending.error, false)
+  const ready = nextGhost(pending, { status: 'ready', turn: 1, items: ['a', 'b'] })
+  assert.deepEqual(ready, { items: ['a', 'b'], index: 0, active: false, error: false, turn: 1 })
+  const cycled = nextGhost({ ...ready, index: 1 }, { status: 'ready', turn: 1, items: ['a', 'b'] })
+  assert.equal(cycled.index, 1)
+  const changed = nextGhost(cycled, { status: 'ready', turn: 2, items: ['c'] })
+  assert.equal(changed.index, 0)
+  const failed = nextGhost(ready, { status: 'error', turn: 2, items: [] })
+  assert.equal(failed.error, true)
+  assert.equal(failed.active, false)
+  assert.equal(nextGhost(failed, { status: 'idle', turn: 3, items: [] }), NO_GHOST)
 })
