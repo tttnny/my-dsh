@@ -55,8 +55,13 @@ const {
   streamingCandidate,
   predictionSuffix,
   predictionSnapshot,
-  nextGhost,
-  NO_GHOST,
+  applySnapshot,
+  deriveView,
+  NO_PREDICTION,
+  HIDDEN_VIEW,
+  REPLICA_PROPS,
+  BLOCK_PROPS,
+  cssName,
   PREDICTION_STATE_ENDPOINT,
   PREDICTION_POLL_LIMIT,
   parseSseText,
@@ -134,7 +139,8 @@ test('dictionaries have the same keys in both languages', () => {
   assert.equal(DICTIONARIES.en.predicting, 'Predicting…')
   assert.equal(DICTIONARIES.zh.predictError, '预测请求错误')
   assert.equal(DICTIONARIES.en.predictError, 'Prediction request failed')
-  assert.match(client.__testing.PREDICTION_CSS, /\[data-composer-input\]:focus/)
+  assert.match(client.__testing.PREDICTION_CSS, /:has\(\[data-composer-prediction\]\)/)
+  assert.doesNotMatch(client.__testing.PREDICTION_CSS, /:focus/)
 })
 
 test('the client test stand-in rejects undeclared services', () => {
@@ -340,18 +346,105 @@ test('prediction snapshots distinguish pending, ready, error, and idle states', 
   assert.equal(predictionSnapshot(null), null)
 })
 
-test('ghost state follows prediction snapshots and keeps the selected candidate', () => {
-  const pending = nextGhost(NO_GHOST, { status: 'pending', turn: 1, items: [] })
-  assert.equal(pending.active, true)
-  assert.equal(pending.error, false)
-  const ready = nextGhost(pending, { status: 'ready', turn: 1, items: ['a', 'b'] })
-  assert.deepEqual(ready, { items: ['a', 'b'], index: 0, active: false, error: false, turn: 1 })
-  const cycled = nextGhost({ ...ready, index: 1 }, { status: 'ready', turn: 1, items: ['a', 'b'] })
-  assert.equal(cycled.index, 1)
-  const changed = nextGhost(cycled, { status: 'ready', turn: 2, items: ['c'] })
+test('the held snapshot keeps the selected candidate within a turn and never goes back', () => {
+  assert.deepEqual(NO_PREDICTION, { status: 'idle', turn: 0, items: [], index: 0 })
+  const pending = applySnapshot(NO_PREDICTION, { status: 'pending', turn: 1, items: [] })
+  assert.deepEqual(pending, { status: 'pending', turn: 1, items: [], index: 0 })
+  const ready = applySnapshot(pending, { status: 'ready', turn: 1, items: ['a', 'b'] })
+  assert.deepEqual(ready, { status: 'ready', turn: 1, items: ['a', 'b'], index: 0 })
+  const cycled = { ...ready, index: 1 }
+  assert.equal(applySnapshot(cycled, { status: 'ready', turn: 1, items: ['a', 'b'] }).index, 1)
+  assert.equal(applySnapshot(cycled, { status: 'ready', turn: 1, items: ['a'] }).index, 0)
+  const changed = applySnapshot(cycled, { status: 'ready', turn: 2, items: ['c'] })
   assert.equal(changed.index, 0)
-  const failed = nextGhost(ready, { status: 'error', turn: 2, items: [] })
-  assert.equal(failed.error, true)
-  assert.equal(failed.active, false)
-  assert.equal(nextGhost(failed, { status: 'idle', turn: 3, items: [] }), NO_GHOST)
+  assert.equal(applySnapshot(changed, { status: 'ready', turn: 1, items: ['a', 'b'] }), changed)
+  assert.deepEqual(applySnapshot(ready, { status: 'error', turn: 1, items: [] }), {
+    status: 'error',
+    turn: 1,
+    items: [],
+    index: 0,
+  })
+  assert.deepEqual(applySnapshot(ready, { status: 'idle', turn: 1, items: [] }), {
+    status: 'idle',
+    turn: 1,
+    items: [],
+    index: 0,
+  })
+})
+
+test('the view is derived from the snapshot, the draft, the caret, and Escape', () => {
+  const ready = { status: 'ready', turn: 3, items: ['我刷新看下效果', '我刷新看下'], index: 0 }
+  const base = {
+    prediction: ready,
+    dismissed: null,
+    focused: true,
+    caretAtEnd: true,
+    enabled: true,
+    running: false,
+  }
+  const view = (draft, extra = {}) => deriveView({ ...base, draft, ...extra })
+
+  assert.deepEqual(view(''), {
+    kind: 'suggestion',
+    candidate: '我刷新看下效果',
+    suffix: '我刷新看下效果',
+    index: 0,
+    count: 2,
+  })
+  assert.equal(view('我刷新看下效').suffix, '果')
+  assert.deepEqual(view('别的'), HIDDEN_VIEW)
+  assert.deepEqual(view('我刷新', { caretAtEnd: false }), HIDDEN_VIEW)
+  assert.deepEqual(view('我刷新', { focused: false, caretAtEnd: null }), HIDDEN_VIEW)
+  assert.equal(view('', { focused: false }).suffix, '我刷新看下效果')
+  assert.equal(view('', { prediction: { ...ready, index: 1 } }).candidate, '我刷新看下')
+  assert.deepEqual(view('', { enabled: false }), HIDDEN_VIEW)
+  assert.deepEqual(view('', { running: true }), HIDDEN_VIEW)
+
+  assert.deepEqual(view('我刷新', { caretAtEnd: null }), HIDDEN_VIEW)
+  assert.equal(view('', { caretAtEnd: null }).suffix, '我刷新看下效果')
+  assert.equal(view('', { focused: false, caretAtEnd: null }).suffix, '我刷新看下效果')
+  assert.equal(view('', { caretAtEnd: false }).suffix, '我刷新看下效果')
+
+  assert.deepEqual(view('我刷新看下效果'), HIDDEN_VIEW)
+  assert.equal(view('我刷新看下效').suffix, '果')
+  assert.equal(view('').suffix, '我刷新看下效果')
+
+  const dismissed = { turn: 3, draft: '我刷新' }
+  assert.deepEqual(view('我刷新', { dismissed }), HIDDEN_VIEW)
+  assert.equal(view('我刷新看', { dismissed }).suffix, '下效果')
+  assert.equal(view('我刷新', { dismissed: { turn: 2, draft: '我刷新' } }).kind, 'suggestion')
+
+  const idle = { focused: false }
+  assert.deepEqual(view('', { ...idle, prediction: { status: 'pending', turn: 3, items: [], index: 0 } }), { kind: 'pending' })
+  assert.deepEqual(view('', { ...idle, prediction: { status: 'error', turn: 3, items: [], index: 0 } }), { kind: 'error' })
+  assert.deepEqual(view('我', { ...idle, prediction: { status: 'pending', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
+  assert.deepEqual(view('', { prediction: { status: 'error', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
+  assert.deepEqual(view('', { ...idle, prediction: { status: 'idle', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
+  assert.deepEqual(view('', { ...idle, prediction: { ...ready, items: [] } }), HIDDEN_VIEW)
+  assert.deepEqual(view('', { ...idle, dismissed: { turn: 3, draft: '' }, prediction: { status: 'pending', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
+})
+
+test('the replica copies every property that moves glyphs', () => {
+  assert.equal(cssName('WebkitFontSmoothing'), '-webkit-font-smoothing')
+  assert.equal(cssName('fontVariantEastAsian'), 'font-variant-east-asian')
+  assert.equal(cssName('lineHeight'), 'line-height')
+  for (const property of [
+    'boxSizing',
+    'paddingLeft',
+    'fontFamily',
+    'fontSize',
+    'lineHeight',
+    'letterSpacing',
+    'wordSpacing',
+    'tabSize',
+    'whiteSpace',
+    'wordBreak',
+    'overflowWrap',
+    'lineBreak',
+  ]) {
+    assert.equal(REPLICA_PROPS.includes(property), true, property)
+  }
+  for (const property of ['marginTop', 'marginBottom', ...REPLICA_PROPS]) {
+    assert.equal(BLOCK_PROPS.includes(property), true, property)
+  }
 })

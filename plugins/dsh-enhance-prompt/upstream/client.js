@@ -95,12 +95,6 @@ window.__ModuleLoader__.load({
     const STREAM_MIN_CHARS = 3
     const ERROR_VISIBLE_MS = 6_000
 
-    const EDITOR_INSET_TOP = 4
-    const EDITOR_INSET_LEFT = 14
-    const EDITOR_INSET_RIGHT = 8
-    const EDITOR_SCROLL_MARGIN = 4
-    const FALLBACK_LINE_HEIGHT = 24
-
     const DEFAULT_SETTINGS = {
       enhance: {
         provider: '',
@@ -324,42 +318,34 @@ window.__ModuleLoader__.load({
       return { provider, model }
     }
 
-    const GHOST_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
-    const PREDICTION_CSS = [
-      '[data-composer-card]:has([data-composer-input]:focus) [data-composer-placeholder]{visibility:hidden !important}',
-    ].join('\n')
+    // The placeholder sits where the ghost starts, so it hides exactly while a ghost is on screen.
+    const PREDICTION_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
 
-    const NO_GHOST = { items: [], index: 0, active: false, error: false, turn: 0 }
+    const NO_PREDICTION = { status: 'idle', turn: 0, items: [], index: 0 }
+    const HIDDEN_VIEW = { kind: 'hidden' }
+    const IDLE_CARET = { focused: false, atEnd: null }
 
-    const NEXT_GHOST_STYLE = {
+    // The replica never paints the draft: it only reserves the space the draft occupies.
+    const REPLICA_STYLE = {
       position: 'absolute',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
       boxSizing: 'border-box',
-      fontFamily: 'inherit',
-      fontSize: 'inherit',
-      lineHeight: 'inherit',
-      color: 'var(--dsw-alias-label-caption)',
-      background: 'var(--dsw-specific-input-major)',
       overflow: 'hidden',
-      whiteSpace: 'nowrap',
+      margin: 0,
+      border: 0,
       pointerEvents: 'none',
       userSelect: 'none',
       zIndex: 2,
+      color: 'transparent',
     }
 
-    const TEXT_STYLE = {
-      flex: '1 1 auto',
-      minWidth: 0,
-      overflow: 'hidden',
-      textOverflow: 'ellipsis',
-      whiteSpace: 'nowrap',
+    const GHOST_TEXT_STYLE = {
+      color: 'var(--dsw-alias-label-caption)',
       opacity: 0.9,
     }
 
     const KEYCAP_STYLE = {
-      flex: 'none',
+      display: 'inline-block',
+      marginLeft: '8px',
       fontSize: '11px',
       lineHeight: '16px',
       padding: '0 5px',
@@ -370,12 +356,96 @@ window.__ModuleLoader__.load({
     }
 
     const BADGE_STYLE = {
-      flex: 'none',
+      display: 'inline-block',
+      marginLeft: '8px',
       fontSize: '10px',
       lineHeight: '14px',
       color: 'var(--dsw-alias-label-tertiary)',
       opacity: 0.8,
     }
+
+    const LIVE_REGION_STYLE = {
+      position: 'absolute',
+      width: 1,
+      height: 1,
+      padding: 0,
+      margin: -1,
+      overflow: 'hidden',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
+    }
+
+    // Everything that decides where glyphs land, read from the editor so the replica wraps like it.
+    const REPLICA_PROPS = [
+      'boxSizing',
+      'paddingTop',
+      'paddingRight',
+      'paddingBottom',
+      'paddingLeft',
+      'borderTopWidth',
+      'borderRightWidth',
+      'borderBottomWidth',
+      'borderLeftWidth',
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'fontStyle',
+      'fontStretch',
+      'fontVariantCaps',
+      'fontVariantNumeric',
+      'fontVariantEastAsian',
+      'fontVariantLigatures',
+      'fontVariantPosition',
+      'fontVariantAlternates',
+      'fontKerning',
+      'fontOpticalSizing',
+      'fontFeatureSettings',
+      'fontVariationSettings',
+      'lineHeight',
+      'letterSpacing',
+      'wordSpacing',
+      'textTransform',
+      'textIndent',
+      'textAlign',
+      'textRendering',
+      'tabSize',
+      'whiteSpace',
+      'whiteSpaceCollapse',
+      'textWrap',
+      'wordBreak',
+      'overflowWrap',
+      'lineBreak',
+      'hyphens',
+      'direction',
+      'unicodeBidi',
+      'WebkitFontSmoothing',
+    ]
+    const BLOCK_PROPS = ['marginTop', 'marginRight', 'marginBottom', 'marginLeft', ...REPLICA_PROPS]
+    // An inline wrapper is invisible to layout when these match its parent and it has no box.
+    const NEUTRAL_PROPS = [
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'fontStyle',
+      'letterSpacing',
+      'wordSpacing',
+      'lineHeight',
+      'verticalAlign',
+    ]
+    const ZERO_BOX_PROPS = [
+      'paddingTop',
+      'paddingRight',
+      'paddingBottom',
+      'paddingLeft',
+      'borderTopWidth',
+      'borderRightWidth',
+      'borderBottomWidth',
+      'borderLeftWidth',
+      'marginTop',
+      'marginRight',
+      'marginBottom',
+      'marginLeft',
+    ]
 
     function composerElementsNear(anchor) {
       if (typeof document === 'undefined') return null
@@ -417,19 +487,142 @@ window.__ModuleLoader__.load({
       return { status: 'idle', turn, items: [] }
     }
 
-    function nextGhost(previous, snapshot) {
-      if (snapshot === null) return previous
-      if (snapshot.status === 'ready') {
-        const index = previous.turn === snapshot.turn ? Math.min(previous.index, snapshot.items.length - 1) : 0
-        return { items: snapshot.items, index, active: false, error: false, turn: snapshot.turn }
+    // The persisted snapshot is the only source of truth. UI actions never rewrite it;
+    // this is the sole place a newer snapshot replaces the held one.
+    function applySnapshot(previous, snapshot) {
+      if (snapshot.turn < previous.turn) return previous
+      if (snapshot.status !== 'ready' || snapshot.items.length === 0) return { ...snapshot, index: 0 }
+      const index = snapshot.turn === previous.turn ? Math.min(previous.index, snapshot.items.length - 1) : 0
+      return { ...snapshot, index }
+    }
+
+    // What the user sees is a pure function of the snapshot, the draft, the caret, and Escape.
+    // The suggestion continues the draft at its end, so it needs one of two anchors: an empty
+    // draft, where the whole candidate is the suggestion, or a caret known to sit at the end.
+    // A caret that has not landed in the editor yet (null) or sits elsewhere (false) is no anchor.
+    function deriveView({ prediction, draft, dismissed, focused, caretAtEnd, enabled, running }) {
+      if (!enabled || running) return HIDDEN_VIEW
+      if (dismissed !== null && dismissed.turn === prediction.turn && dismissed.draft === draft) return HIDDEN_VIEW
+      const empty = draft === ''
+      if (prediction.status === 'pending') return empty && !focused ? { kind: 'pending' } : HIDDEN_VIEW
+      if (prediction.status === 'error') return empty && !focused ? { kind: 'error' } : HIDDEN_VIEW
+      if (prediction.status !== 'ready' || prediction.items.length === 0) return HIDDEN_VIEW
+      if (!empty && caretAtEnd !== true) return HIDDEN_VIEW
+      const index = Math.min(Math.max(prediction.index, 0), prediction.items.length - 1)
+      const candidate = prediction.items[index]
+      const suffix = predictionSuffix(candidate, draft)
+      if (suffix === '') return HIDDEN_VIEW
+      return { kind: 'suggestion', candidate, suffix, index, count: prediction.items.length }
+    }
+
+    // true: the caret sits at the end of the draft; false: it sits elsewhere inside the editor;
+    // null: the selection is not in the editor, so where the caret sits is unknown.
+    function caretAtDraftEnd(editor, draft) {
+      const selection = window.getSelection()
+      if (selection === null || selection.rangeCount === 0) return null
+      const range = selection.getRangeAt(0)
+      if (!editor.contains(range.startContainer)) return null
+      if (!selection.isCollapsed) return false
+      const before = range.cloneRange()
+      before.selectNodeContents(editor)
+      before.setEnd(range.startContainer, range.startOffset)
+      return before.toString().length >= draft.length
+    }
+
+    function cssName(property) {
+      return property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)
+    }
+
+    function styleMap(element, properties) {
+      const computed = window.getComputedStyle(element)
+      const map = {}
+      for (const property of properties) map[property] = computed.getPropertyValue(cssName(property))
+      return map
+    }
+
+    // The replica only lines up when the editor shows the draft as one flow of plain text.
+    function plainDraftOf(editor, draft) {
+      if (editor.childElementCount > 1 || editor.textContent !== draft) return null
+      for (const element of editor.querySelectorAll('*')) {
+        if (element.tagName === 'BR') continue
+        const style = window.getComputedStyle(element)
+        if (element.parentElement === editor) {
+          if (style.display !== 'block') return null
+          continue
+        }
+        if (style.display !== 'inline') return null
+        const own = styleMap(element, NEUTRAL_PROPS)
+        const parent = styleMap(element.parentElement, NEUTRAL_PROPS)
+        if (NEUTRAL_PROPS.some((property) => own[property] !== parent[property])) return null
+        if (ZERO_BOX_PROPS.some((property) => style.getPropertyValue(cssName(property)) !== '0px')) return null
       }
-      if (snapshot.status === 'pending') {
-        return { items: [], index: 0, active: true, error: false, turn: snapshot.turn }
+      return draft
+    }
+
+    function offsetOriginOf(node, stop) {
+      for (let element = node.parentElement; element !== null && element !== stop; element = element.parentElement) {
+        if (window.getComputedStyle(element).position !== 'static') return element
       }
-      if (snapshot.status === 'error') {
-        return { items: [], index: 0, active: false, error: true, turn: snapshot.turn }
+      return stop
+    }
+
+    // The part of the editor the user can see: everything past a scrolling ancestor is cut off.
+    function visibleClip(card, editor, editorRect) {
+      for (let element = editor.parentElement; element !== null && element !== card; element = element.parentElement) {
+        const style = window.getComputedStyle(element)
+        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+        const rect = element.getBoundingClientRect()
+        const clip = {
+          top: Math.max(0, rect.top - editorRect.top),
+          right: Math.max(0, editorRect.right - rect.right),
+          bottom: Math.max(0, editorRect.bottom - rect.bottom),
+          left: Math.max(0, rect.left - editorRect.left),
+        }
+        return clip.top + clip.right + clip.bottom + clip.left > 0 ? clip : null
       }
-      return NO_GHOST
+      return null
+    }
+
+    // Where the replica goes and how it typesets, measured against the box that positions it.
+    function measureReplica(anchor, card, editor) {
+      const origin = offsetOriginOf(anchor, card)
+      const originRect = origin.getBoundingClientRect()
+      const editorRect = editor.getBoundingClientRect()
+      const block = editor.lastElementChild
+      return {
+        left: editorRect.left - originRect.left - origin.clientLeft,
+        top: editorRect.top - originRect.top - origin.clientTop,
+        width: editorRect.width,
+        height: editorRect.height,
+        clip: visibleClip(card, editor, editorRect),
+        root: styleMap(editor, REPLICA_PROPS),
+        block: block === null ? null : styleMap(block, BLOCK_PROPS),
+      }
+    }
+
+    function sameStyleMap(left, right) {
+      if (left === right) return true
+      if (left === null || right === null) return false
+      const keys = Object.keys(left)
+      if (keys.length !== Object.keys(right).length) return false
+      return keys.every((key) => left[key] === right[key])
+    }
+
+    function sameClip(left, right) {
+      if (left === right) return true
+      if (left === null || right === null) return false
+      return left.top === right.top && left.right === right.right && left.bottom === right.bottom && left.left === right.left
+    }
+
+    function sameFrame(left, right) {
+      return left !== null
+        && left.left === right.left
+        && left.top === right.top
+        && left.width === right.width
+        && left.height === right.height
+        && sameClip(left.clip, right.clip)
+        && sameStyleMap(left.root, right.root)
+        && sameStyleMap(left.block, right.block)
     }
 
     function cleanLine(line) {
@@ -438,27 +631,6 @@ window.__ModuleLoader__.load({
         .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/gu, '')
         .replace(/\s+/gu, ' ')
         .trim()
-    }
-
-    function sameBox(left, right) {
-      return (
-        left !== null &&
-        left !== undefined &&
-        left.top === right.top &&
-        left.left === right.left &&
-        left.height === right.height &&
-        left.right === right.right
-      )
-    }
-
-    function sameCaret(left, right) {
-      return (
-        left !== null &&
-        left !== undefined &&
-        left.top === right.top &&
-        left.left === right.left &&
-        left.height === right.height
-      )
     }
 
     function parseSseText(text) {
@@ -906,27 +1078,23 @@ window.__ModuleLoader__.load({
       const predictionsEnabled = prediction?.enabled === true
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const running = useSessionStatus((state) => (state === undefined ? false : state.get(sessionId)?.running === true))
-      const [ghost, setGhost] = React.useState(NO_GHOST)
-      const [box, setBox] = React.useState(null)
-      const [focused, setFocused] = React.useState(false)
-      const [caret, setCaret] = React.useState(null)
-      const [caretAtEnd, setCaretAtEnd] = React.useState(true)
-      const [stateRevision, setStateRevision] = React.useState(0)
+      const [snapshot, setSnapshot] = React.useState(NO_PREDICTION)
+      const [dismissed, setDismissed] = React.useState(null)
+      const [caret, setCaret] = React.useState(IDLE_CARET)
+      const [mirror, setMirror] = React.useState(null)
+      const [frame, setFrame] = React.useState(null)
+      const [revision, setRevision] = React.useState(0)
 
       const anchorRef = React.useRef(null)
       const elements = () => composerElementsNear(anchorRef.current)
-      const dismissedRef = React.useRef(null)
-      const acceptRef = React.useRef(null)
-      const cycleRef = React.useRef(null)
-      const currentRef = React.useRef('')
-      const draftRef = React.useRef('')
-      draftRef.current = draft
 
       React.useEffect(() => {
         if (typeof document === 'undefined') return undefined
         const update = () => {
           const found = elements()
-          setFocused(found !== null && found.editor.contains(document.activeElement))
+          const focused = found !== null && found.editor.contains(document.activeElement)
+          // A focus change invalidates what was known about the caret: the selection has not landed yet.
+          setCaret((previous) => (previous.focused === focused ? previous : { focused, atEnd: null }))
         }
         update()
         document.addEventListener('focusin', update, true)
@@ -938,28 +1106,9 @@ window.__ModuleLoader__.load({
       }, [sessionId])
 
       React.useEffect(() => {
-        if (predictionsEnabled) return
-        setGhost(NO_GHOST)
-        setBox(null)
-      }, [predictionsEnabled])
-
-      React.useEffect(() => {
-        dismissedRef.current = null
-        setGhost(NO_GHOST)
-        setBox(null)
+        setSnapshot(NO_PREDICTION)
+        setDismissed(null)
       }, [sessionId])
-
-      React.useEffect(() => {
-        if (dismissedRef.current !== null && dismissedRef.current.draft !== draft) {
-          dismissedRef.current = null
-        }
-      }, [draft])
-
-      React.useEffect(() => {
-        if (!running) return
-        dismissedRef.current = null
-        setGhost(NO_GHOST)
-      }, [running])
 
       React.useEffect(() => {
         if (sessionId === undefined || sessionId === null || !predictionsEnabled || running) return undefined
@@ -969,11 +1118,7 @@ window.__ModuleLoader__.load({
         let polls = 0
 
         const tick = async () => {
-          let snapshot = null
-          const fail = () => {
-            if (cancelled || controller.signal.aborted) return
-            setGhost({ items: [], index: 0, active: false, error: true, turn: 0 })
-          }
+          let fetched = null
           try {
             const response = await fetch(PREDICTION_STATE_ENDPOINT, {
               method: 'POST',
@@ -981,28 +1126,17 @@ window.__ModuleLoader__.load({
               body: JSON.stringify({ sessionId }),
               signal: controller.signal,
             })
-            if (!response.ok) {
-              fail()
-              return
-            }
-            snapshot = predictionSnapshot(await response.json().catch(() => null))
+            if (response.ok) fetched = predictionSnapshot(await response.json().catch(() => null))
           } catch {
-            fail()
-            return
+            fetched = null
           }
           if (cancelled) return
-          if (snapshot === null) {
-            fail()
+          if (fetched === null) {
+            setSnapshot((previous) => applySnapshot(previous, { status: 'error', turn: previous.turn, items: [] }))
             return
           }
-          setGhost((previous) => {
-            const dismissed = dismissedRef.current
-            if (dismissed !== null && dismissed.turn === snapshot.turn && dismissed.draft === draftRef.current) {
-              return NO_GHOST
-            }
-            return nextGhost(previous, snapshot)
-          })
-          if (snapshot.status === 'pending' && polls < PREDICTION_POLL_LIMIT) {
+          setSnapshot((previous) => applySnapshot(previous, fetched))
+          if (fetched.status === 'pending' && polls < PREDICTION_POLL_LIMIT) {
             polls += 1
             timer = setTimeout(() => { void tick() }, PREDICTION_POLL_MS)
           }
@@ -1014,58 +1148,51 @@ window.__ModuleLoader__.load({
           if (timer !== null) clearTimeout(timer)
           controller.abort()
         }
-      }, [sessionId, running, predictionsEnabled, stateRevision])
+      }, [sessionId, running, predictionsEnabled, revision])
 
       React.useEffect(() => {
         if (typeof document === 'undefined') return undefined
         const onVisibility = () => {
           if (document.hidden || !predictionsEnabled || running) return
           if (sessionId === undefined || sessionId === null) return
-          setStateRevision((value) => value + 1)
+          setRevision((value) => value + 1)
         }
         document.addEventListener('visibilitychange', onVisibility)
         return () => document.removeEventListener('visibilitychange', onVisibility)
       }, [running, sessionId, predictionsEnabled])
 
-      const current = ghost.items.length > 0
-        ? ghost.items[Math.min(ghost.index, ghost.items.length - 1)] ?? ''
-        : ''
-      currentRef.current = current
-      const hasCandidate = current !== ''
-      const suffix = predictionSuffix(current, draft)
-      const predictingVisible = predictionsEnabled && ghost.active && box !== null && draft === '' && !running && !focused
-      const errorVisible = predictionsEnabled && ghost.error && box !== null && draft === '' && !running
-      const predictionVisible = predictionsEnabled && !ghost.active && !ghost.error && current !== '' && box !== null && !running
-        && (focused ? suffix !== '' && caretAtEnd : draft === '')
-      const visible = predictingVisible || errorVisible || predictionVisible
-      const statusText = ghost.active ? t('predicting') : ghost.error ? t('predictError') : focused ? suffix : current
+      React.useLayoutEffect(() => {
+        if (!caret.focused || typeof document === 'undefined') return undefined
+        const update = () => {
+          const found = elements()
+          const atEnd = found === null ? null : caretAtDraftEnd(found.editor, draft)
+          setCaret((previous) => (!previous.focused || previous.atEnd === atEnd ? previous : { focused: true, atEnd }))
+        }
+        update()
+        document.addEventListener('selectionchange', update)
+        return () => document.removeEventListener('selectionchange', update)
+      }, [caret.focused, draft, sessionId])
+
+      const { focused, atEnd } = caret
+      const view = deriveView({ prediction: snapshot, draft, dismissed, focused, caretAtEnd: atEnd, enabled: predictionsEnabled, running })
+      const wanted = view.kind !== 'hidden'
+
+      // The replica mirrors the editor's own text; it only exists while the editor shows the draft as plain text.
+      React.useLayoutEffect(() => {
+        const found = wanted ? elements() : null
+        setMirror(found === null ? null : plainDraftOf(found.editor, draft))
+      }, [wanted, draft, sessionId, view.kind, focused])
 
       React.useLayoutEffect(() => {
+        if (!wanted) return undefined
         const measure = () => {
           const found = elements()
           if (found === null) {
-            setBox((previous) => (previous === null ? previous : null))
+            setFrame(null)
             return
           }
-          const cardRect = found.card.getBoundingClientRect()
-          const editorRect = found.editor.getBoundingClientRect()
-          if (editorRect.width <= 0 || editorRect.height <= 0) {
-            setBox((previous) => (previous === null ? previous : null))
-            return
-          }
-          const computed = window.getComputedStyle(found.editor)
-          const lineHeight = Number.parseFloat(computed.lineHeight)
-          const paddingTop = Number.parseFloat(computed.paddingTop)
-          const paddingLeft = Number.parseFloat(computed.paddingLeft)
-          const topInset = Number.isFinite(paddingTop) ? paddingTop : EDITOR_INSET_TOP
-          const leftInset = Number.isFinite(paddingLeft) ? paddingLeft : EDITOR_INSET_LEFT
-          const next = {
-            top: Math.max(0, Math.round(editorRect.top - cardRect.top + topInset)),
-            left: Math.max(0, Math.round(editorRect.left - cardRect.left + leftInset)),
-            right: Math.max(EDITOR_INSET_RIGHT, Math.round(cardRect.right - editorRect.right + EDITOR_SCROLL_MARGIN)),
-            height: Number.isFinite(lineHeight) && lineHeight > 0 ? Math.round(lineHeight) : FALLBACK_LINE_HEIGHT,
-          }
-          setBox((previous) => (sameBox(previous, next) ? previous : next))
+          const next = measureReplica(anchorRef.current, found.card, found.editor)
+          setFrame((previous) => (sameFrame(previous, next) ? previous : next))
         }
         measure()
         const found = elements()
@@ -1076,100 +1203,46 @@ window.__ModuleLoader__.load({
           observer.observe(found.editor)
         }
         window.addEventListener('resize', measure)
+        found?.card.addEventListener('scroll', measure, { capture: true, passive: true })
         return () => {
           observer?.disconnect()
           window.removeEventListener('resize', measure)
+          found?.card.removeEventListener('scroll', measure, true)
         }
-      }, [draft, sessionId, running, hasCandidate, ghost.active])
+      }, [wanted, draft, sessionId])
 
-      React.useLayoutEffect(() => {
-        if (!focused || typeof document === 'undefined') {
-          setCaret((previous) => (previous === null ? previous : null))
-          return undefined
-        }
-        const measure = () => {
-          const found = elements()
-          if (found === null) {
-            setCaret((previous) => (previous === null ? previous : null))
-            return
-          }
-          const selection = window.getSelection()
-          if (selection === null || selection.rangeCount === 0 || !selection.isCollapsed) {
-            setCaret((previous) => (previous === null ? previous : null))
-            return
-          }
-          const range = selection.getRangeAt(0)
-          if (!found.editor.contains(range.startContainer)) {
-            setCaret((previous) => (previous === null ? previous : null))
-            return
-          }
-          const before = range.cloneRange()
-          before.selectNodeContents(found.editor)
-          before.setEnd(range.startContainer, range.startOffset)
-          setCaretAtEnd(before.toString().length >= draft.length)
-          const editorRect = found.editor.getBoundingClientRect()
-          const cardRect = found.card.getBoundingClientRect()
-          if (editorRect.width <= 0 || editorRect.height <= 0) {
-            setCaret((previous) => (previous === null ? previous : null))
-            return
-          }
-          const computed = window.getComputedStyle(found.editor)
-          const lineHeight = Number.parseFloat(computed.lineHeight)
-          const paddingTop = Number.parseFloat(computed.paddingTop)
-          const paddingLeft = Number.parseFloat(computed.paddingLeft)
-          const rect = range.getBoundingClientRect()
-          const hasRect = rect.height > 0
-          const top = hasRect
-            ? rect.top - cardRect.top
-            : editorRect.top - cardRect.top + (Number.isFinite(paddingTop) ? paddingTop : EDITOR_INSET_TOP)
-          const left = hasRect
-            ? rect.right - cardRect.left + 1
-            : editorRect.left - cardRect.left + (Number.isFinite(paddingLeft) ? paddingLeft : EDITOR_INSET_LEFT) + 1
-          const next = {
-            top: Math.max(0, Math.round(top)),
-            left: Math.max(0, Math.round(left)),
-            height: Number.isFinite(lineHeight) && lineHeight > 0 ? Math.round(lineHeight) : FALLBACK_LINE_HEIGHT,
-          }
-          setCaret((previous) => (sameCaret(previous, next) ? previous : next))
-        }
-        measure()
-        document.addEventListener('selectionchange', measure)
-        window.addEventListener('resize', measure)
-        return () => {
-          document.removeEventListener('selectionchange', measure)
-          window.removeEventListener('resize', measure)
-        }
-      }, [focused, draft, current, sessionId])
-
+      // Accepting writes the suffix into the draft and nothing else: the next render derives
+      // the rest, so deleting a character or the whole draft brings the suggestion back.
       const accept = () => {
-        const value = currentRef.current
-        if (value === '' || ghost.active || ghost.error) return
-        const suffix = predictionSuffix(value, draft)
-        if (suffix === '' || (focused && !caretAtEnd)) return
-        dismissedRef.current = { draft: value, turn: ghost.turn }
-        setGhost(NO_GHOST)
-        setBox(null)
+        if (view.kind !== 'suggestion') return
+        let inserted = false
         try {
-          if (inputActions.insertText(suffix, inputActions.captureInsertion()) !== true) return
+          inserted = inputActions.insertText(view.suffix, inputActions.captureInsertion()) === true
         } catch {
           return
         }
+        if (!inserted) return
         try {
           const found = elements()
           if (found !== null && !found.card.contains(document.activeElement)) found.editor.focus()
         } catch {
         }
       }
-      acceptRef.current = accept
 
       const cycle = (delta) => {
-        setGhost((previous) => {
+        setSnapshot((previous) => {
           if (previous.items.length <= 1) return previous
           const index = (previous.index + delta + previous.items.length) % previous.items.length
           return { ...previous, index }
         })
       }
-      cycleRef.current = cycle
+
+      const dismiss = () => setDismissed({ turn: snapshot.turn, draft })
+
+      const handlers = React.useRef(null)
+      handlers.current = { accept, cycle, dismiss, view }
+
+      const visible = wanted && mirror !== null && frame !== null
 
       React.useEffect(() => {
         if (!visible) return undefined
@@ -1183,30 +1256,29 @@ window.__ModuleLoader__.load({
           const inCard =
             found.card.contains(document.activeElement) || (target !== null && found.card.contains(target))
           if (!inCard) return
+          const current = handlers.current
           if (event.key === 'Escape') {
             event.preventDefault()
             event.stopPropagation()
-            dismissedRef.current = { draft, turn: ghost.turn }
-            setGhost(NO_GHOST)
-            setBox(null)
+            current.dismiss()
             return
           }
           if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-            if (ghost.items.length <= 1) return
+            if (current.view.kind !== 'suggestion' || current.view.count <= 1) return
             event.preventDefault()
             event.stopPropagation()
-            cycleRef.current?.(event.key === 'ArrowDown' ? 1 : -1)
+            current.cycle(event.key === 'ArrowDown' ? 1 : -1)
             return
           }
           if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
-          if (!inEditor || ghost.active || ghost.error) return
+          if (!inEditor || current.view.kind !== 'suggestion') return
           event.preventDefault()
           event.stopPropagation()
-          acceptRef.current?.()
+          current.accept()
         }
         document.addEventListener('keydown', onKeyDown, true)
         return () => document.removeEventListener('keydown', onKeyDown, true)
-      }, [visible, draft, ghost.items.length, ghost.active, ghost.error, ghost.turn])
+      }, [visible])
 
       const anchor = h('span', {
         ref: anchorRef,
@@ -1215,24 +1287,36 @@ window.__ModuleLoader__.load({
         style: { display: 'none' },
       })
 
-      const ghostPosition = focused && caret !== null && box !== null ? { ...caret, right: box.right } : box
-      if (!visible || ghostPosition === null) return anchor
+      if (!visible) return anchor
+
+      const statusText = view.kind === 'pending' ? t('predicting') : view.kind === 'error' ? t('predictError') : view.suffix
 
       return h(React.Fragment, null,
-        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, ghost.active ? t('predicting') : ghost.error ? t('predictError') : t('ready').replace('{text}', current)),
+        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: LIVE_REGION_STYLE }, view.kind === 'suggestion' ? t('ready').replace('{text}', view.candidate) : statusText),
         h('div',
           {
-            style: { ...NEXT_GHOST_STYLE, ...ghostPosition, pointerEvents: 'none' },
             'aria-hidden': 'true',
             'data-composer-prediction': 'next',
-            'data-state': ghost.active ? 'pending' : ghost.error ? 'error' : 'ready',
-            title: statusText,
+            'data-state': view.kind === 'suggestion' ? 'ready' : view.kind,
+            style: {
+              ...REPLICA_STYLE,
+              ...frame.root,
+              left: frame.left,
+              top: frame.top,
+              width: frame.width,
+              height: frame.height,
+              clipPath: frame.clip === null
+                ? undefined
+                : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
+            },
           },
-          h('span', { style: TEXT_STYLE }, statusText),
-          ghost.active || ghost.error ? null : ghost.items.length > 1 ? h('span', { style: BADGE_STYLE, title: t('more') }, `${ghost.index + 1}/${ghost.items.length}`) : null,
-          ghost.active || ghost.error ? null : h('kbd', { style: KEYCAP_STYLE, title: t('accept') }, 'Tab'),
+          h('p', { dir: 'auto', style: frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' } },
+            mirror,
+            h('span', { style: GHOST_TEXT_STYLE }, statusText),
+            view.kind === 'suggestion' && view.count > 1 ? h('span', { style: BADGE_STYLE }, `${view.index + 1}/${view.count}`) : null,
+            view.kind === 'suggestion' ? h('kbd', { style: KEYCAP_STYLE }, 'Tab') : null,
+          ),
         ),
-        h('style', null, GHOST_CSS),
         anchor,
       )
     }
@@ -1785,7 +1869,8 @@ window.__ModuleLoader__.load({
         streamingCandidate,
         predictionSuffix,
         predictionSnapshot,
-        nextGhost,
+        applySnapshot,
+        deriveView,
         cleanLine,
         consumeStream,
         buttonState,
@@ -1805,7 +1890,11 @@ window.__ModuleLoader__.load({
         readSettings,
         PREDICTION_STATE_ENDPOINT,
         PREDICTION_POLL_LIMIT,
-        NO_GHOST,
+        NO_PREDICTION,
+        HIDDEN_VIEW,
+        REPLICA_PROPS,
+        BLOCK_PROPS,
+        cssName,
         PREDICTION_CSS,
         DICTIONARIES,
       },
