@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  FEATURE_ATTRIBUTES, INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, ROOT_ATTRIBUTE,
+  FEATURE_ATTRIBUTES, INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, PROJECTED_ATTRIBUTES, ROOT_ATTRIBUTE,
 } from '../src/client/settings.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -101,6 +101,25 @@ test('规则遍历器抓得住漏挂根属性的规则，也认得关键帧（�
   assert.deepEqual(ungatedRules('@keyframes k { 0%, 100% { opacity: 0.4; } }'), []);
 });
 
+function proseScopeOffenders(css) {
+  const offenders = [];
+  for (const rule of withoutKeyframes(strip(css)).matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+    const selector = rule[1].trim();
+    if (selector === '' || selector.startsWith('@')) continue;
+    if (!selector.includes("data-chat-flow-kind='assistant-step'")) continue;
+    if (!selector.includes(":not([data-chat-group-part='reasoning'])") || !/\[data-np-[a-z-]+\]/.test(selector)) {
+      offenders.push(selector.slice(0, 80));
+    }
+  }
+  return offenders;
+}
+
+test('markdown.css 中所有助手正文规则都同时带功能属性门控并排除 reasoning', () => {
+  assert.deepEqual(proseScopeOffenders(sheets['markdown.css']), []);
+  assert.equal(proseScopeOffenders("html[data-native-plus='on'][data-np-x] [data-chat-flow-kind='assistant-step'] p { color: red; }").length, 1);
+  assert.equal(proseScopeOffenders("html[data-native-plus='on'] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']) p { color: red; }").length, 1);
+});
+
 test('样式表里不写颜色，只引用 --np-* 或 --dsw-* 令牌', () => {
   const offenders = [];
   for (const file of Object.keys(sheets)) {
@@ -178,6 +197,17 @@ test('文档里写死的数字与实际一致', () => {
 
   assert.ok(says(readme, fields, '个字段'), 'README 里的字段数不是 ' + fields);
   assert.ok(says(readme, sheetsCount, '张样式表'), 'README 里的样式表数不是 ' + sheetsCount);
+
+  const fieldTableMatch = /\|\s*字段\s*\|\s*范围\s*\|\s*默认\s*\|\s*说明\s*\|\n\|[^\n]+\n((?:\|[^\n]+\n?)+)/.exec(readme);
+  assert.ok(fieldTableMatch, 'README 缺少「| 字段 | 范围 | 默认 | 说明 |」配置表');
+  const fieldRows = fieldTableMatch[1].trim().split('\n').filter((line) => line.startsWith('|'));
+  assert.equal(fieldRows.length, fields, `README 配置表行数（${fieldRows.length}）与 schema 字段数（${fields}）不一致`);
+
+  const attrTableMatch = /\|\s*名字\s*\|\s*作用\s*\|\n\|[^\n]+\n((?:\|[^\n]+\n?)+)/.exec(readme);
+  assert.ok(attrTableMatch, 'README 缺少「| 名字 | 作用 |」投影属性表');
+  for (const attr of PROJECTED_ATTRIBUTES) {
+    assert.ok(attrTableMatch[1].includes('`' + attr + '`'), `README 投影属性表缺少 ${attr}`);
+  }
 });
 
 function findHostSource() {

@@ -340,6 +340,28 @@ for (const entry of packages) {
       }
     }
   }
+  if (entry.kind === 'plugin' && existsSync(join(entry.dir, 'scripts'))) {
+    for (const file of readdirSync(join(entry.dir, 'scripts'))) {
+      if (!file.endsWith('.mjs')) continue;
+      const scriptPath = join(entry.dir, 'scripts', file);
+      const lines = readFileSync(scriptPath, 'utf8').split('\n');
+      let summaryLine = -1;
+      let teardownLine = -1;
+      for (const [index, line] of lines.entries()) {
+        if (/^console\.log\(.*passed/.test(line)) summaryLine = index;
+        if (/^(?:container\.remove\(\)|act\(\(\) => \{\s*viewRoot\.unmount\(\))/.test(line)) teardownLine = index;
+      }
+      for (const [index, line] of lines.entries()) {
+        if (!/^(?:await\s+)?test\s*\(/.test(line)) continue;
+        if (summaryLine !== -1 && index > summaryLine) {
+          fail(`${entry.rel}/scripts/${file}:${index + 1}`, `test() 写在汇总打印（第 ${summaryLine + 1} 行）之后，不会被计入通过数`);
+        }
+        if (teardownLine !== -1 && index > teardownLine) {
+          fail(`${entry.rel}/scripts/${file}:${index + 1}`, `test() 写在顶层清理（第 ${teardownLine + 1} 行）之后，会在已卸载 DOM 上运行`);
+        }
+      }
+    }
+  }
   if (entry.kind === 'plugin' && Array.isArray(entry.pkg.files)) {
     try {
       for (const { locale, detail, image } of pluginDetails(entry.dir)) {
@@ -865,7 +887,7 @@ for (const entry of packages) {
   }
 }
 
-const checks = 26;
+const checks = 27;
 if (findings.length === 0) {
   if (!quiet) {
     console.log(`assert-ledger: ok（${packages.length} 个包，${checks} 项判据；开发副本 ${localProfiles.length} 个 profile）`);

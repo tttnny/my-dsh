@@ -59,7 +59,8 @@ export function titleOf(update: Update, fallback: string): string {
     .map((line) => line.trim())
     .find((line) => line.length > 0);
   if (first === undefined) return fallback;
-  return first.length > 60 ? `${first.slice(0, 59)}…` : first;
+  const chars = [...first];
+  return chars.length > 60 ? `${chars.slice(0, 59).join('')}…` : first;
 }
 
 export function formatClock(ms: unknown): string | null {

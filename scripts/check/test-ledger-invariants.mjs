@@ -223,3 +223,17 @@ test('rejects tracked lib/ files in built packages', (t) => {
   assert.equal(res.status, 1);
   assert.match(res.stderr, /构建产物不应入 Git/u);
 });
+
+test('rejects plugin test() calls placed after passed summary or top-level teardown', (t) => {
+  const { put, run } = fixture(t);
+  put('plugins/dsh-demo/scripts/test-order.mjs', [
+    'test("ok", () => {});',
+    'container.remove();',
+    'console.log("1/1 passed");',
+    'test("late", () => {});',
+  ].join('\n'));
+  const res = run();
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /汇总打印.*之后/u);
+  assert.match(res.stderr, /顶层清理.*之后/u);
+});

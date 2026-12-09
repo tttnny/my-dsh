@@ -53,11 +53,18 @@ test('标题优先，其次正文首行，最后兜底', () => {
   assert.equal(titleOf({ message: '   ' }, '更新'), '更新');
 });
 
-test('正文首行过长时截断到 60 字以内', () => {
+test('正文首行过长时按码点截断到 60 字以内且不拆代理对', () => {
   const long = '一'.repeat(200);
   const title = titleOf({ message: long }, '更新');
-  assert.ok(title.length <= 60);
+  assert.ok([...title].length <= 60);
   assert.ok(title.endsWith('…'));
+  const emoji35 = '🚀'.repeat(35);
+  assert.equal(titleOf({ message: emoji35 }, '更新'), emoji35);
+  const emoji65 = '🚀'.repeat(65);
+  const clipped = titleOf({ message: emoji65 }, '更新');
+  assert.equal([...clipped].length, 60);
+  assert.equal(clipped, `${'🚀'.repeat(59)}…`);
+  assert.equal(clipped.isWellFormed(), true);
 });
 
 test('时间格式是 MM-DD HH:mm，缺省给 null', () => {
