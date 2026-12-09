@@ -42,7 +42,7 @@ export function NotifyCard({
 }: NotifyCardProps): ReactElement {
   const collapsibleByConfig = useCollapsible(value => value ?? DEFAULT_CLIENT_CONFIG.collapsible);
   const summaryOnly = useSummaryOnly(value => value ?? DEFAULT_CLIENT_CONFIG.summaryOnly);
-  const summaryRender = useSummaryRender(value => value ?? DEFAULT_CLIENT_CONFIG.summaryRender);
+  const summaryRender = useSummaryRender(value => value === 'prose' ? 'prose' : DEFAULT_CLIENT_CONFIG.summaryRender);
   const bodyExpandedByDefault = useBodyExpandedByDefault(value => value ?? DEFAULT_CLIENT_CONFIG.bodyExpandedByDefault);
   const showTime = useShowTime(value => value ?? DEFAULT_CLIENT_CONFIG.showTime);
   const [open, setOpen] = useState<boolean | null>(null);
@@ -58,9 +58,14 @@ export function NotifyCard({
 
   const title = titleOf({ title: data.title, message: data.message }, t('row.fallbackTitle'));
 
-  if (summaryOnly && summaryRender === 'prose') {
+  if (summaryOnly) {
     return (
-      <div className="dsh-notify-prose" data-tool={NOTIFY_TOOL_NAME} data-state={data.settled ? 'settled' : 'running'}>
+      <div
+        className="dsh-notify-prose"
+        data-tone={summaryRender}
+        data-tool={NOTIFY_TOOL_NAME}
+        data-state={data.settled ? 'settled' : 'running'}
+      >
         <MarkdownDelegateProvider openFile={openFile}>
           <MarkdownText text={title} labels={markdownLabels(t)} />
         </MarkdownDelegateProvider>

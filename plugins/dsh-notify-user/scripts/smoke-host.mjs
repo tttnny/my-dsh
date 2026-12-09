@@ -112,7 +112,7 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['tools', 'agents']);
 });
 
-await test('配置形状：阈值默认 10 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认关，正文默认收起，时间默认关，位置默认边界，主动汇报默认开', () => {
+await test('配置形状：阈值默认 10 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认关，摘要默认蓝色散文，正文默认收起，时间默认关，位置默认边界，主动汇报默认开', () => {
   assert.equal(new plugin.Config({}).nudgeAfter.get(), 10);
   assert.equal(new plugin.Config({ nudgeAfter: 0 }).nudgeAfter.get(), 0);
   assert.equal(new plugin.Config({ nudgeAfter: 12 }).nudgeAfter.get(), 12);
@@ -124,6 +124,10 @@ await test('配置形状：阈值默认 10 / 0 合法 / 越界抛错，折叠默
   assert.equal(new plugin.Config({ collapsible: false }).collapsible.get(), false);
   assert.equal(new plugin.Config({}).summaryOnly.get(), false);
   assert.equal(new plugin.Config({ summaryOnly: true }).summaryOnly.get(), true);
+  assert.equal(new plugin.Config({}).summaryRender.get(), 'blue');
+  assert.equal(new plugin.Config({ summaryRender: 'prose' }).summaryRender.get(), 'prose');
+  assert.equal(new plugin.Config({ summaryRender: 'card' }).summaryRender.get(), 'card');
+  assert.throws(() => new plugin.Config({ summaryRender: 'nope' }), /summaryRender/);
   assert.equal(new plugin.Config({}).bodyExpandedByDefault.get(), false);
   assert.equal(new plugin.Config({ bodyExpandedByDefault: true }).bodyExpandedByDefault.get(), true);
   assert.equal(new plugin.Config({}).showTime.get(), false);

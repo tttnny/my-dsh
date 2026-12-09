@@ -29,6 +29,7 @@ let configValue = {
   nudgeAfter: 10,
   collapsible: true,
   summaryOnly: false,
+  summaryRender: 'blue',
   bodyExpandedByDefault: false,
   showTime: false,
   cardPlacement: 'boundary',

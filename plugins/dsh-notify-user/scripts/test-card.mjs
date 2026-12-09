@@ -45,7 +45,7 @@ let configValue = {
   nudgeAfter: 10,
   collapsible: true,
   summaryOnly: false,
-  summaryRender: 'card',
+  summaryRender: 'blue',
   bodyExpandedByDefault: false,
   showTime: false,
   cardPlacement: 'boundary',
@@ -162,7 +162,7 @@ const table = {
   'config.reportMode.structured': '结构化正文',
   'config.reportMode.summary': '只报摘要',
   'config.summaryRender.label': '摘要呈现',
-  'config.summaryRender.card': '进度卡',
+  'config.summaryRender.blue': '蓝色散文',
   'config.summaryRender.prose': '散文',
   'config.bodyMode.label': '正文显示',
   'config.bodyMode.always': '始终展开',
@@ -204,7 +204,7 @@ function reset(value = {}) {
     nudgeAfter: 10,
     collapsible: true,
     summaryOnly: false,
-    summaryRender: 'card',
+    summaryRender: 'blue',
     bodyExpandedByDefault: false,
     showTime: false,
     cardPlacement: 'boundary',
@@ -387,20 +387,31 @@ await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不�
   assert.equal(thresholdInput().value, '10');
 });
 
-await test('只报摘要：只有标题行，没有正文也没有折叠键', () => {
+await test('只报摘要：不画卡片、圆点和正文，标题按蓝色散文渲染', () => {
   reset({ summaryOnly: true });
   renderCard();
   assert.equal(bodyText(), undefined, '摘要模式不该画正文');
   assert.equal(hasChevron(), false, '摘要模式不该有折叠键');
   assert.equal(hasToggle(), false, '摘要模式不该有折叠按钮');
-  assert.equal(container.querySelector('.dsh-notify-card')?.hasAttribute('data-collapsible'), false, '摘要模式不该进入可折叠态');
-  assert.equal(container.querySelector('.dsh-notify-title').textContent, '标题');
+  assert.equal(container.querySelector('.dsh-notify-card'), null, '摘要模式不该画卡片');
+  assert.equal(container.querySelector('.dsh-notify-dot'), null, '摘要模式不该画圆点');
+  assert.equal(container.querySelector('.dsh-notify-time'), null, '摘要模式不该画时间');
+  assert.equal(container.querySelector('.dsh-notify-prose')?.getAttribute('data-tone'), 'blue');
+  assert.match(container.textContent, /标题/);
+});
+
+await test('只报摘要：旧的 card 值按蓝色散文渲染', () => {
+  reset({ summaryOnly: true, summaryRender: 'card' });
+  renderCard();
+  assert.equal(container.querySelector('.dsh-notify-card'), null, '旧 card 值也不该画卡片');
+  assert.equal(container.querySelector('.dsh-notify-prose')?.getAttribute('data-tone'), 'blue');
+  assert.match(container.textContent, /标题/);
 });
 
 await test('只报摘要：历史卡片没有标题时取正文首行当摘要', () => {
   reset({ summaryOnly: true });
   renderCard({ meta: { message: '第一行\n第二行' } });
-  assert.equal(container.querySelector('.dsh-notify-title').textContent, '第一行');
+  assert.match(container.querySelector('.dsh-notify-prose')?.textContent ?? '', /第一行/);
   assert.equal(bodyText(), undefined, '摘要模式不该画正文');
 });
 
@@ -410,6 +421,7 @@ await test('只报摘要 + 散文：不画卡片，标题按普通段落渲染',
   assert.ok(container.querySelector('.dsh-notify-card') === null, '散文模式不该画卡片');
   assert.ok(container.querySelector('.dsh-notify-dot') === null, '散文模式不该画圆点');
   assert.ok(container.querySelector('.dsh-notify-time') === null, '散文模式不该画时间');
+  assert.equal(container.querySelector('.dsh-notify-prose')?.getAttribute('data-tone'), 'prose');
   assert.equal(hasChevron(), false, '散文模式不该有折叠键');
   assert.match(container.textContent, /标题/);
 });
@@ -464,16 +476,16 @@ await test('配置卡：显示时间默认关，点开关写入 showTime', async
   assert.deepEqual(writes, [['showTime', true]]);
 });
 
-await test('配置卡：摘要按散文渲染时没有显示时间这一行', () => {
-  reset({ summaryOnly: true, summaryRender: 'prose' });
+await test('配置卡：只报摘要时没有显示时间这一行', () => {
+  reset({ summaryOnly: true });
   renderConfigCard();
   assert.equal(switchOf('显示时间') === undefined, true, '不画卡片就不该有这一行');
 });
 
-await test('配置卡：摘要仍画进度卡时有显示时间这一行', () => {
-  reset({ summaryOnly: true, summaryRender: 'card' });
+await test('配置卡：只报摘要时换成蓝色散文也仍没有显示时间这一行', () => {
+  reset({ summaryOnly: true, summaryRender: 'prose' });
   renderConfigCard();
-  assert.ok(switchOf('显示时间') !== undefined, '摘要卡也带时间');
+  assert.equal(switchOf('显示时间') === undefined, true, '散文模式不该有这一行');
 });
 
 await test('配置卡：汇报形态两选一，正文显示三选一', () => {
@@ -496,14 +508,24 @@ await test('配置卡：切到只报摘要写入 summaryOnly，正文显示整�
   assert.equal(groupOf('正文显示'), undefined, '摘要模式不该再画正文显示');
 });
 
-await test('配置卡：只报摘要时出现摘要呈现，切到散文写入 summaryRender', async () => {
+await test('配置卡：只报摘要时出现蓝色散文/散文，切换写入 summaryRender', async () => {
   reset({ summaryOnly: true });
   renderConfigCard();
-  assert.ok(pillOf('摘要呈现', '进度卡') !== undefined, '缺进度卡');
+  assert.ok(pillOf('摘要呈现', '蓝色散文') !== undefined, '缺蓝色散文');
   assert.ok(pillOf('摘要呈现', '散文') !== undefined, '缺散文');
+  assert.equal(pillOf('摘要呈现', '蓝色散文').getAttribute('aria-pressed'), 'true', '默认应当是蓝色散文');
   click(pillOf('摘要呈现', '散文'));
   await flush();
   assert.deepEqual(writes, [['summaryRender', 'prose']]);
+  click(pillOf('摘要呈现', '蓝色散文'));
+  await flush();
+  assert.deepEqual(writes, [['summaryRender', 'prose'], ['summaryRender', 'blue']]);
+});
+
+await test('配置卡：旧的 card 值显示为蓝色散文选中', () => {
+  reset({ summaryOnly: true, summaryRender: 'card' });
+  renderConfigCard();
+  assert.equal(pillOf('摘要呈现', '蓝色散文').getAttribute('aria-pressed'), 'true');
 });
 
 await test('配置卡：结构化正文时没有摘要呈现', () => {

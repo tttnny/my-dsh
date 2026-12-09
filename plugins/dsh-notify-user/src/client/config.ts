@@ -10,6 +10,7 @@ import {
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
+  LEGACY_SUMMARY_RENDERS,
   MAX_NUDGE_AFTER,
   SUMMARY_RENDERS,
   type CardPlacement,
@@ -28,6 +29,7 @@ export {
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
+  LEGACY_SUMMARY_RENDERS,
   MAX_NUDGE_AFTER,
   SETTINGS_NAMESPACE,
   SUMMARY_RENDERS,
@@ -147,7 +149,9 @@ function decodeConfig(section: unknown): ClientConfig {
   const rawSummaryOnly = value['summaryOnly'];
   const summaryOnly = typeof rawSummaryOnly === 'boolean' ? rawSummaryOnly : DEFAULT_CLIENT_CONFIG.summaryOnly;
   const rawSummaryRender = value['summaryRender'];
-  const summaryRender = SUMMARY_RENDERS.find(render => render === rawSummaryRender) ?? DEFAULT_CLIENT_CONFIG.summaryRender;
+  const summaryRender = SUMMARY_RENDERS.find(render => render === rawSummaryRender)
+    ?? (LEGACY_SUMMARY_RENDERS.find(render => render === rawSummaryRender) === undefined ? undefined : DEFAULT_CLIENT_CONFIG.summaryRender)
+    ?? DEFAULT_CLIENT_CONFIG.summaryRender;
   const rawBodyExpanded = value['bodyExpandedByDefault'];
   const bodyExpandedByDefault = typeof rawBodyExpanded === 'boolean' ? rawBodyExpanded : DEFAULT_CLIENT_CONFIG.bodyExpandedByDefault;
   const rawShowTime = value['showTime'];

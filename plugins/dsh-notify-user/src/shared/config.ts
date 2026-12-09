@@ -19,9 +19,11 @@ export const DEFAULT_SHOW_TIME = false;
 
 export const SUMMARY_ONLY_FIELD = 'summaryOnly';
 
-export const SUMMARY_RENDERS = ['card', 'prose'] as const;
+export const SUMMARY_RENDERS = ['blue', 'prose'] as const;
 
-export const DEFAULT_SUMMARY_RENDER = 'card';
+export const LEGACY_SUMMARY_RENDERS = ['card'] as const;
+
+export const DEFAULT_SUMMARY_RENDER = 'blue';
 
 export type SummaryRender = typeof SUMMARY_RENDERS[number];
 
