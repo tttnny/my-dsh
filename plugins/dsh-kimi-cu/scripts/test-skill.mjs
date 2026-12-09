@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { adaptSkill } from '../src/server/macos-skill.ts';
+import { adaptSkill, createMacosSkillProvider } from '../src/server/macos-skill.ts';
 
 let passed = 0;
 let total = 0;
@@ -40,6 +40,8 @@ const OFFICIAL = [
   '子节内容。',
   '## JS 会话、输出与异常',
   '会话参考。',
+  '## Chrome 桌面窗口',
+  'Chrome 桌面参考。',
   '## CodeAct 入口迁移与排障',
   '迁移内容（拼接时不取）。',
   '## 服务和权限',
@@ -53,12 +55,27 @@ const OFFICIAL = [
 
 await test('拼接保留桌面章节，剔除浏览器章节', () => {
   const composed = adaptSkill(LOCAL, OFFICIAL);
-  for (const kept of ['工作流正文。', '桌面参考。', '会话参考。', '恢复正文。', '权限参考。', 'fix 参考。']) {
+  for (const kept of ['工作流正文。', '桌面参考。', '会话参考。', 'Chrome 桌面参考。', '恢复正文。', '权限参考。', 'fix 参考。']) {
     assert.ok(composed.includes(kept), `缺少保留内容: ${kept}`);
   }
   for (const dropped of ['Chrome 网页', '浏览器网页', 'createTab', 'tab.getState', 'WebBridge', 'kimi-webbridge', '本地浏览器章节', '迁移内容']) {
     assert.ok(!composed.includes(dropped), `不应包含: ${dropped}`);
   }
+});
+
+await test('保留章节内嵌浏览器 API 时拼接抛错回退', () => {
+  const leaking = OFFICIAL.replace('桌面参考。', '用 cua.createTab(url) 打开页面。');
+  assert.throws(() => adaptSkill(LOCAL, leaking), /browser APIs/);
+});
+
+await test('技能描述与 frontmatter 单一来源', async () => {
+  const provider = createMacosSkillProvider(new AbortController().signal, () => {});
+  const [candidate] = await provider.list();
+  const text = readFileSync(new URL('../skills/macos/kimi-cu/SKILL.md', import.meta.url), 'utf8');
+  const match = /^description:\s*\|\n((?:[ \t]+.*\n?)+?)(?=^---)/m.exec(text);
+  assert.ok(match !== null, '未找到 frontmatter 描述');
+  const frontmatter = match[1].split('\n').map((line) => line.trim()).filter(Boolean).join(' ');
+  assert.equal(candidate.description, frontmatter);
 });
 
 await test('随包双平台技能不含浏览器指导', () => {

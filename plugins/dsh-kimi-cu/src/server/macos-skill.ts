@@ -17,7 +17,9 @@ function heading(text: string, title: string): number {
   return index;
 }
 
-const BROWSER_HEADING = /^(?:Chrome\b|浏览器网页|Browser Use|WebBridge)/;
+const BROWSER_HEADING = /^(?:Chrome\s+(?:网页|标签页|Tabs?)\b|浏览器网页|网页标签页|Browser Use\b|WebBridge\b)/;
+
+const BROWSER_API = /createTab|listBrowserTabs|attachTab|tab\.\w+|kimi-webbridge|\bWebBridge\b|浏览器网页|Browser Use/;
 
 export function stripBrowserSections(text: string): string {
   const kept: string[] = [];
@@ -62,13 +64,15 @@ export function adaptSkill(local: string, official: string): string {
   const recovery = local.slice(heading(local, '## 恢复'));
   const reference = stripBrowserSections(official.slice(heading(official, '## 坐标与目标绑定'), heading(official, '## CodeAct 入口迁移与排障')));
   const troubleshooting = stripBrowserSections(official.slice(heading(official, '## 服务和权限')));
-  return `${workflow}${reference}${recovery}${troubleshooting}`;
+  const composed = `${workflow}${reference}${recovery}${troubleshooting}`;
+  if (BROWSER_API.test(composed)) throw new Error('Composed KimiCU skill still references browser APIs');
+  return composed;
 }
 
 export function createMacosSkillProvider(signal: AbortSignal, warn: (message: string) => void) {
   const candidate = {
     name: 'kimi-cu',
-    description: '代用户观察和操作本机 macOS 应用。',
+    description: '代用户观察和操作本机 macOS 应用。适用于读取界面、填写表单、截图和验证界面操作结果。',
     invocation: { modelInvocable: true, userInvocable: true },
     provider: 'kimi-cu',
     source: 'custom',

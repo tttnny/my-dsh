@@ -6,7 +6,7 @@ description: |
 
 # KimiCU macOS
 
-用 `mcp__kimi-cu__js` 调用内置 `cua` 的 `cua.getApp()` 操作桌面应用。以当前工具描述和 SDK 参考为准。工具缺失或连接失败时，从文末的「恢复」开始。
+用 `mcp__kimi-cu__js` 调用内置 `cua` 的 `cua.getApp()` 操作桌面应用，不使用标签页 API 操作网页；参数细节以 `cua.help()` 中的 App API 与当前工具 schema 为准。工具缺失或连接失败时，从文末的「恢复」开始。
 
 ## 按界面状态推进
 
