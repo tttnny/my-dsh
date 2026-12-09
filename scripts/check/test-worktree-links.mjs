@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
@@ -75,6 +75,18 @@ test('links main checkout dependencies into a git worktree', (t) => {
   assert.equal(third.status, 0, third.stdout + third.stderr);
   assert.equal(packages(third).find((entry) => entry.package === probe).state, 'already');
 
+  const alternate = join(wt, 'alternate-node-modules');
+  mkdirSync(alternate, { recursive: true });
+  unlinkSync(probeLink);
+  symlinkSync(alternate, probeLink, 'junction');
+  const wouldRelink = run(wt, '--json', '--dry-run');
+  assert.equal(wouldRelink.status, 0, wouldRelink.stdout + wouldRelink.stderr);
+  assert.equal(packages(wouldRelink).find((entry) => entry.package === probe).state, 'would-relink');
+  assert.equal(realpathSync(probeLink), realpathSync(alternate));
+  const relinked = run(wt, '--json');
+  assert.equal(relinked.status, 0, relinked.stdout + relinked.stderr);
+  assert.equal(packages(relinked).find((entry) => entry.package === probe).state, 'relinked');
+  assert.equal(realpathSync(probeLink), realpathSync(mainProbe));
   unlinkSync(probeLink);
   const dry = run(wt, '--json', '--dry-run');
   assert.equal(dry.status, 0, dry.stdout + dry.stderr);

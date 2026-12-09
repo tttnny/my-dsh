@@ -1,16 +1,29 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, writeSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, extname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, extname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 export const commentParserPackage = 'plugins/dsh-model-submenu';
-const requireFromPlugin = createRequire(new URL(`../../${commentParserPackage}/package.json`, import.meta.url));
+const localParser = createRequire(new URL(`../../${commentParserPackage}/package.json`, import.meta.url));
+let parserRequire;
 const jsExtensions = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx']);
 let upstreamSkills;
 let presetCopies;
+
+function requireParser() {
+  if (parserRequire !== undefined) return parserRequire;
+  try {
+    localParser.resolve('typescript');
+    parserRequire = localParser;
+  } catch {
+    const commonDir = git('rev-parse', '--path-format=absolute', '--git-common-dir').trim();
+    parserRequire = createRequire(pathToFileURL(join(commonDir, '..', commentParserPackage, 'package.json')));
+  }
+  return parserRequire;
+}
 
 function loadScope(read) {
   upstreamSkills = new Set(Object.keys(JSON.parse(read('skills-lock.json')).skills));
@@ -44,7 +57,7 @@ function matches(text, expression, keep = () => true) {
 }
 
 function javascript(path, text) {
-  const ts = requireFromPlugin('typescript');
+  const ts = requireParser()('typescript');
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const ranges = [];
   let end = 0;
@@ -70,7 +83,7 @@ function javascript(path, text) {
 }
 
 function yaml(text) {
-  const requireFromInclude = createRequire(requireFromPlugin.resolve('@deepseek-ai/cordis-plugin-include'));
+  const requireFromInclude = createRequire(requireParser().resolve('@deepseek-ai/cordis-plugin-include'));
   const { Parser } = requireFromInclude('yaml');
   const ranges = [];
   function visit(node) {

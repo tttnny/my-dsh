@@ -100,6 +100,14 @@ function appRunning(app) {
   }
 }
 
+async function waitForExit(app, timeout) {
+  const deadline = Date.now() + timeout;
+  while (appRunning(app)) {
+    if (Date.now() >= deadline) throw new Error('桌面 App 没有在超时内退出；先手动退出，再运行 restart');
+    await sleep(250);
+  }
+}
+
 class Cdp {
   constructor(ws) {
     this.ws = ws;
@@ -197,7 +205,7 @@ function usage() {
   node tools/dsh-desktop.mjs launch [--port 9223] [--app <路径>] [--timeout 15000] [--json]
   node tools/dsh-desktop.mjs restart [--port 9223] [--app <路径>] [--timeout 15000] [--json]
 
-桌面壳默认 /Applications/DeepSeek Harness.app。启动或重启会打开/结束桌面 App，先在对话里取得用户同意。state、eval、screenshot 只读页面状态，不替代真实指针验收。`);
+桌面壳默认 /Applications/DeepSeek Harness.app。启动或重启会打开/结束桌面 App，先在对话里取得用户同意。state 和 screenshot 只读页面状态；eval 执行任意表达式，可能改变页面。它们都不替代真实指针验收。`);
 }
 
 async function main() {
@@ -236,6 +244,7 @@ async function main() {
   const filter = typeof flags.target === 'string' ? flags.target : undefined;
   const json = flags.json === true;
   if (command === 'launch' || command === 'restart') {
+    if (positionals.length > 0) refuse(`命令 ${command} 不接受位置参数：${positionals.join(' ')}`);
     const app = resolve(typeof flags.app === 'string' ? flags.app : DEFAULT_APP);
     if (!existsSync(app)) refuse(`找不到桌面壳：${app}`);
     let targets = await fetchTargets(port).catch(() => []);
@@ -249,7 +258,7 @@ async function main() {
     }
     if (command === 'restart') {
       const stopped = closeApp(app);
-      if (stopped) await sleep(1500);
+      if (stopped) await waitForExit(app, timeout);
     }
     openApp(app, port);
     targets = await waitForTargets(port, timeout);
@@ -257,7 +266,9 @@ async function main() {
     else printTargets(targets);
     return;
   }
-  if (positionals.length > 0 && command !== 'eval') refuse(`命令 ${command} 不接受位置参数：${positionals.join(' ')}`);
+  if (positionals.length > 0 && command !== 'eval' && command !== 'screenshot') {
+    refuse(`命令 ${command} 不接受位置参数：${positionals.join(' ')}`);
+  }
   const targets = await fetchTargets(port).catch((error) => {
     throw new Error(`连不上桌面壳调试端口 ${port}：${error.message}；先取得用户同意，再运行 launch 或 restart`);
   });

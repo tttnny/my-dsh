@@ -24,4 +24,4 @@
 | DSH 升版、插件兼容性校验或更新 preset 抄本 | [内核升版](docs/rules/kernel-upgrade.md) |
 | 处理 issue、wayfinder 或 triage label | [Issue 规则](docs/agents/issue-tracker.md)、[标签表](docs/agents/triage-labels.md) |
 | 查领域术语或设计决策 | [术语表](GLOSSARY.md)、[领域文档规则](docs/agents/domain.md) |
-| 修用户报告的桌面端缺陷、验收桌面交互 | [桌面验收](docs/rules/desktop-verification.md) |
+| 修用户报告的桌面端缺陷（含桌面交互验收） | [桌面验收](docs/rules/desktop-verification.md) |
