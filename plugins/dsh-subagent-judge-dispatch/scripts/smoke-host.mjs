@@ -50,11 +50,13 @@ async function test(label, fn) {
 function makeConfig(overrides = {}) {
   const value = {
     enabled: true,
+    takeoverMode: 'force',
     sessionOverrides: {},
     logEnabled: true,
     logDetails: false,
     endpointUrl: 'http://judge.invalid',
     judgeModel: 'jev-latest',
+    fixedRoute: { provider: '', model: '', effort: '' },
     rows: [
       { description: '机械修改', provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'low' },
       { description: '评审代码', provider: 'a6api', model: 'kimi-k3', effort: 'high' },
@@ -70,6 +72,7 @@ function makeConfig(overrides = {}) {
     logDetails: ref('logDetails'),
     endpointUrl: ref('endpointUrl'),
     judgeModel: ref('judgeModel'),
+    fixedRoute: ref('fixedRoute'),
     rows: ref('rows'),
   };
 }
@@ -544,6 +547,12 @@ await test('新安装默认开启，旧配置保留关闭状态且允许单个�
   assert.equal(defaults.enabled.get(), true);
   assert.equal(existing.takeoverMode.get(), 'force');
   assert.equal(plugin.Config({ takeoverMode: 'when-unspecified' }).takeoverMode.get(), 'when-unspecified');
+  assert.equal(plugin.Config({ takeoverMode: 'fixed' }).takeoverMode.get(), 'fixed');
+  assert.deepEqual(plugin.Config({}).fixedRoute.get(), { provider: '', model: '', effort: '' });
+  assert.deepEqual(
+    plugin.Config({ fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' } }).fixedRoute.get(),
+    { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+  );
   assert.throws(() => plugin.Config({ takeoverMode: 'invalid' }));
   assert.deepEqual(defaults.sessionOverrides.get(), {});
   assert.equal(existing.enabled.get(), false);
@@ -580,6 +589,104 @@ await test('根会话的选择作用于直接和嵌套派工，切回默认值�
   delete sessionOverrides['session-main'];
   assert.equal((await judgeOnce(mounted.handlers, nested, stub))?.model, 'kimi-k3');
   assert.equal(calls, 1);
+});
+
+await test('固定模式不需要任务类型，直接选择固定模型且不调用判断服务', async () => {
+  const mounted = mount({
+    takeoverMode: 'fixed',
+    fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+    rows: [],
+  });
+  const agent = childAgent('child-fixed');
+  const fetchJudge = mock.fn(answer('2'));
+  assert.deepEqual(await judgeOnce(mounted.handlers, agent, fetchJudge), {
+    provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high',
+  });
+  assert.equal(fetchJudge.mock.callCount(), 0, '固定模式不应联系判断服务');
+  const log = mounted.routes.find(route => route.path.endsWith('/log'));
+  const { entries } = await (await log.fetch()).json();
+  assert.deepEqual(entries.map(({ status, typeId, matchedTypeId, provider, model, effort }) => ({
+    status, typeId, matchedTypeId, provider, model, effort,
+  })), [{
+    status: 'applied', typeId: null, matchedTypeId: undefined,
+    provider: 'a6api', model: 'kimi-k3', effort: 'high',
+  }]);
+});
+
+await test('固定模式覆盖父代理显式指定的模型，且没有可识别任务也照样生效', async () => {
+  const task = { description: '跑一下测试', prompt: '把测试跑一遍', provider: 'explicit', model: 'initial-model' };
+  const mounted = mount({
+    takeoverMode: 'fixed',
+    fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+    rows: [],
+  }, { parentSession: parentWithCalls([task]) });
+  const agent = freshChildAgent('child-fixed-explicit', task.description, { provider: 'explicit', model: 'initial-model' });
+  assert.deepEqual(await judgeOnce(mounted.handlers, agent, answer('2')), {
+    provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high',
+  });
+});
+
+await test('固定模型不可用时保留原路线，并记录原因', async () => {
+  for (const [options, reason] of [
+    [{}, 'unavailable-route'],
+    [{ listModels: async () => { throw new Error('catalog failed'); } }, 'catalog-unavailable'],
+  ]) {
+    const mounted = mount({
+      takeoverMode: 'fixed',
+      fixedRoute: { provider: 'a6api', model: 'missing-model', effort: 'high' },
+      rows: [],
+    }, options);
+    const agent = childAgent(`child-fixed-missing-${reason}`);
+    assert.equal(await judgeOnce(mounted.handlers, agent, answer('2')), undefined);
+    assert.deepEqual(agent.model.current(), INHERITED);
+    const log = mounted.routes.find(route => route.path.endsWith('/log'));
+    const { entries } = await (await log.fetch()).json();
+    assert.equal(entries[0].status, 'kept');
+    assert.equal(entries[0].reason, reason);
+  }
+});
+
+await test('固定模型没填好时跳过，不调用判断服务也不改路线', async () => {
+  const mounted = mount({
+    takeoverMode: 'fixed',
+    fixedRoute: { provider: '', model: '', effort: '' },
+    rows: [{ description: '机械修改', provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'low' }],
+  });
+  const agent = childAgent('child-fixed-unconfigured');
+  const fetchJudge = mock.fn(answer('2'));
+  assert.equal(await judgeOnce(mounted.handlers, agent, fetchJudge), undefined);
+  assert.equal(fetchJudge.mock.callCount(), 0);
+  const log = mounted.routes.find(route => route.path.endsWith('/log'));
+  const { entries } = await (await log.fetch()).json();
+  assert.equal(entries[0].status, 'skipped');
+  assert.equal(entries[0].reason, 'fixed-unconfigured');
+});
+
+await test('固定模式的试判直接返回固定路线，不联系判断服务', async () => {
+  const mounted = mount({
+    takeoverMode: 'fixed',
+    fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+    rows: [],
+  });
+  await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+  const route = mounted.routes.find(item => item.path.endsWith('/sample'));
+  const saved = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return answer('2')();
+  };
+  try {
+    const result = await (await route.fetch(new Request('http://localhost/sample', {
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
+    }))).json();
+    assert.deepEqual(result, {
+      ok: true, route: { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' }, valid: true,
+    });
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = saved;
+  }
 });
 
 await test('普通分叉会话的派工使用它自己的开关', async () => {
@@ -951,7 +1058,7 @@ await test('仅在未指定模型时接管，父代理点名模型时跳过判�
   }
 });
 
-await test('判断期间切换接管模式时保留父代理已指定的模型', async () => {
+await test('判断期间切换模型选择策略时保留父代理已指定的模型', async () => {
   const explicit = { provider: 'explicit', model: 'initial-model' };
   const task = { description: '跑一下测试', prompt: '把测试跑一遍', ...explicit };
   const parentSession = parentWithCalls([task]);

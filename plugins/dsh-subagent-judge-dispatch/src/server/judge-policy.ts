@@ -1,5 +1,7 @@
 import { symbols } from '@deepseek-ai/cordis';
-import { readConfigRows, readConfigState, type PluginConfigRefs, type StoredRow } from './config.ts';
+import {
+  readConfigRows, readConfigState, type FixedRouteConfig, type PluginConfigRefs, type StoredRow,
+} from './config.ts';
 import { decideRewrite, outcomeReason, type RouteRewrite } from './dispatch.ts';
 import type { JudgeBudget } from './judge-budget.ts';
 import { judgeTaskType } from './judge-client.ts';
@@ -14,12 +16,21 @@ export interface JudgeLlm {
 }
 
 interface JudgePlan {
+  kind: 'judge';
   url: string;
   model: string;
   rules: readonly TypeRow[];
 }
 
-type Match = { row: TypeRow; route: RouteRewrite; resolvedEffort?: string };
+interface FixedPlan {
+  kind: 'fixed';
+  selection: FixedRouteConfig;
+  route: RouteRewrite;
+}
+
+type DispatchPlan = JudgePlan | FixedPlan;
+
+type Match = { row?: TypeRow; route: RouteRewrite; resolvedEffort?: string };
 type JudgeResult = {
   metrics?: JudgeMetrics;
 } & (
@@ -96,24 +107,50 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     return catalog.has(route.model) ? undefined : 'unavailable-route';
   }
 
-  function prepare(snapshot: JudgeSettings): JudgePlan | 'unconfigured' {
+  function fixedRouteOf(selection: FixedRouteConfig): RouteRewrite | undefined {
+    const provider = selection.provider.trim();
+    const model = selection.model.trim();
+    const effort = selection.effort.trim();
+    if (provider === '' || model === '' || (selection.useDefaultEffort !== true && effort === '')) return undefined;
+    return {
+      provider,
+      model,
+      ...(selection.useDefaultEffort === true ? {} : { reasoningEffort: effort }),
+    };
+  }
+
+  function sameFixedSelection(left: FixedRouteConfig, right: FixedRouteConfig): boolean {
+    return left.provider === right.provider && left.model === right.model
+      && left.effort === right.effort && left.useDefaultEffort === right.useDefaultEffort;
+  }
+
+  function prepare(snapshot: JudgeSettings): DispatchPlan | 'unconfigured' | 'fixed-unconfigured' {
+    if (snapshot.takeoverMode === 'fixed') {
+      const route = fixedRouteOf(snapshot.fixedRoute);
+      return route === undefined ? 'fixed-unconfigured' : { kind: 'fixed', selection: snapshot.fixedRoute, route };
+    }
     if (!snapshot.endpointUrl || !snapshot.judgeModel) return 'unconfigured';
     const rows = currentRules();
     if (rows.length === 0) return 'unconfigured';
     return {
+      kind: 'judge',
       url: snapshot.endpointUrl,
       model: snapshot.judgeModel,
       rules: rows,
     };
   }
 
-  function planIsCurrent(plan: JudgePlan): boolean {
+  function planIsCurrent(plan: DispatchPlan): boolean {
     const snapshot = settings();
+    if (plan.kind === 'fixed') {
+      return snapshot.takeoverMode === 'fixed' && sameFixedSelection(snapshot.fixedRoute, plan.selection);
+    }
+    if (snapshot.takeoverMode === 'fixed') return false;
     return snapshot.endpointUrl === plan.url && snapshot.judgeModel === plan.model && currentRules() === plan.rules;
   }
 
   async function previewRows(snapshot: JudgeSettings, budget: JudgeBudget): Promise<TypeRow[]> {
-    const plan = { url: snapshot.endpointUrl, model: snapshot.judgeModel, rules: currentRules() };
+    const plan: JudgePlan = { kind: 'judge', url: snapshot.endpointUrl, model: snapshot.judgeModel, rules: currentRules() };
     const candidates = await eligibleRows(plan.rules, budget);
     budget.check();
     if (!planIsCurrent(plan)) throw new Error('Judgement settings changed while preparing the preview');
@@ -122,7 +159,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   }
 
   async function checkFinalRoute(
-    plan: JudgePlan, route: RouteRewrite, budget: JudgeBudget,
+    plan: DispatchPlan, route: RouteRewrite, budget: JudgeBudget,
     checkTask: () => DispatchLogReason | undefined = () => undefined,
   ): Promise<DispatchLogReason | undefined> {
     const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
@@ -133,6 +170,30 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
       return stale() ?? reason;
     } catch {
       return budget.expired() ? 'timeout' : 'unavailable-route';
+    }
+  }
+
+  async function validateRoute(
+    route: RouteRewrite, budget: JudgeBudget, stale: () => DispatchLogReason | undefined,
+  ): Promise<{ reason?: DispatchLogReason; resolvedEffort?: string }> {
+    try {
+      const changed = stale();
+      if (changed !== undefined) return { reason: changed };
+      const llm = options.llm();
+      if (llm === undefined) return { reason: 'catalog-unavailable' };
+      const catalogReason = await checkCatalog(route, llm, budget);
+      if (catalogReason !== undefined) return { reason: catalogReason };
+      const changedAfterLookup = stale();
+      if (changedAfterLookup !== undefined) return { reason: changedAfterLookup };
+      if (!isCurrentLlm(llm)) return { reason: 'unavailable-route' };
+      const resolved = await budget.run((signal) => llm.resolveCallConfig(route, signal));
+      const changedAfterValidation = stale();
+      if (changedAfterValidation !== undefined) return { reason: changedAfterValidation };
+      if (!isCurrentLlm(llm)) return { reason: 'unavailable-route' };
+      const effort = (resolved as { reasoningEffort?: unknown } | undefined)?.reasoningEffort;
+      return { resolvedEffort: typeof effort === 'string' ? effort : route.reasoningEffort };
+    } catch {
+      return { reason: budget.expired() ? 'timeout' : 'unavailable-route' };
     }
   }
 
@@ -181,33 +242,33 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     const match = { row: outcome.row, route: decision.rewrite };
     const preflightStarted = performance.now();
     try {
-      const changed = stale();
-      if (changed !== undefined) return { kind: 'keep', stage: 'preflight', reason: changed, match, metrics };
-      const llm = options.llm();
-      if (llm === undefined) return { kind: 'keep', stage: 'preflight', reason: 'catalog-unavailable', match, metrics };
-      const catalogReason = await checkCatalog(match.route, llm, budget);
-      if (catalogReason !== undefined) {
-        return { kind: 'keep', stage: 'preflight', reason: catalogReason, match, metrics };
+      const validation = await validateRoute(match.route, budget, stale);
+      if (validation.reason !== undefined) {
+        return { kind: 'keep', stage: 'preflight', reason: validation.reason, match, metrics };
       }
-      const changedAfterLookup = stale();
-      if (changedAfterLookup !== undefined) {
-        return { kind: 'keep', stage: 'preflight', reason: changedAfterLookup, match, metrics };
-      }
-      if (!isCurrentLlm(llm)) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
-      const resolved = await budget.run((signal) => llm.resolveCallConfig(match.route, signal));
-      const changedAfterValidation = stale();
-      if (changedAfterValidation !== undefined) {
-        return { kind: 'keep', stage: 'preflight', reason: changedAfterValidation, match, metrics };
-      }
-      if (!isCurrentLlm(llm)) return { kind: 'keep', stage: 'preflight', reason: 'unavailable-route', match, metrics };
-      const effort = (resolved as { reasoningEffort?: unknown } | undefined)?.reasoningEffort;
-      return { kind: 'ready', match: { ...match, resolvedEffort: typeof effort === 'string' ? effort : match.route.reasoningEffort }, metrics };
-    } catch {
-      return { kind: 'keep', stage: 'preflight', reason: budget.expired() ? 'timeout' : 'unavailable-route', match, metrics };
+      return { kind: 'ready', match: { ...match, resolvedEffort: validation.resolvedEffort }, metrics };
     } finally {
       timings.preflight = Math.round(performance.now() - preflightStarted);
     }
   }
 
-  return { settings, prepare, evaluate, planIsCurrent, checkFinalRoute, previewRows, hasRules: () => currentRules().length > 0 };
+  async function evaluateFixed(
+    plan: FixedPlan, budget: JudgeBudget, timings: PhaseTimings,
+    checkTask: () => DispatchLogReason | undefined = () => undefined,
+  ): Promise<JudgeResult> {
+    const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
+    const preflightStarted = performance.now();
+    try {
+      const validation = await validateRoute(plan.route, budget, stale);
+      if (validation.reason !== undefined) return { kind: 'keep', stage: 'preflight', reason: validation.reason };
+      return { kind: 'ready', match: { route: plan.route, resolvedEffort: validation.resolvedEffort } };
+    } finally {
+      timings.preflight = Math.round(performance.now() - preflightStarted);
+    }
+  }
+
+  return {
+    settings, prepare, evaluate, evaluateFixed, planIsCurrent, checkFinalRoute, previewRows,
+    hasRules: () => currentRules().length > 0,
+  };
 }

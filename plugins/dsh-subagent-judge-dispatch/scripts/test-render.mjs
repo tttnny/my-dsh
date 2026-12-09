@@ -336,19 +336,19 @@ await test('配置页默认开关初始打开，点击立即写入原有 enabled
   assert.equal(control.checked, true);
 });
 
-await test('接管模式默认强制接管，切换后仅保存接管模式', async () => {
+await test('模型选择策略默认任务类型优先，切换后仅保存策略', async () => {
   const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
-  assert.ok(control, '接管模式应使用宿主按钮');
+  assert.ok(control, '模型选择策略应使用宿主按钮');
   assert.equal(control.dataset.hostButtonVariant, 'outline');
   assert.equal(control.dataset.hostButtonSize, 'md');
-  assert.ok(control.querySelector('[data-host-chevron]'), '接管模式应使用宿主箭头图标');
+  assert.ok(control.querySelector('[data-host-chevron]'), '模型选择策略应使用宿主箭头图标');
   assert.equal(control.textContent, zh['takeoverMode.force']);
   assert.equal(control.getAttribute('aria-haspopup'), 'menu');
   for (const mode of ['when-unspecified', 'force']) {
     await click(control);
     assert.equal(control.getAttribute('aria-expanded'), 'true');
     const menu = judgeSection().querySelector('[role="menu"]');
-    assert.ok(menu, '接管模式应使用宿主菜单');
+    assert.ok(menu, '模型选择策略应使用宿主菜单');
     assert.equal(menu.dataset.hostMenuPortal, 'true');
     assert.equal(menu.dataset.hostMenuAutofocus, 'true');
     assert.equal(menu.dataset.hostMenuMatchWidth, 'false', '菜单应按选项内容定宽');
@@ -357,9 +357,33 @@ await test('接管模式默认强制接管，切换后仅保存接管模式', as
     await click(buttonIn(menu, zh[`takeoverMode.${mode}`]));
     assert.equal(control.getAttribute('aria-expanded'), 'false');
     assert.equal(control.textContent, zh[`takeoverMode.${mode}`]);
-    assert.ok(document.activeElement === control, '选择后焦点应回到接管模式按钮');
+    assert.ok(document.activeElement === control, '选择后焦点应回到模型选择策略按钮');
     assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: mode }]);
   }
+});
+
+await test('固定模式显示独立模型选择，选中后写入 fixedRoute 并隐藏试判', async () => {
+  const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
+  await click(control);
+  await click(buttonIn(judgeSection(), zh['takeoverMode.fixed']));
+  assert.equal(control.textContent, zh['takeoverMode.fixed']);
+  assert.ok(judgeSection().textContent.includes(zh['fixedModel.desc']));
+
+  const fixed = () => judgeSection().querySelector('.dsh-judge-fixed-model');
+  assert.ok(fixed(), '固定模式应显示固定模型选择');
+  await click(fixed().querySelector('.dsh-judge-rule-model'));
+  await click(buttonIn(fixed(), 'Kimi'));
+  assert.equal(hostForm.getSnapshot().value.fixedRoute.provider, 'a6api');
+  assert.equal(hostForm.getSnapshot().value.fixedRoute.model, 'kimi-k3');
+
+  await click(fixed().querySelector('.dsh-judge-rule-effort'));
+  await click(buttonIn(fixed(), 'high'));
+  assert.equal(hostForm.getSnapshot().value.fixedRoute.effort, 'high');
+  assert.equal(container.querySelector('[aria-labelledby="judge-rules-title"]'), null, '固定模式不显示任务类型');
+  assert.equal(container.querySelector('[aria-labelledby="judge-sample-title"]'), null, '固定模式不显示试判');
+
+  await click(control);
+  await click(buttonIn(judgeSection(), zh['takeoverMode.force']));
 });
 
 await test('配置、规则与试判各有对应操作，继续自动保存', () => {
@@ -804,10 +828,10 @@ await test('日志把提供方、推理等级、时间和耗时分到各自的�
     ['结果', '原因', '模型', '提供方', '推理等级', '时间', '耗时', '详情']);
   const values = row => [...row.querySelectorAll('[role="cell"]')].map(cell =>
     cell.querySelector('.dsh-judge-log-duration, .dsh-judge-log-reason strong')?.textContent ?? cell.lastChild.textContent);
-  assert.equal(values(applied)[0], '已应用规则');
+  assert.equal(values(applied)[0], '已应用');
   assert.equal(values(kept)[0], zh['log.result.kept']);
   assert.equal(values(skipped)[0], zh['log.result.skipped']);
-  assert.equal(exported.__dictionaries.en['log.result.applied'], 'Rule applied');
+  assert.equal(exported.__dictionaries.en['log.result.applied'], 'Applied');
   assert.deepEqual(values(applied).slice(1, 5), ['匹配类型 3', ENTRIES[0].model, 'magpie', 'high']);
   assert.equal(applied.querySelector('time')?.dateTime, new Date(ENTRIES[0].at).toISOString());
   assert.equal(values(applied)[6], formatMs(251));
@@ -840,7 +864,7 @@ await test('日志无需打开详情即可查看阶段、原因、总耗时和�
 
 await test('三个结果筛选都包含相符的旧记录', async () => {
   for (const [result, count] of [['applied', 2], ['kept', 2], ['skipped', 1]]) {
-    const filter = buttonIn(logPanel(), result === 'applied' ? '已应用规则' : zh[`log.result.${result}`]);
+    const filter = buttonIn(logPanel(), result === 'applied' ? '已应用' : zh[`log.result.${result}`]);
     await click(filter);
     assert.equal(filter.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(logRows().map((row) => row.dataset.result), Array(count).fill(result));

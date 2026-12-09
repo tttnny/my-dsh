@@ -2,7 +2,10 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { JudgeDispatchLocaleKey } from '../locales.ts';
 import { numberTypeRows } from '../../server/judge-prompt.ts';
-import { dispatchCardStore, routeKey, rowHints, splitRouteKey, type ModelOption, type PageState, type TypeRowDraft } from './store.ts';
+import {
+  dispatchCardStore, routeKey, rowHints, splitRouteKey,
+  type FixedRouteDraft, type ModelOption, type PageState, type TypeRowDraft,
+} from './store.ts';
 
 export const RULES_LIST_CSS = `
 .dsh-judge-rules { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; list-style: none; }
@@ -103,29 +106,170 @@ function modelMenuItems(models: readonly ModelOption[], query: string): MenuEntr
   ]).flat();
 }
 
-function readRuleModel(state: PageState, row: TypeRowDraft) {
-  const provider = row.provider.trim();
-  const model = row.model.trim();
-  const effort = row.effort.trim();
+type ModelSelectionDraft = Pick<TypeRowDraft, 'provider' | 'model' | 'effort' | 'useDefaultEffort'>;
+
+function readModelSelection(state: PageState, selection: ModelSelectionDraft) {
+  const provider = selection.provider.trim();
+  const model = selection.model.trim();
+  const effort = selection.effort.trim();
   const modelChosen = provider !== '' && model !== '';
-  const effortChosen = row.useDefaultEffort === true || effort !== '';
+  const effortChosen = selection.useDefaultEffort === true || effort !== '';
   const option = state.models.find((item) => item.provider === provider && item.model === model);
   const efforts = option?.efforts;
   let problem: RuleModelProblem | undefined;
   if (modelChosen && state.catalogStatus === 'ready' && option === undefined) {
     problem = 'model-unavailable';
-  } else if (row.useDefaultEffort !== true && effort !== '' && efforts !== undefined && !efforts.includes(effort)) {
+  } else if (selection.useDefaultEffort !== true && effort !== '' && efforts !== undefined && !efforts.includes(effort)) {
     problem = 'effort-not-supported';
   }
   return { provider, model, effort, modelChosen, effortChosen, option, efforts, problem };
+}
+
+function readRuleModel(state: PageState, row: TypeRowDraft) {
+  return readModelSelection(state, row);
 }
 
 export function ruleModelProblem(state: PageState, row: TypeRowDraft): RuleModelProblem | undefined {
   return readRuleModel(state, row).problem;
 }
 
+export function fixedModelProblem(state: PageState, route: FixedRouteDraft): RuleModelProblem | undefined {
+  return readModelSelection(state, route).problem;
+}
+
 function commitRows(): void {
   void dispatchCardStore.commit('rows');
+}
+
+function ModelRouteFields({ state, t, selection, scope, position, onModel, onEffort, onCommit }: {
+  state: PageState;
+  t: Translate;
+  selection: ModelSelectionDraft;
+  scope: 'rule' | 'fixed';
+  position?: number;
+  onModel: (provider: string, model: string) => void;
+  onEffort: (effort: string | undefined) => void;
+  onCommit: () => void;
+}) {
+  const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
+  const [modelQuery, setModelQuery] = useState('');
+  const { provider, model, effort, modelChosen, option, efforts } = readModelSelection(state, selection);
+  const modelLabelText = t(scope === 'fixed' ? 'fixedModel.model' : 'rows.colModel');
+  const effortLabelText = t(scope === 'fixed' ? 'fixedModel.effort' : 'rows.colEffort');
+  const suffix = position === undefined ? '' : ` ${position}`;
+  const modelText = model === '' ? t('rows.modelPlaceholder')
+    : option === undefined ? [model, provider].filter(Boolean).join(' · ')
+      : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
+  const effortText = selection.useDefaultEffort === true ? t('rows.effortDefault') : effort;
+  const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
+  const effortMenuOpen = state.writable && openMenu === 'effort';
+
+  return (
+    <div className="dsh-judge-rule-fields">
+      <div className="dsh-judge-rule-field">
+        <span className="dsh-judge-rule-field-label">{modelLabelText}</span>
+        <Menu
+          className="dsh-judge-rule-menu"
+          open={modelMenuOpen}
+          anchor={(
+            <Button className="dsh-judge-rule-choice dsh-judge-rule-model" variant="outline" size="sm"
+              disabled={!state.writable || state.models.length === 0}
+              aria-label={`${modelLabelText}${suffix} · ${modelText}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
+              onClick={() => {
+                setModelQuery('');
+                setOpenMenu(modelMenuOpen ? null : 'model');
+              }}>
+              <span className="dsh-judge-rule-choice-value">{modelText}</span><span aria-hidden="true">▾</span>
+            </Button>
+          )}
+          items={modelMenuOpen ? modelMenuItems(state.models, modelQuery) : []}
+          footer={modelQuery === '' ? undefined : [{ id: CLEAR_MODEL_SEARCH, label: t('rows.modelSearchClear') }]}
+          selectedId={modelChosen ? routeKey(provider, model) : undefined}
+          onSelect={(id) => {
+            if (id === CLEAR_MODEL_SEARCH) {
+              setModelQuery('');
+              return;
+            }
+            const picked = splitRouteKey(id);
+            onModel(picked.provider, picked.model);
+            setOpenMenu(null);
+          }}
+          onClose={() => setOpenMenu(null)}
+          search={{
+            label: t('rows.modelSearch'), emptyMessage: t('rows.modelSearchEmpty'),
+            value: modelQuery, onChange: setModelQuery, skipAutoFocusOnTouch: true,
+          }}
+          maxVisibleRows={8}
+          minWidthFromAnchor
+          portal
+        />
+      </div>
+      <div className="dsh-judge-rule-field">
+        <span className="dsh-judge-rule-field-label">{effortLabelText}</span>
+        <Menu
+          className="dsh-judge-rule-menu"
+          open={effortMenuOpen}
+          anchor={efforts === undefined ? (
+            <span className="dsh-judge-rule-effort-input">
+              <Input
+                type="text"
+                className="dsh-judge-rule-effort"
+                value={effortText}
+                readOnly={!state.writable || selection.useDefaultEffort === true}
+                placeholder={t('rows.effortPlaceholder')}
+                aria-label={`${effortLabelText}${suffix}`}
+                onChange={(event) => onEffort(event.target.value)}
+                onBlur={onCommit}
+              />
+              <Button variant="outline" size="sm" disabled={!state.writable}
+                aria-label={`${t('rows.effortChoices')}${suffix}`} aria-haspopup="menu" aria-expanded={effortMenuOpen}
+                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>▾</Button>
+            </span>
+          ) : (
+            <Button className="dsh-judge-rule-choice dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
+              aria-label={`${effortLabelText}${suffix} · ${effortText || t('rows.effortPlaceholder')}`}
+              aria-haspopup="menu" aria-expanded={effortMenuOpen}
+              onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
+              <span className="dsh-judge-rule-choice-value">{effortText || t('rows.effortPlaceholder')}</span><span aria-hidden="true">▾</span>
+            </Button>
+          )}
+          items={[
+            { id: 'default', label: t('rows.useDefaultEffort') },
+            ...(efforts ?? []).map((value) => ({ id: `effort:${value}`, label: value })),
+            { id: 'unset', label: t('rows.effortPlaceholder') },
+          ]}
+          selectedId={selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`}
+          onSelect={(id) => {
+            onEffort(id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
+            setOpenMenu(null);
+          }}
+          onClose={() => setOpenMenu(null)}
+          autoFocus
+          portal
+        />
+      </div>
+    </div>
+  );
+}
+
+export function FixedModelPicker({ state, t }: { state: PageState; t: Translate }) {
+  const { modelChosen, effortChosen, problem } = readModelSelection(state, state.fixedRoute);
+  return (
+    <div className="dsh-judge-fixed-model">
+      <ModelRouteFields
+        state={state}
+        t={t}
+        selection={state.fixedRoute}
+        scope="fixed"
+        onModel={(provider, model) => dispatchCardStore.chooseFixedModel(provider, model)}
+        onEffort={(effort) => dispatchCardStore.chooseFixedEffort(effort)}
+        onCommit={() => void dispatchCardStore.commit('fixedRoute')}
+      />
+      {!modelChosen && <p className="dsh-judge-desc">{t('fixedModel.none')}</p>}
+      {modelChosen && !effortChosen && <p className="dsh-judge-desc">{t('rows.hintNoEffort')}</p>}
+      {problem === 'model-unavailable' && <p className="dsh-judge-note-bad">{t('rows.hintModelUnavailable')}</p>}
+    </div>
+  );
 }
 
 function RuleRow({ draft, index, number, state, t, onMove }: {
@@ -137,16 +281,10 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
   onMove: (direction: Direction, button: HTMLButtonElement) => void;
 }) {
   const [editingDescription, setEditingDescription] = useState(false);
-  const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
-  const [modelQuery, setModelQuery] = useState('');
   const editorId = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
   const description = draft.description.trim();
-  const { provider, model, effort, modelChosen, effortChosen, option, efforts, problem } = readRuleModel(state, draft);
-  const modelText = model === '' ? t('rows.modelPlaceholder')
-    : option === undefined ? [model, provider].filter(Boolean).join(' · ')
-      : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
-  const effortText = draft.useDefaultEffort === true ? t('rows.effortDefault') : draft.effort;
+  const { modelChosen, effortChosen, problem } = readRuleModel(state, draft);
   const hints = rowHints(state.rows, index, (key) => key === 'rows.hintDuplicateDescription' ? t(key) : '').filter(Boolean);
   if (!modelChosen) hints.push(t('rows.hintNoModel'));
   if (!effortChosen) hints.push(t('rows.hintNoEffort'));
@@ -159,9 +297,6 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
 
   const position = index + 1;
   const editLabel = t(editingDescription ? 'rows.closeDescription' : 'rows.editDescription');
-  const effortMenuOpen = state.writable && openMenu === 'effort';
-  const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
-  const closeMenu = () => setOpenMenu(null);
 
   return (
     <li className="dsh-judge-rule">
@@ -224,92 +359,22 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
         </>
       )}
 
-      <div className="dsh-judge-rule-fields">
-        <div className="dsh-judge-rule-field">
-          <span className="dsh-judge-rule-field-label">{t('rows.colModel')}</span>
-          <Menu
-            className="dsh-judge-rule-menu"
-            open={modelMenuOpen}
-            anchor={(
-              <Button className="dsh-judge-rule-choice dsh-judge-rule-model" variant="outline" size="sm"
-                disabled={!state.writable || state.models.length === 0}
-                aria-label={`${t('rows.colModel')} ${position} · ${modelText}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
-                onClick={() => {
-                  setModelQuery('');
-                  setOpenMenu(modelMenuOpen ? null : 'model');
-                }}>
-                <span className="dsh-judge-rule-choice-value">{modelText}</span><span aria-hidden="true">▾</span>
-              </Button>
-            )}
-            items={modelMenuOpen ? modelMenuItems(state.models, modelQuery) : []}
-            footer={modelQuery === '' ? undefined : [{ id: CLEAR_MODEL_SEARCH, label: t('rows.modelSearchClear') }]}
-            selectedId={modelChosen ? routeKey(provider, model) : undefined}
-            onSelect={(id) => {
-              if (id === CLEAR_MODEL_SEARCH) {
-                setModelQuery('');
-                return;
-              }
-              const picked = splitRouteKey(id);
-              dispatchCardStore.chooseModel(index, picked.provider, picked.model);
-              closeMenu();
-              commitRows();
-            }}
-            onClose={closeMenu}
-            search={{
-              label: t('rows.modelSearch'), emptyMessage: t('rows.modelSearchEmpty'),
-              value: modelQuery, onChange: setModelQuery, skipAutoFocusOnTouch: true,
-            }}
-            maxVisibleRows={8}
-            minWidthFromAnchor
-            portal
-          />
-        </div>
-        <div className="dsh-judge-rule-field">
-          <span className="dsh-judge-rule-field-label">{t('rows.colEffort')}</span>
-          <Menu
-            className="dsh-judge-rule-menu"
-            open={effortMenuOpen}
-            anchor={efforts === undefined ? (
-              <span className="dsh-judge-rule-effort-input">
-                <Input
-                  type="text"
-                  className="dsh-judge-rule-effort"
-                  value={effortText}
-                  readOnly={!state.writable || draft.useDefaultEffort === true}
-                  placeholder={t('rows.effortPlaceholder')}
-                  aria-label={`${t('rows.colEffort')} ${position}`}
-                  onChange={(event) => dispatchCardStore.chooseEffort(index, event.target.value)}
-                  onBlur={commitRows}
-                />
-                <Button variant="outline" size="sm" disabled={!state.writable}
-                  aria-label={`${t('rows.effortChoices')} ${position}`} aria-haspopup="menu" aria-expanded={effortMenuOpen}
-                  onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>▾</Button>
-              </span>
-            ) : (
-              <Button className="dsh-judge-rule-choice dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
-                aria-label={`${t('rows.colEffort')} ${position} · ${effortText || t('rows.effortPlaceholder')}`}
-                aria-haspopup="menu" aria-expanded={effortMenuOpen}
-                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
-                <span className="dsh-judge-rule-choice-value">{effortText || t('rows.effortPlaceholder')}</span><span aria-hidden="true">▾</span>
-              </Button>
-            )}
-            items={[
-              { id: 'default', label: t('rows.useDefaultEffort') },
-              ...(efforts ?? []).map((value) => ({ id: `effort:${value}`, label: value })),
-              { id: 'unset', label: t('rows.effortPlaceholder') },
-            ]}
-            selectedId={draft.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`}
-            onSelect={(id) => {
-              dispatchCardStore.chooseEffort(index, id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
-              closeMenu();
-              commitRows();
-            }}
-            onClose={closeMenu}
-            autoFocus
-            portal
-          />
-        </div>
-      </div>
+      <ModelRouteFields
+        state={state}
+        t={t}
+        selection={draft}
+        scope="rule"
+        position={position}
+        onModel={(provider, model) => {
+          dispatchCardStore.chooseModel(index, provider, model);
+          commitRows();
+        }}
+        onEffort={(effort) => {
+          dispatchCardStore.chooseEffort(index, effort);
+          commitRows();
+        }}
+        onCommit={commitRows}
+      />
     </li>
   );
 }

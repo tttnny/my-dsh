@@ -22,6 +22,13 @@ export interface TypeRowDraft {
   useDefaultEffort?: true;
 }
 
+export interface FixedRouteDraft {
+  provider: string;
+  model: string;
+  effort: string;
+  useDefaultEffort?: true;
+}
+
 export interface ModelOption {
   provider: string;
   providerName: string;
@@ -32,7 +39,7 @@ export interface ModelOption {
 
 export type { LogEntry as LogRow } from '../../server/types.ts';
 
-export type Section = 'judge' | 'rows' | 'takeoverMode' | 'logEnabled' | 'logDetails';
+export type Section = 'judge' | 'rows' | 'takeoverMode' | 'fixedRoute' | 'logEnabled' | 'logDetails';
 
 export interface KeyState {
   text: string;
@@ -52,6 +59,7 @@ export interface PageState {
   logDetails: boolean;
   endpointUrl: string;
   judgeModel: string;
+  fixedRoute: FixedRouteDraft;
   connectionRevision: number;
   rows: TypeRowDraft[];
   models: ModelOption[];
@@ -63,6 +71,7 @@ export interface PageState {
     logDetails: boolean;
     endpointUrl: string;
     judgeModel: string;
+    fixedRoute: FixedRouteDraft;
     rows: TypeRowDraft[];
   };
   writing: Section | '';
@@ -174,6 +183,21 @@ export function readRow(value: unknown): TypeRowDraft {
     enabled: record.enabled !== false,
     ...(record.useDefaultEffort === true ? { useDefaultEffort: true as const } : {}),
   };
+}
+
+export function readFixedRoute(value: unknown): FixedRouteDraft {
+  const record = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const text = (key: string): string => (typeof record[key] === 'string' ? (record[key] as string).trim() : '');
+  return {
+    provider: text('provider'),
+    model: text('model'),
+    effort: text('effort'),
+    ...(record.useDefaultEffort === true ? { useDefaultEffort: true as const } : {}),
+  };
+}
+
+export function emptyFixedRoute(): FixedRouteDraft {
+  return { provider: '', model: '', effort: '' };
 }
 
 function ruleContents(value: TypeRowDraft): string {
@@ -380,6 +404,7 @@ export class DispatchCardStore {
     logDetails: true,
     endpointUrl: '',
     judgeModel: '',
+    fixedRoute: emptyFixedRoute(),
     connectionRevision: 0,
     rows: [],
     models: [],
@@ -391,6 +416,7 @@ export class DispatchCardStore {
       logDetails: true,
       endpointUrl: '',
       judgeModel: '',
+      fixedRoute: emptyFixedRoute(),
       rows: [],
     },
     writing: '',
@@ -501,18 +527,20 @@ export class DispatchCardStore {
     const rows = Array.isArray(value.rows) ? (value.rows as unknown[]).map(readRow) : [];
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
-      takeoverMode: value.takeoverMode === 'when-unspecified' ? value.takeoverMode : DEFAULT_TAKEOVER_MODE,
+      takeoverMode: value.takeoverMode === 'when-unspecified' || value.takeoverMode === 'fixed'
+        ? value.takeoverMode : DEFAULT_TAKEOVER_MODE,
       logEnabled: typeof value.logEnabled === 'boolean' ? value.logEnabled : true,
       logDetails: value.logDetails !== false,
       endpointUrl: typeof value.endpointUrl === 'string' ? value.endpointUrl : '',
       judgeModel: typeof value.judgeModel === 'string' ? value.judgeModel : '',
+      fixedRoute: readFixedRoute(value.fixedRoute),
       rows,
     };
     const keyOriginChanged = judgeOrigin(committed.endpointUrl) !== judgeOrigin(this.state.committed.endpointUrl);
     const endpointChanged = committed.endpointUrl !== this.state.committed.endpointUrl
       || committed.judgeModel !== this.state.committed.judgeModel;
     const staged = (key: keyof PageState['committed']): boolean => {
-      const equal = key === 'rows'
+      const equal = key === 'rows' || key === 'fixedRoute'
         ? (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
         : Object.is;
       const current = this.state[key];
@@ -532,6 +560,7 @@ export class DispatchCardStore {
       logDetails: staged('logDetails') ? this.state.logDetails : committed.logDetails,
       endpointUrl: staged('endpointUrl') ? this.state.endpointUrl : committed.endpointUrl,
       judgeModel: staged('judgeModel') ? this.state.judgeModel : committed.judgeModel,
+      fixedRoute: staged('fixedRoute') ? this.state.fixedRoute : committed.fixedRoute,
       rows: staged('rows') ? this.state.rows : committed.rows,
       key: keyOriginChanged ? { ...this.state.key, configured: false } : this.state.key,
     };
@@ -585,6 +614,32 @@ export class DispatchCardStore {
     this.stage({ rows });
   }
 
+  chooseFixedModel(provider: string, model: string): void {
+    const option = this.state.models.find(candidate => candidate.provider === provider && candidate.model === model);
+    if (option === undefined) return;
+    const current = this.state.fixedRoute;
+    this.stage({
+      fixedRoute: readFixedRoute({
+        ...current,
+        provider,
+        model,
+        effort: option.efforts.includes(current.effort) ? current.effort : '',
+      }),
+    });
+    void this.commit('fixedRoute');
+  }
+
+  chooseFixedEffort(effort: string | undefined): void {
+    this.stage({
+      fixedRoute: readFixedRoute({
+        ...this.state.fixedRoute,
+        effort: effort ?? '',
+        useDefaultEffort: effort === undefined,
+      }),
+    });
+    void this.commit('fixedRoute');
+  }
+
   addRow(): void {
     this.stage({ rows: [...this.state.rows, { description: '', provider: '', model: '', effort: '', enabled: true }] });
     void this.commit('rows');
@@ -635,6 +690,7 @@ export class DispatchCardStore {
 
   flush(): Promise<void> {
     void this.commit('judge');
+    void this.commit('fixedRoute');
     return this.commit('rows');
   }
 
@@ -658,6 +714,10 @@ export class DispatchCardStore {
         const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
         this.state = { ...this.state, rows };
         ops.push({ op: 'set', path: ['rows'], value: rows });
+      }
+    } else if (section === 'fixedRoute') {
+      if (JSON.stringify(this.state.fixedRoute) !== JSON.stringify(this.state.committed.fixedRoute)) {
+        ops.push({ op: 'set', path: ['fixedRoute'], value: readFixedRoute(this.state.fixedRoute) });
       }
     } else if (this.state[section] !== this.state.committed[section]) {
       ops.push({ op: 'set', path: [section], value: this.state[section] });

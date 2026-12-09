@@ -569,6 +569,23 @@ await test('换成声明同样强度的模型时，强度保留', async () => {
   assert.equal(store.getState().rows[0].effort, 'low');
 });
 
+await test('固定模型独立保存，换模型时清掉不支持的强度', async () => {
+  const { store, host } = makeStore();
+  await store.loadModels();
+  store.chooseFixedModel('d1api', 'deepseek-v4.1-flash');
+  await store.commit('fixedRoute');
+  store.chooseFixedEffort('max');
+  await store.commit('fixedRoute');
+  assert.deepEqual(host.writes.at(-1), [{
+    op: 'set', path: ['fixedRoute'],
+    value: { provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'max' },
+  }]);
+  store.chooseFixedModel('a6api', 'kimi-k3');
+  assert.equal(store.getState().fixedRoute.effort, '', 'kimi-k3 没有 max，留着它写出去就会带上跑不了的强度');
+  await store.commit('fixedRoute');
+  assert.equal(store.getState().committed.fixedRoute.model, 'kimi-k3');
+});
+
 await test('行参与判断要有描述、模型路线和强度选择', () => {
   const { store } = makeStore();
   assert.equal(store.rowUsable({ description: 'a', provider: 'p', model: 'm', effort: 'low' }), true);

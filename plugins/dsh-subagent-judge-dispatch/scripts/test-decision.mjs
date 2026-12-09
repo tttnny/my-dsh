@@ -921,6 +921,7 @@ await test('配置读取：编号按清单顺序给，永远从 1 连着', () =>
     logEnabled: { get: () => true },
     endpointUrl: { get: () => 'http://judge.invalid' },
     judgeModel: { get: () => 'judge-x' },
+    fixedRoute: { get: () => ({ provider: '', model: '', effort: '' }) },
     rows: {
       get: () => [
         { description: 'a', provider: 'p', model: 'm1', effort: 'low' },
@@ -945,6 +946,7 @@ await test('配置读取：关掉的行留在清单里但不占编号', () => {
     logEnabled: { get: () => true },
     endpointUrl: { get: () => 'http://judge.invalid' },
     judgeModel: { get: () => 'judge-x' },
+    fixedRoute: { get: () => ({ provider: '', model: '', effort: '' }) },
     rows: {
       get: () => [
         { description: 'a', provider: 'p', model: 'm1', effort: 'low' },
@@ -971,6 +973,25 @@ await test('配置读取：判断可用要求开关开、端点与模型都在�
   assert.equal(isJudgeUsable({ ...base, rows: [row({ id: 1, model: '' })] }), false);
   assert.equal(isJudgeUsable({ ...base, rows: [] }), false);
   assert.equal(isJudgeUsable({ ...base, rows: [row({ id: 0, enabled: false })] }), false);
+});
+
+await test('配置读取：固定模式只要求固定模型填好，不看判断服务和任务类型', () => {
+  const refs = {
+    enabled: { get: () => true },
+    takeoverMode: { get: () => 'fixed' },
+    sessionOverrides: { get: () => ({}) },
+    logEnabled: { get: () => true },
+    endpointUrl: { get: () => '' },
+    judgeModel: { get: () => '' },
+    fixedRoute: { get: () => ({ provider: 'a6api', model: 'kimi-k3', effort: 'high' }) },
+    rows: { get: () => [] },
+  };
+  const config = readPluginConfig(refs);
+  assert.deepEqual(config.fixedRoute, { provider: 'a6api', model: 'kimi-k3', effort: 'high' });
+  assert.equal(isJudgeUsable(config), true);
+
+  const missingModel = { ...config, fixedRoute: { ...config.fixedRoute, model: '' } };
+  assert.equal(isJudgeUsable(missingModel), false);
 });
 
 await test('连通性检查：一条类型都没有，照样能测出这个模型可用', async () => {

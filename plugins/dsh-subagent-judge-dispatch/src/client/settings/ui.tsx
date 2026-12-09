@@ -5,7 +5,7 @@ import { TAKEOVER_MODES } from '../../contract.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
 import { NS } from '../locales.ts';
 import { LogPanel, LOG_PANEL_CSS } from './LogPanel.tsx';
-import { RulesList, RULES_LIST_CSS, ruleModelProblem } from './RulesList.tsx';
+import { FixedModelPicker, RulesList, RULES_LIST_CSS, fixedModelProblem, ruleModelProblem } from './RulesList.tsx';
 import { BUNDLE_CONFIG_KEY, BUNDLE_CONFIG_SLOT, setupPluginPage } from './plugin-page.ts';
 import {
   createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson,
@@ -40,6 +40,7 @@ const CARD_CSS = `
 .dsh-judge-mode-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
 .dsh-judge-field { display: flex; box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-field input { box-sizing: border-box; width: 100%; min-width: 0; }
+.dsh-judge-fixed-model { display: grid; gap: 8px; min-width: 0; }
 .dsh-judge-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dsh-judge-switch-row > div { min-width: 0; }
 .dsh-judge-sample-text, .dsh-judge-paste { box-sizing: border-box; width: 100%; resize: vertical; border: 0; box-shadow: var(--dsw-elevation-soft); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: inherit; padding: 8px 10px; }
@@ -115,6 +116,7 @@ function saveFeedback(state: PageState, section: Section, t: Translate, showSave
   if (!state.writable) return null;
   const pending = section === 'rows' ? !sameRows(state.rows, state.committed.rows)
     : section === 'judge' ? connectionDirty(state) || state.enabled !== state.committed.enabled
+      : section === 'fixedRoute' ? JSON.stringify(state.fixedRoute) !== JSON.stringify(state.committed.fixedRoute)
       : state[section] !== state.committed[section];
   if (!pending && !showSaved) return null;
   return <div className="dsh-judge-feedback dsh-judge-desc" role="status">{t(pending ? 'write.pending' : 'write.saved')}</div>;
@@ -187,9 +189,20 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const destination = (site?: string) => site === undefined ? t('sample.destinationMissing') : t('sample.destination').replace('{origin}', site);
   const usableCount = state.catalogStatus === 'ready' ? state.committed.rows.filter(row =>
     dispatchCardStore.rowUsable(row) && ruleModelProblem(state, row) === undefined).length : 0;
+  const fixedMode = state.takeoverMode === 'fixed';
+  const fixedRoute = state.committed.fixedRoute;
+  const fixedChosen = fixedRoute.provider.trim() !== '' && fixedRoute.model.trim() !== ''
+    && (fixedRoute.useDefaultEffort === true || fixedRoute.effort.trim() !== '');
+  const fixedProblem = fixedModelProblem(state, fixedRoute);
+  const fixedRouteText = [fixedRoute.provider, fixedRoute.model,
+    fixedRoute.useDefaultEffort ? t('rows.effortDefault') : fixedRoute.effort].filter(Boolean).join(' · ');
   const issues = [];
   if (!state.available) issues.push(t('ready.loading'));
-  else {
+  else if (fixedMode) {
+    if (!fixedChosen) issues.push(t('ready.fixedModel'));
+    else if (fixedProblem === 'model-unavailable') issues.push(t('rows.hintModelUnavailable'));
+    else if (fixedProblem === 'effort-not-supported') issues.push(t('rows.hintEffortUnavailable'));
+  } else {
     if (!savedOrigin) issues.push(t('ready.address'));
     if (!state.committed.judgeModel.trim()) issues.push(t('ready.model'));
     if (state.catalogStatus === 'ready' && usableCount === 0) issues.push(t('ready.rules'));
@@ -302,7 +315,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
       <section className="dsh-judge-section" aria-label={t('ready.label')}>
         <div className="dsh-judge-status" data-ready={setupReady && state.committed.enabled}>
           <strong>{t(!setupReady ? 'ready.needsSetup' : state.committed.enabled ? 'ready.ready' : 'ready.off')}</strong>
-          {state.available && state.catalogStatus === 'ready' && <span className="dsh-judge-desc">{count}</span>}
+          {state.available && state.catalogStatus === 'ready'
+            && <span className="dsh-judge-desc">{fixedMode ? fixedRouteText || t('fixedModel.none') : count}</span>}
         </div>
         {issues.map(issue => <p key={issue} className="dsh-judge-desc">{issue}</p>)}
         {state.available && !state.writable && <p className="dsh-judge-desc">{t('ready.readOnly')}</p>}
@@ -336,6 +350,14 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
             }} />
         </div>
         {saveFeedback(state, 'takeoverMode', t, false)}
+        {fixedMode && (
+          <div className="dsh-judge-field-group">
+            <div className="dsh-judge-field-label">{t('fixedModel.title')}</div>
+            <p className="dsh-judge-desc">{t('fixedModel.desc')}</p>
+            <FixedModelPicker state={state} t={t} />
+            {saveFeedback(state, 'fixedRoute', t, false)}
+          </div>
+        )}
         <div className="dsh-judge-fields">
           <label className="dsh-judge-field-group" htmlFor="judge-service-address">
             <span className="dsh-judge-field-label">{t('judge.endpoint')}</span>
@@ -378,7 +400,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         {saveFeedback(state, 'judge', t)}
       </section>
 
-      <section className="dsh-judge-section" aria-labelledby="judge-rules-title">
+      {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-rules-title">
         <div className="dsh-judge-head">
           <h3 className="dsh-judge-title" id="judge-rules-title">{t('rows.title')}</h3>
           <div className="dsh-judge-actions">
@@ -396,9 +418,9 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         {state.rows.length === 0 ? <p className="dsh-judge-desc">{t('rows.empty')}</p> : <RulesList state={state} t={t} />}
         {copied('rows')}
         {saveFeedback(state, 'rows', t)}
-      </section>
+      </section>}
 
-      <section className="dsh-judge-section" aria-labelledby="judge-sample-title">
+      {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-sample-title">
         <div className="dsh-judge-head"><h3 className="dsh-judge-title" id="judge-sample-title">{t('sample.title')}</h3></div>
         <p className="dsh-judge-desc">{destination(origin)} {t('sample.desc')}</p>
         <label className="dsh-judge-field-group" htmlFor="judge-sample-label">
@@ -423,7 +445,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           {result.typeId != null && <span className="dsh-judge-desc">{t('sample.matched').replace('{id}', String(result.typeId))}</span>}
           {!result.ok && result.reason !== 'no-match' && <span className="dsh-judge-desc">{result.reason === 'write' ? t('write.invalid') : reasonText(result.reason)}</span>}
         </div>}
-      </section>
+      </section>}
     </div>
   );
 

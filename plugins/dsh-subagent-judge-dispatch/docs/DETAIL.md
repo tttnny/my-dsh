@@ -1,1 +1,1 @@
-![The judge checks a rounding review task against the rules. A match selects deepseek-v4-pro with high reasoning effort. If no rule matches or route validation fails, the subagent keeps its original model.](preview.svg)
+![The judge checks a rounding review task against the rules. A match selects deepseek-v4-pro with high reasoning effort; fixed mode uses the configured model directly. If no rule matches or route validation fails, the subagent keeps its original model.](preview.svg)

@@ -1,7 +1,7 @@
 import type { RouteRewrite } from './server/dispatch.ts';
 import type { DispatchLogReason, LogEntry, ProbeOutcome } from './server/types.ts';
 
-export const TAKEOVER_MODES = ['force', 'when-unspecified'] as const;
+export const TAKEOVER_MODES = ['force', 'when-unspecified', 'fixed'] as const;
 export type TakeoverMode = typeof TAKEOVER_MODES[number];
 export const DEFAULT_TAKEOVER_MODE: TakeoverMode = 'force';
 

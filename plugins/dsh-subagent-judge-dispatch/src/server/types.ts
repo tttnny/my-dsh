@@ -51,7 +51,8 @@ export type ProbeOutcome =
 export type DispatchLogStatus = 'skipped' | 'kept' | 'applied';
 export type DispatchLogStage = 'eligibility' | 'task' | 'judge' | 'preflight' | 'apply';
 export type DispatchLogReason = FallbackReason | 'unconfigured' | 'no-authorized-route' | 'catalog-unavailable'
-  | 'unidentified-task' | 'explicit-route' | 'recorded-route' | 'settings-changed' | 'credentials-unavailable';
+  | 'unidentified-task' | 'explicit-route' | 'recorded-route' | 'settings-changed' | 'credentials-unavailable'
+  | 'fixed-unconfigured';
 export type PhaseTimings = Partial<Record<DispatchLogStage, number>>;
 
 export interface LogEntry {
