@@ -139,6 +139,18 @@ async function verifyPinHint() {
   const pointer = (type, bubbles = false) => Object.assign(new window.MouseEvent(type, { bubbles }), { pointerType: 'mouse' });
   const nativeMatches = opener.matches;
   opener.matches = selector => selector === ':hover' || nativeMatches.call(opener, selector);
+  let hostTooltipOpen = false;
+  let hostTooltipTimer;
+  const armHostTooltip = event => {
+    if (event.pointerType !== 'mouse') return;
+    hostTooltipTimer = window.setTimeout(() => { hostTooltipOpen = true; }, 500);
+  };
+  const closeHostTooltip = () => {
+    window.clearTimeout(hostTooltipTimer);
+    hostTooltipOpen = false;
+  };
+  opener.addEventListener('pointerover', armHostTooltip);
+  opener.addEventListener('pointerout', closeHostTooltip);
 
   globalThis.window = window;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -162,6 +174,8 @@ async function verifyPinHint() {
     await new Promise(resolve => window.setTimeout(resolve, 100));
     const pin = frame.querySelector('[data-sbp-pin]');
     assert.ok(pin, 'preview creates the pin before showing its tooltip');
+    await new Promise(resolve => window.setTimeout(resolve, 500));
+    assert.equal(hostTooltipOpen, false, 'opening preview ends the host tooltip hover before its delayed show');
     let bounds = new window.DOMRect(2, 16, 20, 20);
     pin.getBoundingClientRect = () => bounds;
     await act(() => pin.dispatchEvent(pointer('pointerenter')));
@@ -225,6 +239,8 @@ async function verifyPinHint() {
     localeUpdates.set('en');
   } finally {
     await act(() => root.unmount());
+    opener.removeEventListener('pointerover', armHostTooltip);
+    opener.removeEventListener('pointerout', closeHostTooltip);
     window.HTMLElement.prototype.getBoundingClientRect = nativeRect;
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
     delete globalThis.window;

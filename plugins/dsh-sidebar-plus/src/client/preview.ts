@@ -134,6 +134,16 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     hint.setText(text);
   }
 
+  function leaveHover(trigger: HTMLElement): void {
+    const init: PointerEventInit = { bubbles: true, pointerType: 'mouse', relatedTarget: doc.body };
+    const pointerEvent = typeof view.PointerEvent === 'function';
+    const event = pointerEvent
+      ? new view.PointerEvent('pointerout', init)
+      : new view.MouseEvent('pointerout', init);
+    if (!pointerEvent) Object.assign(event, { pointerType: 'mouse' });
+    trigger.dispatchEvent(event);
+  }
+
   function previewGeometry(trigger: HTMLElement) {
     const frame = trigger.closest<HTMLElement>(CLOSED_FRAME);
     if (frame === null || frame.querySelector(':scope > [data-shell-overlay]') === null) return;
@@ -163,6 +173,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     guard.style.pointerEvents = 'none';
     doc.body.append(guard);
     preview = { frame, column, guard, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode };
+    leaveHover(trigger);
     if (mode === 'rail') {
       column.style.setProperty('--sbp-preview-width', `${width}px`);
       onPreviewWidth?.(width);
