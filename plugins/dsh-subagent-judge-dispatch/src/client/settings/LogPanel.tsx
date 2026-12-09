@@ -35,8 +35,8 @@ function matchedType(entry: LogRow): number | undefined {
 function reason(entry: LogRow, t: Translate): string {
   if (entry.reason !== undefined) return t(`reason.${entry.reason}`);
   const type = matchedType(entry);
-  if (outcome(entry) === 'applied' && type !== undefined) {
-    return t('log.matchedType').replace('{id}', String(type));
+  if (outcome(entry) === 'applied') {
+    return type === undefined ? t('log.fixedModel') : t('log.matchedType').replace('{id}', String(type));
   }
   return t('log.reasonMissing');
 }
@@ -61,6 +61,7 @@ function LogCell({ label, className, children }: {
 function detailType(entry: LogRow, t: Translate): string {
   const type = matchedType(entry);
   if (type !== undefined) return t('log.historicalType').replace('{id}', String(type));
+  if (outcome(entry) === 'applied') return t('log.fixedModel');
   if (entry.typeDescription?.trim()) return t('log.typeNumberMissing');
   if (outcome(entry) === 'skipped' || entry.reason === 'no-match' || entry.reason === 'unmatched') {
     return t('log.detailUnmatched');

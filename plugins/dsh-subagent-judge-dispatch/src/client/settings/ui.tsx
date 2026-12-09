@@ -324,8 +324,10 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
 
       <section className="dsh-judge-section" aria-labelledby="judge-connection-title">
         <div className="dsh-judge-head">
-          <h3 className="dsh-judge-title" id="judge-connection-title">{t('judge.title')}</h3>
-          {transfer('judge')}
+          <h3 className="dsh-judge-title" id="judge-connection-title">
+            {fixedMode ? t('modelSelection.title') : t('judge.title')}
+          </h3>
+          {!fixedMode && transfer('judge')}
         </div>
         <div className="dsh-judge-switch-row">
           <div><div className="dsh-judge-field-label">{t('switch.rewrite.title')}</div><p className="dsh-judge-desc">{t('switch.rewrite.desc')}</p></div>
@@ -354,50 +356,61 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           <div className="dsh-judge-field-group">
             <div className="dsh-judge-field-label">{t('fixedModel.title')}</div>
             <p className="dsh-judge-desc">{t('fixedModel.desc')}</p>
-            <FixedModelPicker state={state} t={t} />
+            {state.catalogStatus !== 'ready' ? (
+              <div className="dsh-judge-feedback">
+                <span className="dsh-judge-desc" role="status">
+                  {t(state.catalogStatus === 'loading' ? 'rows.catalogLoading' : 'rows.catalogUnavailable')}
+                </span>
+                {state.catalogStatus === 'unavailable' && <Button size="sm" variant="outline"
+                  onClick={() => void dispatchCardStore.loadModels()}>{t('rows.catalogRetry')}</Button>}
+              </div>
+            ) : state.models.length === 0 ? <p className="dsh-judge-desc">{t('rows.catalogEmpty')}</p>
+              : <FixedModelPicker state={state} t={t} />}
             {saveFeedback(state, 'fixedRoute', t, false)}
           </div>
         )}
-        <div className="dsh-judge-fields">
-          <label className="dsh-judge-field-group" htmlFor="judge-service-address">
-            <span className="dsh-judge-field-label">{t('judge.endpoint')}</span>
-            <Input id="judge-service-address" aria-label={t('judge.endpoint')} className="dsh-judge-field" type="url" value={state.endpointUrl} disabled={!state.writable}
-              onChange={event => dispatchCardStore.field('endpointUrl', event.target.value)} onBlur={commitJudge} />
-            <span className="dsh-judge-desc">{t('judge.endpointDesc')}</span>
-          </label>
-          <label className="dsh-judge-field-group" htmlFor="judge-service-model">
-            <span className="dsh-judge-field-label">{t('judge.model')}</span>
-            <Input id="judge-service-model" aria-label={t('judge.model')} className="dsh-judge-field" value={state.judgeModel} disabled={!state.writable}
-              onChange={event => dispatchCardStore.field('judgeModel', event.target.value)} onBlur={commitJudge} />
-          </label>
-          <label className="dsh-judge-field-group" htmlFor="judge-service-key">
-            <span className="dsh-judge-field-label">{t('judge.key')}</span>
-            <Input id="judge-service-key" aria-label={t('judge.key')} className="dsh-judge-field" type="password" autoComplete="new-password" value={state.key.text}
-              placeholder={t(keyConfigured ? 'judge.keyPlaceholderSet' : 'judge.keyPlaceholder')}
-              disabled={state.key.unavailable || !state.writable || !origin}
-              onChange={event => dispatchCardStore.key(event.target.value)} onBlur={commitJudge}
-              onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitJudge(); } }} />
-            <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
-          </label>
-        </div>
-        {state.key.failed && <div className="dsh-judge-feedback">
-          <span className="dsh-judge-note-bad" role="alert">{t('judge.keyFailed').replace('{error}', state.key.error || t('write.invalid'))}</span>
-          <Button size="sm" variant="outline" disabled={!state.writable || state.writing !== ''} onClick={commitJudge}>{t('write.retry')}</Button>
-        </div>}
-        <div className="dsh-judge-feedback">
-          <Button size="sm" variant="outline" disabled={probing || !origin || !state.judgeModel.trim() || state.writing !== ''}
-            onClick={() => void runProbe()}>{t(probing ? 'judge.probing' : 'judge.probe')}</Button>
-          {!probing && <span role="status" className={probe === null || probeStale ? 'dsh-judge-desc' : probe.result.ok ? 'dsh-judge-note-ok' : 'dsh-judge-note-bad'}>
-            {probe === null ? t('judge.notTested') : probeStale ? t('judge.testStale') : probe.result.ok
-              ? t('judge.probeOk').replace('{latency}', String(probe.result.latencyMs))
-              : t('judge.probeFail').replace('{reason}', reasonText(probe.result.reason))}
-            {probe && !probeStale && !probe.result.ok && probe.result.httpStatus !== undefined
-              && t('judge.probeHttpStatus').replace('{status}', String(probe.result.httpStatus))}
-            {probe && !probeStale && <> · <time dateTime={new Date(probe.at).toISOString()}>{new Date(probe.at).toLocaleTimeString()}</time></>}
-          </span>}
-        </div>
-        {copied('judge')}
-        {saveFeedback(state, 'judge', t)}
+        {!fixedMode && <>
+          <div className="dsh-judge-fields">
+            <label className="dsh-judge-field-group" htmlFor="judge-service-address">
+              <span className="dsh-judge-field-label">{t('judge.endpoint')}</span>
+              <Input id="judge-service-address" aria-label={t('judge.endpoint')} className="dsh-judge-field" type="url" value={state.endpointUrl} disabled={!state.writable}
+                onChange={event => dispatchCardStore.field('endpointUrl', event.target.value)} onBlur={commitJudge} />
+              <span className="dsh-judge-desc">{t('judge.endpointDesc')}</span>
+            </label>
+            <label className="dsh-judge-field-group" htmlFor="judge-service-model">
+              <span className="dsh-judge-field-label">{t('judge.model')}</span>
+              <Input id="judge-service-model" aria-label={t('judge.model')} className="dsh-judge-field" value={state.judgeModel} disabled={!state.writable}
+                onChange={event => dispatchCardStore.field('judgeModel', event.target.value)} onBlur={commitJudge} />
+            </label>
+            <label className="dsh-judge-field-group" htmlFor="judge-service-key">
+              <span className="dsh-judge-field-label">{t('judge.key')}</span>
+              <Input id="judge-service-key" aria-label={t('judge.key')} className="dsh-judge-field" type="password" autoComplete="new-password" value={state.key.text}
+                placeholder={t(keyConfigured ? 'judge.keyPlaceholderSet' : 'judge.keyPlaceholder')}
+                disabled={state.key.unavailable || !state.writable || !origin}
+                onChange={event => dispatchCardStore.key(event.target.value)} onBlur={commitJudge}
+                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitJudge(); } }} />
+              <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
+            </label>
+          </div>
+          {state.key.failed && <div className="dsh-judge-feedback">
+            <span className="dsh-judge-note-bad" role="alert">{t('judge.keyFailed').replace('{error}', state.key.error || t('write.invalid'))}</span>
+            <Button size="sm" variant="outline" disabled={!state.writable || state.writing !== ''} onClick={commitJudge}>{t('write.retry')}</Button>
+          </div>}
+          <div className="dsh-judge-feedback">
+            <Button size="sm" variant="outline" disabled={probing || !origin || !state.judgeModel.trim() || state.writing !== ''}
+              onClick={() => void runProbe()}>{t(probing ? 'judge.probing' : 'judge.probe')}</Button>
+            {!probing && <span role="status" className={probe === null || probeStale ? 'dsh-judge-desc' : probe.result.ok ? 'dsh-judge-note-ok' : 'dsh-judge-note-bad'}>
+              {probe === null ? t('judge.notTested') : probeStale ? t('judge.testStale') : probe.result.ok
+                ? t('judge.probeOk').replace('{latency}', String(probe.result.latencyMs))
+                : t('judge.probeFail').replace('{reason}', reasonText(probe.result.reason))}
+              {probe && !probeStale && !probe.result.ok && probe.result.httpStatus !== undefined
+                && t('judge.probeHttpStatus').replace('{status}', String(probe.result.httpStatus))}
+              {probe && !probeStale && <> · <time dateTime={new Date(probe.at).toISOString()}>{new Date(probe.at).toLocaleTimeString()}</time></>}
+            </span>}
+          </div>
+          {copied('judge')}
+          {saveFeedback(state, 'judge', t)}
+        </>}
       </section>
 
       {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-rules-title">

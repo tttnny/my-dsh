@@ -371,6 +371,8 @@ await test('固定模式显示独立模型选择，选中后写入 fixedRoute �
 
   const fixed = () => judgeSection().querySelector('.dsh-judge-fixed-model');
   assert.ok(fixed(), '固定模式应显示固定模型选择');
+  assert.equal(judgeSection().querySelector('input[aria-label="' + zh['judge.endpoint'] + '"]'), null, '固定模式不显示判断服务地址');
+  assert.equal(buttonIn(judgeSection(), zh['judge.probe']), undefined, '固定模式不显示判断服务试通');
   await click(fixed().querySelector('.dsh-judge-rule-model'));
   await click(buttonIn(fixed(), 'Kimi'));
   assert.equal(hostForm.getSnapshot().value.fixedRoute.provider, 'a6api');

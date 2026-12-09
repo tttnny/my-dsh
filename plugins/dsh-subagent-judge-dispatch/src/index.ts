@@ -177,6 +177,11 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
         stage = 'judge';
         result = await policy.evaluate(plan, { label: task.label, text: task.text }, budget, timings, checkTask);
       } else {
+        stage = 'task';
+        const started = performance.now();
+        const task = readDelegatedTask(agent, lookup, resumed);
+        timings.task = Math.round(performance.now() - started);
+        if (task !== undefined) taskText = task.text;
         judged.add(agent.id);
         stage = 'preflight';
         result = await policy.evaluateFixed(plan, budget, timings, checkTask);

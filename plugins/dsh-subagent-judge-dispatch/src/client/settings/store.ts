@@ -626,7 +626,6 @@ export class DispatchCardStore {
         effort: option.efforts.includes(current.effort) ? current.effort : '',
       }),
     });
-    void this.commit('fixedRoute');
   }
 
   chooseFixedEffort(effort: string | undefined): void {
@@ -637,7 +636,6 @@ export class DispatchCardStore {
         useDefaultEffort: effort === undefined,
       }),
     });
-    void this.commit('fixedRoute');
   }
 
   addRow(): void {

@@ -689,6 +689,23 @@ await test('固定模式的试判直接返回固定路线，不联系判断服�
   }
 });
 
+await test('固定模式仍按日志设置保存任务正文', async () => {
+  const task = { description: '跑一下测试', prompt: '固定模型也要记下这段任务正文' };
+  const mounted = mount({
+    takeoverMode: 'fixed',
+    fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+    logDetails: true,
+    rows: [],
+  }, { parentSession: parentWithCalls([task]) });
+  const agent = freshChildAgent('child-fixed-log', task.description);
+  assert.deepEqual(await judgeOnce(mounted.handlers, agent, answer('2')), {
+    provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high',
+  });
+  const log = mounted.routes.find(route => route.path.endsWith('/log'));
+  const { entries } = await (await log.fetch()).json();
+  assert.match(entries[0].taskText, /固定模型也要记下这段任务正文/);
+});
+
 await test('普通分叉会话的派工使用它自己的开关', async () => {
   const fork = { header: { parentSession: 'session-main' }, snapshotEvents: () => [] };
   const { handlers: configured } = mount(

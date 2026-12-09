@@ -573,6 +573,7 @@ await test('固定模型独立保存，换模型时清掉不支持的强度', as
   const { store, host } = makeStore();
   await store.loadModels();
   store.chooseFixedModel('d1api', 'deepseek-v4.1-flash');
+  assert.equal(host.writes.length, 0, '选择固定模型只进草稿，离开控件后才写');
   await store.commit('fixedRoute');
   store.chooseFixedEffort('max');
   await store.commit('fixedRoute');

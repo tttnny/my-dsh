@@ -125,12 +125,8 @@ function readModelSelection(state: PageState, selection: ModelSelectionDraft) {
   return { provider, model, effort, modelChosen, effortChosen, option, efforts, problem };
 }
 
-function readRuleModel(state: PageState, row: TypeRowDraft) {
-  return readModelSelection(state, row);
-}
-
 export function ruleModelProblem(state: PageState, row: TypeRowDraft): RuleModelProblem | undefined {
-  return readRuleModel(state, row).problem;
+  return readModelSelection(state, row).problem;
 }
 
 export function fixedModelProblem(state: PageState, route: FixedRouteDraft): RuleModelProblem | undefined {
@@ -192,6 +188,7 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
             }
             const picked = splitRouteKey(id);
             onModel(picked.provider, picked.model);
+            onCommit();
             setOpenMenu(null);
           }}
           onClose={() => setOpenMenu(null)}
@@ -241,6 +238,7 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
           selectedId={selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`}
           onSelect={(id) => {
             onEffort(id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
+            onCommit();
             setOpenMenu(null);
           }}
           onClose={() => setOpenMenu(null)}
@@ -284,7 +282,7 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
   const editorId = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
   const description = draft.description.trim();
-  const { modelChosen, effortChosen, problem } = readRuleModel(state, draft);
+  const { modelChosen, effortChosen, problem } = readModelSelection(state, draft);
   const hints = rowHints(state.rows, index, (key) => key === 'rows.hintDuplicateDescription' ? t(key) : '').filter(Boolean);
   if (!modelChosen) hints.push(t('rows.hintNoModel'));
   if (!effortChosen) hints.push(t('rows.hintNoEffort'));
@@ -367,11 +365,9 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
         position={position}
         onModel={(provider, model) => {
           dispatchCardStore.chooseModel(index, provider, model);
-          commitRows();
         }}
         onEffort={(effort) => {
           dispatchCardStore.chooseEffort(index, effort);
-          commitRows();
         }}
         onCommit={commitRows}
       />
