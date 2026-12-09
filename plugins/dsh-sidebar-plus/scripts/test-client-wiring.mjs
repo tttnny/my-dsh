@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Context } from '@deepseek-ai/cordis';
 import { JSDOM } from 'jsdom';
-import { act, createElement } from 'react';
+import { act, createElement, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
 const require = createRequire(import.meta.url);
@@ -63,6 +63,8 @@ const statuses = source(new Map());
 const locales = new Map();
 const localeUpdates = source('en');
 const contributions = new Map();
+const sidebarEntries = [];
+const sidebarListeners = new Set();
 const declaredSlots = [];
 const formLookups = [];
 const watchedNamespaces = [];
@@ -86,7 +88,23 @@ const slots = {
     declaredSlots.push(slot);
     return register();
   },
+  entries: slot => (slot === 'sidebar' ? sidebarEntries : []),
+  subscribe: (slot, fn) => {
+    if (slot !== 'sidebar') return () => {};
+    sidebarListeners.add(fn);
+    return () => sidebarListeners.delete(fn);
+  },
   register(options, component) {
+    if (options.name === 'sidebar') {
+      const entry = { options, component };
+      sidebarEntries.push(entry);
+      for (const fn of [...sidebarListeners]) fn();
+      return () => {
+        const index = sidebarEntries.indexOf(entry);
+        if (index !== -1) sidebarEntries.splice(index, 1);
+        for (const fn of [...sidebarListeners]) fn();
+      };
+    }
     assert.equal(options.name, declaredSlots.at(-1));
     const key = options.name === badgeSlot ? badgeSlot : options.name === overlaySlot ? options.id : options.key;
     assert.equal(typeof key, 'string');
@@ -284,13 +302,22 @@ async function verifySettingsSave() {
 }
 
 let services;
+let toggleCount = 0;
 const provider = ctx.plugin({
   apply(scope) {
     services = scope;
     scope.provide('configForms', configForms);
     scope.provide('slots', slots);
     scope.provide('locale', locale);
-    scope.provide('layout', { toggleSidebar: () => frame.toggleAttribute('data-sidebar-collapsed') });
+    scope.provide('layout', {
+      toggleSidebar: () => {
+        toggleCount += 1;
+        const collapsed = frame.toggleAttribute('data-sidebar-collapsed');
+        if (!frame.hasAttribute('data-sidebar-drawer') && frame.style.gridTemplateColumns) {
+          frame.style.gridTemplateColumns = `${collapsed ? '0px' : '280px'} minmax(0px, 1fr) minmax(0px, 0px)`;
+        }
+      },
+    });
   },
 });
 
@@ -403,15 +430,102 @@ try {
   setFrameWidth(1200);
   frame.removeAttribute('data-sidebar-drawer');
   frame.removeAttribute('data-sidebar-collapsed');
-  fiber = ctx.plugin({ name: client.name, inject: [...client.inject], apply: client.apply });
-  await fiber;
+  const opener = document.querySelector('[data-sidebar-opener]');
+  const column = document.querySelector('[data-sidebar-toggle]').closest('aside');
+  const center = document.createElement('div');
+  column.after(center);
+  const hostStyle = document.createElement('style');
+  hostStyle.textContent = `
+    [data-platform='darwin'] [data-sidebar-collapsed] { --dsh-frame-leading-clearance: 160px; }
+    [data-platform='darwin'] aside + div { border-left: 0.5px solid rgb(0, 0, 0); }
+    [data-platform='darwin'] [data-sidebar-collapsed] > aside + div { border-left: none; }
+  `;
+  document.head.append(hostStyle);
+  document.documentElement.dataset.platform = 'darwin';
+  const SidebarMock = ({ collapsed, width }) => createElement(
+    'div',
+    { 'data-sidebar-root': '', 'data-collapsed': String(collapsed), 'data-width': String(width) },
+    createElement('button', { 'data-sidebar-toggle': '', 'aria-label': 'Open sidebar' }),
+  );
+  let sidebarVersion = 0;
+  const sidebarEntry = { options: { name: 'sidebar' }, component: SidebarMock };
+  sidebarEntries.push(sidebarEntry);
+  const bumpSidebarVersion = () => { sidebarVersion += 1; };
+  sidebarListeners.add(bumpSidebarVersion);
+  const SidebarOutlet = () => {
+    useSyncExternalStore(
+      listener => slots.subscribe('sidebar', listener),
+      () => sidebarVersion,
+    );
+    return createElement(sidebarEntry.component, { collapsed: true, width: 0, animating: false });
+  };
+  const sidebarRoot = createRoot(column);
+  globalThis.window = window;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await act(() => sidebarRoot.render(createElement(SidebarOutlet)));
+  await act(async () => {
+    fiber = ctx.plugin({ name: client.name, inject: [...client.inject], apply: client.apply });
+    await fiber;
+  });
   assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true, 'a new client restores the collapse saved by the previous client');
   await new Promise(resolve => window.requestAnimationFrame(resolve));
   assert.equal(row.hasAttribute('data-sbp-running'), true, 'desktop keeps the workspace marker');
   assert.equal(contributions.has(badgeSlot), false, 'desktop preserves the host update notification');
+
+  frame.style.gridTemplateColumns = '0px minmax(0px, 1fr) minmax(0px, 0px)';
+  const nativeMatches = opener.matches;
+  opener.matches = selector => selector === ':hover' || nativeMatches.call(opener, selector);
+  const pointer = (type, bubbles = false) => Object.assign(new window.MouseEvent(type, { bubbles }), { pointerType: 'mouse' });
+  try {
+    const togglesBefore = toggleCount;
+    opener.dispatchEvent(pointer('pointerover', true));
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 100)));
+    assert.equal(toggleCount, togglesBefore, 'rail preview does not toggle host collapsed state');
+    assert.equal(frame.getAttribute('data-sbp-preview'), 'rail');
+    assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true);
+    assert.equal(column.querySelector('[data-sidebar-root]')?.getAttribute('data-collapsed'), 'false');
+    assert.equal(column.querySelector('[data-sidebar-root]')?.getAttribute('data-width'), '280');
+    assert.equal(window.getComputedStyle(frame).getPropertyValue('--dsh-frame-leading-clearance').trim(), '160px');
+    assert.equal(window.getComputedStyle(column).position, 'absolute');
+    assert.equal(window.getComputedStyle(column).left, '0px');
+    assert.equal(column.style.getPropertyValue('--sbp-preview-width'), '280px');
+    assert.notEqual(window.getComputedStyle(center).borderLeftStyle, 'solid');
+
+    document.body.dispatchEvent(pointer('pointermove', true));
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 250)));
+    assert.equal(toggleCount, togglesBefore, 'closing rail preview does not toggle host collapsed state');
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false);
+    assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true);
+    assert.equal(column.querySelector('[data-sidebar-root]')?.getAttribute('data-collapsed'), 'true');
+    assert.equal(column.style.getPropertyValue('--sbp-preview-width'), '');
+
+    opener.dispatchEvent(pointer('pointerover', true));
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 100)));
+    const pin = column.querySelector('[data-sbp-pin]');
+    assert.ok(pin);
+    await act(() => { pin.click(); });
+    assert.equal(toggleCount, togglesBefore + 1, 'pinning commits real expansion');
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false);
+    assert.equal(frame.hasAttribute('data-sidebar-collapsed'), false);
+    assert.equal(window.localStorage.getItem(sidebarStorageKey), 'false');
+  } finally {
+    sidebarListeners.delete(bumpSidebarVersion);
+    await act(() => sidebarRoot.unmount());
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    delete globalThis.window;
+    sidebarEntries.length = 0;
+    opener.matches = nativeMatches;
+    delete document.documentElement.dataset.platform;
+    frame.style.removeProperty('grid-template-columns');
+    hostStyle.remove();
+    center.remove();
+  }
 } finally {
   try {
+    await act(async () => {
     await fiber?.dispose();
+    fiber = undefined;
+  });
   } finally {
     try {
       await provider.dispose();

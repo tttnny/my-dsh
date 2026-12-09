@@ -1,3 +1,4 @@
+import { createElement, useSyncExternalStore, type ComponentType } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
@@ -32,6 +33,74 @@ interface ClientServices {
   workspaces: { list: ActivitySources['workspaces'] };
   sessions: { list: ActivitySources['sessions'] };
   uiSession: { sessionStatus: ActivitySources['statuses'] };
+}
+
+function wrapSidebarSlot(
+  slots: ClientContext['slots'],
+  doc: Document,
+  previewWidth: SnapshotSource<number | null>,
+): () => void {
+  type SidebarEntry = { component: ComponentType<Record<string, unknown>> };
+  const registry = slots as unknown as {
+    entries?: (key: string) => readonly SidebarEntry[];
+    subscribe?: (key: string, fn: () => void) => () => void;
+    register?: (options: { name: string; priority?: number }, component: ComponentType<Record<string, unknown>>) => () => void;
+  };
+  if (typeof registry.entries !== 'function') return () => {};
+
+  let activeEntry: SidebarEntry | undefined;
+  let original: ComponentType<Record<string, unknown>> | undefined;
+  let wrapped: ComponentType<Record<string, unknown>> | undefined;
+  let bumping = false;
+  const bumpStub: ComponentType<Record<string, unknown>> = () => null;
+
+  const bump = () => {
+    if (bumping || (registry.entries?.('sidebar').length ?? 0) === 0 || doc.querySelector('[data-sidebar-toggle]') === null) return;
+    bumping = true;
+    try {
+      const undo = registry.register?.({ name: 'sidebar', priority: 999 }, bumpStub);
+      undo?.();
+    } finally {
+      bumping = false;
+    }
+  };
+
+  const sync = () => {
+    if (bumping) return;
+    const entry = registry.entries?.('sidebar').find(candidate => candidate.component !== bumpStub);
+    if (entry === activeEntry) return;
+    if (activeEntry !== undefined && original !== undefined && activeEntry.component === wrapped) {
+      activeEntry.component = original;
+    }
+    activeEntry = undefined;
+    original = undefined;
+    wrapped = undefined;
+    if (entry === undefined || entry.component === wrapped) return;
+    const Comp = entry.component;
+    const Wrapper: ComponentType<Record<string, unknown>> = (props) => {
+      const width = useSyncExternalStore(previewWidth.subscribe, previewWidth.getSnapshot);
+      if (width === null) return createElement(Comp, props);
+      return createElement(Comp, { ...props, collapsed: false, width, animating: false });
+    };
+    activeEntry = entry;
+    original = Comp;
+    wrapped = Wrapper;
+    entry.component = Wrapper;
+    bump();
+  };
+
+  const unsubscribe = registry.subscribe?.('sidebar', sync);
+  sync();
+  return () => {
+    unsubscribe?.();
+    if (activeEntry !== undefined && original !== undefined && activeEntry.component === wrapped) {
+      activeEntry.component = original;
+      bump();
+    }
+    activeEntry = undefined;
+    original = undefined;
+    wrapped = undefined;
+  };
 }
 
 export function apply(ctx: ClientContext): void {
@@ -77,6 +146,20 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => {
     const toggleSidebar = () => ctx.layout.toggleSidebar();
     const preference = persistSidebar(document, `${name}:sidebar-collapsed`, toggleSidebar);
+    let width: number | null = null;
+    const widthListeners = new Set<() => void>();
+    const previewWidth = {
+      getSnapshot: () => width,
+      subscribe: (listener: () => void) => {
+        widthListeners.add(listener);
+        return () => { widthListeners.delete(listener); };
+      },
+      set: (next: number | null) => {
+        if (width === next) return;
+        width = next;
+        for (const listener of widthListeners) listener();
+      },
+    };
     let stopPreview: (() => void) | undefined;
     const update = () => {
       const enabled = form.getSnapshot().value?.hoverPreview !== false;
@@ -87,8 +170,9 @@ export function apply(ctx: ClientContext): void {
         style.dataset.pluginCss = `${name}/preview.css`;
         style.textContent = previewCss;
         document.head.append(style);
-        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin);
-        stopPreview = () => { dispose(); style.remove(); };
+        const unwrap = wrapSidebarSlot(ctx.slots, document, previewWidth);
+        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin, previewWidth.set);
+        stopPreview = () => { dispose(); unwrap(); style.remove(); };
       } else {
         stopPreview?.();
         stopPreview = undefined;

@@ -11,10 +11,7 @@ const HOVER_OPENER = 'data-sbp-hover-opener';
 const POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [data-shortcut-modal]';
 const OPEN_DELAY = 80;
 const CLOSE_DELAY = 220;
-const TRACK_WIDTH = /^\d+(?:\.\d+)?px(?= )/;
-const CENTER_MIN_WIDTH = 400;
 const DEFAULT_SIDEBAR_WIDTH = 280;
-const MAX_SIDEBAR_WIDTH = 420;
 export const AUTO_COLLAPSE_WIDTH = 1024;
 
 type Preview = {
@@ -24,13 +21,12 @@ type Preview = {
   opener: HTMLElement;
   clickGuard: DOMRect | null;
   mode: 'rail' | 'drawer';
-  phase: 'opening' | 'visible' | 'closing';
 };
 
 export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, label: {
   getSnapshot(): string;
   subscribe(listener: () => void): () => void;
-}, hint: PinHint, onPin?: () => void): () => void {
+}, hint: PinHint, onPin?: () => void, onPreviewWidth?: (width: number | null) => void): () => void {
   if (doc.defaultView === null) return () => {};
   const view = doc.defaultView;
 
@@ -44,7 +40,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
 
   function clear(): void {
     const closingPreview = preview;
-    const returnFocus = closingPreview?.mode === 'drawer' && closingPreview.frame.hasAttribute(COLLAPSED) &&
+    const returnFocus = closingPreview !== undefined && closingPreview.frame.hasAttribute(COLLAPSED) &&
       closingPreview.column.contains(doc.activeElement);
     observer.disconnect();
     frameSize?.disconnect();
@@ -55,9 +51,9 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     if (closingPreview === undefined) return;
     const { frame, column, guard, opener, mode } = closingPreview;
     preview = undefined;
+    if (mode === 'rail') onPreviewWidth?.(null);
     if (mode === 'drawer' && frame.hasAttribute(COLLAPSED)) column.inert = true;
     frame.removeAttribute(PREVIEW);
-    frame.style.removeProperty('--sbp-preview-tracks');
     column.removeAttribute(COLUMN);
     column.style.removeProperty('--sbp-preview-width');
     guard.remove();
@@ -65,13 +61,8 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   }
 
   function close(): void {
-    if (preview === undefined || preview.phase === 'closing') return;
-    if (preview.mode === 'drawer' || preview.frame.hasAttribute(COLLAPSED)) {
-      clear();
-      return;
-    }
-    preview.phase = 'closing';
-    toggleSidebar();
+    if (preview === undefined) return;
+    clear();
   }
 
   function sync(): void {
@@ -81,16 +72,12 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
       clear();
       return;
     }
-    const collapsed = frame.hasAttribute(COLLAPSED);
-    if (mode === 'drawer' && !collapsed) { clear(); return; }
-    if (mode === 'rail' && collapsed) {
-      if (preview.phase !== 'opening') clear();
+    if (!frame.hasAttribute(COLLAPSED)) {
+      clear();
       return;
     }
-    if (preview.phase === 'closing') return;
-    preview.phase = 'visible';
     const bounds = column.getBoundingClientRect();
-    preview.guard.style.left = `${bounds.left}px`;
+    preview.guard.style.left = `${Math.max(0, bounds.left)}px`;
     preview.guard.style.top = `${bounds.top}px`;
     preview.guard.style.width = `${bounds.width}px`;
     preview.guard.style.height = `${bounds.height}px`;
@@ -98,13 +85,6 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     if (nativeToggle === null) {
       close();
       return;
-    }
-    if (mode === 'rail') {
-      const width = frame.style.gridTemplateColumns.match(TRACK_WIDTH)?.[0];
-      if (width === undefined) { close(); return; }
-      if (column.style.getPropertyValue('--sbp-preview-width') !== width) {
-        column.style.setProperty('--sbp-preview-width', width);
-      }
     }
     if (nativeToggle.nextElementSibling === pin) return;
     removePin();
@@ -132,8 +112,8 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     button.addEventListener('click', () => {
       const hadFocus = doc.activeElement === button;
       clear();
-      if (mode === 'drawer') toggleSidebar();
-      else {
+      toggleSidebar();
+      if (mode === 'rail') {
         onPin?.();
         if (hadFocus) nativeToggle.focus({ preventScroll: true });
       }
@@ -160,16 +140,11 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     const toggleParent = frame.querySelector(TOGGLE)?.parentElement;
     if (toggleParent == null) return;
     const column = Array.from(frame.children).find(child => child.contains(toggleParent));
-    const tracks = frame.style.gridTemplateColumns;
     const mode = frame.hasAttribute(DRAWER) ? 'drawer' : 'rail';
-    if (!(column instanceof view.HTMLElement) || (mode === 'rail' && !tracks.match(TRACK_WIDTH))) return;
+    if (!(column instanceof view.HTMLElement)) return;
     const frameWidth = frame.getBoundingClientRect().width;
-    if (mode === 'rail' && !frame.hasAttribute('data-rightbar-collapsed')) {
-      const rightWidth = Number.parseFloat(view.getComputedStyle(frame).gridTemplateColumns.split(' ')[2] ?? '');
-      const leftWidth = frameWidth < AUTO_COLLAPSE_WIDTH ? MAX_SIDEBAR_WIDTH : DEFAULT_SIDEBAR_WIDTH;
-      if (!Number.isFinite(rightWidth) || frameWidth < leftWidth + CENTER_MIN_WIDTH + rightWidth) return;
-    }
-    return { frame, column, toggleParent, tracks, mode, frameWidth } as const;
+    const width = Math.min(DEFAULT_SIDEBAR_WIDTH, Math.max(0, frameWidth - 48));
+    return { frame, column, toggleParent, mode, frameWidth, width } as const;
   }
 
   function open(trigger: HTMLElement): void {
@@ -177,31 +152,31 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     if (!trigger.isConnected || !trigger.matches(':hover')) return;
     const geometry = previewGeometry(trigger);
     if (geometry === undefined) return;
-    const { frame, column, toggleParent, tracks, mode, frameWidth } = geometry;
+    const { frame, column, toggleParent, mode, frameWidth, width } = geometry;
     const guard = doc.createElement('div');
     guard.dataset.sbpDragGuard = '';
     const bounds = column.getBoundingClientRect();
-    const width = Number.parseFloat(tracks.match(TRACK_WIDTH)?.[0] ?? '') || bounds.width;
-    guard.style.left = `${bounds.left}px`;
+    guard.style.left = `${Math.max(0, bounds.left)}px`;
     guard.style.top = `${bounds.top}px`;
     guard.style.width = `${width}px`;
     guard.style.height = `${bounds.height}px`;
     guard.style.pointerEvents = 'none';
     doc.body.append(guard);
-    preview = { frame, column, guard, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode, phase: 'opening' };
-    if (mode === 'rail') frame.style.setProperty('--sbp-preview-tracks', tracks);
+    preview = { frame, column, guard, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode };
+    if (mode === 'rail') {
+      column.style.setProperty('--sbp-preview-width', `${width}px`);
+      onPreviewWidth?.(width);
+    }
     frame.setAttribute(PREVIEW, mode);
     column.setAttribute(COLUMN, '');
-    observer.observe(frame, { attributes: true, attributeFilter: [COLLAPSED, DRAWER, 'style'], childList: true });
+    observer.observe(frame, { attributes: true, attributeFilter: [COLLAPSED, DRAWER], childList: true });
     observer.observe(toggleParent, { childList: true });
     frameSize = new view.ResizeObserver(() => {
       if (frame.getBoundingClientRect().width !== frameWidth) close();
     });
     frameSize.observe(frame);
-    if (mode === 'drawer') {
-      column.inert = false;
-      sync();
-    } else toggleSidebar();
+    if (mode === 'drawer') column.inert = false;
+    sync();
   }
 
   function isOverOpener(event: MouseEvent, rect: DOMRect): boolean {
@@ -285,8 +260,6 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     view.removeEventListener('resize', cancelPreview);
     cancelOpen();
     stopLabel();
-    if (preview?.mode === 'rail' && preview.frame.isConnected && preview.phase !== 'closing' &&
-      (preview.phase === 'opening' || !preview.frame.hasAttribute(COLLAPSED))) toggleSidebar();
     clear();
   };
 }
