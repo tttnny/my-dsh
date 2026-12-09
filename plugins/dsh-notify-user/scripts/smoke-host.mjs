@@ -112,7 +112,7 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['tools', 'agents']);
 });
 
-await test('配置形状：阈值默认 12 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认开，摘要默认蓝色散文，正文默认展开，时间默认关，位置默认边界，主动汇报默认关', () => {
+await test('配置形状：阈值默认 12 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认开，摘要默认无点卡片，正文默认展开，时间默认关，位置默认边界，主动汇报默认关', () => {
   assert.equal(new plugin.Config({}).nudgeAfter.get(), 12);
   assert.equal(new plugin.Config({ nudgeAfter: 0 }).nudgeAfter.get(), 0);
   assert.equal(new plugin.Config({ nudgeAfter: 12 }).nudgeAfter.get(), 12);

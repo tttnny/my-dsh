@@ -11,7 +11,6 @@ import {
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
-  LEGACY_SUMMARY_RENDERS,
   MAX_NUDGE_AFTER,
   SUMMARY_RENDERS,
   enabledFor,
@@ -36,7 +35,7 @@ export const Config = z.object({
   resetOnProse: z.boolean().default(DEFAULT_RESET_ON_PROSE).volatile(),
   collapsible: z.boolean().default(DEFAULT_COLLAPSIBLE).volatile(),
   summaryOnly: z.boolean().default(DEFAULT_SUMMARY_ONLY).volatile(),
-  summaryRender: z.union([...SUMMARY_RENDERS, ...LEGACY_SUMMARY_RENDERS].map(value => z.const(value)))
+  summaryRender: z.union(SUMMARY_RENDERS.map(value => z.const(value)))
     .default(DEFAULT_SUMMARY_RENDER)
     .volatile(),
   bodyExpandedByDefault: z.boolean().default(DEFAULT_BODY_EXPANDED_BY_DEFAULT).volatile(),

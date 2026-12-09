@@ -42,7 +42,7 @@ export function NotifyCard({
 }: NotifyCardProps): ReactElement {
   const collapsibleByConfig = useCollapsible(value => value ?? DEFAULT_CLIENT_CONFIG.collapsible);
   const summaryOnly = useSummaryOnly(value => value ?? DEFAULT_CLIENT_CONFIG.summaryOnly);
-  const summaryRender = useSummaryRender(value => value === 'prose' ? 'prose' : DEFAULT_CLIENT_CONFIG.summaryRender);
+  const summaryRender = useSummaryRender(value => value ?? DEFAULT_CLIENT_CONFIG.summaryRender);
   const bodyExpandedByDefault = useBodyExpandedByDefault(value => value ?? DEFAULT_CLIENT_CONFIG.bodyExpandedByDefault);
   const showTime = useShowTime(value => value ?? DEFAULT_CLIENT_CONFIG.showTime);
   const [open, setOpen] = useState<boolean | null>(null);
@@ -57,12 +57,14 @@ export function NotifyCard({
   }
 
   const title = titleOf({ title: data.title, message: data.message }, t('row.fallbackTitle'));
+  const time = showTime ? formatClock(data.time) : null;
+  const titleNode = data.settled ? title : <TextShimmer active>{title}</TextShimmer>;
 
-  if (summaryOnly) {
+  if (summaryOnly && summaryRender === 'prose') {
     return (
       <div
         className="dsh-notify-prose"
-        data-tone={summaryRender}
+        data-tone="prose"
         data-tool={NOTIFY_TOOL_NAME}
         data-state={data.settled ? 'settled' : 'running'}
       >
@@ -73,11 +75,10 @@ export function NotifyCard({
     );
   }
 
+  const showDot = !(summaryOnly && summaryRender === 'blue');
   const hasBody = !summaryOnly && data.message.trim().length > 0;
   const collapsible = collapsibleByConfig && hasBody;
   const expanded = collapsible ? open ?? bodyExpandedByDefault : true;
-  const time = showTime ? formatClock(data.time) : null;
-  const titleNode = data.settled ? title : <TextShimmer active>{title}</TextShimmer>;
 
   return (
     <div
@@ -85,6 +86,7 @@ export function NotifyCard({
       data-seat={seat}
       data-tool={NOTIFY_TOOL_NAME}
       data-state={data.settled ? 'settled' : 'running'}
+      data-tone={summaryOnly ? summaryRender : undefined}
       data-collapsible={collapsible || undefined}
     >
       <div className="dsh-notify-head">
@@ -103,9 +105,11 @@ export function NotifyCard({
           </button>
         ) : (
           <>
-            <span className="dsh-notify-dot" aria-hidden="true">
-              <span className="dsh-notify-dot-idle" />
-            </span>
+            {showDot ? (
+              <span className="dsh-notify-dot" aria-hidden="true">
+                <span className="dsh-notify-dot-idle" />
+              </span>
+            ) : null}
             <span className="dsh-notify-title">{titleNode}</span>
           </>
         )}

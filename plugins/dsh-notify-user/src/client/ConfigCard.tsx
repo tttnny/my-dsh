@@ -40,6 +40,7 @@ const REPORT_MODE_LABELS = {
 } as const satisfies Record<typeof REPORT_MODES[number], NotifyKey>;
 
 const SUMMARY_RENDER_LABELS = {
+  card: 'config.summaryRender.card',
   blue: 'config.summaryRender.blue',
   prose: 'config.summaryRender.prose',
 } as const satisfies Record<SummaryRender, NotifyKey>;
@@ -141,7 +142,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   }
 
   const bodyMode = bodyModeDraft?.mode ?? bodyModeOf(config);
-  const drawsCard = !config.summaryOnly;
+  const drawsCard = !(config.summaryOnly && config.summaryRender === 'prose');
   const displayedError = draft?.status === 'rejected' ? t('config.write.failed') : error;
 
   const write = (field: string, value: unknown): void => { void enqueue(() => form.set(field, value)); };

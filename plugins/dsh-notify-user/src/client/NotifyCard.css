@@ -104,11 +104,6 @@
   padding: 0;
 }
 
-.dsh-notify-prose[data-tone="blue"] > div {
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 600;
-}
-
 .dsh-notify-body {
   margin: 2px 0 0 calc(8px + var(--dsh-content-font-delta, 0px) * 0.5);
   padding-left: calc(13px + var(--dsh-content-font-delta, 0px) * 0.5);
