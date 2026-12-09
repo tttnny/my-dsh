@@ -3,6 +3,7 @@ html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-t
   align-items: center;
   min-height: 0;
   padding-bottom: 8px;
+  padding-inline-start: max(20px, var(--dsh-frame-leading-clearance, 20px));
   container-type: inline-size;
 }
 

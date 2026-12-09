@@ -146,6 +146,16 @@ test('药丸与整圆的每条规则都配了 corner-shape: round', () => {
   }
 });
 
+test('拍平头部的规则自己保留宿主窗口让位（macOS 侧边栏收起时标题不压红绿灯）', () => {
+  const rule = /header:has\(\[data-conversation-tabs\]\) \{[^}]*\}/.exec(strip(sheets['header.css']));
+  assert.ok(rule, 'header.css 里找不到拍平头部的规则');
+  assert.match(
+    rule[0],
+    /padding-inline-start:[^;]*var\(--dsh-frame-leading-clearance/,
+    '拍平头部的规则没有按 --dsh-frame-leading-clearance 让位：标题行被 display: contents 拍平后，宿主的让位内边距失效，标题会压在红绿灯和展开侧边栏按钮下面',
+  );
+});
+
 test('表格撑满卡片外框，宿主宽表格收回列宽并保住卡内横向滚动', () => {
   const css = sheets['markdown.css'];
   assert.match(css, /:where\(table\) \{[^}]*width:\s*100%;[^}]*max-width:\s*none;/, '表格规则没有把表格撑满外框：宿主四列以上表格用自然宽度，卡片底色会空出一截');
