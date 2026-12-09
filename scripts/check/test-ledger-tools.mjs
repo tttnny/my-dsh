@@ -48,7 +48,7 @@ function fixture(t) {
     mkdirSync(dirname(destination), { recursive: true });
     writeFileSync(destination, contents);
   };
-  for (const path of ['scripts/check/assert-ledger.mjs', 'tools/lib/preset-copies.mjs', 'tools/lib/repo.mjs']) {
+  for (const path of ['scripts/check/assert-ledger.mjs', 'tools/lib/plugin-details.mjs', 'tools/lib/preset-copies.mjs', 'tools/lib/repo.mjs']) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(join(repo, path), join(root, path));
   }
@@ -56,10 +56,12 @@ function fixture(t) {
   mkdirSync(join(root, 'launcher'));
   put('AGENTS.md', 'fixture');
   put('README.md', `[fixture](./${packagePath})`);
-  put('docs/rules/presets.md', '# Presets');
-  put('tools/lib/preset-copies.json', '{}');
+  put('tools/lib/preset-copies.json', '{"copies":[]}');
+  put(join(packagePath, 'cordis.patch.yml'), `- insert:\n    - id: dsh-sample\n      name: '${packageName}'\n`);
   put(join(packagePath, 'package.json'), JSON.stringify({
     name: packageName, type: 'module', main: 'lib/index.js', license: 'MIT',
+    scripts: { check: 'node --version' },
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
     engines: { dsh: '>=1.0.0' }, packageManager: 'pnpm@11.7.0', publishConfig: { access: 'public' },
   }));
   const document = (claim) => put(join(packagePath, 'README.md'), [

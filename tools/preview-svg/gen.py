@@ -29,7 +29,8 @@
 condense 是横向压缩比例（默认 1），用来把 Noto 比系统字体宽出来的那一点压回去。
 
 依赖：python3 与 fontTools（pip install fonttools）。字体目录默认 tmp/preview-svg/fonts，
-里面要有 NotoSansSC-{Light,Regular,Medium,Bold}.otf，下载命令见 docs/rules/plugin-preview.md。
+里面要有 NotoSansSC-{Light,Regular,Medium,Bold}.otf（SIL OFL，可从
+https://github.com/notofonts/noto-cjk/raw/main/Sans/SubsetOTF/SC/ 下载）。
 """
 import argparse
 import json
@@ -50,7 +51,13 @@ def load_fonts(directory):
     for weight, name in WEIGHTS:
         path = os.path.join(directory, f"NotoSansSC-{name}.otf")
         if not os.path.exists(path):
-            sys.exit(f"preview-svg: 缺字体 {path}（下载命令见 docs/rules/plugin-preview.md）")
+            sys.exit(
+                f"preview-svg: 缺字体 {path}\n"
+                "下载命令：\n"
+                f"  mkdir -p {directory} && for w in Light Regular Medium Bold; do "
+                f'curl -fsSL -o "{directory}/NotoSansSC-$w.otf" '
+                '"https://github.com/notofonts/noto-cjk/raw/main/Sans/SubsetOTF/SC/NotoSansSC-$w.otf"; done'
+            )
         font = TTFont(path)
         FONTS[weight] = (font["head"].unitsPerEm, font.getBestCmap(), font.getGlyphSet(), font["hmtx"])
 

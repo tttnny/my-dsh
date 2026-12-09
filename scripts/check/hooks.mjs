@@ -64,7 +64,7 @@ export function checkStaged(root) {
     check('内核基线', 'tools/dsh-baseline.mjs', ['--check', '--only', packages.join(',')],
       { skipMissingKernel: true, tail: 20 });
   }
-  if (paths.some(path => /^(?:(?:plugins|presets|tools|scripts\/check|docs\/rules)\/|(?:README\.md|package\.json)$)/u.test(path))) {
+  if (paths.some(path => /^(?:(?:plugins|presets|tools|scripts\/check|docs)\/|(?:README\.md|AGENTS\.md|GLOSSARY\.md|package\.json|\.gitignore)$)/u.test(path))) {
     check('台账', 'scripts/check/assert-ledger.mjs', ['--quiet', '--source-only']);
   }
   if (failures.length > 0) {

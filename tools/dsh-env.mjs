@@ -115,7 +115,7 @@ if (args.json === true) {
   for (const instance of report.running) {
     lines.push(['运行中实例', `${instance.url ?? '（没有 HTTP 地址）'}\n${' '.repeat(16)}实例日志 ${instance.log}`]);
     if (instance.stale.length > 0) {
-      lines.push(['实例产物', `${instance.stale.length} 个包的 lib/ 比实例启动新（宿主半边要重新组合才生效，见 docs/rules/dev-copy.md「生效时机」）`]);
+      lines.push(['实例产物', `${instance.stale.length} 个包的 lib/ 比实例启动新（宿主半边需在插件管理器重组 profile 才生效）`]);
     }
   }
   const columns = (text) => [...text].reduce((sum, char) => sum + (char.codePointAt(0) > 0x2e80 ? 2 : 1), 0);

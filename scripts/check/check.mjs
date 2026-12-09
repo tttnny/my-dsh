@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { hasDependencies, listPackages, repoRoot } from '../../tools/lib/repo.mjs';
@@ -128,8 +128,11 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
     if (typeof entry.pkg.scripts?.check !== 'string') {
       checks.push({ name, command: '(没有 check 脚本)', status: 0, skipped: true });
     } else if (hasDependencies(entry.pkg) && !existsSync(join(entry.dir, 'node_modules'))) {
+      const worktreeHint = lstatSync(join(root, '.git'), { throwIfNoEntry: false })?.isFile()
+        ? '（git 工作树请先运行 node tools/worktree-links.mjs）'
+        : '';
       checks.push({ name, command: 'pnpm check', status: 2, missingDependencies: true,
-        error: `缺 node_modules：先在 ${name} 安装依赖` });
+        error: `缺 node_modules：先在 ${name} 安装依赖${worktreeHint}` });
     } else {
       if (!json && !install) console.log(`\n=== ${name} → pnpm check`);
       checks.push({ name, command: 'pnpm check', ...await runPackage(entry, ['check']) });
@@ -164,6 +167,7 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
     runCheck('（客户端清单解析）', 'test-client-bundles.mjs', ['--test']);
     runCheck('（检查范围）', 'test-check-scope.mjs', ['--test']);
     runCheck('（工具面台账回归）', 'test-ledger-tools.mjs', ['--test']);
+    runCheck('（仓库台账不变量回归）', 'test-ledger-invariants.mjs', ['--test']);
     runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);
     runCheck('（会话改动回顾）', 'test-session-changes.mjs', ['--test']);
 

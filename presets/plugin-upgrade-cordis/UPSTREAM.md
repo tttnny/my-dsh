@@ -54,9 +54,10 @@ NEW=$(git rev-parse HEAD)    # 新提交号
 
 # 2) 复制。注意 macOS 的 `cp -R src/ dest/` 会把 src 的「内容」摊进 dest，
 #    必须显式给出目标目录名，否则 12 个技能会被合并成一层共享的根
+REPO_ROOT=$(git rev-parse --show-toplevel)
 ID=plugin-upgrade-cordis
 SRC=$PWD/skills
-cd /Users/tny/Desktop/work/my-dsh
+cd "$REPO_ROOT"
 rm -rf presets/$ID/skills && mkdir -p presets/$ID/skills
 for d in "$SRC"/*/; do cp -R "$d" "presets/$ID/skills/$(basename "$d")"; done
 cp "$SRC/README.md" "$SRC/README.en.md" presets/$ID/upstream/
@@ -96,7 +97,7 @@ node tools/preset-copy.mjs plugin-upgrade-cordis --diff
 重抄后核对本包只改的三处，别多改：
 
 1. 顶部注释块（指向本 preset 与本文件；`--recopy` 会把 `# from dsh <旧版本>` 改成新版本）；
-2. `- id: preset-cordis` → `- id: preset-plugin-upgrade-cordis`，`config.id` → `plugin-upgrade-cordis`，`config.name` / `config.description`，`config.order` → order 值（见 [docs/rules/presets.md](../../docs/rules/presets.md)「order 台账」）；
+2. `- id: preset-cordis` → `- id: preset-plugin-upgrade-cordis`，`config.id` → `plugin-upgrade-cordis`，`config.name` / `config.description`，`config.order` → order 值（登记在 [preset-copies.json](../../tools/lib/preset-copies.json)）；
 3. `skill-filesystem` 行的 `customSkillDirs`：在官方那条**之前**插本包的根（`createRequire(baseUrl).resolve('@lynn123411/dsh-preset-plugin-upgrade-cordis/package.json')` + `join(dir, 'skills')`），并保留说明注释。**顺序即优先级**。
 
 再跑两条判据：

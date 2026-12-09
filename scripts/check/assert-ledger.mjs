@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { DetailValidationError, pluginDetails } from '../../tools/lib/plugin-details.mjs';
 import { firstDifference, loadCopies, normalize } from '../../tools/lib/preset-copies.mjs';
 import {
   DEV_PROFILE,
@@ -10,6 +12,7 @@ import {
   declaredRanges,
   devCopyState,
   dshHome,
+  hasDependencies,
   kernelPresetsDir,
   listPackages,
   profiles,
@@ -205,7 +208,79 @@ for (const file of readdirSync(root)) {
   if (/^LICEN[CS]E/i.test(file)) fail(file, '仓库根不附带许可文书，删掉它（许可只在各包 package.json 的 license 字段）');
 }
 
+const rootPkgPath = join(root, 'package.json');
+if (existsSync(rootPkgPath)) {
+  const rootPkg = readJson(rootPkgPath);
+  if (hasDependencies(rootPkg)) {
+    fail('package.json', '仓库根 package.json 必须保持零依赖，依赖安装留在各自包目录');
+  }
+}
+
+function checkGitignoreSymlinkRule(filePath) {
+  if (!existsSync(filePath)) return;
+  for (const [index, raw] of readFileSync(filePath, 'utf8').split('\n').entries()) {
+    const line = raw.replace(/#.*$/, '').trim();
+    if (/^\/?node_modules\/$/.test(line)) {
+      fail(`${rel(filePath)}:${index + 1}`, '写成 node_modules（不要带尾斜杠），否则 Git 不会忽略 worktree 的依赖软链接');
+    }
+  }
+}
+checkGitignoreSymlinkRule(join(root, '.gitignore'));
+
+function isCoveredByFiles(patterns, relPath) {
+  const target = relPath.replace(/^\.\//, '');
+  for (const raw of patterns ?? []) {
+    if (typeof raw !== 'string' || raw.startsWith('!')) continue;
+    const pat = raw.replace(/^\.\//, '').replace(/\/+$/, '');
+    if (pat === target || target.startsWith(`${pat}/`)) return true;
+    const prefix = pat.replace(/\/\*\*.*$/, '').replace(/\/\*[^]*$/, '');
+    if (prefix && (target === prefix || target.startsWith(`${prefix}/`))) return true;
+  }
+  return false;
+}
+
+function h2Headings(markdown) {
+  const headings = [];
+  let fence = false;
+  for (const line of markdown.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      fence = !fence;
+      continue;
+    }
+    if (!fence && /^##\s+/.test(line)) headings.push(line.trim());
+  }
+  return headings;
+}
+
+function hasRootBareInsertRow(patchText, packageName) {
+  const lines = patchText.split('\n');
+  let inRootInsert = false;
+  for (const raw of lines) {
+    const line = raw.replace(/#.*$/, '');
+    if (/^-\s+insert:\s*$/.test(line.trimEnd())) {
+      inRootInsert = true;
+      continue;
+    }
+    if (line.trim() !== '' && !/^\s/.test(line)) {
+      inRootInsert = false;
+      continue;
+    }
+    if (!inRootInsert) continue;
+    const match = /^\s{4,8}name:\s*(?:'([^']+)'|"([^"]+)"|(\S+))\s*$/.exec(line);
+    if (match && (match[1] ?? match[2] ?? match[3]) === packageName) return true;
+  }
+  return false;
+}
+
 for (const entry of packages) {
+  checkGitignoreSymlinkRule(join(entry.dir, '.gitignore'));
+  if (existsSync(join(entry.dir, 'tmp'))) {
+    fail(`${entry.rel}/tmp`, '包目录内不要建 tmp/；临时文件统一落仓库根 tmp/');
+  }
+  const checkScript = entry.pkg.scripts?.check;
+  if (typeof checkScript !== 'string' || checkScript.trim() === '') {
+    fail(`${entry.rel}/package.json`, '缺 scripts.check；每个现役包都要配包级检查入口');
+  }
   const gitignore = existsSync(join(entry.dir, '.gitignore')) ? readFileSync(join(entry.dir, '.gitignore'), 'utf8') : '';
   const ignored = new Set(
     gitignore.split('\n')
@@ -220,9 +295,62 @@ for (const entry of packages) {
     }
   }
   const patch = entry.pkg.dsh?.bundle?.patch;
-  for (const file of Array.isArray(patch) ? patch : patch === undefined ? [] : [patch]) {
+  const patchFiles = Array.isArray(patch) ? patch : typeof patch === 'string' && patch !== '' ? [patch] : [];
+  if (patchFiles.length === 0) {
+    fail(`${entry.rel}/package.json`, '缺 dsh.bundle.patch 声明（插件写 ./cordis.patch.yml，preset 写 ./<id>.patch.yml）');
+  }
+  for (const file of patchFiles) {
     if (!existsSync(join(entry.dir, file))) {
       fail(`${entry.rel}/package.json`, `dsh.bundle.patch 指的 ${file} 不存在`);
+    }
+  }
+  if (typeof entry.pkg.scripts?.build === 'string' && existsSync(join(entry.dir, 'src'))) {
+    if (typeof entry.pkg.scripts?.typecheck !== 'string' || entry.pkg.scripts.typecheck.trim() === '') {
+      fail(`${entry.rel}/package.json`, '有 build 和 src/ 的包要声明 scripts.typecheck');
+    } else if (typeof checkScript === 'string' && !/\btypecheck\b/.test(checkScript)) {
+      fail(`${entry.rel}/package.json`, 'scripts.check 要包含 typecheck');
+    }
+    if (!isCoveredByFiles(entry.pkg.files, 'lib/index.js')) {
+      fail(`${entry.rel}/package.json`, 'files 要包含构建产物目录 lib');
+    }
+    if (!ignored.has('lib')) {
+      fail(`${entry.rel}/.gitignore`, '有 build 和 src/ 的包要在 .gitignore 忽略 lib');
+    }
+    if (existsSync(join(root, '.git'))) {
+      try {
+        const trackedLib = execFileSync('git', ['ls-files', '--', `${entry.rel}/lib`], { cwd: root, encoding: 'utf8' }).trim();
+        if (trackedLib !== '') {
+          fail(`${entry.rel}/lib`, `构建产物不应入 Git：${trackedLib.split('\n')[0]}`);
+        }
+      } catch {
+      }
+    }
+  }
+  if (entry.kind === 'plugin' && entry.pkg.dsh?.client !== undefined) {
+    const clientExport = entry.pkg.exports?.['./client'];
+    const clientEntry = typeof clientExport === 'string' ? clientExport : clientExport?.default;
+    if (typeof clientEntry !== 'string' || clientEntry === '') {
+      fail(`${entry.rel}/package.json`, '声明了 dsh.client，exports 要导出 ./client');
+    }
+    const patchPath = patchFiles[0] === undefined ? undefined : join(entry.dir, patchFiles[0]);
+    if (patchPath !== undefined && existsSync(patchPath)) {
+      const patchText = readFileSync(patchPath, 'utf8');
+      if (!hasRootBareInsertRow(patchText, entry.name)) {
+        fail(rel(patchPath), `带 dsh.client 的包要用一条根层 insert 行以裸包名 ${entry.name} 同时承载宿主与浏览器半边`);
+      }
+    }
+  }
+  if (entry.kind === 'plugin' && Array.isArray(entry.pkg.files)) {
+    try {
+      for (const { locale, detail, image } of pluginDetails(entry.dir)) {
+        for (const asset of [locale, detail, image].filter(Boolean)) {
+          if (!isCoveredByFiles(entry.pkg.files, asset)) {
+            fail(`${entry.rel}/package.json`, `files 漏掉了声明的详情资源 ${asset}`);
+          }
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof DetailValidationError)) throw error;
     }
   }
 }
@@ -244,11 +372,33 @@ for (const entry of packages) {
   const sections = plugin
     ? ['## 概述', '## 安装与开关', '## 配置', '## 实现', '## 模型体验', '## 限制', '## 验证']
     : ['## 功能', '## 特性', '## 安装'];
-  for (const section of sections) {
-    if (!text.includes(section)) {
-      fail(`${entry.rel}/README.md`, plugin
-        ? `缺「${section}」一节（插件 README 是固定七节：概述 / 安装与开关 / 配置 / 实现 / 模型体验 / 限制 / 验证）`
-        : `缺「${section}」一节（preset README 是固定三节：功能 / 特性 / 安装）`);
+  const actualH2 = h2Headings(text);
+  const missingSections = sections.filter((section) => !actualH2.includes(section));
+  for (const section of missingSections) {
+    fail(`${entry.rel}/README.md`, plugin
+      ? `缺「${section}」一节（插件 README 是固定七节：概述 / 安装与开关 / 配置 / 实现 / 模型体验 / 限制 / 验证）`
+      : `缺「${section}」一节（preset README 是固定三节：功能 / 特性 / 安装）`);
+  }
+  if (missingSections.length === 0) {
+    if (plugin) {
+      const allowedH2 = actualH2.at(-1) === '## 上游' ? [...sections, '## 上游'] : sections;
+      if (actualH2.length !== allowedH2.length || actualH2.some((h, i) => h !== allowedH2[i])) {
+        fail(`${entry.rel}/README.md`, `二级标题顺序或集合不符：期望 ${allowedH2.join(' → ')}，现为 ${actualH2.join(' → ')}`);
+      }
+    } else {
+      if (actualH2.length !== sections.length || actualH2.some((h, i) => h !== sections[i])) {
+        fail(`${entry.rel}/README.md`, `preset README 只设「功能 / 特性 / 安装」三节且按序排列（现为 ${actualH2.join(' → ')}）`);
+      }
+      if (!existsSync(join(entry.dir, 'DETAILS.md'))) {
+        fail(entry.rel, 'preset 缺 DETAILS.md（详细组成与差异放同目录 DETAILS.md）');
+      } else {
+        if (!text.includes('DETAILS.md')) {
+          fail(`${entry.rel}/README.md`, 'preset README 要链接同目录的 DETAILS.md');
+        }
+        if (Array.isArray(entry.pkg.files) && !isCoveredByFiles(entry.pkg.files, 'DETAILS.md')) {
+          fail(`${entry.rel}/package.json`, 'files 要包含 DETAILS.md');
+        }
+      }
     }
   }
   const installHeading = plugin ? '## 安装与开关' : '## 安装';
@@ -274,14 +424,64 @@ for (const match of rootReadme.matchAll(/\]\(\.\/((?:plugins|presets)\/[^)#\s]+)
     fail('README.md', `链接指向不存在的目录：./${target}`);
   }
 }
+const tbodyMatch = /<tbody>([\s\S]*?)<\/tbody>/u.exec(rootReadme);
+if (tbodyMatch) {
+  const trs = [...tbodyMatch[1].matchAll(/<tr>([\s\S]*?)<\/tr>/gu)];
+  const tablePlugins = [];
+  let carry = 0;
+  for (const [rowIndex, [, tr]] of trs.entries()) {
+    const tds = [...tr.matchAll(/<td(?:\s+rowspan="(\d+)")?>/gu)];
+    const cols = tds.length + (carry > 0 ? 1 : 0);
+    if (cols !== 4) {
+      fail('README.md', `插件表第 ${rowIndex + 1} 行列数为 ${cols}（期望 4 列，请核对 rowspan）`);
+    }
+    if (carry > 0) carry -= 1;
+    for (const [, span] of tds) {
+      if (span !== undefined) {
+        const n = Number(span);
+        if (!Number.isInteger(n) || n < 1) {
+          fail('README.md', `插件表第 ${rowIndex + 1} 行 rowspan="${span}" 无效`);
+        } else {
+          carry += n - 1;
+        }
+      }
+    }
+    for (const link of tr.matchAll(/href="\.\/(plugins\/[^"#\s]+)"/gu)) {
+      const relDir = link[1].replace(/\/$/, '');
+      tablePlugins.push(relDir);
+      if (!existsSync(join(root, relDir))) {
+        fail('README.md', `插件表链接指向不存在的目录：./${relDir}`);
+      } else {
+        const pkgEntry = pluginPackages.find((p) => p.rel === relDir);
+        if (pkgEntry && !tr.includes(`dsh plugin --profile web add ${pkgEntry.name}`)) {
+          fail('README.md', `插件表 ${relDir} 行缺安装命令 dsh plugin --profile web add ${pkgEntry.name}`);
+        }
+      }
+    }
+  }
+  if (carry !== 0) {
+    fail('README.md', `插件表 rowspan 总行数超出实际行数 ${carry} 行`);
+  }
+  const seenTablePlugins = new Set();
+  for (const relDir of tablePlugins) {
+    if (seenTablePlugins.has(relDir)) fail('README.md', `插件表重复列出 ${relDir}`);
+    seenTablePlugins.add(relDir);
+  }
+  for (const entry of pluginPackages) {
+    if (!seenTablePlugins.has(entry.rel)) {
+      fail('README.md', `插件表 <tbody> 漏掉了现役插件 ${entry.rel}`);
+    }
+  }
+} else if (pluginPackages.length > 0 && /<table\b/u.test(rootReadme)) {
+  fail('README.md', '插件表缺 <tbody>');
+}
 
-const presetsDocPath = join(root, 'docs/rules/presets.md');
-const presetsDoc = readFileSync(presetsDocPath, 'utf8');
-const orderRows = new Map();
-for (const match of presetsDoc.matchAll(/^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*$/gm)) {
-  const official = match[1].includes('官方');
-  const id = match[1].replace(/（官方）/g, '').trim();
-  orderRows.set(id, { order: Number(match[2]), official });
+const registry = loadCopies(root);
+const copiesPath = registry.path;
+const copies = registry.copies;
+const orderById = new Map();
+for (const copy of copies) {
+  if (typeof copy.id === 'string') orderById.set(copy.id, copy.order);
 }
 const declaredOrders = new Map();
 for (const entry of presetPackages) {
@@ -293,24 +493,25 @@ for (const entry of presetPackages) {
   }
   const order = /^\s*order:\s*(\d+)\s*$/m.exec(readFileSync(patchPath, 'utf8'))?.[1];
   if (order === undefined) {
-    fail(`${rel(patchPath)}`, 'config.order 没有写；取值登记在 docs/rules/presets.md 的台账表');
+    fail(`${rel(patchPath)}`, 'config.order 没有写；取值登记在 tools/lib/preset-copies.json 的 order 字段');
     continue;
   }
-  declaredOrders.set(id, Number(order));
-  if (orderRows.get(id)?.order !== Number(order)) {
-    fail('docs/rules/presets.md', `order 台账与 ${id}.patch.yml 不一致：台账 ${orderRows.get(id)?.order ?? '（缺这一行）'}，patch ${order}`);
+  const patchOrder = Number(order);
+  declaredOrders.set(id, patchOrder);
+  const registeredOrder = orderById.get(id);
+  if (!Number.isInteger(registeredOrder) || registeredOrder !== patchOrder) {
+    fail('tools/lib/preset-copies.json', `preset ${id} 的 order 登记与 ${id}.patch.yml 不一致：登记 ${registeredOrder ?? '（缺 order 字段）'}，patch ${patchOrder}`);
   }
 }
-for (const [id, row] of orderRows) {
-  if (row.official) continue;
-  if (!declaredOrders.has(id)) {
-    fail('docs/rules/presets.md', `order 台账里的 ${id} 在 presets/ 下没有对应目录（退役了就从台账删掉这一行）`);
+for (const copy of copies) {
+  if (typeof copy.id === 'string' && !declaredOrders.has(copy.id)) {
+    fail('tools/lib/preset-copies.json', `登记项 ${copy.id} 在 presets/ 下没有对应目录（退役后请删除该登记项）`);
   }
 }
 const seenOrders = new Map();
 for (const [id, order] of declaredOrders) {
   if (seenOrders.has(order)) {
-    fail('docs/rules/presets.md', `order ${order} 被 ${seenOrders.get(order)} 与 ${id} 同时占用`);
+    fail('tools/lib/preset-copies.json', `order ${order} 被 ${seenOrders.get(order)} 与 ${id} 同时占用`);
   }
   seenOrders.set(order, id);
 }
@@ -412,7 +613,7 @@ function referenceFiles() {
   for (const top of ['docs', 'tools', 'scripts', 'plugins', 'presets']) {
     if (existsSync(join(root, top))) walk(join(root, top), 0);
   }
-  for (const file of ['README.md', 'AGENTS.md', 'package.json', '.gitignore']) {
+  for (const file of ['README.md', 'AGENTS.md', 'GLOSSARY.md', 'package.json', '.gitignore']) {
     if (existsSync(join(root, file))) out.push(join(root, file));
   }
   return out;
@@ -469,17 +670,50 @@ if (archivedNames.size > 0) {
   }
 }
 
-const registry = loadCopies(root);
-const copiesPath = registry.path;
+function markdownDocs() {
+  const out = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || REFERENCE_SCANNED_DIRS.has(entry.name)) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.md')) out.push(path);
+    }
+  };
+  if (existsSync(join(root, 'docs'))) walk(join(root, 'docs'));
+  for (const file of ['README.md', 'AGENTS.md', 'GLOSSARY.md', 'tools/README.md']) {
+    if (existsSync(join(root, file))) out.push(join(root, file));
+  }
+  return out;
+}
+
+for (const docPath of markdownDocs()) {
+  const lines = readFileSync(docPath, 'utf8').split('\n');
+  let fence = false;
+  for (const [index, line] of lines.entries()) {
+    if (/^\s*```/.test(line)) {
+      fence = !fence;
+      continue;
+    }
+    if (fence) continue;
+    const stripped = line.replace(/`[^`]*`/g, '');
+    for (const match of stripped.matchAll(/\[[^\]]*\]\((?!https?:|mailto:|#)([^)#\s]+)(?:#[^)\s]*)?\)/g)) {
+      const target = resolve(dirname(docPath), decodeURI(match[1]));
+      if (!existsSync(target)) {
+        fail(`${rel(docPath)}:${index + 1}`, `文档链接指向不存在的路径：${match[1]}`);
+      }
+    }
+  }
+}
+
 if (!existsSync(copiesPath)) {
-  fail('tools/lib/preset-copies.json', '缺这份抄本登记表：每个抄自官方 preset 的 <id>.patch.yml 都要登记');
+  fail('tools/lib/preset-copies.json', '缺这份抄本与 order 登记表：每个 preset 都要在 copies 数组中登记 id、order 与 official');
 } else {
-  const copies = registry.copies;
   const known = new Set(copies.map((copy) => copy.id));
   for (const entry of presetPackages) {
     const id = entry.rel.split('/')[1];
     if (!known.has(id)) {
-      fail('tools/lib/preset-copies.json', `presets/${id} 没有登记——抄自官方就登记，自己写的把 official 写成 null`);
+      fail('tools/lib/preset-copies.json', `presets/${id} 没有登记——抄自官方就登记 official 与 order，自写把 official 写成 null`);
     }
   }
   let kernel;
@@ -492,9 +726,21 @@ if (!existsSync(copiesPath)) {
     const presetsDir = kernelPresetsDir(kernel);
     if (presetsDir === undefined) {
       fail('（抄本）', `内核 ${kernel.version} 里没有 @deepseek-ai/dsh-web-app，抄本无从比对`);
+    } else {
+      let maxOfficialOrder = 0;
+      for (const file of readdirSync(presetsDir).filter((name) => name.endsWith('.patch.yml'))) {
+        const orderMatch = /^\s*order:\s*(\d+)\s*$/m.exec(readFileSync(join(presetsDir, file), 'utf8'));
+        if (orderMatch) maxOfficialOrder = Math.max(maxOfficialOrder, Number(orderMatch[1]));
+      }
+      for (const [id, order] of declaredOrders) {
+        if (order <= maxOfficialOrder) {
+          fail(`presets/${id}/${id}.patch.yml`, `自有 preset 的 order=${order} 必须大于官方 preset 最大值 ${maxOfficialOrder}`);
+        }
+      }
     }
     for (const copy of copies) {
       if (copy.official === null) continue;
+      if (presetsDir === undefined) continue;
       const officialPath = join(presetsDir, `${copy.official}.patch.yml`);
       const localPath = join(root, 'presets', copy.id, `${copy.id}.patch.yml`);
       if (!existsSync(officialPath)) {
@@ -521,12 +767,30 @@ if (!existsSync(copiesPath)) {
 const toolScope = typeof args['tool-packages'] === 'string' ? new Set(args['tool-packages'].split(',')) : undefined;
 for (const entry of args['source-only'] ? [] : pluginPackages) {
   if (toolScope !== undefined && !toolScope.has(entry.rel)) continue;
+  const bundle = entry.pkg.main ?? 'lib/index.js';
+  const bundlePath = join(entry.dir, bundle);
+  if (typeof entry.pkg.scripts?.build === 'string' && existsSync(join(entry.dir, 'src')) && existsSync(bundlePath)) {
+    const bundleText = readFileSync(bundlePath, 'utf8');
+    if (/\bclass Context\b/.test(bundleText) && /@deepseek-ai\/cordis|Cordis/.test(bundleText)) {
+      fail(`${entry.rel}/${bundle}`, '宿主产物把 @deepseek-ai/cordis 打进包内了；请保持 @deepseek-ai/cordis 为 external');
+    }
+  }
+  if (entry.pkg.dsh?.client !== undefined) {
+    const clientExport = entry.pkg.exports?.['./client'];
+    const clientRel = typeof clientExport === 'string' ? clientExport : clientExport?.default;
+    const clientPath = clientRel ? join(entry.dir, clientRel) : undefined;
+    if (clientPath && existsSync(clientPath)) {
+      const clientText = readFileSync(clientPath, 'utf8');
+      if (!clientText.includes('window.__ModuleLoader__.load') || !clientText.includes(entry.name)) {
+        fail(`${entry.rel}/${clientRel.replace(/^\.\//, '')}`, `浏览器入口须通过 window.__ModuleLoader__.load 以 ${entry.name} 自注册`);
+      }
+    }
+  }
   const claims = documentedTools(entry);
   if (claims.length === 0) continue;
-  const bundle = entry.pkg.main ?? 'lib/index.js';
   let definitions;
   try {
-    definitions = await registeredTools(join(entry.dir, bundle));
+    definitions = await registeredTools(bundlePath);
   } catch (error) {
     for (const claim of claims) fail(claim.file, `无法读取 ${claim.tool} 的定义（${bundle}）：${error.message}`);
     continue;
@@ -547,25 +811,28 @@ for (const entry of args['source-only'] ? [] : pluginPackages) {
 }
 
 const PNPM_PIN = /^pnpm@\d+\.\d+\.\d+$/;
-const hasDependencies = (pkg) => ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
-  .some((field) => Object.keys(pkg[field] ?? {}).length > 0);
 const pins = new Set();
 for (const entry of packages) {
   const pin = entry.pkg.packageManager;
   if (typeof pin !== 'string' || !PNPM_PIN.test(pin)) {
     fail(
       `${entry.rel}/package.json`,
-      '缺 packageManager（写成 pnpm@<版本>）——corepack 在没钉的包里会解析到另一个 pnpm 版本，安装时按那个版本重算策略；见 docs/rules/plugins.md「仓库级 check 与 CI」',
+      '缺 packageManager（写成 pnpm@<版本>）——全仓各包必须固定同一个 pnpm 版本',
     );
   } else {
     pins.add(pin);
   }
-  if (!hasDependencies(entry.pkg)) continue;
   const workspacePath = join(entry.dir, 'pnpm-workspace.yaml');
+  if (!hasDependencies(entry.pkg)) {
+    if (existsSync(workspacePath)) {
+      fail(`${entry.rel}/pnpm-workspace.yaml`, '零依赖包不要放 pnpm-workspace.yaml');
+    }
+    continue;
+  }
   if (!existsSync(workspacePath)) {
     fail(
       `${entry.rel}/pnpm-workspace.yaml`,
-      '缺这份文件：pnpm 11 的两条默认策略在干净环境会拦住内核的 alpha 版本；照 docs/rules/plugins.md「仓库级 check 与 CI」给的段落补上',
+      '缺 pnpm-workspace.yaml：请添加 minimumReleaseAgeExclude: ["@deepseek-ai/*"]（若含 esbuild 再加 allowBuilds: { esbuild: true }）',
     );
     continue;
   }
@@ -593,12 +860,12 @@ for (const entry of packages) {
   if (entry.pkg.publishConfig?.access !== 'public') {
     fail(
       `${entry.rel}/package.json`,
-      '缺 publishConfig.access: "public"——scoped 包不带这一项会发不出去或发成受限包；见 docs/rules/release.md「发完即止」',
+      '缺 publishConfig.access: "public"——scoped 包必须公开声明才能发布到 npm',
     );
   }
 }
 
-const checks = 15;
+const checks = 26;
 if (findings.length === 0) {
   if (!quiet) {
     console.log(`assert-ledger: ok（${packages.length} 个包，${checks} 项判据；开发副本 ${localProfiles.length} 个 profile）`);
@@ -610,5 +877,4 @@ for (const finding of findings) {
   console.error(`  ${finding.file}`);
   for (const line of finding.message.split('\n')) console.error(`    ${line}`);
 }
-console.error('\n判据见 docs/rules/plugins.md（版本与依赖、安装约定、许可、README）、release.md（产物与清单、退役归档）、presets.md（order 台账、抄本基线）、to-readme.md。');
 process.exit(1);

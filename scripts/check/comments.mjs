@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const gitQuiet = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 export const commentParserPackage = 'plugins/dsh-model-submenu';
 const localParser = createRequire(new URL(`../../${commentParserPackage}/package.json`, import.meta.url));
 let parserRequire;
@@ -26,7 +27,13 @@ function requireParser() {
 }
 
 function loadScope(read) {
-  upstreamSkills = new Set(Object.keys(JSON.parse(read('skills-lock.json')).skills));
+  let lockText;
+  try {
+    lockText = read('skills-lock.json');
+  } catch {
+    lockText = undefined;
+  }
+  upstreamSkills = new Set(lockText ? Object.keys(JSON.parse(lockText).skills ?? {}) : []);
   presetCopies = new Set(JSON.parse(read('tools/lib/preset-copies.json')).copies
     .filter(({ official }) => official)
     .map(({ id }) => `presets/${id}/${id}.patch.yml`));
@@ -185,7 +192,7 @@ function shorterBlock(before, after) {
 }
 
 export function checkComments({ base, prepareParser } = {}) {
-  loadScope(path => git('show', base === undefined ? `:${path}` : `HEAD:${path}`));
+  loadScope(path => gitQuiet('show', base === undefined ? `:${path}` : `HEAD:${path}`));
   const range = base === undefined ? ['--cached'] : [base, 'HEAD'];
   const entries = git('diff', '--raw', '-z', '--no-abbrev', '--find-renames', ...range, '--').split('\0');
   let status = 0;
@@ -250,10 +257,20 @@ function main() {
   return 0;
 }
 
+function inGitWorktree() {
+  try {
+    return lstatSync(join(root, '.git')).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function commentError(error) {
-  return error.code === 'MODULE_NOT_FOUND'
-    ? `${error.message}\n请在 ${commentParserPackage}/ 运行 pnpm install --frozen-lockfile。`
-    : error.message;
+  if (error.code !== 'MODULE_NOT_FOUND') return error.message;
+  const fix = inGitWorktree()
+    ? `检测到 git 工作树缺依赖：先运行 node tools/worktree-links.mjs，或在 ${commentParserPackage}/ 运行 pnpm install --frozen-lockfile。`
+    : `请在 ${commentParserPackage}/ 运行 pnpm install --frozen-lockfile。`;
+  return `${error.message}\n${fix}`;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

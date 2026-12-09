@@ -67,7 +67,7 @@ function inspect(profile, entry) {
     problems.push(`软链读到的版本 ${state.version} 与仓库 ${entry.pkg.version} 不一致（指到别处了：${state.target}）`);
   }
   if (entry.pkg.dsh?.client !== undefined && declared !== undefined && !bundles.includes(entry.name)) {
-    problems.push(`声明了 dsh.client 却不在 dsh.profile.bundles 里——客户端半边不会被服务（见 docs/rules/client-wiring.md）`);
+    problems.push(`声明了 dsh.client 却不在 dsh.profile.bundles 里——客户端半边不会被服务；用插件管理器启用该 bundle 或加入 dsh.profile.bundles`);
   }
   return { profile: profile.name, package: entry.name, state: state.state, declared, problems, version: state.version };
 }
@@ -154,7 +154,7 @@ if (args.json === true) {
     console.error(`dev-link: ${observation.profile} · ${observation.package}（${observation.state}）`);
     for (const problem of observation.problems) console.error(`  ${problem}`);
     if (observation.problems.some((problem) => problem.includes('dsh.profile.bundles'))) {
-      console.error(`  包已正确安装时，用插件管理器启用 bundle，再核对 dsh --profile ${observation.profile} --dump-config（见 docs/rules/dev-copy.md）`);
+      console.error(`  包已正确安装时，用插件管理器启用 bundle，再核对 dsh --profile ${observation.profile} --dump-config`);
     }
     if (observation.state === 'materialized' || observation.state === 'dangling' || observation.state === 'missing') {
       if (observation.profile === DEV_PROFILE) {

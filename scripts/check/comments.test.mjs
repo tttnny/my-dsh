@@ -143,3 +143,16 @@ test('applies the same comment budget to committed renames, additions and copies
   assert.equal(copied.status, 1);
   assert.match(copied.stderr, /(?:copied|renamed)\.ts:1: 新增代码注释/u);
 });
+
+test('works cleanly when skills-lock.json is absent', t => {
+  const { file, git, lint } = fixture(t);
+  git('rm', '-fq', 'skills-lock.json');
+  file('plain.ts', 'export const x = 1;\n');
+  git('add', 'plain.ts');
+  assert.equal(lint('--staged').status, 0);
+  file('plain.ts', '// forbidden\nexport const x = 1;\n');
+  git('add', 'plain.ts');
+  const blocked = lint('--staged');
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /plain\.ts:1: 新增代码注释/u);
+});

@@ -1,9 +1,10 @@
 {
   "version": 1,
-  "note": "抄本登记表：抄自官方 @deepseek-ai/dsh-web-app/presets/*.patch.yml 的 preset，在这里登记抄的是哪一个、保留哪些差异。scripts/check/assert-ledger.mjs 判据 11 照这张表逐行比对（比对前先去掉空行与注释行）。官方动了就要重抄，不要改这张表来迁就落后的抄本。",
+  "note": "preset 抄本与 order 登记表：scripts/check/assert-ledger.mjs 据此校验 order 唯一性、与 patch 一致性以及官方抄本基线（比对前去掉空行与注释行）。官方动了就重抄，不要改表迁就落后的抄本。",
   "copies": [
     {
       "id": "plugin-upgrade-cordis",
+      "order": 6,
       "official": "cordis",
       "renames": [
         { "pattern": "preset-plugin-upgrade-cordis", "replacement": "preset-cordis" },

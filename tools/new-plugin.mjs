@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { DEV_PROFILE, currentKernel, kernelBaselines, repoRoot } from './lib/repo.mjs';
+import { DEV_PROFILE, currentKernel, kernelBaselines, listPackages, repoRoot } from './lib/repo.mjs';
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -46,6 +46,7 @@ const toolName = typeof args.tool === 'string' ? args.tool : short.replaceAll('-
 const title = typeof args.title === 'string' ? args.title : short;
 const description = typeof args.description === 'string' ? args.description : 'TODO 一句话说这个插件干什么。';
 const withClient = args['host-only'] !== true;
+const existingPackageManager = listPackages(root).map((entry) => entry.pkg.packageManager).find((pin) => typeof pin === 'string' && /^pnpm@\d+\.\d+\.\d+$/.test(pin)) ?? 'pnpm@11.7.0';
 const outRoot = typeof args.out === 'string' ? resolve(args.out) : join(root, 'plugins');
 const dir = join(outRoot, dirName);
 if (existsSync(dir)) {
@@ -101,7 +102,7 @@ const pkg = {
     typescript: '^6.0.0',
   },
   engines: { dsh: dshRange, node: '^22.19 || >=24' },
-  packageManager: 'pnpm@11.7.0',
+  packageManager: existingPackageManager,
   publishConfig: { access: 'public' },
   icon: './assets/icon.svg',
 };
@@ -567,6 +568,6 @@ if (link) {
 
 console.log('');
 console.log('new-plugin: 还差两步收尾');
-console.log(`  1. 根 README.md 的插件表加一行（rowspan 合并数一并改，版式见 docs/rules/to-readme.md）：`);
+console.log(`  1. 根 README.md 的插件表加一行（同域行相邻并同步更新 rowspan，npm run check 会校验）：`);
 console.log(`     <td><a href="./plugins/${dirName}"><code>${pkgName}</code></a></td>`);
 console.log(`  2. 在 src/index.ts${withClient ? ' 与 src/client/index.ts' : ''} 实现插件功能，再跑 pnpm check`);

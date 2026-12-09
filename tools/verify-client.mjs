@@ -101,7 +101,7 @@ const html = await index.text();
 
 const target = clientBundleUrls(html).get(entry.name);
 if (target === undefined) {
-  console.error(`verify-client: 首页清单里没有 ${entry.name}/client.js（见 docs/rules/client-wiring.md）`);
+  console.error(`verify-client: 首页清单里没有 ${entry.name}/client.js（确认包已加入 dsh.profile.bundles 且 cordis.patch.yml 有根层裸包名 insert 行并已重组）`);
   process.exit(1);
 }
 const rev = /[&?]rev=([^&"'\s]+)/.exec(target)?.[1];
@@ -130,7 +130,7 @@ else console.log(`verify-client: ${entry.name} rev=${rev ?? '（无）'} ${(repo
 
 if (needle !== undefined && hits === 0) {
   console.error(`verify-client: ${rootUrl.href} 提供的 bundle（rev=${rev ?? '无'}）没有「${needle}」`);
-  console.error('  先确认 pnpm build 生成的入口包含该标记，再核对实例的 profile 和开发软链。需要时重新组合该 profile，重跑本命令通过后再刷新浏览器。见 docs/rules/dev-copy.md「生效时机」。');
+  console.error('  先确认 pnpm build 生成的入口包含该标记，再核对实例的 profile 和开发软链。需要时重新组合该 profile，重跑本命令通过后再刷新浏览器。');
   process.exit(1);
 }
 if (needle !== undefined) {
