@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 import { createRequire, registerHooks } from 'node:module';
 import { dirname } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
@@ -39,9 +40,22 @@ try {
     hook.deregister();
   }
   const { default: Controller } = await import('../lib/cot-translation/index.js');
+  root.provide('settings', { configure() { return () => {}; } });
+  root.provide('typert', {});
+  root.provide('sessionController', {});
+  for (const enabled of [true, false]) {
+    settingsFiber = root.plugin(nativePlus, { thirdPartyTranslation: enabled });
+    fiber = root.plugin(Translator);
+    controllerFiber = root.plugin(Controller);
+    await Promise.all([settingsFiber, fiber, controllerFiber]);
+    assert.deepEqual([fiber.state, controllerFiber.state], [settingsFiber.state, settingsFiber.state]);
+    assert.equal(root.get('nativePlusCotTranslation'), undefined);
+    await controllerFiber.dispose();
+    await fiber.dispose();
+    await settingsFiber.dispose();
+  }
   officialFiber = root.plugin(OfficialTranslator);
   await officialFiber;
-  root.provide('settings', { configure() { return () => {}; } });
   fiber = root.plugin(Translator);
   settingsFiber = root.plugin(nativePlus, { thirdPartyTranslation: false });
   await settingsFiber;
@@ -54,12 +68,10 @@ try {
   await fiber;
   assert.ok(root.translator instanceof OfficialTranslator);
   const translator = root.nativePlusTranslator;
-  assert.ok(translator instanceof Translator);
+  assert.ok(translator);
   assert.deepEqual(await translator.availableProviders(), ['bing', 'google']);
   const request = { provider: 'openai-chat', text: 'Sample', targetLanguage: 'zh-CN' };
   await assert.rejects(translator.translate(translator.resolve(request)), /not configured/);
-  root.provide('typert', {});
-  root.provide('sessionController', {});
   const removeOfficialController = root.provide('cotTranslation', {
     async limits() { return { maxTextChars: 3400, preferences: { provider: 'google', targetLanguage: 'ja' }, availableProviders: ['bing', 'google'] }; },
   });
@@ -162,7 +174,7 @@ try {
   await Promise.race([started.promise, inFlight.then(() => { throw new Error('Expected the provider request to remain pending'); })]);
   setTranslation(false);
   await cancelled;
-  await Promise.all([fiber.await(), controllerFiber.await()]);
+  await setImmediate();
   globalThis.fetch = mockProvider;
   assert.equal(root.get('nativePlusTranslator'), undefined);
   assert.equal(root.get('nativePlusCotTranslation'), undefined);
@@ -170,7 +182,7 @@ try {
   assert.equal((await root.cotTranslation.limits(signal)).preferences.provider, 'google');
   await assert.rejects(controller.translate(uncachedRequest, signal), /Third-party translation disabled/);
   setTranslation(true);
-  await Promise.all([fiber.await(), controllerFiber.await()]);
+  await setImmediate();
   assert.equal((await root.nativePlusCotTranslation.limits(signal)).preferences.provider, 'openai-chat');
   await controllerFiber.dispose();
   controllerFiber = root.plugin(Controller, {
@@ -182,6 +194,13 @@ try {
   assert.notEqual(unavailable.preferences.configRevision, preferences.configRevision);
   await removeOfficialController();
   assert.equal(root.get('nativePlusCotTranslation'), undefined);
+  assert.equal(controllerFiber.state, settingsFiber.state);
+  const restore = root.provide('cotTranslation', {
+    async limits() { return { maxTextChars: 3400, preferences: { provider: 'bing', targetLanguage: 'auto' }, availableProviders: ['bing'] }; },
+  });
+  await setImmediate();
+  assert.equal((await root.nativePlusCotTranslation.limits(signal)).preferences.provider, 'openai-chat');
+  await restore();
 } finally {
   globalThis.fetch = originalFetch;
   for (const [index, key] of settings.entries()) {

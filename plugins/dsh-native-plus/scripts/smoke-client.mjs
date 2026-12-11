@@ -87,6 +87,7 @@ function fakeForm(initial) {
 }
 
 const form = fakeForm({});
+const served = new Set(['dsh-native-plus', 'native-plus-cot-translation']);
 const localeRegistrations = [];
 const slotRegistrations = [];
 const injectCalls = [];
@@ -97,7 +98,7 @@ function services() {
   return {
     configForms: {
       get: () => form,
-      whileServed: (_namespaces, register) => register(new Set(['dsh-native-plus'])),
+      whileServed: (names, register) => names.some(name => served.has(name)) ? register(served) : () => {},
     },
     slots: {
       inject: (slot, register) => {
@@ -360,10 +361,23 @@ check('卸载只清理本次挂载插入的节点', remaining.length === 1 && re
 existing.remove();
 
 const restarted = makeCtx('restarted', exported.inject ?? []);
+let mounts = 0;
+restarted.inject = () => { mounts++; return { dispose() { mounts--; } }; };
 exported.apply(restarted);
+check('未启用官方翻译时不挂载增强翻译', mounts === 0);
 const restartedKeys = [...document.head.querySelectorAll('style[data-plugin]')].map((tag) => tag.getAttribute('data-plugin-css'));
 check('重新启用后每张样式表各有一份', JSON.stringify(restartedKeys) === JSON.stringify(styleKeys));
 for (const dispose of restarted.effects.splice(0)) dispose();
+served.add('cot-translation');
+form.push({ thirdPartyTranslation: true });
+exported.apply(restarted);
+check('官方翻译与增强开关同时启用时挂载一次', mounts === 1);
+form.push({ thirdPartyTranslation: false });
+check('关闭增强开关卸载翻译', mounts === 0);
+form.push({ thirdPartyTranslation: true });
+check('重新开启增强开关恢复翻译', mounts === 1);
+for (const dispose of restarted.effects.splice(0)) dispose();
+check('卸载时移除增强翻译', mounts === 0);
 
 console.log(failures.length === 0 ? '\nsmoke: PASS' : '\nsmoke: FAIL (' + failures.length + ')');
 process.exit(failures.length === 0 ? 0 : 1);

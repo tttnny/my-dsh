@@ -29,6 +29,18 @@ function replace(source, before, after, count = 1) {
 }
 
 const addProvider = (source) => replace(source, "'deepseek-official'] as const", `'deepseek-official', '${provider}'] as const`);
+
+function optionalService(source, service, settings = '') {
+  return replace(source, `export default class ${service} `, `class ${service} `) + `
+export default {
+  Config: ${service}.Config,
+  apply(ctx, config) {
+    ${settings}
+    ctx.inject(${service}.inject, child => { new ${service}(child, config) })
+  },
+}`;
+}
+
 const patchTranslator = (source) => {
   source = addProvider(source);
   source = replace(source, "super(ctx, 'translator')", `super(ctx, '${translatorService}')`);
@@ -69,7 +81,7 @@ const patchRemote = (source) => {
 };
 
 const patches = new Map([
-  [join(root(translator), 'src/index.ts'), patchTranslator],
+  [join(root(translator), 'src/index.ts'), source => optionalService(patchTranslator(source), 'Translator')],
   [join(root(translator), 'src/storage.ts'), (source) => {
     source = replace(source, "import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'", `import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -108,8 +120,8 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     source = replace(source, '  constructor(ctx: Context, private readonly config: Config) {', `  private readonly featureSignal: AbortSignal
 
   constructor(ctx: Context, private readonly config: Config) {`);
-    source = replace(source, "    ctx.inject(['settings']", `    this.featureSignal = ctx.${translationGate}
-    ctx.inject(['settings']`);
+    const settings = "ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })";
+    source = replace(source, settings, `this.featureSignal = ctx.${translationGate}`);
     source = replace(source, 'async limits(signal: AbortSignal): Promise<CotTranslationSnapshot> {', `async limits(signal: AbortSignal): Promise<CotTranslationSnapshot> {
     signal = AbortSignal.any([signal, this.featureSignal])`);
     source = replace(source, 'signal: AbortSignal): Promise<string> {', `signal: AbortSignal): Promise<string> {
@@ -155,8 +167,9 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     const accepted = preferences.provider
     if (request.configRevision !== undefined && request.configRevision !== preferences.configRevision) throw new Error('Translation configuration changed')`);
     source = replace(source, 'const targetLanguage = this.config.targetLanguage.get()\n', 'const targetLanguage = preferences.targetLanguage\n');
-    return replace(source, 'return this.ctx.translator.resolve({ ...request, provider })', `return provider === '${provider}'
+    source = replace(source, 'return this.ctx.translator.resolve({ ...request, provider })', `return provider === '${provider}'
       ? this.ctx.${translatorService}.resolve({ ...request, provider }) : this.ctx.translator.resolve({ ...request, provider })`);
+    return optionalService(source, 'CotTranslationController', settings);
   }],
   [join(root(controller), 'src/client/preferences-form.ts'), (source) => {
     source = `import { openAIEndpoint } from 'native-plus:endpoint'\n${source}`;

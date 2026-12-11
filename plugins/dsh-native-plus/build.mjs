@@ -69,16 +69,24 @@ await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `export * from './src/client/index.ts';
-      import { apply as nativePlus } from './src/client/index.ts';
+      import { apply as nativePlus, readSettings, SETTINGS_NAMESPACE } from './src/client/index.ts';
       import * as translation from './lib/cot-translation/client.js';
       export function apply(ctx) {
         nativePlus(ctx);
-        const entry = 'native-plus-cot-translation';
-        ctx.effect(() => ctx.configForms.whileServed([entry], (served) => {
-          if (!served.has(entry)) return () => {};
-          const mounted = ctx.inject(translation.inject, child => translation.apply(child));
-          return () => { void mounted.dispose(); };
-        }));
+        const forms = ctx.configForms;
+        ctx.effect(() => forms.whileServed(['native-plus-cot-translation'], () =>
+          forms.whileServed(['cot-translation'], () => {
+            const form = forms.get(SETTINGS_NAMESPACE);
+            let mounted;
+            const stop = () => { void mounted?.dispose(); mounted = undefined; };
+            const sync = () => {
+              if (!readSettings(form)?.thirdPartyTranslation) return stop();
+              mounted ??= ctx.inject(translation.inject, child => translation.apply(child));
+            };
+            const off = form.subscribe(sync);
+            sync();
+            return () => { off(); stop(); };
+          })));
       }`,
   },
   outfile: 'lib/client.js',
