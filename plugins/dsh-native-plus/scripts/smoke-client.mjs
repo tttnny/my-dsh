@@ -43,7 +43,8 @@ window.__ModuleLoader__ = {
       if (spec === 'react') return require('react');
       if (spec === 'react/jsx-runtime') return require('react/jsx-runtime');
       if (spec === 'react-dom') return require('react-dom');
-      if (spec === '@deepseek-ai/dsh-client-ui-primitives') return primitivesStub;
+      if (spec === '@deepseek-ai/dsh-client-ui-primitives' || spec === '@deepseek-ai/dsh-client-ui-primitives/client') return primitivesStub;
+      if (spec === 'zod' || spec === '@deepseek-ai/dsh-client-store') return {};
       throw new Error('module table miss: ' + spec);
     });
   },

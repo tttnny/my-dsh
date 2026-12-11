@@ -180,7 +180,8 @@ test('单行重排只在实测会话列容器够宽时应用', () => {
   const gate = /@container native-plus-conversation \(min-width: (\d+)px\)\s*\{/.exec(css);
   assert.ok(gate && Number(gate[1]) >= 420, '窄会话列应回落到宿主布局');
   const setup = css.slice(0, gate.index).trim();
-  assert.match(setup, /^html[^{}]*\[data-phase\]:has\(> \[data-slot='conversation\.header'\] > header \[data-conversation-tabs\]\)\s*\{\s*container: native-plus-conversation \/ inline-size;\s*\}$/);
+  assert.match(setup, /^html[^{}]*\[data-phase\]:has\(> \[data-slot='conversation\.header'\] > header \[data-conversation-tabs\]\)\s*\{\s*container: native-plus-conversation \/ inline-size;\s*\}/);
+  assert.doesNotMatch(setup, /\b(?:display|order|flex(?:-[\w-]+)?)\s*:/, '宽度门控之外只应用交互样式');
   const wide = css.slice(gate.index + gate[0].length).trim();
   assert.match(wide, /display: contents/);
   assert.match(wide, /^(?:\s*[^{}]+\{[^{}]*\})+\s*\}$/, '全部重排规则都必须在宽容器门控内');

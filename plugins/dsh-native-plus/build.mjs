@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { buildTranslation } from './scripts/build-translation.mjs';
 
 const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;
 
@@ -14,7 +15,9 @@ const PLATFORM_MODULES = [
   '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
   '@deepseek-ai/dsh-client-locale',
+  'zod',
 ];
 
 const KERNEL_MODULES = [
@@ -60,8 +63,24 @@ await build({
   logLevel: 'info',
 });
 
+await buildTranslation();
+
 await build({
-  entryPoints: ['src/client/index.ts'],
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `export * from './src/client/index.ts';
+      import { apply as nativePlus } from './src/client/index.ts';
+      import * as translation from './lib/cot-translation/client.js';
+      export function apply(ctx) {
+        nativePlus(ctx);
+        const entry = 'native-plus-cot-translation';
+        ctx.effect(() => ctx.configForms.whileServed([entry], (served) => {
+          if (!served.has(entry)) return () => {};
+          const mounted = ctx.inject(translation.inject, child => translation.apply(child));
+          return () => { void mounted.dispose(); };
+        }));
+      }`,
+  },
   outfile: 'lib/client.js',
   bundle: true,
   format: 'cjs',

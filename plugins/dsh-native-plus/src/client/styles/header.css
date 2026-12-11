@@ -2,6 +2,31 @@ html[data-native-plus='on'][data-np-header-tabs] [data-phase]:has(> [data-slot='
   container: native-plus-conversation / inline-size;
 }
 
+html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > button[role='tab']:enabled {
+  cursor: pointer;
+  border-radius: var(--dsw-radius-md);
+}
+
+@media (hover: hover) {
+  html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > button[role='tab']:enabled:hover {
+    background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
+  }
+}
+
+html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > button[role='tab']:enabled:active {
+  background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > button[role='tab']:enabled {
+    transition: background-color 120ms ease-out, scale 110ms ease-out;
+  }
+
+  html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > button[role='tab']:enabled:active {
+    scale: .96;
+  }
+}
+
 @container native-plus-conversation (min-width: 520px) {
   html[data-native-plus='on'][data-np-header-tabs] header:has(> [data-slot='conversation.session.header'] > div > [data-conversation-tabs]) {
     display: flex;

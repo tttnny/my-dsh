@@ -11,9 +11,9 @@ export const CARD_CSS = `
 .dsh-np-row-title{font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}
 .dsh-np-row-hint{font-size:12px;line-height:18px;margin:0;color:var(--dsw-alias-label-tertiary)}
 .dsh-np-row-field{flex:none;display:flex;align-items:center;gap:8px}
-.dsh-np-subrows{display:flex;flex-direction:column;margin-inline-start:4px;padding-inline-start:16px;border-inline-start:1px solid var(--dsw-alias-border-l2)}
-.dsh-np-subrows:last-child{padding-bottom:4px}
-.dsh-np-subrows > .dsh-np-row{padding:12px 0}
+.dsh-np-row:has(+ .dsh-np-subrows){border-bottom:0;padding-bottom:8px}
+.dsh-np-subrows{display:flex;flex-direction:column;margin:0 0 12px 8px;padding:4px 8px 4px 12px;border-radius:var(--dsw-radius-md);background:color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent)}
+.dsh-np-subrows > .dsh-np-row{padding:8px 0;border-bottom:0}
 .dsh-np-alert{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
 .dsh-np-alert-text{min-width:0;margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-error)}
 .dsh-np-state{margin:0;padding:8px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}

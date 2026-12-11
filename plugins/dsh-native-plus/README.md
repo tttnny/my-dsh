@@ -26,6 +26,20 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 ## 配置
 
+### 思考过程机器翻译
+
+启用 DSH 官方「思考过程机器翻译」插件，并在 profile 的 `dsh.profile.bundles` 中把官方翻译 bundle 排在 `dsh-native-plus` 之前。将以下环境变量写到 DSH 宿主的 `.env` 后重启宿主，再从官方插件详情页的「翻译服务」里选 **OpenAI Chat** 并保存。选择该选项后，可在同一表单修改 API 基础地址和模型 ID，API Key 由宿主读取。
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL` | API 基础地址，例如 `https://api.example.com/v1`。宿主会追加 `/chat/completions`。 |
+| `NATIVE_PLUS_TRANSLATION_OPENAI_MODEL` | 第三方服务提供的模型 ID。 |
+| `NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY` | 服务需要认证时填写。宿主通过 Bearer 请求头发送。 |
+
+选择 OpenAI Chat 后，官方翻译入口会把待翻译的思考片段发到配置的地址。目标语言沿用官方表单，翻译结果按服务地址和模型分别缓存。兼容层基于 DSH `0.3.0-alpha.1` 的官方组件构建。
+
+### 界面增强
+
 配置界面在宿主「插件」页本插件的详情页上，按「会话头部」「Markdown 增强」「预览」三组排列。排版沿用宿主设置页的语言：13px 的分组标题下挂一张 20px 圆角的描边卡片，行距 16px、行间 1px 分隔线，14px 的行标题配 12px 灰色说明，开关在行尾右对齐。整块表单最宽 720px，窗口更窄时按容器收缩。
 
 「Markdown 增强」的总开关放在分组标题行的右端，与卡片里的开关上下对齐。Markdown 预览随开关即时变化，对话正文使用宿主已确认的配置。保存失败时，出错的那一组卡片末尾出现一行错误说明和「重试」，其余分组照常可用。

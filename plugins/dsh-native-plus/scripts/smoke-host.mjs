@@ -82,16 +82,14 @@ await test('没有 settings 服务时 apply 当场失败（守卫仍有牙齿）
   assert.throws(() => plugin.apply(new Context()), /settings|undefined/i);
 });
 
-await test('包内 cordis.patch.yml 只有一条装配行，id 与包名各自独立地对上', () => {
+await test('包内 cordis.patch.yml 保留主插件装配行', () => {
   const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
     .split('\n')
     .map((line) => line.replace(/(^|\s)#.*$/, ''))
     .filter((line) => line.trim() !== '')
     .join('\n');
   const rows = [...patch.matchAll(/-\s*id:\s*(\S+)\s*\n\s*name:\s*'([^']+)'/g)];
-  assert.equal(rows.length, 1, '包内 cordis.patch.yml 应当只有一条装配行');
-  assert.equal(rows[0][1], plugin.name);
-  assert.equal(rows[0][2], pkgName);
+  assert.deepEqual(rows.filter((row) => row[1] === plugin.name).map((row) => row[2]), [pkgName]);
 });
 
 console.log(`${passed}/${total} passed`);

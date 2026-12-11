@@ -7,6 +7,7 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./typert": "./lib/translation-typert.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/en.json": "./locale/en.json",
     "./locale/zh.json": "./locale/zh.json",
@@ -36,7 +37,7 @@
     "build": "node build.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-projection.mjs && node scripts/smoke-client.mjs && node scripts/test-tokens.mjs && node scripts/test-anchors.mjs",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-translation.mjs && node scripts/test-projection.mjs && node scripts/smoke-client.mjs && node scripts/test-tokens.mjs && node scripts/test-anchors.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
   },
@@ -47,6 +48,8 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-chat",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-settings",
@@ -72,6 +75,8 @@
     "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-theme": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-experimental-client-ui-cot-translation": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-experimental-translator": ">=0.3.0-alpha.1",
     "@deepseek-ai/schemastery": "^3.20.0-alpha.4",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.0",
@@ -89,5 +94,18 @@
   "publishConfig": {
     "access": "public"
   },
-  "icon": "./assets/icon.svg"
+  "icon": "./assets/icon.svg",
+  "dependencies": {
+    "@deepseek-ai/dsh-brand": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-session": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-session-persistence": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-session-store": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-timeout": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-util-values": ">=0.3.0-alpha.1",
+    "zod": "4.6.6"
+  }
 }
