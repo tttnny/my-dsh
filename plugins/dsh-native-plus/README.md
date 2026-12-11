@@ -28,6 +28,8 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 ### 思考过程机器翻译
 
+在「插件 → 对话界面增强 → 思考过程翻译」可以切换「第三方 API 翻译」，默认开启。关闭时恢复官方翻译的设置和服务。第三方的供应商、地址和模型配置会保留，重新开启后继续使用。
+
 启用 DSH 官方「思考过程机器翻译」插件。在官方插件详情页的「翻译服务」选择 **OpenAI Chat**，填写 API 基础地址和模型 ID 后保存。供应商和目标语言默认沿用已有的 DSH 设置。关闭官方翻译组件或套件会停止兼容翻译。
 
 需要认证时，在 DSH 宿主的 `.env` 设置 `NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL` 和 `NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY` 后重启宿主。宿主只会把 Key 发给该基础地址对应的 `/chat/completions`。更换带认证的地址时，一同更新宿主的地址和凭据配置。以下变量也可用于预填表单。
@@ -40,13 +42,15 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 选择 OpenAI Chat 后，官方翻译入口会把待翻译的思考片段发到配置的地址。目标语言沿用官方表单，翻译结果按服务地址和模型分别缓存。兼容层基于 DSH `0.3.0-alpha.1` 的官方组件构建。
 
+从组件名称显示为 `file:///…` 的版本升级时，DSH 会跳过按旧模块路径保存的覆盖项。如果翻译表单回到了默认值，请在官方插件详情页重新保存原有设置。手动维护的 profile 补丁可以保留原 `id` 与配置，把 `native-plus-translator` 的 `name` 更新为 `@lynn123411/dsh-native-plus/translator`，把 `native-plus-cot-translation` 的 `name` 更新为 `@lynn123411/dsh-native-plus/cot-translation`。
+
 ### 界面增强
 
-配置界面在宿主「插件」页本插件的详情页上，按「会话头部」「Markdown 增强」「预览」三组排列。排版沿用宿主设置页的语言：13px 的分组标题下挂一张 20px 圆角的描边卡片，行距 16px、行间 1px 分隔线，14px 的行标题配 12px 灰色说明，开关在行尾右对齐。整块表单最宽 720px，窗口更窄时按容器收缩。
+配置界面在宿主「插件」页本插件的详情页上，按「会话头部」「Markdown 增强」「思考过程翻译」「预览」四组排列。排版沿用宿主设置页的语言：13px 的分组标题下挂一张 20px 圆角的描边卡片，行距 16px、行间 1px 分隔线，14px 的行标题配 12px 灰色说明，开关在行尾右对齐。整块表单最宽 720px，窗口更窄时按容器收缩。
 
 「Markdown 增强」的总开关放在分组标题行的右端，与卡片里的开关上下对齐。Markdown 预览随开关即时变化，对话正文使用宿主已确认的配置。保存失败时，出错的那一组卡片末尾出现一行错误说明和「重试」，其余分组照常可用。
 
-界面上的 13 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 里，宿主 schema 与配置卡片共用这些定义。分组标题、卡片和行由卡片组件按字段表渲染，子项缩进挂在父项下面。
+界面上的 14 个字段写在 [src/client/schema.ts](./src/client/schema.ts) 里，宿主 schema 与配置卡片共用这些定义。分组标题、卡片和行由卡片组件按字段表渲染，子项缩进挂在父项下面。
 
 | 字段 | 范围 | 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -63,6 +67,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 | 行内代码 | 开 / 关 | 开 | 行内代码的总开关，打开后展开下面两项。 |
 | 加深灰色 | 开 / 关 | 开 | 把行内代码的底色换成面板色。 |
 | 描边样式 | 开 / 关 | 关 | 行内代码的卡片描边与柔光。 |
+| 第三方 API 翻译 | 开 / 关 | 开 | 为官方思考过程翻译添加 OpenAI Chat 选项。 |
 
 两组设置各自独立；「头部布局」默认开启，Markdown 各项默认开启，「标题与列表」与「描边样式」默认关闭。总开关只影响生效，不改写子项：关掉时子项的值原样留在配置里，重新打开就照这些值恢复。「加深灰色」「描边样式」只在行内代码的父项打开时生效。旧配置缺少开关时沿用默认值；旧版单独的 `headings`、`lists` 两个键不再读取，合并后的开关回落到默认值。
 
@@ -85,7 +90,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 Markdown 总开关不占属性：它关掉后，表里属于 Markdown 分组的属性一起撤掉，头部那一条留在原处。
 
-字段都标了 `.volatile()`，修改时直接更新 `<html>` 上的属性。宿主提供配置服务时，插件详情页会显示配置卡片。
+字段都标了 `.volatile()`。界面增强配置即时更新 `<html>` 上的属性，第三方翻译配置即时切换对应的宿主服务。宿主提供配置服务时，插件详情页会显示配置卡片。
 
 工作区运行标记现由[左侧边栏增强](../dsh-sidebar-plus/README.md)提供。Markdown 增强的宿主配置保留旧 `workspaceActivity` 值，供左侧边栏增强读取已有偏好。
 
@@ -100,7 +105,7 @@ Markdown 总开关不占属性：它关掉后，表里属于 Markdown 分组的�
 
 宿主半边使用 `settings`。浏览器半边使用 `configForms` 读配置，通过 `slots` 与 `locale` 挂载配置卡片及翻译。`package.json` 的 `dsh.client.inject` 声明客户端依赖的插件契约包。
 
-`cordis.patch.yml` 除包根这条行外，还插入 `native-plus-translator` 与 `native-plus-cot-translation` 两条宿主子行，承载翻译服务与翻译控制器。子行加载 `lib/translator/`、`lib/cot-translation/` 下的构建产物，构建时给这两个目录各写一份 `package.json`：loader 行按最近的清单认领包名和客户端声明，共用包根清单会让子行被算成本包的第二个客户端来源，启动直接失败。子清单不声明 `dsh`，客户端半边只由包根提供。
+`cordis.patch.yml` 还插入 `native-plus-translator` 与 `native-plus-cot-translation` 两条宿主组件，承载翻译服务与翻译控制器。两个组件通过包的 `translator` 和 `cot-translation` 子路径加载，插件页通过对应子路径的语言资源显示「翻译服务增强」和「思考过程翻译增强」。客户端半边由包根提供。
 
 样式表用 `data-plugin` 与 `data-plugin-css` 标记来源，卸载时按本次挂载插入的实际节点移除。
 

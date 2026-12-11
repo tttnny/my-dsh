@@ -12,6 +12,7 @@ const output = 'lib/cot-translation';
 const bundlePackage = '@lynn123411/dsh-native-plus';
 const remoteNamespace = 'nativePlusCotTranslation';
 const translatorService = 'nativePlusTranslator';
+const translationGate = 'nativePlusTranslation';
 const root = (name) => dirname(require.resolve(`${name}/package.json`));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -31,6 +32,15 @@ const addProvider = (source) => replace(source, "'deepseek-official'] as const",
 const patchTranslator = (source) => {
   source = addProvider(source);
   source = replace(source, "super(ctx, 'translator')", `super(ctx, '${translatorService}')`);
+  source = replace(source, '  static Config =', `  static inject = ['${translationGate}']
+  static Config =`);
+  source = replace(source, '  private readonly lifetime =', `  private readonly featureSignal: AbortSignal
+  private readonly lifetime =`);
+  source = replace(source, '    this.storage =', `    this.featureSignal = ctx.${translationGate}
+    this.storage =`);
+  source = replace(source, 'const signal = caller === undefined ? this.lifetime.signal : AbortSignal.any([caller, this.lifetime.signal])', `const signals = [this.lifetime.signal, this.featureSignal]
+    if (caller !== undefined) signals.push(caller)
+    const signal = AbortSignal.any(signals)`);
   source = replace(source, "import { TranslationStorage }", "import { openAITranslationConfig, openAITranslationRecipe, translateOpenAI } from 'native-plus:openai'\nimport { TranslationStorage }");
   source = replace(source, "const task = Promise.resolve().then(() => availablePaidProviders(this.ctx, this.config, combined, (work) => { this.track(work) }))", `const task = Promise.resolve().then(async () => {
       const providers = await availablePaidProviders(this.ctx, this.config, combined, (work) => { this.track(work) })
@@ -94,7 +104,16 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
   [join(root(controller), 'src/index.ts'), (source) => {
     source = replace(source, "'cotTranslation'", `'${remoteNamespace}'`, 2);
     source = replace(source, "import { TranslationError } from '@deepseek-ai/dsh-experimental-translator'", "import { openAITranslationConfig, openAITranslationRecipe } from 'native-plus:openai'\nimport { openAIEndpoint, OPENAI_BASE_URL_PATTERN } from 'native-plus:endpoint'");
-    source = replace(source, "'translator', 'typert'", `'translator', 'cotTranslation', '${translatorService}', 'typert'`);
+    source = replace(source, "'translator', 'typert'", `'translator', 'cotTranslation', '${translatorService}', '${translationGate}', 'typert'`);
+    source = replace(source, '  constructor(ctx: Context, private readonly config: Config) {', `  private readonly featureSignal: AbortSignal
+
+  constructor(ctx: Context, private readonly config: Config) {`);
+    source = replace(source, "    ctx.inject(['settings']", `    this.featureSignal = ctx.${translationGate}
+    ctx.inject(['settings']`);
+    source = replace(source, 'async limits(signal: AbortSignal): Promise<CotTranslationSnapshot> {', `async limits(signal: AbortSignal): Promise<CotTranslationSnapshot> {
+    signal = AbortSignal.any([signal, this.featureSignal])`);
+    source = replace(source, 'signal: AbortSignal): Promise<string> {', `signal: AbortSignal): Promise<string> {
+    signal = AbortSignal.any([signal, this.featureSignal])`);
     source = replace(source, "z.union(PROVIDER_PREFERENCES).default('bing')", "z.union(['', ...PROVIDER_PREFERENCES]).default('')");
     source = replace(source, "    targetLanguage: z.string().pattern(LANGUAGE_PREFERENCE_PATTERN).default('auto').volatile(),", `    openAIBaseUrl: z.string().pattern(OPENAI_BASE_URL_PATTERN)
       .default(openAIEndpoint(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '') ? process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL.trim() : '').volatile(),

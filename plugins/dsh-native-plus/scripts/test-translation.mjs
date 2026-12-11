@@ -6,6 +6,7 @@ import OfficialTranslator from '@deepseek-ai/dsh-experimental-translator';
 import { buildSessionHeader } from '@deepseek-ai/dsh-session';
 import { SessionStore } from '@deepseek-ai/dsh-session-store';
 import { TYPERT } from '../lib/translation-typert.js';
+import * as nativePlus from '../lib/index.js';
 
 const root = new Context();
 const settings = ['BASE_URL', 'MODEL', 'API_KEY'].map((key) => `NATIVE_PLUS_TRANSLATION_OPENAI_${key}`);
@@ -18,9 +19,11 @@ let officialFiber;
 let detachSession;
 let storeFiber;
 let controllerFiber;
+let settingsFiber;
 try {
   for (const key of settings) delete process.env[key];
   const require = createRequire(import.meta.url);
+  const { createVolatile, updateVolatile } = createRequire(require.resolve('@deepseek-ai/cordis/package.json'))('@deepseek-ai/cosmokit');
   const translatorUrl = new URL('../lib/translator/index.js', import.meta.url).href;
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -38,7 +41,16 @@ try {
   const { default: Controller } = await import('../lib/cot-translation/index.js');
   officialFiber = root.plugin(OfficialTranslator);
   await officialFiber;
+  root.provide('settings', { configure() { return () => {}; } });
   fiber = root.plugin(Translator);
+  settingsFiber = root.plugin(nativePlus, { thirdPartyTranslation: false });
+  await settingsFiber;
+  assert.equal(Boolean(root.get('nativePlusTranslator')), false, 'the translator must wait while the setting is off');
+  const setTranslation = (enabled) => {
+    updateVolatile(settingsFiber.effectiveConfig.thirdPartyTranslation, createVolatile(enabled));
+    settingsFiber.ctx.emit('loader/volatile-update', [['thirdPartyTranslation']]);
+  };
+  setTranslation(true);
   await fiber;
   assert.ok(root.translator instanceof OfficialTranslator);
   const translator = root.nativePlusTranslator;
@@ -135,6 +147,31 @@ try {
   assert.deepEqual(stored.map(event => event.type), ['plugin:translator/request', 'plugin:translator/result']);
   assert.equal(await root.nativePlusCotTranslation.translate(sessionRequest, signal), '会话译文');
   assert.equal(calls, 3);
+  const controller = root.nativePlusCotTranslation;
+  const started = Promise.withResolvers();
+  const mockProvider = globalThis.fetch;
+  globalThis.fetch = async (_url, { signal: pendingSignal }) => {
+    started.resolve();
+    return await new Promise((_resolve, reject) => {
+      pendingSignal.addEventListener('abort', () => reject(pendingSignal.reason), { once: true });
+    });
+  };
+  const uncachedRequest = { ...sessionRequest, text: 'New reasoning fragment' };
+  const inFlight = controller.translate(uncachedRequest, signal);
+  const cancelled = assert.rejects(inFlight, /Third-party translation disabled/);
+  await Promise.race([started.promise, inFlight.then(() => { throw new Error('Expected the provider request to remain pending'); })]);
+  setTranslation(false);
+  await cancelled;
+  await Promise.all([fiber.await(), controllerFiber.await()]);
+  globalThis.fetch = mockProvider;
+  assert.equal(root.get('nativePlusTranslator'), undefined);
+  assert.equal(root.get('nativePlusCotTranslation'), undefined);
+  assert.ok(root.translator instanceof OfficialTranslator);
+  assert.equal((await root.cotTranslation.limits(signal)).preferences.provider, 'google');
+  await assert.rejects(controller.translate(uncachedRequest, signal), /Third-party translation disabled/);
+  setTranslation(true);
+  await Promise.all([fiber.await(), controllerFiber.await()]);
+  assert.equal((await root.nativePlusCotTranslation.limits(signal)).preferences.provider, 'openai-chat');
   await controllerFiber.dispose();
   controllerFiber = root.plugin(Controller, {
     provider: 'openai-chat', openAIBaseUrl: 'https://other.test/v1', openAIModel: 'test-model',
@@ -155,6 +192,7 @@ try {
   detachSession?.();
   await storeFiber?.dispose();
   await fiber?.dispose();
+  await settingsFiber?.dispose();
   await officialFiber?.dispose();
 }
 console.log('translation: PASS');

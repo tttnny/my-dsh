@@ -259,28 +259,30 @@ await act(async () => {
 const preview = cardHost.querySelector('.dsh-np-preview');
 const tint = cardHost.querySelector('[aria-label="Darker grey background"]');
 const master = cardHost.querySelector('[aria-label="Markdown enhancement master switch"]');
+const translation = cardHost.querySelector('[aria-label="Third-party API translation"]');
 const groups = [...cardHost.querySelectorAll('.dsh-np-group')];
 const groupHeads = [...cardHost.querySelectorAll('.dsh-np-group-head')];
 const cards = [...cardHost.querySelectorAll('.dsh-np-card')];
 const groupTitles = groups.map((group) => group.querySelector('.dsh-np-group-title').textContent);
-check('三组按「会话头部、Markdown 增强、预览」排列', groupTitles.join('|') === [
-  dictionary.en['section.header'], dictionary.en['section.markdown'], dictionary.en['preview.title'],
+check('四组按「会话头部、Markdown 增强、思考过程翻译、预览」排列', groupTitles.join('|') === [
+  dictionary.en['section.header'], dictionary.en['section.markdown'], dictionary.en['section.translation'], dictionary.en['preview.title'],
 ].join('|'), groupTitles.join('|'));
-check('每组一张卡片，标题 id 带进无障碍树', groups.length === 3 && cards.length === 3
+check('每组一张卡片，标题 id 带进无障碍树', groups.length === 4 && cards.length === 4
   && groups.every((group, index) => group.querySelector('.dsh-np-card') === cards[index]
     && group.getAttribute('aria-labelledby') === group.querySelector('.dsh-np-group-title').id));
-check('只有 Markdown 分组带总开关', groupHeads.length === 3 && master !== null
+check('只有 Markdown 分组带总开关', groupHeads.length === 4 && master !== null
   && groupHeads[1].contains(master)
-  && groupHeads[0].querySelector('[role="switch"]') === null
-  && groupHeads[2].querySelector('[role="switch"]') === null);
+  && groupHeads.filter((head) => head.querySelector('[role="switch"]') !== null).length === 1);
 check('总开关不重复出现在行里', [...cardHost.querySelectorAll('.dsh-np-row-title')]
   .every((title) => title.textContent !== dictionary.en['field.markdown']));
-check('预览独占一张卡片', preview.closest('.dsh-np-card') === cards[2]);
+check('预览独占一张卡片', preview.closest('.dsh-np-card') === cards[3]);
+check('第三方 API 翻译在独立分组并默认打开', cards[2].contains(translation) && translation.getAttribute('aria-checked') === 'true');
 const headerSwitch = cardHost.querySelector('[aria-label="Header layout"]');
 check('行说明挂成开关的描述，说明文字只出现在需要的地方',
   headerSwitch.getAttribute('aria-describedby') === 'dsh-np-hint-headerTabs'
   && cardHost.querySelector('#dsh-np-hint-headerTabs')?.textContent === dictionary.en['hint.headerTabs']
-  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 2);
+  && translation.getAttribute('aria-describedby') === 'dsh-np-hint-thirdPartyTranslation'
+  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 3);
 check('预览交给宿主的 Markdown 组件渲染', preview.querySelector('[data-test-markdown]')?.dataset.testMarkdown === dictionary.en['preview.markdown']);
 check('预览规则使用与正文相同的加深属性', preview.hasAttribute('data-np-inline-tint') && rootElement.hasAttribute('data-np-inline-tint'));
 form.responses.push(false, new Error('transport unavailable'));
@@ -308,6 +310,15 @@ check('卡片上关掉总开关：组内开关置灰、预览撤掉全部装饰'
   && preview.hasAttribute('data-native-plus')
   && !rootElement.hasAttribute('data-np-tables'));
 check('总开关只写自己那一个字段', JSON.stringify(form.writes.at(-1)) === JSON.stringify(['set', 'markdown', false]));
+check('Markdown 关闭时第三方 API 翻译仍可切换', translation.disabled === false);
+form.responses.push(false);
+await act(async () => translation.click());
+check('保存翻译开关失败时仍显示宿主生效的开关状态', translation.getAttribute('aria-checked') === 'true'
+  && cards[2].querySelector('[role="alert"]')?.textContent === dictionary.en['state.translationSaveFailed']);
+await act(async () => retry());
+check('保存翻译开关后只关闭第三方 API 翻译', translation.getAttribute('aria-checked') === 'false'
+  && JSON.stringify(form.writes.at(-1)) === JSON.stringify(['set', 'thirdPartyTranslation', false])
+  && rootElement.hasAttribute('data-np-header-tabs') && tablesRow.disabled === true);
 await act(async () => master.click());
 check('重新打开总开关：组内开关复原、预览装饰回来', tablesRow.disabled === false
   && preview.hasAttribute('data-np-tables') && rootElement.hasAttribute('data-np-tables'));

@@ -7,7 +7,7 @@ export interface Toggle {
   master?: boolean;
 }
 
-export const SECTIONS = ['header', 'markdown'] as const;
+export const SECTIONS = ['header', 'markdown', 'translation'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const INLINE_CODE_CHILDREN: readonly string[] = ['inlineCodeTint', 'inlineCodeStroke'];
@@ -26,6 +26,7 @@ export const SWITCHES: readonly Toggle[] = [
   { key: 'inlineCode', label: 'field.inlineCode', hint: 'hint.inlineCode', section: 'markdown', default: true },
   { key: 'inlineCodeTint', label: 'field.inlineCodeTint', section: 'markdown', default: true },
   { key: 'inlineCodeStroke', label: 'field.inlineCodeStroke', section: 'markdown', default: false },
+  { key: 'thirdPartyTranslation', label: 'field.thirdPartyTranslation', hint: 'hint.thirdPartyTranslation', section: 'translation', default: true },
 ];
 
 export const MASTER_KEYS: Readonly<Partial<Record<Section, string>>> = Object.fromEntries(

@@ -72,7 +72,7 @@ await test('每个开关都是 volatile：改值不重挂整条 loader 行', () 
 
 await test('apply 登记「不要自动生成设置页」，并带上自己的 fiber', () => {
   const { ctx, calls } = host();
-  plugin.apply(ctx);
+  plugin.apply(ctx, plugin.Config({}));
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].presentation, { auto: false });
   assert.notEqual(calls[0].owner, undefined);

@@ -80,7 +80,8 @@ export function NativePlusCard(
     return <p className="dsh-np-state">{t(`state.${snapshot.status}`)}</p>;
   }
 
-  const current = normalizeConfig(snapshot.value);
+  const saved = normalizeConfig(snapshot.value);
+  const current = { ...saved };
   const failed = Object.entries(edits).filter(([, edit]) => edit.phase === 'failed');
   const disabled = !snapshot.writable || Object.values(edits).some((edit) => edit.phase === 'saving');
   for (const [key, edit] of Object.entries(edits)) current[key] = edit.value;
@@ -105,7 +106,7 @@ export function NativePlusCard(
   };
 
   const renderSwitch = (field: Toggle, locked = false, describedBy?: string): React.ReactElement => (
-    <Switch label={t(field.label)} checked={current[field.key] === true}
+    <Switch label={t(field.label)} checked={(field.section === 'translation' ? saved : current)[field.key] === true}
       disabled={disabled || locked}
       describedBy={describedBy}
       onChange={(next: boolean) => { void write([[field.key, next]]); }} />
@@ -158,7 +159,7 @@ export function NativePlusCard(
               })}
               {groupFailed.length > 0 && (
                 <Alert
-                  text={t('state.saveFailed')}
+                  text={t(section === 'translation' ? 'state.translationSaveFailed' : 'state.saveFailed')}
                   action={t('action.retry')}
                   disabled={disabled}
                   onRetry={() => { void write(groupFailed.map(([key, edit]) => [key, edit.value])); }}
