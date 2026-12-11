@@ -33,7 +33,8 @@ interface Edit {
 
 const hintId = (key: string): string => `dsh-np-hint-${key}`;
 
-function Row({ title, hint, describedBy, children }: {
+function Row({ title, titleId, hint, describedBy, children }: {
+  titleId?: string | undefined;
   title: string;
   hint?: string | undefined;
   describedBy?: string | undefined;
@@ -42,7 +43,7 @@ function Row({ title, hint, describedBy, children }: {
   return (
     <div className="dsh-np-row">
       <div className="dsh-np-row-text">
-        <div className="dsh-np-row-title">{title}</div>
+        <div className="dsh-np-row-title" id={titleId}>{title}</div>
         {hint !== undefined && <p className="dsh-np-row-hint" id={describedBy}>{hint}</p>}
       </div>
       <div className="dsh-np-row-field">{children}</div>
@@ -124,9 +125,9 @@ export function NativePlusCard(
         const titleId = `dsh-np-group-${section}`;
         return (
           <section key={section} className="dsh-np-group" aria-labelledby={titleId}>
-            <div className="dsh-np-group-head">
-              <h3 className="dsh-np-group-title" id={titleId}>{t(`section.${section}`)}</h3>
-              {master !== undefined && (
+            {master !== undefined && (
+              <div className="dsh-np-group-head">
+                <h3 className="dsh-np-group-title" id={titleId}>{t(master.label)}</h3>
                 <Switch
                   className="dsh-np-master"
                   label={t(`master.${section}`)}
@@ -134,15 +135,16 @@ export function NativePlusCard(
                   disabled={disabled}
                   onChange={(next: boolean) => { void write([[master.key, next]]); }}
                 />
-              )}
-            </div>
+              </div>
+            )}
             <div className="dsh-np-card">
-              {TOP_LEVEL.filter((field) => field.section === section).map((field) => {
+              {TOP_LEVEL.filter((field) => field.section === section).map((field, index) => {
                 const hint = field.hint === undefined ? undefined : t(field.hint);
                 const describedBy = field.hint === undefined ? undefined : hintId(field.key);
                 return (
                   <Fragment key={field.key}>
-                    <Row title={t(field.label)} hint={hint} describedBy={describedBy}>
+                    <Row title={t(field.label)} titleId={!master && index === 0 ? titleId : undefined}
+                      hint={hint} describedBy={describedBy}>
                       {renderSwitch(field, !sectionOn, describedBy)}
                     </Row>
                     {field.key === 'inlineCode' && current.inlineCode === true && (

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Conversation UI Enhancement",
-    "description": "Moves the Chat / Trajectory / Stats tabs to the header's right, keeps More actions beside the preset label, and polishes Markdown body typography, including image strokes.",
+    "description": "Arrange the session header on one line and style Markdown. Optionally add OpenAI Chat to reasoning translation. Translated reasoning is sent to the configured provider.",
     "detail": "docs/DETAIL.md"
   }
 }

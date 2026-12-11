@@ -23,7 +23,7 @@ export const SWITCHES: readonly Toggle[] = [
   { key: 'images', label: 'field.images', section: 'markdown', default: true },
   { key: 'changedFiles', label: 'field.changedFiles', section: 'markdown', default: true },
   { key: 'presentedFiles', label: 'field.presentedFiles', section: 'markdown', default: true },
-  { key: 'inlineCode', label: 'field.inlineCode', hint: 'hint.inlineCode', section: 'markdown', default: true },
+  { key: 'inlineCode', label: 'field.inlineCode', section: 'markdown', default: true },
   { key: 'inlineCodeTint', label: 'field.inlineCodeTint', section: 'markdown', default: true },
   { key: 'inlineCodeStroke', label: 'field.inlineCodeStroke', section: 'markdown', default: false },
   { key: 'thirdPartyTranslation', label: 'field.thirdPartyTranslation', hint: 'hint.thirdPartyTranslation', section: 'translation', default: true },

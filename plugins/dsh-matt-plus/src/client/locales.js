@@ -24,11 +24,10 @@ export const zh = {
   'row.copyCode': '复制',
   'row.copiedCode': '已复制',
   'row.footnotes': '脚注',
-  'card.grilling': 'grilling增强',
-  'card.grillingHint': '关闭后停用提问表单工具，grilling 技能回落到工作区或 preset 版本。已投出的表单仍可作答。',
+  'card.grilling': 'Grilling 增强',
+  'card.grillingHint': '关闭后停用提问表单，改用工作区或预设中的 grilling 技能。已有表单仍可作答。',
   'card.unavailable': '当前 profile 不提供这组配置。',
   'card.writeFailed': '没有写入这份配置，它可能被更高一层覆盖了。',
-  'card.note': '拨动立即生效，不需要重启。',
 };
 
 export const en = {
@@ -55,8 +54,7 @@ export const en = {
   'row.copiedCode': 'Copied',
   'row.footnotes': 'Footnotes',
   'card.grilling': 'Grilling enhancements',
-  'card.grillingHint': 'Turn off to disable the question form tool and use the workspace or preset grilling skill. Existing forms remain answerable.',
+  'card.grillingHint': 'Turn off to disable new forms and use the workspace or preset grilling skill. You can still answer existing forms.',
   'card.unavailable': 'This profile does not serve this configuration.',
   'card.writeFailed': 'The change was not saved; a higher configuration layer may override it.',
-  'card.note': 'Changes take effect immediately; no restart.',
 };

@@ -68,7 +68,7 @@ const pkg = {
     './locale/zh.json': './locale/zh.json',
     './package.json': './package.json',
   },
-  files: ['lib', 'cordis.patch.yml', 'README.md', 'locale', 'assets'],
+  files: ['lib', 'cordis.patch.yml', 'README.md', 'locale', 'assets', 'docs'],
   license: 'MIT',
   keywords: ['deepseek-harness', 'dsh', 'dsh-plugin', 'cordis'],
   repository: {
@@ -152,8 +152,9 @@ const files = {
     '</svg>',
     '',
   ].join('\n'),
+  'docs/DETAIL.md': '',
   'locale/en.json': `${JSON.stringify({
-    meta: { title, description },
+    meta: { title, description, detail: 'docs/DETAIL.md' },
   }, null, 2)}\n`,
   'locale/zh.json': `${JSON.stringify({
     meta: { title, description },
@@ -534,6 +535,7 @@ mkdirSync(join(dir, 'src/client'), { recursive: true });
 mkdirSync(join(dir, 'scripts'), { recursive: true });
 mkdirSync(join(dir, 'locale'), { recursive: true });
 mkdirSync(join(dir, 'assets'), { recursive: true });
+mkdirSync(join(dir, 'docs'), { recursive: true });
 for (const [rel, content] of Object.entries(files)) {
   writeFileSync(join(dir, rel), content);
 }

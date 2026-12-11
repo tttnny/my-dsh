@@ -39,10 +39,21 @@ function fixture(t) {
   return { put, locale, document, artwork, run };
 }
 
-test('matches the Host detail path rules and permits optional and shared images', (t) => {
-  const { locale, document, artwork, run } = fixture(t);
+test('an empty default detail prevents README fallback in every language', (t) => {
+  const { put, locale, run } = fixture(t);
+  put(`${plugin}/README.md`, '# Plugin installation and configuration');
+  put(`${plugin}/docs/DETAIL.md`, '');
+  locale('zh', 'docs/DETAIL.md');
+  assert.match(run(1).stderr, /meta.detail.*README/u);
   locale('en');
+  assert.match(run(1).stderr, /meta.detail.*README/u);
+  locale('en', 'docs/DETAIL.md');
+  locale('zh');
   run(0);
+});
+
+test('matches the Host detail path rules and permits shared images', (t) => {
+  const { locale, document, artwork, run } = fixture(t);
   document('docs/DETAIL.md');
   document('docs/DETAIL.MARKDOWN');
   artwork(svg);

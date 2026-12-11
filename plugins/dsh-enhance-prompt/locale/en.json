@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Enhance prompt & composer prediction",
-    "description": "Suggests the next message after a turn, accepted with Tab; with a draft, the hexagram left of the model selector rewrites it into a fuller prompt in place.",
+    "description": "Press Tab to accept a predicted reply. Use the star beside the model picker to preview and copy a rewrite without replacing your draft. Both features make extra model requests.",
     "detail": "docs/DETAIL.md"
   }
 }

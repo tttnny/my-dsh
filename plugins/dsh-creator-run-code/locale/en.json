@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Run code in Creator mode",
-    "description": "Call Creator tools through run_code and see workflow progress in the chat. Start a new Creator session after enabling this bundle."
+    "description": "Start a new Creator session to batch tool calls with run_code and follow workflow progress in chat.",
+    "detail": "docs/DETAIL.md"
   }
 }

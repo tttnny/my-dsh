@@ -1,69 +1,75 @@
 .dsg-settings {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px 0;
-}
-
-.dsg-settingsRows {
-  display: flex;
-  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
 }
 
 .dsg-settingsRow {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
-}
-
-.dsg-settingsRows > .dsg-settingsRow:last-child {
-  border-bottom: 0;
-}
-
-.dsg-settingsInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dsg-settingsTitle {
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.dsg-settingsHint {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.dsg-settingsField {
-  flex: none;
-  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
-.dsg-settingsError {
+.dsg-settingsRow label {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.dsg-settings p {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.5;
+}
+
+.dsg-settings [role="alert"] {
   color: var(--dsw-alias-state-error-primary);
 }
 
-.dsg-settingsNote {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-  padding-top: 8px;
+.dsg-settingsSwitch {
+  box-sizing: border-box;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+  cursor: pointer;
 }
 
-.dsg-settingsEmpty {
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-tertiary);
+.dsg-settingsSwitch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.dsg-settingsSwitch:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.dsg-settingsSwitch span {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-switch-thumb);
+  transition: transform 120ms ease;
+}
+
+.dsg-settingsSwitch[aria-checked="true"] {
+  background: var(--dsw-alias-brand-primary);
+}
+
+.dsg-settingsSwitch[aria-checked="true"] span {
+  background: var(--dsw-alias-label-primary-foreground);
+  transform: translateX(16px);
 }

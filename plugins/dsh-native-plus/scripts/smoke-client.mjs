@@ -259,30 +259,30 @@ await act(async () => {
 const preview = cardHost.querySelector('.dsh-np-preview');
 const tint = cardHost.querySelector('[aria-label="Darker grey background"]');
 const master = cardHost.querySelector('[aria-label="Markdown enhancement master switch"]');
-const translation = cardHost.querySelector('[aria-label="Third-party API translation"]');
+const translation = cardHost.querySelector(`[aria-label="${dictionary.en['field.thirdPartyTranslation']}"]`);
 const groups = [...cardHost.querySelectorAll('.dsh-np-group')];
 const groupHeads = [...cardHost.querySelectorAll('.dsh-np-group-head')];
 const cards = [...cardHost.querySelectorAll('.dsh-np-card')];
-const groupTitles = groups.map((group) => group.querySelector('.dsh-np-group-title').textContent);
-check('四组按「会话头部、Markdown 增强、思考过程翻译、预览」排列', groupTitles.join('|') === [
-  dictionary.en['section.header'], dictionary.en['section.markdown'], dictionary.en['section.translation'], dictionary.en['preview.title'],
-].join('|'), groupTitles.join('|'));
-check('每组一张卡片，标题 id 带进无障碍树', groups.length === 4 && cards.length === 4
-  && groups.every((group, index) => group.querySelector('.dsh-np-card') === cards[index]
-    && group.getAttribute('aria-labelledby') === group.querySelector('.dsh-np-group-title').id));
-check('只有 Markdown 分组带总开关', groupHeads.length === 4 && master !== null
-  && groupHeads[1].contains(master)
-  && groupHeads.filter((head) => head.querySelector('[role="switch"]') !== null).length === 1);
+check('单项分组使用行标题，Markdown 和预览保留标题', groups.length === 4 && cards.length === 4
+  && groupHeads.length === 2 && groups[1].contains(master) && groupHeads[0].contains(master)
+  && groups[3].contains(groupHeads[1]) && groups[0].querySelectorAll('[role="switch"]').length === 1
+  && groups[2].querySelectorAll('[role="switch"]').length === 1);
+const titleKeys = ['field.headerTabs', 'field.markdown', 'field.thirdPartyTranslation', 'preview.title'];
+check('分组按原顺序排列，并通过可见标题命名', groups.every((group, index) => {
+  const title = group.querySelector('.dsh-np-group-title, .dsh-np-row-title');
+  return group.querySelector('.dsh-np-card') === cards[index] && title.id !== ''
+    && title.textContent === dictionary.en[titleKeys[index]] && group.getAttribute('aria-labelledby') === title.id;
+}));
 check('总开关不重复出现在行里', [...cardHost.querySelectorAll('.dsh-np-row-title')]
   .every((title) => title.textContent !== dictionary.en['field.markdown']));
 check('预览独占一张卡片', preview.closest('.dsh-np-card') === cards[3]);
 check('第三方 API 翻译在独立分组并默认打开', cards[2].contains(translation) && translation.getAttribute('aria-checked') === 'true');
-const headerSwitch = cardHost.querySelector('[aria-label="Header layout"]');
+const headerSwitch = cardHost.querySelector(`[aria-label="${dictionary.en['field.headerTabs']}"]`);
 check('行说明挂成开关的描述，说明文字只出现在需要的地方',
   headerSwitch.getAttribute('aria-describedby') === 'dsh-np-hint-headerTabs'
   && cardHost.querySelector('#dsh-np-hint-headerTabs')?.textContent === dictionary.en['hint.headerTabs']
   && translation.getAttribute('aria-describedby') === 'dsh-np-hint-thirdPartyTranslation'
-  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 3);
+  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 2);
 check('预览交给宿主的 Markdown 组件渲染', preview.querySelector('[data-test-markdown]')?.dataset.testMarkdown === dictionary.en['preview.markdown']);
 check('预览规则使用与正文相同的加深属性', preview.hasAttribute('data-np-inline-tint') && rootElement.hasAttribute('data-np-inline-tint'));
 form.responses.push(false, new Error('transport unavailable'));
@@ -322,6 +322,11 @@ check('保存翻译开关后只关闭第三方 API 翻译', translation.getAttri
 await act(async () => master.click());
 check('重新打开总开关：组内开关复原、预览装饰回来', tablesRow.disabled === false
   && preview.hasAttribute('data-np-tables') && rootElement.hasAttribute('data-np-tables'));
+const inline = cardHost.querySelector('[aria-label="Inline code"]');
+await act(async () => inline.click());
+check('关闭行内代码后收起子项', !cardHost.contains(tint) && !cardHost.querySelector('.dsh-np-subrows'));
+await act(async () => inline.click());
+check('重新展开后保留子项设置', cardHost.querySelector('.dsh-np-subrows [role="switch"]')?.getAttribute('aria-checked') === 'false');
 await act(async () => cardRoot.unmount());
 cardHost.remove();
 

@@ -45,8 +45,7 @@ function language(path) {
       parts.some(part => ['node_modules', 'upstream', 'dist'].includes(part))) return;
   if (parts[0] === 'plugins' && parts[2] === 'lib') return;
   if (parts[0] === '.agents' && parts[1] === 'skills' && upstreamSkills.has(parts[2])) return;
-  if (presetCopies.has(path) ||
-      path.startsWith('presets/plugin-upgrade-cordis/skills/')) return;
+  if (presetCopies.has(path)) return;
   if (basename(path) === 'pnpm-lock.yaml' || basename(path) === 'package-lock.json' ||
       /\/docs\/preview(?:\.[^/]+)?\.svg$/.test(path)) return;
   const extension = extname(path);

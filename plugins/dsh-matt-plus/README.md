@@ -24,7 +24,7 @@ Matt Plus：matt-skills 的 DSH 适配版技能，加上 grilling 轮的逐题�
 
 **勾选与自填按会话保存**：按会话与 `callId` 存进 `localStorage`，刷新后恢复；用户把某题清空也算一条记录，不会被当成脏数据丢掉。
 
-**随包技能**：启用后，`grilling`、`implement-spec`、`code-review` 和手动调用的 `/retro` 都优先加载插件版本。关闭「grilling增强」后，`grilling` 回落到工作区或 preset 版本。停用插件则四份随包技能一起退场。
+**随包技能**：启用后，`grilling`、`implement-spec`、`code-review` 和手动调用的 `/retro` 都优先加载插件版本。关闭「Grilling 增强」后，`grilling` 回落到工作区或 preset 版本。停用插件则四份随包技能一起退场。
 
 与原生 `ask_user_question` 是两件事：原生那条在输入框上方接管作答面板，默认阻塞等答案，留给一次简单确认；本插件只负责 grilling 轮的逐题拷问。
 
@@ -50,7 +50,7 @@ dsh plugin --profile web add @lynn123411/dsh-matt-plus
 
 ## 配置
 
-插件详情页的「grilling增强」默认开启，拨动立即生效。关闭后模型看不到 `grilling_form`，`grilling` 技能回落到工作区或 preset 版本。已投出的表单仍可显示和作答，另外三个随包技能照常可用。
+插件详情页的「Grilling 增强」默认开启，拨动立即生效。关闭后模型看不到 `grilling_form`，`grilling` 技能回落到工作区或 preset 版本。已投出的表单仍可显示和作答，另外三个随包技能照常可用。
 
 也可以在 profile patch 里设置 `grillingEnhanced`。
 
@@ -136,7 +136,7 @@ dsh plugin --profile web add @lynn123411/dsh-matt-plus
 
 预设把工作区技能挂在 preset 层，插件在 `agent/created` 时把四个技能都注册到优先级更高的 agent 层。插件比 agent 晚挂上时，会通过 `agents.list()` 补注册。发送 `/retro` 后，DSH 在 agent 启动后按名称重新查找技能。当工作区也有 `retro` 时，刚打开的会话菜单可先显示工作区的说明，实际调用会加载随包版。
 
-「grilling增强」关闭后，插件的 provider 从列表和按名查询中隐藏随包的 `grilling`。重新开启时，现有 agent 的技能目录恢复随包版本。
+「Grilling 增强」关闭后，插件的 provider 从列表和按名查询中隐藏随包的 `grilling`。重新开启时，现有 agent 的技能目录恢复随包版本。
 
 缺少 `skills` 服务时，表单工具仍可用。agent 退出或插件停用时会撤销相应的技能注册，工作区版本随即恢复。
 
@@ -186,7 +186,7 @@ cd plugins/dsh-matt-plus && pnpm check
 - `smoke-client.mjs`：按 Web shell 的方式加载构建出来的 `lib/client.js`，用带内核 inject 守卫的假上下文断言 `inject` 表、`conversation.chat.turnTail` 的列表注册、`tool.call.toolview` 的 keyed 注册、`plugins.bundle.config` 的 keyed 注册（key 是包名、`whileServed` 用的是插件命名空间）与字典，并守住 `dsg-*` class 名在 JSX 与 CSS 之间不单边漂移、配置卡颜色只取宿主 token、画出来的控件尺寸与对齐、原生勾选框只是被藏起来而不是被删掉、单选那条圈与 `corner-shape: round` 成对。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，`git ls-files lib` 必须为空。
 
-浏览器里验收时，打开本插件详情页。配置卡出现在简介与行列表之间。拨动「grilling增强」，检查工具和技能目录同步恢复或回落，并确认已投出的表单仍可作答。再投出一张带三种题型的表单，检查它显示在轮次尾部、推荐项默认勾选且可以取消、作答可以导入输入框。发送后表单冻结，选项区压暗。用 `replace: true` 投出新表时，尚未作答的旧表应显示「提问表单已被后面那张取代」。
+浏览器里验收时，打开本插件详情页。配置卡出现在简介与行列表之间。拨动「Grilling 增强」，检查工具和技能目录同步恢复或回落，并确认已投出的表单仍可作答。再投出一张带三种题型的表单，检查它显示在轮次尾部、推荐项默认勾选且可以取消、作答可以导入输入框。发送后表单冻结，选项区压暗。用 `replace: true` 投出新表时，尚未作答的旧表应显示「提问表单已被后面那张取代」。
 
 ## 上游
 

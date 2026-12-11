@@ -1,5 +1,4 @@
 import { useId, useState, useSyncExternalStore } from 'react';
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client';
@@ -60,14 +59,24 @@ export function SidebarPlusSettings({ settingsForm, activity, t }: Pick<PluginCo
     }
   }
 
-  return <div>
-    {fields.map(field => <div key={field} className="dsh-sbp-settings">
+  return <div className="dsh-sbp-settings">
+    {fields.map(field => <div key={field} className="dsh-sbp-setting-row">
       <div>
         <div className="dsh-sbp-setting-label">{t(`${field}.label`)}</div>
         <div id={`${hintId}-${field}`} className="dsh-sbp-setting-hint">{t(`${field}.hint`)}</div>
       </div>
-      <Switch label={t(`${field}.label`)} describedBy={`${hintId}-${field}`} checked={pending[field] ?? preferences[field]} disabled={!editable}
-        onChange={(value: boolean) => { void update(field, value); }} />
+      <button
+        type="button"
+        role="switch"
+        className="dsh-sbp-switch"
+        aria-label={t(`${field}.label`)}
+        aria-describedby={`${hintId}-${field}`}
+        aria-checked={pending[field] ?? preferences[field]}
+        disabled={!editable || field in pending}
+        onClick={() => { void update(field, !preferences[field]); }}
+      >
+        <span />
+      </button>
     </div>)}
     {failed && <div role="status" className="dsh-sbp-settings-status">{t('settings.failed')}</div>}
   </div>;

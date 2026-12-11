@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
-import { Input, Pill, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
 import {
   CARD_PLACEMENTS,
@@ -16,7 +16,6 @@ import {
   type SummaryRender,
 } from './config.js';
 import { NS, type NotifyKey } from './locales.js';
-
 
 type ConfigCardProps = PropsLocale<typeof NS> & { form: ConfigForm };
 
@@ -75,25 +74,39 @@ function writeThreshold(form: ConfigForm, mode: NudgeMode, next: number, editing
   });
 }
 
-function ChoiceGroup<T extends string>({ label, options, value, onSelect }: {
+function SettingRow({ label, hint, children }: {
+  label: string;
+  hint?: string;
+  children: ReactElement;
+}): ReactElement {
+  return (
+    <div className="dsh-notify-config-row">
+      <div className="dsh-notify-config-info">
+        <div>{label}</div>
+        {hint && <div className="dsh-notify-config-hint">{hint}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function ChoiceSelect<T extends string>({ label, options, value, onSelect }: {
   readonly label: string;
   readonly options: readonly Choice<T>[];
   readonly value: T;
   readonly onSelect: (id: T) => void;
 }): ReactElement {
   return (
-    <div className="dsh-notify-config-field" role="group" aria-label={label}>
-      {options.map((option) => (
-        <Pill
-          key={option.id}
-          active={value === option.id}
-          aria-pressed={value === option.id}
-          onClick={() => { if (value !== option.id) onSelect(option.id); }}
-        >
-          {option.label}
-        </Pill>
-      ))}
-    </div>
+    <select
+      aria-label={label}
+      value={value}
+      onChange={event => {
+        const option = options[event.currentTarget.selectedIndex];
+        if (option && option.id !== value) onSelect(option.id);
+      }}
+    >
+      {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+    </select>
   );
 }
 
@@ -105,6 +118,7 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
   const label = t(mode === 'ptc' ? 'config.threshold.ptc' : 'config.threshold.native');
   const [draft, setDraft] = useState<ThresholdDraft>();
   const [toggleFailed, setToggleFailed] = useState(false);
+  const [invalid, setInvalid] = useState(false);
   const draftRef = useRef<ThresholdDraft | undefined>(undefined);
 
   const updateDraft = (next?: ThresholdDraft): void => {
@@ -114,6 +128,7 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
 
   useEffect(() => {
     if (value > 0 && writable) return;
+    setInvalid(false);
     draftRef.current = undefined;
     setDraft(undefined);
   }, [value, writable]);
@@ -130,6 +145,7 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
     if (current === undefined || current.status === 'pending') return;
     const next = parseThreshold(current.text);
     if (next === undefined || value === 0 || !writable) {
+      setInvalid(next === undefined && value > 0 && writable);
       updateDraft();
       return;
     }
@@ -143,11 +159,7 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
 
   return (
     <>
-      <div className="dsh-notify-config-row">
-        <div className="dsh-notify-config-info">
-          <div className="dsh-notify-config-label">{label}</div>
-          <div className="dsh-notify-config-hint">{t(mode === 'ptc' ? 'config.threshold.ptcHint' : 'config.threshold.nativeHint')}</div>
-        </div>
+      <SettingRow label={label} hint={t(mode === 'ptc' ? 'config.threshold.ptcHint' : 'config.threshold.nativeHint')}>
         <div className="dsh-notify-config-field">
           {value === 0 ? null : (
             <>
@@ -161,6 +173,7 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
                 value={draft?.text ?? String(value)}
                 aria-label={label}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                  setInvalid(false);
                   updateDraft({ text: event.target.value, status: 'editing' });
                 }}
                 onBlur={commitThreshold}
@@ -181,8 +194,10 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
             }}
           />
         </div>
-      </div>
-      {toggleFailed || draft?.status === 'rejected' ? (
+      </SettingRow>
+      {invalid ? (
+        <div className="dsh-notify-config-error" role="status">{t('config.threshold.invalid')}</div>
+      ) : toggleFailed || draft?.status === 'rejected' ? (
         <div className="dsh-notify-config-error" role="status">{t('config.write.failed')}</div>
       ) : null}
     </>
@@ -191,6 +206,8 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
 
 export function ConfigCard(props: ConfigCardProps): ReactElement {
   const { form, t } = props;
+  const remindersId = useId();
+  const displayId = useId();
   const [snapshot, setSnapshot] = useState(() => form.getSnapshot());
   const [config, setConfig] = useState(() => readConfig(snapshot));
   const [error, setError] = useState<string | null>(null);
@@ -241,12 +258,9 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   return (
     <fieldset className="dsh-notify-config" disabled={!snapshot.writable}>
       {snapshot.writable ? null : <div className="dsh-notify-config-note">{t('toggle.readOnly')}</div>}
-      <div className="dsh-notify-config-row">
-        <div className="dsh-notify-config-info">
-          <div className="dsh-notify-config-label">{t('config.defaultEnabled.label')}</div>
-          <div className="dsh-notify-config-hint">{t('config.defaultEnabled.hint')}</div>
-        </div>
-        <div className="dsh-notify-config-field">
+      <section aria-labelledby={remindersId}>
+        <h3 id={remindersId}>{t('config.reminders')}</h3>
+        <SettingRow label={t('config.defaultEnabled.label')} hint={t('config.defaultEnabled.hint')}>
           <Switch
             checked={config.defaultEnabled}
             label={t('config.defaultEnabled.label')}
@@ -255,16 +269,10 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
               write('defaultEnabled', next);
             }}
           />
-        </div>
-      </div>
-      <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
-      <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
-      <div className="dsh-notify-config-row">
-        <div className="dsh-notify-config-info">
-          <div className="dsh-notify-config-label">{t('config.resetOnProse.label')}</div>
-          <div className="dsh-notify-config-hint">{t('config.resetOnProse.hint')}</div>
-        </div>
-        <div className="dsh-notify-config-field">
+        </SettingRow>
+        <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
+        <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
+        <SettingRow label={t('config.resetOnProse.label')} hint={t('config.resetOnProse.hint')}>
           <Switch
             checked={config.resetOnProse}
             label={t('config.resetOnProse.label')}
@@ -273,80 +281,60 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
               write('resetOnProse', next);
             }}
           />
-        </div>
-      </div>
-      <div className="dsh-notify-config-row">
-        <div className="dsh-notify-config-info">
-          <div className="dsh-notify-config-label">{t('config.placement.label')}</div>
-          <div className="dsh-notify-config-hint">{t('config.placement.hint')}</div>
-        </div>
-        <ChoiceGroup
-          label={t('config.placement.label')}
-          value={config.cardPlacement}
-          options={CARD_PLACEMENTS.map((id) => ({
-            id,
-            label: t(id === 'boundary' ? 'config.placement.boundary' : 'config.placement.inline'),
-          }))}
-          onSelect={(id) => {
-            setConfig({ ...config, cardPlacement: id });
-            write('cardPlacement', id);
-          }}
-        />
-      </div>
-      <div className="dsh-notify-config-row">
-        <div className="dsh-notify-config-info">
-          <div className="dsh-notify-config-label">{t('config.reportMode.label')}</div>
-          <div className="dsh-notify-config-hint">{t('config.reportMode.hint')}</div>
-        </div>
-        <ChoiceGroup
-          label={t('config.reportMode.label')}
-          value={config.summaryOnly ? 'summary' : 'structured'}
-          options={REPORT_MODES.map((id) => ({ id, label: t(REPORT_MODE_LABELS[id]) }))}
-          onSelect={(id) => {
-            const summary = id === 'summary';
-            setConfig({ ...config, summaryOnly: summary });
-            write('summaryOnly', summary);
-          }}
-        />
-      </div>
-      {config.summaryOnly ? (
-        <div className="dsh-notify-config-row">
-          <div className="dsh-notify-config-info">
-            <div className="dsh-notify-config-label">{t('config.summaryRender.label')}</div>
-            <div className="dsh-notify-config-hint">{t('config.summaryRender.hint')}</div>
-          </div>
-          <ChoiceGroup
-            label={t('config.summaryRender.label')}
-            value={config.summaryRender}
-            options={SUMMARY_RENDERS.map((id) => ({ id, label: t(SUMMARY_RENDER_LABELS[id]) }))}
+        </SettingRow>
+      </section>
+      <section aria-labelledby={displayId}>
+        <h3 id={displayId}>{t('config.display')}</h3>
+        <SettingRow label={t('config.reportMode.label')}>
+          <ChoiceSelect
+            label={t('config.reportMode.label')}
+            value={config.summaryOnly ? 'summary' : 'structured'}
+            options={REPORT_MODES.map((id) => ({ id, label: t(REPORT_MODE_LABELS[id]) }))}
             onSelect={(id) => {
-              setConfig({ ...config, summaryRender: id });
-              write('summaryRender', id);
+              const summary = id === 'summary';
+              setConfig({ ...config, summaryOnly: summary });
+              write('summaryOnly', summary);
             }}
           />
-        </div>
-      ) : null}
-      {config.summaryOnly ? null : (
-        <div className="dsh-notify-config-row">
-          <div className="dsh-notify-config-info">
-            <div className="dsh-notify-config-label">{t('config.bodyMode.label')}</div>
-            <div className="dsh-notify-config-hint">{t('config.bodyMode.hint')}</div>
-          </div>
-          <ChoiceGroup
-            label={t('config.bodyMode.label')}
-            value={bodyMode}
-            options={BODY_MODES.map((id) => ({ id, label: t(BODY_MODE_LABELS[id]) }))}
-            onSelect={(id) => { chooseBodyMode(id); }}
+        </SettingRow>
+        {config.summaryOnly ? (
+          <SettingRow label={t('config.summaryRender.label')}>
+            <ChoiceSelect
+              label={t('config.summaryRender.label')}
+              value={config.summaryRender}
+              options={SUMMARY_RENDERS.map((id) => ({ id, label: t(SUMMARY_RENDER_LABELS[id]) }))}
+              onSelect={(id) => {
+                setConfig({ ...config, summaryRender: id });
+                write('summaryRender', id);
+              }}
+            />
+          </SettingRow>
+        ) : (
+          <SettingRow label={t('config.bodyMode.label')}>
+            <ChoiceSelect
+              label={t('config.bodyMode.label')}
+              value={bodyMode}
+              options={BODY_MODES.map((id) => ({ id, label: t(BODY_MODE_LABELS[id]) }))}
+              onSelect={(id) => { chooseBodyMode(id); }}
+            />
+          </SettingRow>
+        )}
+        <SettingRow label={t('config.placement.label')} hint={t('config.placement.hint')}>
+          <ChoiceSelect
+            label={t('config.placement.label')}
+            value={config.cardPlacement}
+            options={CARD_PLACEMENTS.map((id) => ({
+              id,
+              label: t(id === 'boundary' ? 'config.placement.boundary' : 'config.placement.inline'),
+            }))}
+            onSelect={(id) => {
+              setConfig({ ...config, cardPlacement: id });
+              write('cardPlacement', id);
+            }}
           />
-        </div>
-      )}
-      {drawsCard ? (
-        <div className="dsh-notify-config-row">
-          <div className="dsh-notify-config-info">
-            <div className="dsh-notify-config-label">{t('config.showTime.label')}</div>
-            <div className="dsh-notify-config-hint">{t('config.showTime.hint')}</div>
-          </div>
-          <div className="dsh-notify-config-field">
+        </SettingRow>
+        {drawsCard ? (
+          <SettingRow label={t('config.showTime.label')}>
             <Switch
               checked={config.showTime}
               label={t('config.showTime.label')}
@@ -355,9 +343,9 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
                 write('showTime', next);
               }}
             />
-          </div>
-        </div>
-      ) : null}
+          </SettingRow>
+        ) : null}
+      </section>
       {error === null ? null : <div className="dsh-notify-config-error" role="status">{error}</div>}
     </fieldset>
   );

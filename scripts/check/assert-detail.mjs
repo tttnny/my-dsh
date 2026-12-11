@@ -116,8 +116,12 @@ function checkImage(pkg, image) {
 }
 
 function checkPackage(dir) {
+  const details = [...pluginDetails(join(PLUGINS, dir))]
+  if (!details.some(({ locale, detail }) => locale === 'locale/en.json' && detail)) {
+    fail(dir, '请在 locale/en.json 指定 meta.detail，避免回退到 README。无需配图时可指向空文档。')
+  }
   const images = new Set()
-  for (const { image } of pluginDetails(join(PLUGINS, dir))) {
+  for (const { image } of details) {
     if (image) images.add(image)
   }
   for (const image of images) checkImage(dir, image)

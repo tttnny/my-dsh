@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Matt Plus",
-    "description": "DSH-adapted matt skills and a grilling form: a whole round of questions lands in the conversation as one interactive form, answered through the native composer. The Grilling enhancements switch controls both the form tool and the grilling skill override.",
+    "description": "Use the bundled matt skills to work through a round of questions in chat. Choose Import to composer to review your answers before sending.",
     "detail": "docs/DETAIL.md"
   }
 }

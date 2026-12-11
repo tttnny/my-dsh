@@ -1,12 +1,12 @@
 # my-dsh
 
-> [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) 插件 / preset 合集 · Collection of DSH plugins & presets
+> [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) 插件合集 · Collection of DSH plugins
 
 ---
 
 ## 🔎 插件索引（发现页）
 
-`plugins/` 与 `presets/` 同时发布成一份 DSH 插件索引，可以在插件页的**发现**标签页里浏览和安装，不必逐个记包名。
+`plugins/` 下的插件汇总成一份 DSH 插件索引，可以在插件页的**发现**标签页里浏览和安装，不必逐个记包名。
 
 1. 打开**插件** → **实验性插件** → 打开**自定义插件索引**。
 2. 在**发现**里点**添加索引源**，填 `https://tttnny.github.io/my-dsh/index.json`。
@@ -79,16 +79,6 @@
     </tr>
   </tbody>
 </table>
-
----
-
-## 🎨 Agent Presets（presets/）
-
-| preset | 说明 | 安装 |
-| --- | --- | --- |
-| [plugin-upgrade-cordis](./presets/plugin-upgrade-cordis) | **插件升级创造模式**：官方创造模式逐字保留，并入 12 个插件工程技能。 | `dsh plugin --profile web add @lynn123411/dsh-preset-plugin-upgrade-cordis` |
-
-> `presets/` 下的 preset 都是可安装的 **bundle 包**（npm 名 `@lynn123411/dsh-preset-<id>`），安装命令与插件同一条：它把包写进 profile 的 `dependencies`、并把包名登记进 `dsh.profile.bundles`。装完直接在新建会话界面选择对应模式，不必重启。改过 preset 的 patch 之后要触发一次重新组合（在插件页里开关任一插件，或改存 profile 的 `cordis.patch.yml`）才会换上新声明；没有 `hmr` 的 profile 仍要重启。开发副本把包名换成仓库内路径：`dsh plugin --profile web add ./presets/<id>`（在仓库根执行，会记成 `link:`）。
 
 ---
 

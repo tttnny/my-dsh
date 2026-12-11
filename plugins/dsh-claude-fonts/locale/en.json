@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Claude Fonts",
-    "description": "Ships Anthropic Serif, Sans and Mono plus Noto Serif SC and Noto Sans SC: serif for replies and page titles, sans for interface controls and input, mono for code, with Chinese covered by the Noto faces.",
+    "description": "Replies use serif type, controls use sans serif, and code uses monospace. Includes Anthropic fonts and Noto for Chinese. Disable to restore DSH fonts.",
     "detail": "docs/DETAIL.md"
   }
 }

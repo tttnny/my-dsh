@@ -1,15 +1,12 @@
 export const NS = 'nativeplus';
 
 export const en = {
-  'section.header': 'Session header',
-  'section.markdown': 'Markdown enhancement',
-  'section.translation': 'Reasoning translation',
-  'field.thirdPartyTranslation': 'Third-party API translation',
-  'hint.thirdPartyTranslation': 'Adds OpenAI Chat to the official Reasoning translation plugin. Turn this off to use the DSH translation settings. Your OpenAI Chat settings are saved.',
+  'field.thirdPartyTranslation': 'Translate reasoning with a third-party API',
+  'hint.thirdPartyTranslation': 'Adds OpenAI Chat to Reasoning translation. Turning this off restores DSH translation settings and keeps your OpenAI Chat configuration.',
   'field.markdown': 'Markdown enhancement',
   'master.markdown': 'Markdown enhancement master switch',
-  'field.headerTabs': 'Header layout',
-  'hint.headerTabs': 'Use one row when the conversation has room, with views on the right and More actions beside the title.',
+  'field.headerTabs': 'Single-row session header',
+  'hint.headerTabs': 'When space allows, views move to the right and More actions sits beside the title.',
   'field.headingList': 'Headings and lists',
   'field.quotes': 'Quoted blocks',
   'field.tables': 'Tables',
@@ -19,7 +16,6 @@ export const en = {
   'field.changedFiles': 'Changed files card',
   'field.presentedFiles': 'Presented file card',
   'field.inlineCode': 'Inline code',
-  'hint.inlineCode': 'When on, the two sub-options appear below.',
   'field.inlineCodeTint': 'Darker grey background',
   'field.inlineCodeStroke': 'Stroke and glow',
 
@@ -36,15 +32,12 @@ export const en = {
 } as const;
 
 export const zh: Record<keyof typeof en, string> = {
-  'section.header': '会话头部',
-  'section.markdown': 'Markdown 增强',
-  'section.translation': '思考过程翻译',
-  'field.thirdPartyTranslation': '第三方 API 翻译',
+  'field.thirdPartyTranslation': '使用第三方 API 翻译思考过程',
   'hint.thirdPartyTranslation': '为官方「思考过程机器翻译」添加 OpenAI Chat 选项。关闭后使用原生翻译设置，并保留 OpenAI Chat 配置。',
   'field.markdown': 'Markdown 增强',
   'master.markdown': 'Markdown 增强总开关',
-  'field.headerTabs': '头部布局',
-  'hint.headerTabs': '会话区域够宽时使用单行头部，视图靠右，更多操作位于标题旁。',
+  'field.headerTabs': '单行会话头部',
+  'hint.headerTabs': '宽度足够时，视图靠右，「更多操作」移到标题旁。',
   'field.headingList': '标题与列表',
   'field.quotes': '引用卡片',
   'field.tables': '表格卡片',
@@ -52,9 +45,8 @@ export const zh: Record<keyof typeof en, string> = {
   'field.rules': '分隔线',
   'field.images': '图片',
   'field.changedFiles': '文件改动卡片',
-  'field.presentedFiles': 'presented 文件卡片',
+  'field.presentedFiles': '交付文件卡片',
   'field.inlineCode': '行内代码',
-  'hint.inlineCode': '打开后，下面会展开两个子项。',
   'field.inlineCodeTint': '加深灰色',
   'field.inlineCodeStroke': '描边样式',
 

@@ -23,11 +23,6 @@ const primitives = primitivesStub({
     disabled: disabled === true,
     onClick: () => { onChange(!checked); },
   }),
-  Pill: ({ children, active, onClick }) => createElement('button', {
-    type: 'button',
-    'aria-pressed': active ? 'true' : 'false',
-    onClick,
-  }, children),
   Input: (props) => createElement('input', props),
   Tooltip: ({ children }) => children,
   IconInfoOutlineRegular: () => createElement('span', { 'aria-hidden': 'true' }),
@@ -118,6 +113,7 @@ const form = {
   },
 };
 
+let table;
 const ctx = {
   effect: (fn) => { fn(); return () => {}; },
   get: () => undefined,
@@ -131,7 +127,7 @@ const ctx = {
     whileServed: (_namespaces, register) => register(new Set()),
   },
   locale: {
-    register: () => () => {},
+    register: (_namespace, { zh }) => { table = zh; return () => {}; },
     bind: () => (key) => key,
   },
   uiConversation: { events: { register: () => () => {} } },
@@ -145,39 +141,6 @@ const configCard = registrations.find((entry) => entry.options?.name === 'plugin
 assert.ok(toolview !== undefined, '工具行兜底渲染没有注册');
 assert.ok(configCard !== undefined, '配置卡没有注册');
 
-const table = {
-  'row.fallbackTitle': '更新',
-  'markdown.copy': '复制',
-  'markdown.copied': '已复制',
-  'markdown.footnotes': '脚注',
-  'row.failed': '汇报失败',
-  'config.defaultEnabled.label': '默认开启',
-  'config.threshold.ptc': 'PTC 催办阈值',
-  'config.threshold.native': '非 PTC 催办阈值',
-  'config.nudgeEnabled.ptc': 'PTC 催办提醒',
-  'config.nudgeEnabled.native': '非 PTC 催办提醒',
-  'config.threshold.unit': '次',
-  'config.resetOnProse.label': '散文回复清零',
-  'config.placement.label': '进度卡位置',
-  'config.placement.boundary': '步骤组边界',
-  'config.placement.inline': '跟随工具行',
-  'config.reportMode.label': '汇报形态',
-  'config.reportMode.structured': '结构化正文',
-  'config.reportMode.summary': '只报摘要',
-  'config.summaryRender.label': '摘要呈现',
-  'config.summaryRender.card': '圆点卡片',
-  'config.summaryRender.blue': '无点卡片',
-  'config.summaryRender.prose': '纯文本',
-  'config.bodyMode.label': '正文显示',
-  'config.bodyMode.always': '始终展开',
-  'config.bodyMode.collapsed': '默认收起',
-  'config.bodyMode.expanded': '默认展开',
-  'config.showTime.label': '显示时间',
-  'config.write.failed': '没写进去，再改一次试试。',
-  'config.unavailable': '这份配置现在读不到。',
-  'toggle.loading': '正在加载配置…',
-  'toggle.readOnly': '当前配置为只读。',
-};
 const t = (key) => table[key] ?? key;
 
 let passed = 0;
@@ -255,12 +218,13 @@ const hasChevron = () => container.querySelector('.dsh-notify-chevron') !== null
 const chevronInDot = () => container.querySelector('.dsh-notify-dot .dsh-notify-chevron') !== null;
 const hasToggle = () => container.querySelector('.dsh-notify-toggle') !== null;
 const switchOf = (label) => container.querySelector(`[role="switch"][aria-label="${label}"]`) ?? undefined;
-const groupOf = (label) => container.querySelector(`[role="group"][aria-label="${label}"]`) ?? undefined;
-const pillOf = (groupLabel, text) => {
-  const group = groupOf(groupLabel);
-  if (group === undefined) return undefined;
-  return [...group.querySelectorAll('button')].find((button) => button.textContent === text) ?? undefined;
-};
+const selectOf = (label) => container.querySelector(`select[aria-label="${label}"]`) ?? undefined;
+const optionOf = (label, text) => [...selectOf(label).options].find(option => option.textContent === text);
+const choose = (label, text) => act(() => {
+  const select = selectOf(label);
+  select.value = optionOf(label, text).value;
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+});
 const click = (element) => {
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 };
@@ -276,19 +240,31 @@ const blurThreshold = () => act(() => {
 
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
 
+await test('配置卡：按提醒和显示分组，位置选择仍写入 cardPlacement', async () => {
+  reset();
+  renderConfigCard();
+  const groups = container.querySelectorAll('section');
+  assert.equal(groups.length, 2);
+  assert.ok(groups[0].contains(thresholdInput()));
+  assert.ok(groups[1].contains(selectOf('汇报位置')));
+  choose('汇报位置', '跟随工具行');
+  await flush();
+  assert.deepEqual(writes, [['cardPlacement', 'inline']]);
+});
+
 await test('配置卡：两种催办分别开关，旧零值各自恢复对应默认值', async () => {
   reset({ nudgeAfter: 0 });
   renderConfigCard();
   assert.equal(container.querySelector('input[type="number"]'), null);
-  click(switchOf('非 PTC 催办提醒'));
+  click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.equal(configValue.nudgeAfterNative, 20);
   assert.equal(thresholdInput().min, '1');
   assert.equal(thresholdInput('ptc'), null);
-  click(switchOf('PTC 催办提醒'));
+  click(switchOf('开启 PTC 提醒'));
   await flush();
   assert.equal(configValue.nudgeAfterPtc, 15);
-  click(switchOf('非 PTC 催办提醒'));
+  click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.equal(configValue.nudgeAfterNative, 0);
   assert.equal(configValue.nudgeAfterPtc, 15);
@@ -308,7 +284,8 @@ await test('配置卡：加载时没有假值，只读时显示两个实值且�
   assert.equal(thresholdInput().value, '10');
   assert.equal(thresholdInput('ptc').value, '19');
   assert.equal(thresholdInput().matches(':disabled'), true);
-  click(switchOf('非 PTC 催办提醒'));
+  assert.equal(selectOf('汇报形态').matches(':disabled'), true);
+  click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.deepEqual(writes, []);
 });
@@ -328,6 +305,23 @@ await test('配置卡：宿主更新其他字段时，保留阈值草稿，清�
   await flush();
   assert.equal(configValue.nudgeAfterNative, 14);
   assert.equal(thresholdInput().value, '14');
+});
+
+await test('配置卡：无效间隔不写入，提示有效范围，继续编辑清除提示', async () => {
+  reset();
+  renderConfigCard();
+  for (const invalid of ['0', '101', '1.5']) {
+    changeThreshold(invalid);
+    blurThreshold();
+    await flush();
+    assert.match(container.querySelector('[role="status"]')?.textContent ?? '', /1.*100/);
+    assert.deepEqual(writes, []);
+    changeThreshold('12');
+    assert.equal(container.querySelector('[role="status"]'), null);
+  }
+  blurThreshold();
+  await flush();
+  assert.equal(configValue.nudgeAfterNative, 12);
 });
 
 await test('配置卡：阈值被拒绝后保留输入，其他设置保存后仍可用原值重试', async () => {
@@ -413,7 +407,7 @@ await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不�
   assert.equal(thresholdInput(), null);
 
   thresholdWrite = undefined;
-  click(switchOf('非 PTC 催办提醒'));
+  click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.equal(configValue.nudgeAfterNative, 20);
   assert.equal(thresholdInput().value, '20');
@@ -531,34 +525,34 @@ await test('配置卡：只报摘要 + 纯文本时没有显示时间这一行',
 await test('配置卡：汇报形态两选一，正文显示三选一', () => {
   reset();
   renderConfigCard();
-  assert.ok(pillOf('汇报形态', '结构化正文') !== undefined, '缺结构化正文');
-  assert.ok(pillOf('汇报形态', '只报摘要') !== undefined, '缺只报摘要');
-  assert.ok(pillOf('正文显示', '始终展开') !== undefined, '缺始终展开');
-  assert.ok(pillOf('正文显示', '默认收起') !== undefined, '缺默认收起');
-  assert.ok(pillOf('正文显示', '默认展开') !== undefined, '缺默认展开');
-  assert.equal(pillOf('正文显示', '默认收起').getAttribute('aria-pressed'), 'true', '默认应当是收起');
+  assert.ok(optionOf('汇报形态', '标题和正文') !== undefined, '缺标题和正文');
+  assert.ok(optionOf('汇报形态', '只报摘要') !== undefined, '缺只报摘要');
+  assert.ok(optionOf('正文显示', '始终展开') !== undefined, '缺始终展开');
+  assert.ok(optionOf('正文显示', '默认收起') !== undefined, '缺默认收起');
+  assert.ok(optionOf('正文显示', '默认展开') !== undefined, '缺默认展开');
+  assert.equal(optionOf('正文显示', '默认收起').selected, true, '默认应当是收起');
 });
 
 await test('配置卡：切到只报摘要写入 summaryOnly，正文显示整行消失', async () => {
   reset();
   renderConfigCard();
-  click(pillOf('汇报形态', '只报摘要'));
+  choose('汇报形态', '只报摘要');
   await flush();
   assert.deepEqual(writes, [['summaryOnly', true]]);
-  assert.equal(groupOf('正文显示'), undefined, '摘要模式不该再画正文显示');
+  assert.equal(selectOf('正文显示'), undefined, '摘要模式不该再画正文显示');
 });
 
 await test('配置卡：只报摘要时出现圆点卡片/无点卡片/纯文本，切换写入 summaryRender', async () => {
   reset({ summaryOnly: true });
   renderConfigCard();
-  assert.ok(pillOf('摘要呈现', '圆点卡片') !== undefined, '缺圆点卡片');
-  assert.ok(pillOf('摘要呈现', '无点卡片') !== undefined, '缺无点卡片');
-  assert.ok(pillOf('摘要呈现', '纯文本') !== undefined, '缺纯文本');
-  assert.equal(pillOf('摘要呈现', '无点卡片').getAttribute('aria-pressed'), 'true', '默认应当是无点卡片');
-  click(pillOf('摘要呈现', '纯文本'));
+  assert.ok(optionOf('摘要呈现', '圆点卡片') !== undefined, '缺圆点卡片');
+  assert.ok(optionOf('摘要呈现', '无点卡片') !== undefined, '缺无点卡片');
+  assert.ok(optionOf('摘要呈现', '纯文本') !== undefined, '缺纯文本');
+  assert.equal(optionOf('摘要呈现', '无点卡片').selected, true, '默认应当是无点卡片');
+  choose('摘要呈现', '纯文本');
   await flush();
   assert.deepEqual(writes, [['summaryRender', 'prose']]);
-  click(pillOf('摘要呈现', '圆点卡片'));
+  choose('摘要呈现', '圆点卡片');
   await flush();
   assert.deepEqual(writes, [['summaryRender', 'prose'], ['summaryRender', 'card']]);
 });
@@ -566,19 +560,19 @@ await test('配置卡：只报摘要时出现圆点卡片/无点卡片/纯文本
 await test('配置卡：圆点卡片值显示为圆点卡片选中', () => {
   reset({ summaryOnly: true, summaryRender: 'card' });
   renderConfigCard();
-  assert.equal(pillOf('摘要呈现', '圆点卡片').getAttribute('aria-pressed'), 'true');
+  assert.equal(optionOf('摘要呈现', '圆点卡片').selected, true);
 });
 
-await test('配置卡：结构化正文时没有摘要呈现', () => {
+await test('配置卡：标题和正文时没有摘要呈现', () => {
   reset();
   renderConfigCard();
-  assert.equal(groupOf('摘要呈现'), undefined);
+  assert.equal(selectOf('摘要呈现'), undefined);
 });
 
 await test('配置卡：切到默认展开两个字段一起写', async () => {
   reset();
   renderConfigCard();
-  click(pillOf('正文显示', '默认展开'));
+  choose('正文显示', '默认展开');
   await flush();
   assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
 });
@@ -586,7 +580,7 @@ await test('配置卡：切到默认展开两个字段一起写', async () => {
 await test('配置卡：切到始终展开两个字段一起写', async () => {
   reset();
   renderConfigCard();
-  click(pillOf('正文显示', '始终展开'));
+  choose('正文显示', '始终展开');
   await flush();
   assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
 });
@@ -594,7 +588,7 @@ await test('配置卡：切到始终展开两个字段一起写', async () => {
 await test('配置卡：从始终展开切到默认展开时只发布一次配置', async () => {
   reset({ collapsible: false });
   renderConfigCard();
-  click(pillOf('正文显示', '默认展开'));
+  choose('正文显示', '默认展开');
   await flush();
   assert.deepEqual(bodySnapshots, [[true, true]]);
 });
@@ -603,16 +597,16 @@ await test('配置卡：宿主拒绝正文显示变更时保留两个原值，�
   reset({ bodyExpandedByDefault: true });
   rejectMutation = true;
   renderConfigCard();
-  click(pillOf('正文显示', '始终展开'));
+  choose('正文显示', '始终展开');
   await flush();
   assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
   assert.deepEqual(bodyFields(configValue), [true, true]);
   assert.deepEqual(bodySnapshots, []);
-  assert.equal(pillOf('正文显示', '默认展开').getAttribute('aria-pressed'), 'true');
+  assert.equal(optionOf('正文显示', '默认展开').selected, true);
   assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
 
   rejectMutation = false;
-  click(pillOf('正文显示', '始终展开'));
+  choose('正文显示', '始终展开');
   await flush();
   assert.deepEqual(bodySnapshots, [[false, false]]);
   assert.equal(container.querySelector('[role="status"]'), null);
@@ -622,12 +616,12 @@ await test('配置卡：正文显示变更遇到修订号冲突时保留宿主�
   reset({ bodyExpandedByDefault: true });
   hostRevision += 1;
   renderConfigCard();
-  click(pillOf('正文显示', '始终展开'));
+  choose('正文显示', '始终展开');
   await flush();
   assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
   assert.deepEqual(bodyFields(configValue), [true, true]);
   assert.deepEqual(bodySnapshots, []);
-  assert.equal(pillOf('正文显示', '默认展开').getAttribute('aria-pressed'), 'true');
+  assert.equal(optionOf('正文显示', '默认展开').selected, true);
   assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
 });
 
@@ -636,9 +630,9 @@ await test('配置卡：快速点过三种正文显示，每次用新的修订�
   const resume = Promise.withResolvers();
   mutationGate = resume.promise;
   renderConfigCard();
-  click(pillOf('正文显示', '默认展开'));
-  click(pillOf('正文显示', '始终展开'));
-  click(pillOf('正文显示', '默认收起'));
+  choose('正文显示', '默认展开');
+  choose('正文显示', '始终展开');
+  choose('正文显示', '默认收起');
   await flush();
   assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
   assert.deepEqual(bodySnapshots, []);
@@ -651,7 +645,7 @@ await test('配置卡：快速点过三种正文显示，每次用新的修订�
   ]);
   assert.deepEqual(bodySnapshots, [[true, true], [false, false], [true, false]]);
   assert.equal(maxInFlight, 1);
-  assert.equal(pillOf('正文显示', '默认收起').getAttribute('aria-pressed'), 'true');
+  assert.equal(optionOf('正文显示', '默认收起').selected, true);
 });
 
 await test('配置卡：写入排成一条队列，不并行', async () => {
@@ -659,8 +653,8 @@ await test('配置卡：写入排成一条队列，不并行', async () => {
   setDelay = 5;
   maxInFlight = 0;
   renderConfigCard();
-  click(switchOf('默认开启'));
-  click(pillOf('正文显示', '默认展开'));
+  click(switchOf('新会话默认开启'));
+  choose('正文显示', '默认展开');
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 80); }); });
   assert.equal(maxInFlight, 1, '写入不该并行');
 });

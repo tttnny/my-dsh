@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Model picker",
-    "description": "Choose Quick model selection in the model menu to see your current model and favorites or browse, search, and star models across providers. Set the level in DSH’s Reasoning effort menu. The picker restores each model’s last-used level when you switch.",
+    "description": "Open Quick model selection in the model menu to search and star models across providers. Switching restores the last reasoning effort for that model.",
     "detail": "docs/DETAIL.md"
   }
 }

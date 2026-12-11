@@ -195,8 +195,15 @@ test('market displays direct strings after processing tags, folds, quotes and co
 
 function copyFixture(t) {
   const { dir, put, run } = fixture(t);
-  const id = 'plugin-upgrade-cordis';
-  for (const path of ['preset-copy.mjs', 'lib/dsh-source.mjs', 'lib/preset-copies.mjs', 'lib/preset-copies.json']) {
+  const id = 'demo-cordis';
+  put('tools/lib/preset-copies.json', JSON.stringify({
+    copies: [{
+      id, official: 'cordis', order: 6,
+      renames: [{ pattern: id, replacement: 'cordis' }],
+      dropLines: ['^        (?:name|description): .*'],
+    }],
+  }));
+  for (const path of ['preset-copy.mjs', 'lib/dsh-source.mjs', 'lib/preset-copies.mjs']) {
     copyFileSync(join(root, 'tools', path), join(dir, 'tools', path));
   }
   const source = join(dir, 'source');

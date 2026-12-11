@@ -41,14 +41,6 @@ const primitives = {
     );
   },
   Tag: ({ children }) => createElement('span', null, children),
-  Switch: (props) => {
-    switches.push(props);
-    return createElement(
-      'button',
-      { disabled: props.disabled === true, type: 'button', 'data-switch': String(props.checked) },
-      props.label,
-    );
-  },
 };
 
 const registrations = [];
@@ -58,7 +50,13 @@ globalThis.window = {
     load: ({ factory }) => {
       exported = factory((specifier) => {
         if (specifier === 'react') return require('react');
-        if (specifier === 'react/jsx-runtime') return require('react/jsx-runtime');
+        if (specifier === 'react/jsx-runtime') {
+          const runtime = require('react/jsx-runtime');
+          return { ...runtime, jsx(type, props, key) {
+            if (type === 'button' && props.role === 'switch') switches.push(props);
+            return runtime.jsx(type, props, key);
+          } };
+        }
         if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
         throw new Error(`module table miss: ${specifier}`);
       });
@@ -301,23 +299,31 @@ test('配置卡注册在插件页：key 是包名，字典与表单两半都在'
   assert.equal(card.options.inject().form, configForm);
 });
 
-test('配置卡：grilling增强由单个开关读写', () => {
+test('配置卡：单个开关读写 grilling 增强，关联关闭后的影响说明', () => {
   const markup = cardHtml();
-  assert.match(markup, /grilling增强/);
-  assert.match(markup, /拨动立即生效/);
-  assert.deepEqual(switches.map((props) => props.checked), [true]);
-  assert.deepEqual(switches.map((props) => props.disabled), [false]);
+  assert.match(markup, /Grilling 增强/);
+  assert.match(markup, /已有表单仍可作答/);
+  assert.doesNotMatch(markup, /拨动立即生效/);
+  assert.equal(switches.length, 1);
+  assert.equal(switches[0]['aria-checked'], true);
+  assert.equal(switches[0].disabled, false);
+  assert.ok(markup.includes(`id="${switches[0]['aria-describedby']}"`));
 
   configWrites.length = 0;
-  switches[0].onChange(false);
+  switches[0].onClick();
   assert.deepEqual(configWrites, [['grillingEnhanced', false]]);
+  cardHtml();
+  assert.equal(switches[0]['aria-checked'], false);
+  switches[0].onClick();
+  assert.deepEqual(configWrites[1], ['grillingEnhanced', true]);
 });
 
 test('配置卡：配置还没就绪或不可写时开关是禁用的，值按默认开着画', () => {
-  const locked = { ...configForm, getSnapshot: () => ({ status: 'ready', value: {}, writable: false }) };
-  cardHtml({ form: locked });
-  assert.deepEqual(switches.map((props) => props.checked), [true]);
-  assert.deepEqual(switches.map((props) => props.disabled), [true]);
+  for (const snapshot of [{ status: 'loading' }, { status: 'ready', value: {}, writable: false }]) {
+    cardHtml({ form: { ...configForm, getSnapshot: () => snapshot } });
+    assert.equal(switches[0]['aria-checked'], true);
+    assert.equal(switches[0].disabled, true);
+  }
 });
 
 test('配置卡：宿主服务不了这份配置时只留一行说明', () => {
@@ -1041,7 +1047,7 @@ await testAsync('配置卡：写入被拒绝时不留下未处理的 rejection',
   try {
     const failing = { ...configForm, set: () => Promise.reject(new Error('transport')) };
     cardHtml({ form: failing });
-    switches[0].onChange(false);
+    switches[0].onClick();
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(rejections, []);
   } finally {

@@ -1,1 +1,1 @@
-![A short composer draft above the expanded prompt that the hexagram button produced](preview.svg)
+![Copy an enhanced prompt from the preview above the unchanged draft](preview.svg)

@@ -3,9 +3,9 @@ export const NS = 'sidebarPlus';
 export const zh = {
   'pin': '固定左侧边栏',
   'workspaceActivity.label': '工作区运行标记',
-  'workspaceActivity.hint': '在有会话运行的工作区行显示圆点。',
-  'hoverPreview.label': '悬停预览侧边栏',
-  'hoverPreview.hint': '收起侧边栏后，把鼠标移到展开按钮上即可临时预览。',
+  'workspaceActivity.hint': '工作区内有会话运行时，显示圆点。',
+  'hoverPreview.label': '悬停预览',
+  'hoverPreview.hint': '侧边栏收起时，悬停在展开按钮上可临时展开。',
   'activity.running': '有会话正在运行',
   'settings.failed': '保存失败，请重试。',
 };
@@ -15,7 +15,7 @@ export const en = {
   'workspaceActivity.label': 'Workspace activity indicator',
   'workspaceActivity.hint': 'Shows a dot on workspace rows with running sessions.',
   'hoverPreview.label': 'Preview sidebar on hover',
-  'hoverPreview.hint': 'Hover over the collapsed sidebar button to preview the sidebar.',
+  'hoverPreview.hint': 'When the sidebar is collapsed, hover over its expand button.',
   'activity.running': 'A session is running',
   'settings.failed': 'Could not save the setting. Try again.',
 };

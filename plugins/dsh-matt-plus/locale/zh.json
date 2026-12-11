@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Matt Plus",
-    "description": "matt-skills 的 DSH 适配版技能与拷问表单：把一整轮问题作为一张可交互表单投进对话，作答经原生输入框带回。插件页的「grilling增强」统一控制表单工具和 grilling 技能覆盖。",
+    "description": "在 DSH 中使用 matt-skills。整轮问题集中在一张表单里，答完点「导入输入框」，确认后再发送。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

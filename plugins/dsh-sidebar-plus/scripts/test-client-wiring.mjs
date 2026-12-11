@@ -281,22 +281,39 @@ async function verifySettingsSave() {
   try {
     const t = locale.bind('sidebarPlus');
     await act(() => root.render(createElement(component, { ...options.inject(), t, view: 'page' })));
-    const switches = [...container.querySelectorAll('input[type="checkbox"]')];
-    assert.deepEqual(switches.map(input => input.checked), [true, true]);
-    assert.equal(container.querySelector('form'), null, 'settings save without an explicit Save button');
-    assert.equal(container.querySelector('button'), null, 'no separate save control remains');
-    const rules = [...document.querySelector('[data-plugin-css$="/settings.css"]').sheet.cssRules];
-    for (const input of switches) {
-      const label = input.closest('.dsh-sbp-settings').querySelector('.dsh-sbp-setting-label');
+    const switches = [...container.querySelectorAll('button[role="switch"]')];
+    const states = () => switches.map(input => input.getAttribute('aria-checked'));
+    assert.deepEqual(states(), ['true', 'true']);
+    assert.equal(container.querySelector('form, button:not([role="switch"])'), null, 'no separate save control');
+    for (const [index, field] of ['workspaceActivity', 'hoverPreview'].entries()) {
+      const input = switches[index];
+      const label = input.closest('.dsh-sbp-setting-row').querySelector('.dsh-sbp-setting-label');
       const hint = document.getElementById(input.getAttribute('aria-describedby'));
-      assert.equal(label?.textContent, input.getAttribute('aria-label'));
-      assert.ok(hint, 'the settings switch describes its visible hint');
-      for (const [node, token] of [[label, '--dsw-font-s-14'], [hint, '--dsw-font-xxs-12']]) {
-        const rule = rules.findLast(rule => rule.selectorText && node.matches(rule.selectorText) && rule.style.getPropertyValue('font'));
-        assert.equal(rule?.style.getPropertyValue('font'), `var(${token})`, `host typography for ${node.textContent}`);
-      }
+      assert.equal(label.textContent, input.getAttribute('aria-label'));
+      assert.equal(window.getComputedStyle(label).fontSize, '13px');
+      assert.equal(window.getComputedStyle(hint).fontSize, '12px');
+      assert.equal(input.getAttribute('aria-label'), t(`${field}.label`));
+      assert.equal(hint?.textContent, t(`${field}.hint`));
     }
+    await act(() => legacy.set({ ...legacy.getSnapshot(), value: { workspaceActivity: false } }));
+    assert.deepEqual(states(), ['false', 'true']);
+    await act(() => current.set({ ...current.getSnapshot(), writable: false, value: { workspaceActivity: true } }));
+    assert.deepEqual(states(), ['true', 'true'], 'explicit preference overrides the legacy value');
+    assert.ok(switches.every(input => input.disabled));
+    await act(() => legacy.set({ ...legacy.getSnapshot(), value: {} }));
+    await act(() => current.set({ ...current.getSnapshot(), writable: true, value: {} }));
+    const save = current.mutate;
+    let rejectSave;
+    current.mutate = () => new Promise(resolve => { rejectSave = () => resolve(false); });
+    await act(() => switches[0].click());
+    assert.deepEqual(states(), ['false', 'true']);
+    assert.ok(switches[0].disabled, 'prevent duplicate edits during save');
+    await act(async () => { rejectSave(); });
+    current.mutate = save;
+    assert.deepEqual(states(), ['true', 'true'], 'failed save restores the prior state');
+    assert.equal(container.querySelector('[role=status]')?.textContent, t('settings.failed'));
     await act(async () => { switches[1].click(); });
+    assert.equal(container.querySelector('[role=status]'), null);
     assert.deepEqual(
       writes,
       [{ changes: [{ op: 'set', path: ['hoverPreview'], value: false }], revision: 1 }],
@@ -342,13 +359,6 @@ try {
       assert.equal(client, undefined);
       client = factory(spec => {
         if (['react', 'react/jsx-runtime', 'react-dom'].includes(spec)) return require(spec);
-        if (spec === '@deepseek-ai/dsh-client-ui-primitives') return {
-          Button: ({ children, disabled, type }) => createElement('button', { disabled, type }, children),
-          Switch: ({ checked, disabled, label, describedBy, onChange }) => createElement('input', {
-            type: 'checkbox', checked, disabled, 'aria-label': label, 'aria-describedby': describedBy,
-            onChange: event => onChange(event.currentTarget.checked),
-          }),
-        };
         throw new Error(`module table miss: ${spec}`);
       });
     },

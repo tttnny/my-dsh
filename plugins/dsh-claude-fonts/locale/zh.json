@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Claude 字体",
-    "description": "随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC / Noto Sans SC：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体，中文由 Noto 补字。",
-    "detail": "docs/DETAIL.md"
+    "description": "回复用衬线体，界面和输入框用无衬线体，代码用等宽体。随包提供 Anthropic 字体和 Noto 中文字体，停用后恢复 DSH 字体。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -5,38 +5,32 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CONFIG_CSS = [
-      '.dep-config{--dep-font-size:var(--dsh-content-font-size,14px);--dep-font-delta:var(--dsh-content-font-delta,0px);display:grid;gap:16px;padding:4px 0 8px}',
-      '.dep-config-head{display:grid;gap:4px}',
-      '.dep-config-title{font-size:var(--dep-font-size);line-height:calc(20px + var(--dep-font-delta));font-weight:600;color:var(--dsw-alias-label-primary)}',
-      '.dep-config-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-secondary)}',
-      '.dep-config-section{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px}',
-      '.dep-config-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}',
-      '.dep-config-section-title{font-size:calc(var(--dep-font-size) - 1px);line-height:calc(20px + var(--dep-font-delta));font-weight:600;color:var(--dsw-alias-label-primary)}',
-      '.dep-config-section-description{margin-top:2px;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-secondary);max-width:56ch}',
-      '.dep-config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}',
-      '.dep-field{display:grid;gap:4px;min-width:0}',
-      '.dep-field-wide{grid-column:1/-1}',
-      '.dep-field-label{font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-primary)}',
-      '.dep-field-invalid .dep-input,.dep-field-invalid .dep-select{border-color:var(--dsw-alias-state-error-primary,#ec1313)}',
-      '.dep-input,.dep-select{box-sizing:border-box;width:100%;min-height:32px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-fill-l3);color:var(--dsw-alias-label-primary);font:inherit;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(20px + var(--dep-font-delta))}',
-      '.dep-input:focus-visible,.dep-select:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}',
-      '.dep-input:disabled,.dep-select:disabled{opacity:.6;cursor:default}',
-      '.dep-number{position:relative;display:flex;align-items:center}',
-      '.dep-number .dep-input{padding-right:52px}',
-      '.dep-number-unit{position:absolute;right:9px;font-size:calc(var(--dep-font-size) - 3px);line-height:calc(16px + var(--dep-font-delta));color:var(--dsw-alias-label-caption);pointer-events:none}',
-      '.dep-advanced{border-top:1px solid var(--dsw-alias-border-l2);padding-top:10px}',
-      '.dep-advanced summary{cursor:pointer;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(18px + var(--dep-font-delta));color:var(--dsw-alias-label-secondary);user-select:none}',
-      '.dep-advanced summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;border-radius:4px}',
-      '.dep-advanced .dep-config-grid{padding-top:10px}',
-      '.dep-config-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px}',
-      '.dep-config-actions{display:flex;align-items:center;gap:8px;margin-left:auto}',
-      '.dep-btn{box-sizing:border-box;min-height:30px;padding:4px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:calc(var(--dep-font-size) - 2px);line-height:calc(20px + var(--dep-font-delta));cursor:pointer}',
+      '.dep-config{--dep-delta:var(--dsh-content-font-delta,0px);container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0;color:var(--dsw-alias-label-primary);font-size:calc(13px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));overflow-wrap:anywhere}',
+      '.dep-config-status,.dep-config-actions,.dep-config-footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}',
+      '.dep-config-status{font-size:calc(12px + var(--dep-delta));line-height:calc(18px + var(--dep-delta));color:var(--dsw-alias-label-secondary)}',
+      '.dep-config-actions{margin-inline-start:auto}',
+      '.dep-config-footer[data-changed]{position:sticky;bottom:0;z-index:1;padding-block:10px;border-top:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}',
+      '.dep-field{scroll-margin-block:80px}',
+      '.dep-config-section-head,.dep-field{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 2px;min-width:0}',
+      '.dep-config-section-head{min-height:20px;padding-block:0 8px}',
+      '.dep-config-section-title{margin:0;font-size:calc(14px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));font-weight:500}',
+      '.dep-field{box-sizing:border-box;min-height:44px;border-bottom:.5px solid var(--dsw-alias-border-l2)}',
+      '.dep-field-label,.dep-number-unit{color:var(--dsw-alias-label-secondary)}',
+      '.dep-field-invalid .dep-input,.dep-field-invalid .dep-select{border-color:var(--dsw-alias-state-error-primary)}',
+      '.dep-input,.dep-select{box-sizing:border-box;min-width:0;min-height:28px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:inherit;font:inherit}',
+      '.dep-select{width:min(60%,260px);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}',
+      '.dep-input:focus-visible,.dep-select:focus-visible,.dep-advanced summary:focus-visible,.dep-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.dep-input:disabled,.dep-select:disabled,.dep-btn:disabled{opacity:.5;cursor:default}',
+      '.dep-number{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none;max-width:100%}',
+      '.dep-input{width:8em;text-align:end}',
+      '.dep-number-unit{font-size:calc(12px + var(--dep-delta))}',
+      '.dep-advanced summary{padding:10px 2px;cursor:pointer;color:var(--dsw-alias-label-secondary);user-select:none}',
+      '.dep-btn{box-sizing:border-box;min-height:28px;padding:3px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}',
       '.dep-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
-      '.dep-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}',
-      '.dep-btn:disabled{opacity:.5;cursor:default}',
-      '.dep-btn-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground)}',
-      '.dep-btn-primary:hover:not(:disabled){background:var(--dsw-alias-state-business-primary);opacity:.9}',
-      '.dep-btn-small{min-height:26px;padding:2px 8px;font-size:calc(var(--dep-font-size) - 3px)}',
+      '.dep-btn-primary{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}',
+      '.dep-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);opacity:.9}',
+      '.dep-btn-small{min-height:26px;padding:2px 8px}',
+      '@container (max-width:400px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-select{width:100%}}',
       'body[data-ds-dark-theme] .dep-config select{color-scheme:dark}',
       '@supports (appearance:base-select) and selector(::picker(select)){',
       '.dep-config select,.dep-config select::picker(select){appearance:base-select}',
@@ -49,17 +43,16 @@ window.__ModuleLoader__.load({
       '.dep-config option::checkmark{color:var(--dsw-alias-state-business-primary)}',
       '}',
       '@supports not (appearance:base-select){.dep-config :is(option,optgroup){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}}',
-      '@media (max-width:600px){.dep-config-grid{grid-template-columns:minmax(0,1fr)}.dep-field-wide{grid-column:auto}}',
     ].join('')
 
     const SWITCH_CSS = [
-      '.cp-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;height:20px;padding:2px;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer}',
-      '.cp-switch[aria-checked="true"]{background:var(--dsw-alias-brand-primary)}',
-      '.cp-switch:disabled{cursor:default;opacity:.5}',
-      '.cp-switch:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
-      '.cp-switch__thumb{display:block;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground);transition:transform .12s}',
-      '.cp-switch[aria-checked="false"] .cp-switch__thumb{background:var(--dsw-alias-switch-thumb)}',
-      '.cp-switch[aria-checked="true"] .cp-switch__thumb{transform:translate(16px)}',
+      '.dep-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;height:20px;padding:2px;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer}',
+      '.dep-switch[aria-checked="true"]{background:var(--dsw-alias-brand-primary)}',
+      '.dep-switch:disabled{cursor:default;opacity:.5}',
+      '.dep-switch:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
+      '.dep-switch__thumb{display:block;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground);transition:transform .12s}',
+      '.dep-switch[aria-checked="false"] .dep-switch__thumb{background:var(--dsw-alias-switch-thumb)}',
+      '.dep-switch[aria-checked="true"] .dep-switch__thumb{transform:translate(16px)}',
     ].join('')
 
     function Switch({ checked, label, onChange, disabled }) {
@@ -70,11 +63,11 @@ window.__ModuleLoader__.load({
           role: 'switch',
           'aria-checked': checked === true ? 'true' : 'false',
           'aria-label': label,
-          className: 'cp-switch',
+          className: 'dep-switch',
           disabled: disabled === true,
           onClick: () => onChange(checked !== true),
         },
-        h('span', { className: 'cp-switch__thumb', 'aria-hidden': 'true' }),
+        h('span', { className: 'dep-switch__thumb', 'aria-hidden': 'true' }),
       )
     }
 
@@ -150,11 +143,9 @@ window.__ModuleLoader__.load({
         'error.draftChanged': 'The draft changed during enhancement. Run it again for the current draft.',
         'config.label': 'Input assistance',
         'config.predict.title': 'Composer prediction',
-        'config.predict.description': 'Suggests the next message after a turn, reusing the session context and model. Tab accepts, Alt+Down cycles, and nothing is sent.',
         'config.predict.enabled': 'Enable composer prediction',
         'config.predict.model': 'Prediction model',
         'config.enhance.title': 'Prompt enhancement',
-        'config.enhance.description': 'Click the hexagram left of the model selector to preview and copy an enhanced prompt.',
         'config.enhance.model': 'Enhancement model',
         'config.enhance.reasoning': 'Reasoning effort',
         'config.enhance.timeout': 'Timeout',
@@ -164,7 +155,7 @@ window.__ModuleLoader__.load({
         'config.predict.maxOutput': 'Output limit (custom model)',
         'config.predict.candidates': 'Candidates',
         'config.predict.reasoning': 'Reasoning effort',
-        'config.advanced': 'Advanced limits',
+        'config.advanced': 'Advanced settings',
         'config.save': 'Save',
         'config.saving': 'Saving...',
         'config.saved': 'Saved',
@@ -227,11 +218,9 @@ window.__ModuleLoader__.load({
         'error.draftChanged': '增强期间草稿已改动，请重新增强。',
         'config.label': '输入辅助',
         'config.predict.title': '输入预测',
-        'config.predict.description': '回复结束后沿用当前会话上下文与模型建议下一句。Tab 采纳，Alt+↓ 切换，只补全不发送。',
         'config.predict.enabled': '启用输入预测',
         'config.predict.model': '预测模型',
         'config.enhance.title': '增强提示词',
-        'config.enhance.description': '点模型选择器左侧的六芒星按钮，预览并复制增强结果。',
         'config.enhance.model': '增强模型',
         'config.enhance.reasoning': '思考强度',
         'config.enhance.timeout': '超时',
@@ -241,7 +230,7 @@ window.__ModuleLoader__.load({
         'config.predict.maxOutput': '输出上限（自定义模型）',
         'config.predict.candidates': '候选数',
         'config.predict.reasoning': '思考强度',
-        'config.advanced': '高级限制',
+        'config.advanced': '高级设置',
         'config.save': '保存',
         'config.saving': '正在保存...',
         'config.saved': '已保存',
@@ -1582,13 +1571,14 @@ window.__ModuleLoader__.load({
           value,
           disabled,
           'aria-invalid': invalid ? 'true' : undefined,
+          'aria-describedby': invalid ? `${id}-range` : undefined,
           onChange: (event) => onChange(event.target.value),
         }),
-        h('span', { className: 'dep-number-unit', 'aria-hidden': 'true' }, unit))
+        h('span', { className: 'dep-number-unit', id: `${id}-range` }, invalid ? `${min}–${max} ${unit}` : unit))
     }
 
-    function Field({ id, label, wide, invalid, children, t }) {
-      return h('div', { className: `dep-field${wide ? ' dep-field-wide' : ''}${invalid ? ' dep-field-invalid' : ''}` },
+    function Field({ id, label, invalid, children }) {
+      return h('div', { className: invalid ? 'dep-field dep-field-invalid' : 'dep-field' },
         h('label', { className: 'dep-field-label', htmlFor: id }, label),
         children)
     }
@@ -1624,6 +1614,18 @@ window.__ModuleLoader__.load({
       const [failure, setFailure] = React.useState(null)
       const [saving, setSaving] = React.useState(false)
       const dirtyRef = React.useRef(false)
+      const panel = React.useRef(null)
+
+      React.useEffect(() => {
+        if (notice !== 'invalid' || !panel.current) return
+        const invalid = panel.current.querySelectorAll('.dep-field-invalid')
+        for (const field of invalid) {
+          const details = field.closest('details')
+          if (details) details.open = true
+        }
+        invalid[0]?.querySelector('input,select')?.focus({ preventScroll: true })
+        invalid[0]?.scrollIntoView({ block: 'center' })
+      }, [errors, notice])
 
       React.useEffect(() => {
         if (form === null || saved === null) return
@@ -1682,14 +1684,10 @@ window.__ModuleLoader__.load({
 
       if (phase === 'loading') {
         return h('div', { className: 'dep-config' },
-          h('div', { className: 'dep-config-head' },
-            h('div', { className: 'dep-config-title' }, t('config.label'))),
           h('div', { className: 'dep-config-status', role: 'status' }, t('config.loading')))
       }
       if (phase === 'failed' || form === null || saved === null) {
         return h('div', { className: 'dep-config' },
-          h('div', { className: 'dep-config-head' },
-            h('div', { className: 'dep-config-title' }, t('config.label'))),
           h('div', { className: 'dep-config-status', role: 'status' }, t('config.loadFailed'),
             h('button', { type: 'button', className: 'dep-btn dep-btn-small', onClick: retrySettings }, t('config.retry'))))
       }
@@ -1749,6 +1747,7 @@ window.__ModuleLoader__.load({
 
       const reset = () => {
         setForm(formFromSettings(DEFAULT_SETTINGS))
+        setFailure(null)
         setErrors({})
         setNotice(null)
       }
@@ -1768,30 +1767,24 @@ window.__ModuleLoader__.load({
       const predict = form.predict
       const enhance = form.enhance
 
-      return h('div', { className: 'dep-config' },
-        h('div', { className: 'dep-config-head' },
-          h('div', { className: 'dep-config-title' }, t('config.label'))),
-
+      return h('div', { className: 'dep-config', ref: panel },
         catalog === null ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsLoading')) : null,
         modelsFailed ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsFailed'),
           h('button', { type: 'button', className: 'dep-btn dep-btn-small', onClick: retryModels }, t('config.retry'))) : null,
 
-        h('section', { className: 'dep-config-section' },
+        h('section', { 'aria-labelledby': 'dep-predict-title' },
           h('div', { className: 'dep-config-section-head' },
-            h('div', {},
-              h('div', { className: 'dep-config-section-title' }, t('config.predict.title')),
-              h('div', { className: 'dep-config-section-description' }, t('config.predict.description'))),
+            h('h3', { className: 'dep-config-section-title', id: 'dep-predict-title' }, t('config.predict.title')),
             h(Switch, {
               checked: predict.enabled,
               label: t('config.predict.enabled'),
               disabled: saving,
               onChange: (value) => update('predict', 'enabled', value),
             })),
-          h('div', { className: 'dep-config-grid' },
+          h(React.Fragment, null,
             h(Field, {
               id: 'dep-predict-model',
               label: t('config.predict.model'),
-              wide: true,
               invalid: errors['predict.provider'] || errors['predict.model'],
               t,
             }, h(ModelSelect, {
@@ -1809,7 +1802,7 @@ window.__ModuleLoader__.load({
 
           h('details', { className: 'dep-advanced' },
             h('summary', {}, t('config.advanced')),
-            h('div', { className: 'dep-config-grid' },
+            h(React.Fragment, null,
               h(Field, {
                 id: 'dep-predict-output',
                 label: t('config.predict.maxOutput'),
@@ -1874,16 +1867,13 @@ window.__ModuleLoader__.load({
                 t,
               }))))),
 
-        h('section', { className: 'dep-config-section' },
+        h('section', { 'aria-labelledby': 'dep-enhance-title' },
           h('div', { className: 'dep-config-section-head' },
-            h('div', {},
-              h('div', { className: 'dep-config-section-title' }, t('config.enhance.title')),
-              h('div', { className: 'dep-config-section-description' }, t('config.enhance.description')))),
-          h('div', { className: 'dep-config-grid' },
+            h('h3', { className: 'dep-config-section-title', id: 'dep-enhance-title' }, t('config.enhance.title'))),
+          h(React.Fragment, null,
             h(Field, {
               id: 'dep-enhance-model',
               label: t('config.enhance.model'),
-              wide: true,
               invalid: errors['enhance.provider'] || errors['enhance.model'],
               t,
             }, h(ModelSelect, {
@@ -1915,7 +1905,7 @@ window.__ModuleLoader__.load({
 
           h('details', { className: 'dep-advanced' },
             h('summary', {}, t('config.advanced')),
-            h('div', { className: 'dep-config-grid' },
+            h(React.Fragment, null,
               h(Field, {
                 id: 'dep-enhance-timeout',
                 label: t('config.enhance.timeout'),
@@ -1965,7 +1955,7 @@ window.__ModuleLoader__.load({
                 t,
               }))))),
 
-        h('div', { className: 'dep-config-footer' },
+        h('div', { className: 'dep-config-footer', 'data-changed': dirty ? '' : undefined },
           h('div', { className: 'dep-config-status', role: 'status', 'aria-live': 'polite' }, status),
           h('div', { className: 'dep-config-actions' },
             h('button', { type: 'button', className: 'dep-btn', disabled: saving, onClick: reset }, t('config.reset')),

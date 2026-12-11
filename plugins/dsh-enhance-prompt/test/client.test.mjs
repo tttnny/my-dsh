@@ -133,6 +133,42 @@ test('registers prediction, enhancement, and the bundle config card', () => {
   assert.equal(registrations.some((entry) => entry.type === 'locale' && entry.namespace === 'enhance-prompt'), true)
 })
 
+test('configuration uses labelled groups, compact fields and independent advanced limits', () => {
+  const form = formFromSettings(undefined)
+  const states = ['ready', payloadFromForm(form), form, []]
+  const registrations = []
+  definition.factory(() => ({
+    ...React,
+    Fragment: Symbol('Fragment'),
+    useState: (initial) => [states.length ? states.shift() : initial, () => {}],
+    createElement(type, props, ...children) {
+      if (typeof type === 'function') return type({ ...props, children })
+      return { type, props, children }
+    },
+  })).apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
+  const nodes = []
+  function visit(node) {
+    if (Array.isArray(node)) return node.forEach(visit)
+    if (!node?.type) return
+    nodes.push(node)
+    visit(node.children)
+  }
+  visit(slot.component({}))
+  const byType = (type) => nodes.filter((node) => node.type === type)
+  assert.deepEqual(byType('section').map(({ props }) => props['aria-labelledby']), byType('h3').map(({ props }) => props.id))
+  assert.deepEqual(byType('h3').map(({ children }) => children[0]), ['config.predict.title', 'config.enhance.title'])
+  assert.equal(nodes.some(({ children }) => children.includes('config.label')), false)
+  assert.equal(byType('details').length, 2)
+  assert.equal(byType('input').length, 6)
+  assert.equal(byType('select').length, 4)
+  for (const { props } of [...byType('input'), ...byType('select')]) {
+    assert.ok(byType('label').some((label) => label.props.htmlFor === props.id))
+  }
+  assert.equal(byType('button').find(({ props }) => props.role === 'switch').props['aria-checked'], String(form.predict.enabled))
+  assert.equal(byType('button').find(({ children }) => children.includes('config.save')).props.disabled, true)
+})
+
 test('dictionaries have the same keys in both languages', () => {
   assert.deepEqual(Object.keys(DICTIONARIES.en).sort(), Object.keys(DICTIONARIES.zh).sort())
   assert.equal(DICTIONARIES.zh.predicting, '正在预测中……')
