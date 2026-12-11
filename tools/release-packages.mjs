@@ -100,14 +100,14 @@ function publish(dir) {
   let failed;
   try {
     for (const archive of archives) {
-      const { filename, name, version } = archive;
+      const { filename, name, version, sha256: digest } = archive;
       console.log('\n=== npm publish ' + name + '@' + version + '（' + tag + '）');
       const result = spawnSync('npm', ['publish', join(dir, filename), '--ignore-scripts', '--access', 'public', '--tag=' + tag], { stdio: 'inherit' });
       if (result.status !== 0) {
         failed = archive;
         throw new Error(name + '@' + version + ' 发布失败：' + (result.error?.message ?? result.signal ?? result.status));
       }
-      published.push({ name, version, tag });
+      published.push({ name, version, tag, sha256: digest });
     }
   } finally {
     const lines = archives.map((archive, index) => {

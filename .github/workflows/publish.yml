@@ -70,6 +70,33 @@ jobs:
           DIST_TAG: ${{ inputs.dist_tag }}
         run: node tools/release-packages.mjs publish tmp/release
 
+  verify:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.published != '' && needs.publish.outputs.published != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify published npm packages and cold-start DSH
+        env:
+          PUBLISHED: ${{ needs.publish.outputs.published }}
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+        run: |
+          corepack enable
+          mkdir -p tmp
+          printf '%s\n' "$PUBLISHED" > tmp/published.json
+          node tools/verify-release.mjs tmp/published.json
+
   market:
     needs: publish
     if: ${{ !cancelled() && needs.publish.outputs.published != '' && needs.publish.outputs.published != '[]' }}

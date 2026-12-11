@@ -104,7 +104,7 @@ dsh plugin --profile web add @lynn123411/dsh-preset-plugin-upgrade-cordis
 dsh plugin --profile web add ./presets/plugin-upgrade-cordis
 ```
 
-装完直接在新建会话界面选择「插件升级创造模式」，不必重启。改 `plugin-upgrade-cordis.patch.yml` 之后要触发一次 profile 重新组合才会换上新声明——在插件页或 `plugin_manager` 里开关任一插件即可，之后新建的会话用新那份；`skills/` 由 `skill-filesystem` 直接读盘，改完下一次读取就是新内容（细则见仓库 `docs/rules/presets.md`「安装与启用」）。
+装完直接在新建会话界面选择「插件升级创造模式」，不必重启。改 `plugin-upgrade-cordis.patch.yml` 之后要触发一次 profile 重新组合才会换上新声明——在插件页或 `plugin_manager` 里开关任一插件即可，之后新建的会话用新那份；`skills/` 由 `skill-filesystem` 直接读盘，改完下一次读取就是新内容。
 
 ## 验证
 

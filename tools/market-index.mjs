@@ -2,8 +2,8 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 
+import { defaultRegistry, waitForPublishedPackage } from './lib/npm-registry.mjs';
 import { findPresetPatchConfig, loadPresetYamlParser, parsePresetYaml } from './lib/preset-yaml.mjs';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 
@@ -11,9 +11,6 @@ const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
 const RANGE = /^[0-9A-Za-z.+<>=^~|* -]+$/u;
 const PACKAGE_NAME_MAX_LENGTH = 214;
-const DEFAULT_REGISTRY = 'https://registry.npmjs.org';
-const REGISTRY_WAIT_MS = 15 * 60_000;
-const REGISTRY_RETRY_MS = 15_000;
 
 function parseArgs(argv) {
   const out = {};
@@ -49,7 +46,7 @@ try {
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const outDir = resolve(root, typeof args.out === 'string' ? args.out : 'tmp/market');
 const iconsDir = join(outDir, 'icons');
-const registry = (typeof args.registry === 'string' ? args.registry : DEFAULT_REGISTRY).replace(/\/+$/u, '');
+const registry = (typeof args.registry === 'string' ? args.registry : defaultRegistry).replace(/\/+$/u, '');
 
 function defaultIndexUrl(repo) {
   const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' });
@@ -123,53 +120,10 @@ function toRepository(value) {
   return { url: new URL(url).href, ...directory === undefined ? {} : { directory } };
 }
 
-async function fetchPackument(name, timeout = 30_000) {
-  const url = `${registry}/${name.replace('/', '%2F')}`;
-  let response;
-  try {
-    response = await fetch(url, {
-      headers: { accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(timeout),
-    });
-  } catch (error) {
-    throw Object.assign(new Error('读不到 ' + url + '：' + error.message), { retryable: true });
-  }
-  if (response.status === 404) return undefined;
-  if (!response.ok) {
-    throw Object.assign(new Error('读不到 ' + url + '：HTTP ' + response.status), {
-      retryable: response.status === 429 || response.status >= 500,
-    });
-  }
-  return response.json();
-}
-
-async function loadPackument(name, targets) {
-  if (targets.length === 0) return fetchPackument(name);
-  const deadline = Date.now() + REGISTRY_WAIT_MS;
-  let pending = targets;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      const packument = await fetchPackument(name, Math.min(30_000, Math.max(1, deadline - Date.now())));
-      lastError = undefined;
-      pending = targets.filter(({ version, tag }) => (
-        !Object.hasOwn(packument?.versions ?? {}, version) || packument['dist-tags']?.[tag] !== version
-      ));
-      if (pending.length === 0) return packument;
-    } catch (error) {
-      if (!error.retryable) throw error;
-      lastError = error;
-    }
-    const delay = Math.min(REGISTRY_RETRY_MS, deadline - Date.now());
-    if (delay > 0) await sleep(delay);
-  }
-  const details = pending.map(({ version, tag }) => version + '（' + tag + '）').join('、');
-  throw new Error(name + ' 等待公开 npm 元数据超时：' + details + '。待版本和标签可读后，仅重跑失败的索引任务。', { cause: lastError });
-}
-
 async function buildEntry(info, targets) {
   const { kind, dir, name, pkg } = info;
   const notes = [];
-  const packument = await loadPackument(name, targets);
+  const packument = await waitForPublishedPackage(registry, name, targets);
   if (!packument) return { notes: [name + ' 在 registry 上返回 404，暂不列入索引'] };
   const listed = new Set();
   const versions = [];

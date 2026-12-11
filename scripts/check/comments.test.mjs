@@ -38,7 +38,7 @@ function fixture(t) {
   file(`${plugin}/package.json`, '{}\n');
   symlinkSync(join(repo, plugin, 'node_modules'), join(root, plugin, 'node_modules'), 'dir');
   git('add', 'skills-lock.json', 'tools/lib/preset-copies.json');
-  return { file, git, lint };
+  return { root, file, git, lint };
 }
 
 test('reports real comment tokens while skipping literals, shebangs and copied files', t => {
@@ -102,6 +102,37 @@ test('compares staged content by path and multiplicity and ratchets after each c
   file(path, '// existing\nexport const value = 2;\n');
   git('add', path);
   assert.equal(lint('--staged').status, 1);
+});
+
+test('the default repository check flags staged, unstaged and untracked comments', t => {
+  const { root, file, git } = fixture(t);
+  for (const path of ['scripts/check/check.mjs', 'scripts/check/check-scope.mjs',
+    'scripts/check/hooks.mjs', 'tools/lib/repo.mjs']) {
+    file(path, '');
+    copyFileSync(join(repo, path), join(root, path));
+  }
+  file('AGENTS.md', '');
+  file('.githooks/.gitkeep', '');
+  file('.gitignore', 'node_modules\nignored.ts\n');
+  file('tracked.ts', '// historical\nexport const value = 1;\n');
+  git('add', '-A');
+  git('commit', '-qm', 'local baseline');
+
+  file('tracked.ts', '// historical\nexport const value = 2; // unstaged\n');
+  file('staged.ts', '// staged\n');
+  git('add', 'staged.ts');
+  file('new file.ts', '// untracked\n');
+  file('ignored.ts', '// ignored\n');
+
+  const result = spawnSync(process.execPath, ['scripts/check/check.mjs'], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, GITHUB_ACTIONS: 'false' },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /tracked\.ts:2: 新增代码注释 \/\/ unstaged/u);
+  assert.match(result.stderr, /staged\.ts:1: 新增代码注释 \/\/ staged/u);
+  assert.match(result.stderr, /new file\.ts:1: 新增代码注释 \/\/ untracked/u);
+  assert.doesNotMatch(result.stderr, /historical|ignored\.ts/u);
 });
 
 test('allows deleting prose lines from JSDoc while rejecting replacements or copies', t => {

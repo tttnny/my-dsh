@@ -455,10 +455,6 @@ for (const entry of packages) {
   if (!install.includes(`add ${entry.name}`)) {
     fail(`${entry.rel}/README.md`, `「${installHeading}」里要给 dsh plugin --profile web add ${entry.name}`);
   }
-  for (const match of text.matchAll(/\]\((?!https?:|#)([^)#\s]+\.md)(?:#[^)\s]*)?\)/g)) {
-    const target = join(entry.dir, decodeURI(match[1]));
-    if (!existsSync(target)) fail(`${entry.rel}/README.md`, `链接指向的 ${match[1]} 在目录里不存在`);
-  }
 }
 
 const rootReadme = readFileSync(join(root, 'README.md'), 'utf8');
@@ -721,15 +717,24 @@ if (archivedNames.size > 0) {
 
 function markdownDocs() {
   const out = [];
-  const walk = (dir) => {
+  const packageIgnoredDirs = new Set(REFERENCE_SCANNED_DIRS);
+  packageIgnoredDirs.delete('skills');
+  const walk = (dir, ignoredDirs, vendoredDir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || REFERENCE_SCANNED_DIRS.has(entry.name)) continue;
+      if (entry.name.startsWith('.') || ignoredDirs.has(entry.name)) continue;
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
+      if (path === vendoredDir) continue;
+      if (entry.isDirectory()) walk(path, ignoredDirs, vendoredDir);
       else if (entry.name.endsWith('.md')) out.push(path);
     }
   };
-  if (existsSync(join(root, 'docs'))) walk(join(root, 'docs'));
+  if (existsSync(join(root, 'docs'))) walk(join(root, 'docs'), REFERENCE_SCANNED_DIRS);
+  for (const entry of packages) {
+    const lock = join(entry.dir, 'upstream-lock.json');
+    const vendored = existsSync(lock) ? readJson(lock).vendored : undefined;
+    const vendoredDir = typeof vendored === 'string' ? resolve(entry.dir, vendored) : undefined;
+    walk(entry.dir, packageIgnoredDirs, vendoredDir);
+  }
   for (const file of ['README.md', 'AGENTS.md', 'GLOSSARY.md', 'tools/README.md']) {
     if (existsSync(join(root, file))) out.push(join(root, file));
   }

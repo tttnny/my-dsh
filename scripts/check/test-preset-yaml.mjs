@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -94,7 +94,7 @@ function fixture(t) {
   put('AGENTS.md', '');
   mkdirSync(join(dir, '.githooks'));
   mkdirSync(join(dir, 'tools/lib'), { recursive: true });
-  for (const path of ['preset-compose.mjs', 'market-index.mjs', 'lib/repo.mjs', 'lib/preset-yaml.mjs']) {
+  for (const path of ['preset-compose.mjs', 'market-index.mjs', 'lib/repo.mjs', 'lib/preset-yaml.mjs', 'lib/npm-registry.mjs']) {
     copyFileSync(join(root, 'tools', path), join(dir, 'tools', path));
   }
   put('presets/demo/demo.patch.yml', patch);
@@ -191,4 +191,92 @@ test('market displays direct strings after processing tags, folds, quotes and co
     assert.equal(preset.title, "Example's # title");
     assert.equal(preset.description, 'Folded description on two source lines.');
   }
+});
+
+function copyFixture(t) {
+  const { dir, put, run } = fixture(t);
+  const id = 'plugin-upgrade-cordis';
+  for (const path of ['preset-copy.mjs', 'lib/dsh-source.mjs', 'lib/preset-copies.mjs', 'lib/preset-copies.json']) {
+    copyFileSync(join(root, 'tools', path), join(dir, 'tools', path));
+  }
+  const source = join(dir, 'source');
+  mkdirSync(source);
+  const git = (...args) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  const tag = (version, presets) => {
+    for (const [name, text] of Object.entries(presets)) {
+      put(`source/packages/bundle/web-app/presets/${name}.patch.yml`, text);
+    }
+    git('add', '--all');
+    git('-c', 'user.name=Preset Test', '-c', 'user.email=preset@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', version);
+    git('tag', `dsh-v${version}`);
+  };
+  const row = (name, order, option = 'base') => `- insert:
+    - id: preset-${name}
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: ${name}
+        order: ${order}
+        plugins:
+          - id: child
+            name: '@fixture/child'
+            config:
+              unrelated: ${option}
+`;
+  const local = (option = 'base', order = 6) => `# from dsh 0.0.1
+${row(id, order, option).replace('        plugins:', '        name: Local Cordis\n        plugins:')}`;
+  const putLocal = (text) => put(`presets/${id}/${id}.patch.yml`, text);
+  const recopy = () => run('preset-copy.mjs', [id, '--recopy', '--to', '0.0.2'], { DSH_SOURCE: source });
+  const diff = (official) => {
+    const installed = 'launcher/versions/0.0.1/node_modules/.pnpm/@deepseek-ai+dsh-web-app@0.0.1';
+    put(`${installed}/node_modules/@deepseek-ai/dsh-web-app/presets/cordis.patch.yml`, official);
+    return run('preset-copy.mjs', [id, '--diff', '--dsh', '0.0.1']);
+  };
+  tag('0.0.1', { cordis: row('cordis', 4) });
+  return { dir, tag, row, local, putLocal, recopy, diff };
+}
+
+test('preset recopy preserves registered order 6 when official Cordis moves from 4 to 5', async (t) => {
+  const { tag, row, local, putLocal, recopy } = copyFixture(t);
+  tag('0.0.2', { cordis: row('cordis', 5, 'upstream'), chat: row('chat', 4) });
+  const path = putLocal(local());
+  await recopy();
+  assert.equal(readFileSync(path, 'utf8'), local('upstream').replace('dsh 0.0.1', 'dsh 0.0.2'));
+});
+
+test('preset recopy refuses when another official preset reaches the registered order', async (t) => {
+  const { tag, row, local, putLocal, recopy } = copyFixture(t);
+  tag('0.0.2', { cordis: row('cordis', 5), chat: row('chat', 6) });
+  const original = local();
+  const path = putLocal(original);
+  await assert.rejects(recopy(), /order=6.*官方.*6/u);
+  assert.equal(readFileSync(path, 'utf8'), original);
+});
+
+test('preset recopy reports unrelated edits through the usual three-way conflict', async (t) => {
+  const { dir, tag, row, local, putLocal, recopy } = copyFixture(t);
+  tag('0.0.2', { cordis: row('cordis', 5, 'upstream') });
+  const original = local('custom');
+  const path = putLocal(original);
+  await assert.rejects(recopy(), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /三方合并有冲突/u);
+    return true;
+  });
+  assert.equal(readFileSync(path, 'utf8'), original);
+  const conflict = readFileSync(join(dir, 'tmp/preset-copy/conflict.yml'), 'utf8');
+  assert.equal(conflict.match(/^<<<<<<</gm)?.length, 1);
+  assert.match(conflict, /<<<<<<<[^\n]*\n +unrelated: custom\n(?:\|{7}[^\n]*\n +unrelated: base\n)?=======\n +unrelated: upstream\n>>>>>>>/u);
+  assert.match(conflict, /^        order: 6$/mu);
+});
+
+test('preset diff accepts earlier official orders and reports unrelated nested order changes', async (t) => {
+  const { row, local, putLocal, diff } = copyFixture(t);
+  const nestedOrder = (text, order) => text.replace('              unrelated:', `              order: ${order}\n              unrelated:`);
+  putLocal(nestedOrder(local(), 17));
+  for (const order of [4, 5]) {
+    const { stdout } = await diff(nestedOrder(row('cordis', order), 17));
+    assert.match(stdout, /preset-copy: ok/u);
+  }
+  await assert.rejects(diff(nestedOrder(row('cordis', 5), 18)), /官方： +order: 18/u);
 });

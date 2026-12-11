@@ -8,8 +8,7 @@
       "official": "cordis",
       "renames": [
         { "pattern": "preset-plugin-upgrade-cordis", "replacement": "preset-cordis" },
-        { "pattern": "^(\\s*)id: plugin-upgrade-cordis\\s*$", "replacement": "$1id: cordis" },
-        { "pattern": "^(\\s*order:) \\d+\\s*$", "replacement": "$1 5" }
+        { "pattern": "^(\\s*)id: plugin-upgrade-cordis\\s*$", "replacement": "$1id: cordis" }
       ],
       "dropLines": [
         "^\\s{8,}(?:name|description): .*",

@@ -270,6 +270,37 @@ test('enforces preset order in JSON registry and rejects broken markdown links',
   assert.match(res.stderr, /文档链接指向不存在的路径/u);
 });
 
+test('rejects missing local links in plugin docs and preset details', (t) => {
+  const { put, run } = fixture(t);
+  put('plugins/dsh-demo/docs/DETAIL.md', '# Demo\n![Preview](./missing.svg)\n');
+  put('plugins/dsh-demo/skills/local/SKILL.md', '[Local guide](./missing-guide.md)\n');
+  put('presets/demo-preset/DETAILS.md', '# Details\nSee [the install guide](../../docs/rules/presets.md#install).\n');
+  const res = run('--source-only');
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /plugins\/dsh-demo\/docs\/DETAIL\.md:2\n\s+文档链接指向不存在的路径：\.\/missing\.svg/u);
+  assert.match(res.stderr, /plugins\/dsh-demo\/skills\/local\/SKILL\.md:1\n\s+文档链接指向不存在的路径：\.\/missing-guide\.md/u);
+  assert.match(res.stderr, /presets\/demo-preset\/DETAILS\.md:2\n\s+文档链接指向不存在的路径：\.\.\/\.\.\/docs\/rules\/presets\.md/u);
+});
+
+test('checks relative paths in owned Markdown and skips examples and vendored sources', (t) => {
+  const { put, run } = fixture(t);
+  put('plugins/dsh-demo/docs/DETAIL.md', [
+    '# Demo',
+    '[Readme](../README.md#install) [Details](../../../presets/demo-preset/DETAILS.md)',
+    '[External](https://example.invalid/guide.md) [Section](#demo)',
+    '`[inline example](./inline-example.md)`',
+    '```md',
+    '[fenced example](./fenced-example.md)',
+    '```',
+  ].join('\n'));
+  put('presets/demo-preset/upstream-lock.json', JSON.stringify({ vendored: 'skills' }));
+  for (const path of ['skills/vendor/SKILL.md', 'upstream/README.md']) {
+    put(`presets/demo-preset/${path}`, '[Upstream path](./upstream-only.md)\n');
+  }
+  const res = run('--source-only');
+  assert.equal(res.status, 0, res.stderr);
+});
+
 test('rejects tracked lib/ files in built packages', (t) => {
   const { root, run } = fixture(t);
   execFileSync('git', ['init', '-q'], { cwd: root });

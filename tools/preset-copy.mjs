@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { dshSourceDir, readOfficialPreset, sourceTag, sourceTags } from './lib/dsh-source.mjs';
-import { allDifferences, loadCopies, normalize } from './lib/preset-copies.mjs';
+import { dshSourceDir, git, readOfficialPreset, sourceTag, sourceTags } from './lib/dsh-source.mjs';
+import { allDifferences, findPresetOrder, loadCopies, normalize, replacePresetOrder } from './lib/preset-copies.mjs';
 import { currentKernel, kernelPresetsDir, repoRoot } from './lib/repo.mjs';
 
 function parseArgs(argv) {
@@ -36,6 +36,36 @@ function isDirectory(path) {
 
 function baselineVersion(text) {
   return /^#\s*from\s+dsh\s+(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/m.exec(text)?.[1];
+}
+
+function maxOfficialOrder(source, tag) {
+  const result = git(source, ['ls-tree', '--name-only', `${tag}:packages/bundle/web-app/presets`]);
+  if (result.status !== 0) stop(`读不到 ${tag} 的官方 preset 列表：${result.stderr.trim()}`);
+  const names = result.stdout.split('\n').filter((name) => name.endsWith('.patch.yml'));
+  return Math.max(...names.map((name) => {
+    const id = name.slice(0, -'.patch.yml'.length);
+    const text = readOfficialPreset(source, tag, id);
+    const order = text === undefined ? undefined : findPresetOrder(text, id);
+    if (order === undefined) stop(`读不到 ${tag} 官方 ${name} 的 config.order`);
+    return order.value;
+  }));
+}
+
+function mergePreset(tempDir, local, before, after, labels) {
+  mkdirSync(tempDir, { recursive: true });
+  const mergeDir = mkdtempSync(join(tempDir, 'merge-'));
+  try {
+    const inputs = [local, before, after].map((text, index) => {
+      const path = join(mergeDir, `${index}.yml`);
+      writeFileSync(path, text);
+      return path;
+    });
+    return spawnSync('git', ['merge-file', '-p', ...labels.flatMap((label) => ['-L', label]), ...inputs], {
+      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+    });
+  } finally {
+    rmSync(mergeDir, { recursive: true });
+  }
 }
 
 const args = parseArgs(process.argv.slice(2));
@@ -161,28 +191,39 @@ if (mode === 'recopy') {
   if (before === undefined || after === undefined) {
     stop(`源码 tag 里没有 packages/bundle/web-app/presets/${copy.official}.patch.yml`);
   }
+  const localOrder = findPresetOrder(copyText, id);
+  if (!Number.isSafeInteger(copy.order) || localOrder?.value !== copy.order) {
+    stop(`${id} 的 config.order 与登记不一致：登记 ${copy.order ?? '（缺 order）'}，抄本 ${localOrder?.value ?? '（读不到 config.order）'}`);
+  }
+  const beforeOrder = findPresetOrder(before, copy.official);
+  const afterOrder = findPresetOrder(after, copy.official);
+  if (beforeOrder === undefined || afterOrder === undefined) {
+    stop(`读不到 ${from} 或 ${to} 官方 ${copy.official}.patch.yml 的 config.order`);
+  }
+  const officialMax = maxOfficialOrder(source, sourceTag(to));
+  if (copy.order <= officialMax) {
+    stop(`${id} 的 order=${copy.order} 必须大于 ${to} 官方 preset 最大值 ${officialMax}，没有写回`);
+  }
   const tempDir = join(root, 'tmp/preset-copy');
-  mkdirSync(tempDir, { recursive: true });
-  const beforePath = join(tempDir, `${copy.official}-${from}.patch.yml`);
-  const afterPath = join(tempDir, `${copy.official}-${to}.patch.yml`);
-  writeFileSync(beforePath, before);
-  writeFileSync(afterPath, after);
-  const result = spawnSync(
-    'git',
-    ['merge-file', '-p', '-L', `抄本（${id}）`, '-L', `${from} 官方`, '-L', `${to} 官方`, copyPath, beforePath, afterPath],
-    { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+  const result = mergePreset(
+    tempDir, copyText, replacePresetOrder(before, beforeOrder, copy.order),
+    replacePresetOrder(after, afterOrder, copy.order), [`抄本（${id}）`, `${from} 官方`, `${to} 官方`],
   );
   if (result.status === 0) {
     let merged = result.stdout;
+    if (findPresetOrder(merged, id)?.value !== copy.order) {
+      stop(`合并后的 ${id} 没有保留登记的 config.order=${copy.order}，没有写回`);
+    }
     const header = `# from dsh ${from}`;
     if (merged.includes(header)) merged = merged.replace(header, `# from dsh ${to}`);
     else console.log(`preset-copy: 抄本顶部没有 "${header}"，版本标注要手工跟到 ${to}`);
+    if (readFileSync(copyPath, 'utf8') !== copyText) stop(`${id} 在合并期间已变动，没有写回`);
     writeFileSync(copyPath, merged);
     console.log(`preset-copy: 已重抄 ${id}（官方 ${from} → ${to}）；核对三处自定义：顶部注释、行 id / 显示名 / order、skill-filesystem 的 custom root`);
     console.log(`  接着跑 node tools/preset-copy.mjs ${id} --diff 与 node tools/preset-copy.mjs ${id} --variables`);
     process.exit(0);
   }
-  if (result.status === 1) {
+  if (result.status > 0 && result.status <= 127) {
     const conflictPath = join(tempDir, 'conflict.yml');
     writeFileSync(conflictPath, result.stdout);
     console.error(`preset-copy: 三方合并有冲突，没有写回；合并结果在 ${conflictPath.slice(root.length + 1)}`);

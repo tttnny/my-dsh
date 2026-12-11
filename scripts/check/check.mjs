@@ -33,10 +33,14 @@ function readOptions(argv) {
     : paths !== undefined ? selectPackages(packages, paths.split(','))
     : scopeBase !== undefined ? affectedPackages(root, packages, scopeBase)
     : packages;
+  const commentBase = github?.base ?? (base !== undefined && existsCommit(root, base) ? base : undefined);
+  const comments = commentBase ? { base: commentBase }
+    : base === undefined && paths === undefined && !ledgerOnly ? { workingTree: true }
+    : undefined;
   return {
     json: values.json ?? false,
     install: Boolean(github || values.install),
-    commentBase: github?.base ?? (base !== undefined && existsCommit(root, base) ? base : undefined),
+    comments,
     scoped: paths !== undefined || scopeBase !== undefined,
     packages,
     selected,
@@ -74,7 +78,7 @@ function summarize(results, json) {
   return blocked ? 2 : failed.length === 0 ? 0 : 1;
 }
 
-async function checkRepository({ json, install, commentBase, scoped, packages, selected }) {
+async function checkRepository({ json, install, comments, scoped, packages, selected }) {
   const results = [];
   const installArgs = ['install', '--frozen-lockfile'];
   let binDir;
@@ -148,10 +152,15 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
 
   try {
     if (!json && scoped) console.log(`check: 包级范围 ${selected.map(({ rel }) => rel).join('、') || '无'}`);
-    if (commentBase) {
+    if (!json) {
+      const commentScope = comments?.workingTree ? '工作区相对 HEAD'
+        : comments?.base ? `HEAD 相对 ${comments.base}` : '当前检查范围跳过';
+      console.log(`check: 代码注释检查 · ${commentScope}`);
+    }
+    if (comments) {
       let check;
       try {
-        check = { status: checkComments({ base: commentBase, prepareParser }) };
+        check = { status: checkComments({ ...comments, prepareParser }) };
       } catch (error) {
         check = { status: 2, error: commentError(error) };
       }
@@ -166,6 +175,7 @@ async function checkRepository({ json, install, commentBase, scoped, packages, s
     runCheck('（环境诊断脱敏）', 'test-dsh-env.mjs', ['--test']);
     runCheck('（客户端清单解析）', 'test-client-bundles.mjs', ['--test']);
     runCheck('（检查范围）', 'test-check-scope.mjs', ['--test']);
+    runCheck('（发布包验收回归）', 'test-verify-release.mjs', ['--test']);
     runCheck('（工具面台账回归）', 'test-ledger-tools.mjs', ['--test']);
     runCheck('（仓库台账不变量回归）', 'test-ledger-invariants.mjs', ['--test']);
     runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);

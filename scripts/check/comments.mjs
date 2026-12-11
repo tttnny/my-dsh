@@ -191,22 +191,37 @@ function shorterBlock(before, after) {
   return false;
 }
 
-export function checkComments({ base, prepareParser } = {}) {
-  loadScope(path => gitQuiet('show', base === undefined ? `:${path}` : `HEAD:${path}`));
-  const range = base === undefined ? ['--cached'] : [base, 'HEAD'];
+function readWorkingFile(path) {
+  const file = resolve(root, path);
+  return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, 'utf8') : undefined;
+}
+
+function* changedFiles(range, workingTree) {
   const entries = git('diff', '--raw', '-z', '--no-abbrev', '--find-renames', ...range, '--').split('\0');
-  let status = 0;
-  let parserPrepared = false;
+  const untracked = new Set(workingTree ? git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean) : []);
   for (let i = 0; i + 1 < entries.length;) {
     const [oldMode, newMode, before, after, change] = entries[i++].split(' ');
     const oldPath = entries[i++];
     const path = /^[RC]/u.test(change) ? entries[i++] : oldPath;
+    const isUntracked = untracked.delete(path);
+    if (newMode.startsWith('100') || isUntracked) {
+      yield { path, oldPath, before: oldMode.startsWith(':100') && !change.startsWith('C') ? before : undefined, after };
+    }
+  }
+  for (const path of untracked) yield { path };
+}
+
+export function checkComments({ base, workingTree = false, prepareParser } = {}) {
+  loadScope(workingTree ? readWorkingFile : path => gitQuiet('show', base === undefined ? `:${path}` : `HEAD:${path}`));
+  const range = workingTree ? ['HEAD'] : base === undefined ? ['--cached'] : [base, 'HEAD'];
+  let status = 0;
+  let parserPrepared = false;
+  for (const { path, oldPath, before, after } of changedFiles(range, workingTree)) {
     const kind = language(path);
-    if (!kind || !newMode.startsWith('100')) continue;
-    const original = oldMode.startsWith(':100') && !change.startsWith('C') && language(oldPath) === kind
-      ? git('cat-file', 'blob', before)
-      : '';
-    const updated = git('cat-file', 'blob', after);
+    if (!kind) continue;
+    const updated = workingTree ? readWorkingFile(path) : git('cat-file', 'blob', after);
+    if (updated === undefined) continue;
+    const original = before && language(oldPath) === kind ? git('cat-file', 'blob', before) : '';
     if (original === updated) continue;
     const parserMarker = kind === 'js' ? /\/[/\*]/ : kind === 'yaml' ? /#/ : null;
     if (!parserPrepared && parserMarker && (parserMarker.test(original) || parserMarker.test(updated))) {
@@ -214,7 +229,7 @@ export function checkComments({ base, prepareParser } = {}) {
       parserPrepared = true;
     }
     const allowed = new Map();
-    for (const { text } of scan(oldPath, original, kind)) {
+    for (const { text } of scan(oldPath ?? path, original, kind)) {
       allowed.set(text, (allowed.get(text) ?? 0) + 1);
     }
     const added = scan(path, updated, kind).filter(comment => {
@@ -240,13 +255,9 @@ export function checkComments({ base, prepareParser } = {}) {
 function main() {
   const [mode, ...paths] = process.argv.slice(2);
   if (mode === '--inventory') {
-    const read = path => {
-      const file = resolve(root, path);
-      return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, 'utf8') : undefined;
-    };
-    loadScope(read);
+    loadScope(readWorkingFile);
     const entries = paths.length ? paths : git('ls-files', '-z').split('\0').filter(Boolean);
-    report(new Set(entries), read);
+    report(new Set(entries), readWorkingFile);
   } else if (mode === '--staged' && paths.length === 0) {
     return checkComments();
   } else if (mode === '--base' && paths.length === 1 && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/iu.test(paths[0])) {

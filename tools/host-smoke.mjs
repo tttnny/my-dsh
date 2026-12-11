@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
 import { clientBundleUrls } from './lib/client-bundles.mjs';
+import { bootWeb, bundleLoadErrors, redactLogin, runWithHome } from './lib/host-start.mjs';
 import { currentKernel, dshHome, listPackages, repoRoot } from './lib/repo.mjs';
 import { exchangeWebLogin } from './lib/web-login.mjs';
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function parseArgs(argv) {
   const out = {};
@@ -20,53 +18,7 @@ function parseArgs(argv) {
   return out;
 }
 
-async function run(argv, timeoutMs, marker) {
-  const child = spawn(argv[0], argv.slice(1), { env: { ...process.env, DSH_HOME: tempHome }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '';
-  let matched;
-  let exited;
-  let forceStop;
-  const closed = new Promise((resolve) => {
-    child.once('error', (error) => { output += `${error.message}\n`; });
-    child.once('close', (code) => {
-      clearTimeout(forceStop);
-      exited = code ?? 1;
-      resolve(exited);
-    });
-  });
-  const kill = () => {
-    if (exited !== undefined || forceStop !== undefined) return closed;
-    child.kill('SIGTERM');
-    forceStop = setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
-    return closed;
-  };
-  const result = (status) => ({
-    status,
-    marker: matched,
-    get output() { return output; },
-    closed,
-    kill,
-  });
-  const onData = (chunk) => {
-    output += chunk.toString();
-    if (marker !== undefined && matched === undefined) matched = marker(output);
-  };
-  child.stdout.on('data', onData);
-  child.stderr.on('data', onData);
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (exited !== undefined) return result(exited);
-    if (matched !== undefined) return result(0);
-    if (Date.now() > deadline) {
-      await kill();
-      return result(null);
-    }
-    await sleep(100);
-  }
-}
-
 const logTail = (text, count) => text.split('\n').filter((line) => line !== '').slice(-count);
-const redactLogin = (text) => text.replace(/([?&]token=)[^\s&#]+/g, '$1[已隐藏]');
 
 const args = parseArgs(process.argv.slice(2));
 if (args.serve !== undefined && (args.serve !== true || args['compose-only'] !== undefined)) {
@@ -120,24 +72,10 @@ for (const entry of ownPackages) {
   relinked += 1;
 }
 
-writeFileSync(overlayPath, [
-  '# tools/host-smoke.mjs 的覆盖层：换端口、不弹浏览器、把地址打出来。只在副本 home 上生效。',
-  '- id: webserver',
-  '  config:',
-  '    host: 127.0.0.1',
-  '    port: 0',
-  '    compression: gzip',
-  '- id: web-runtime',
-  '  config:',
-  '    openBrowser: false',
-  '    printUrl: true',
-  '',
-].join('\n'));
-
 console.log(`host-smoke: 副本 home ${tempHome.replace(`${root}/`, '')}（软链重指 ${relinked} 个包）`);
 console.log(`host-smoke: 内核 ${kernel.version}，profile ${profile}`);
 
-const compose = await run([kernel.bin, '--profile', profile, '--dump-config'], 60_000);
+const compose = await runWithHome(tempHome, [kernel.bin, '--profile', profile, '--dump-config'], 60_000);
 if (compose.status !== 0) {
   console.error('host-smoke: --dump-config 没通过，装载无从谈起');
   for (const line of logTail(compose.output, 20)) console.error(`  ${line}`);
@@ -157,8 +95,7 @@ if (args['compose-only'] === true) {
   process.exit(0);
 }
 
-const boot = await run([kernel.bin, '--profile', profile, '--patch', overlayPath], 90_000,
-  (output) => /dsh web: (http\S+)(?=\s)/.exec(output)?.[1]);
+const boot = await bootWeb(kernel.bin, tempHome, profile, overlayPath);
 
 const saveLog = () => writeFileSync(logPath, redactLogin(boot.output), { mode: 0o600 });
 if (boot.status !== 0 || boot.marker === undefined) {
@@ -208,14 +145,7 @@ try {
     check(`客户端 bundle 取得到：${names.join('、')}`, bundle.status === 200 && byteLength > 0, `HTTP ${bundle.status}，${byteLength} 字节`);
   }
 
-  const patterns = [
-    /Cannot find package/,
-    /plugin tree failed to load/,
-    /failed to import:/,
-    /never started/,
-    /skipping profile bundle "@lynn123411\//,
-  ];
-  const bad = boot.output.split('\n').filter((line) => patterns.some((pattern) => pattern.test(line)));
+  const bad = bundleLoadErrors(boot.output);
   check('启动日志里没有装载异常', bad.length === 0, bad.length === 0 ? '' : bad[0].slice(0, 120));
 } catch (error) {
   check('探针跑完', false, error.message);
