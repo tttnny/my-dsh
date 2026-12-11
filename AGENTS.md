@@ -4,6 +4,7 @@
 
 ## 工作约定
 
+- **DSH 源码**：查阅 DSH 实现时，本机源码仓库位于 `/Users/tny/Desktop/work/github/deepseek-harness`。排查当前运行实例时，先确认运行版本，再核对对应版本的源码。
 - **发布听令，发完即止**：`npm publish`、`npm deprecate` 与 `git push` 仅在用户明确下令后执行。
 - **开发副本只连 `web` profile**：`web` 是唯一开发 profile，使用 `link:` 本地开发副本；其他 profile 按发布版管理。
 - **DSH 升级**：先用 `cordis_inspect` 的 `Runtime.getVersion` 确认运行版本，再核对该版本的升级指南和源码。用 `node tools/dsh-baseline.mjs --check --dsh <目标版本> --only <包>` 核对受影响包的依赖和 `engines.dsh`。
