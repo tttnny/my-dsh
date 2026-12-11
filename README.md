@@ -57,7 +57,7 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-enhance-prompt</code></td>
     </tr>
     <tr>
-      <td rowspan="3"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
+      <td rowspan="4"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
       <td><a href="./plugins/dsh-matt-plus"><code>@lynn123411/dsh-matt-plus</code></a></td>
       <td><b>Matt Plus</b><br>把 grilling 轮的问题作为一张可交互表单投在对话流轮次尾部，投出即结束本轮，作答由用户导入输入框后自行发送；随包提供 grilling、implement-spec、code-review、retro 四个技能的 DSH 适配版，插件页可分别关掉工具与 grilling 技能覆盖。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-matt-plus</code></td>
@@ -71,6 +71,11 @@
       <td><a href="./plugins/dsh-notify-user"><code>@lynn123411/dsh-notify-user</code></a></td>
       <td><b>主动汇报</b><br>让模型在一轮内汇报进度。久未汇报时按 PTC 和非 PTC 根工具调用分别催报，新配置的默认阈值分别为 15 和 20。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-notify-user</code></td>
+    </tr>
+    <tr>
+      <td><a href="./plugins/dsh-creator-run-code"><code>@lynn123411/dsh-creator-run-code</code></a></td>
+      <td><b>创造模式 Run code</b><br>通过 <code>run_code</code> 调用创造模式工具，在对话中显示工作流进度。适用于 DSH 0.3.0-alpha.1。</td>
+      <td>在插件页选择本地目录。发布后可用 <code>dsh plugin --profile web add @lynn123411/dsh-creator-run-code</code>。</td>
     </tr>
   </tbody>
 </table>
