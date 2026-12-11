@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-model-submenu",
-  "version": "0.3.23",
+  "version": "0.3.24",
   "description": "在模型菜单中快捷切换当前或收藏的模型，也可浏览全部模型。",
   "license": "MIT",
   "packageManager": "pnpm@11.7.0",
