@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
+import OfficialTranslator from '@deepseek-ai/dsh-experimental-translator';
 import Translator from '../lib/translator/index.js';
 import Controller from '../lib/cot-translation/index.js';
 import { TYPERT } from '../lib/translation-typert.js';
@@ -11,12 +12,16 @@ const originalFetch = globalThis.fetch;
 let calls = 0;
 let payload = { choices: [{ message: { content: '译文' }, finish_reason: 'stop' }] };
 let fiber;
+let officialFiber;
 try {
   for (const key of settings) delete process.env[key];
+  officialFiber = root.plugin(OfficialTranslator);
+  await officialFiber;
   fiber = root.plugin(Translator);
   await fiber;
-  const translator = root.translator;
-  assert.ok(translator);
+  assert.ok(root.translator instanceof OfficialTranslator);
+  const translator = root.nativePlusTranslator;
+  assert.ok(translator instanceof Translator);
   assert.deepEqual(await translator.availableProviders(), ['bing', 'google']);
   const request = { provider: 'openai-chat', text: 'Sample', targetLanguage: 'zh-CN' };
   await assert.rejects(translator.translate(translator.resolve(request)), /not configured/);
@@ -58,5 +63,6 @@ try {
     else process.env[key] = original[index];
   }
   await fiber?.dispose();
+  await officialFiber?.dispose();
 }
 console.log('translation: PASS');

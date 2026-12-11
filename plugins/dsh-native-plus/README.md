@@ -28,7 +28,7 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 ### 思考过程机器翻译
 
-启用 DSH 官方「思考过程机器翻译」插件，并在 profile 的 `dsh.profile.bundles` 中把官方翻译 bundle 排在 `dsh-native-plus` 之前。将以下环境变量写到 DSH 宿主的 `.env` 后重启宿主，再从官方插件详情页的「翻译服务」里选 **OpenAI Chat** 并保存。选择该选项后，可在同一表单修改 API 基础地址和模型 ID，API Key 由宿主读取。
+启用 DSH 官方「思考过程机器翻译」插件。将以下环境变量写到 DSH 宿主的 `.env` 后重启宿主，再从官方插件详情页的「翻译服务」里选 **OpenAI Chat** 并保存。选择该选项后，可在同一表单修改 API 基础地址和模型 ID，API Key 由宿主读取。
 
 | 环境变量 | 用途 |
 | --- | --- |

@@ -11,6 +11,7 @@ const hostEntry = 'native-plus-cot-translation';
 const output = 'lib/cot-translation';
 const bundlePackage = '@lynn123411/dsh-native-plus';
 const remoteNamespace = 'nativePlusCotTranslation';
+const translatorService = 'nativePlusTranslator';
 const root = (name) => dirname(require.resolve(`${name}/package.json`));
 
 function replace(source, before, after, count = 1) {
@@ -21,6 +22,7 @@ function replace(source, before, after, count = 1) {
 const addProvider = (source) => replace(source, "'deepseek-official'] as const", `'deepseek-official', '${provider}'] as const`);
 const patchTranslator = (source) => {
   source = addProvider(source);
+  source = replace(source, "super(ctx, 'translator')", `super(ctx, '${translatorService}')`);
   source = replace(source, "import { TranslationStorage }", "import { openAITranslationConfig, openAITranslationRecipe, translateOpenAI } from 'native-plus:openai'\nimport { TranslationStorage }");
   source = replace(source, "const task = Promise.resolve().then(() => availablePaidProviders(this.ctx, this.config, combined, (work) => { this.track(work) }))", `const task = Promise.resolve().then(async () => {
       const providers = await availablePaidProviders(this.ctx, this.config, combined, (work) => { this.track(work) })
@@ -46,13 +48,37 @@ const patchRemote = (source) => {
 
 const patches = new Map([
   [join(root(translator), 'src/index.ts'), patchTranslator],
+  [join(root(translator), 'src/storage.ts'), (source) => {
+    source = replace(source, "import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'", `import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { appendPluginRecord, pluginRecordOf, SessionStore } from '@deepseek-ai/dsh-session-store'
+
+async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof appendPluginRecord> {
+  if (sessions instanceof SessionStore) return appendPluginRecord
+  const entry = ctx.get('pluginPackages')?.resolution?.entries.find(entry =>
+    entry.scope === 'installation' && entry.name === '@deepseek-ai/dsh-session-store')
+  if (entry !== undefined) {
+    const resolve = createRequire(join(entry.packageDir, 'package.json')).resolve
+    const hostStore = await import(pathToFileURL(resolve(entry.name)).href)
+    if (sessions instanceof hostStore.SessionStore) return hostStore.appendPluginRecord
+  }
+  throw invalid()
+}`);
+    source = replace(source, '        const live = (): void => {', `        const writePluginRecord = await sessionWriter(this.ctx, sessions)
+        const live = (): void => {`);
+    return replace(source, 'const seq = appendPluginRecord(session, type, snapshot)', 'const seq = writePluginRecord(session, type, snapshot)');
+  }],
   [join(root(translator), 'src/deepseek.ts'), (source) => replace(
     replace(source, 'import { FiberState, type Context, type Fiber }', 'import type { Context, Fiber }'),
     'FiberState.ACTIVE', '2 /* Cordis 4.2.0-alpha.4 FiberState.ACTIVE */', 2,
   )],
   [join(root(controller), 'src/preferences.ts'), (source) => replace(source, "'deepseek-official',", `'deepseek-official', '${provider}',`)],
+  [join(root(controller), 'src/client/locales.ts'), (source) => replace(source, "export const NS = 'cotTranslation'", `export const NS = '${remoteNamespace}'`)],
   [join(root(controller), 'src/index.ts'), (source) => {
     source = replace(source, "'cotTranslation'", `'${remoteNamespace}'`, 2);
+    source = replace(source, "'translator'", `'${translatorService}'`);
+    source = replace(source, 'this.ctx.translator', `this.ctx.${translatorService}`, 5);
     source = replace(source, '    targetLanguage: z.string()', `    openAIBaseUrl: z.string().default(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '').volatile(),
     openAIModel: z.string().default(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL ?? '').volatile(),
     targetLanguage: z.string()`);
@@ -69,6 +95,8 @@ const patches = new Map([
       openAIBaseUrl: this.form.field('openAIBaseUrl'), openAIModel: this.form.field('openAIModel')`);
   }],
   [join(root(controller), 'src/client/mount.ts'), (source) => replace(source, "('cot-translation')", `('${hostEntry}')`)
+    .replace("name: 'conversation.chat.reasoning.body', locale:", "name: 'conversation.chat.reasoning.body', priority: -1, locale:")
+    .replace("name: 'plugins.bundle.config', key:", "name: 'plugins.bundle.config', priority: -1, key:")
     .replaceAll('remote.cotTranslation', `remote.${remoteNamespace}`)],
   [join(root(controller), 'src/client/TranslationSettings.tsx'), (source) => {
     source = replace(source, "    default: return provider", `    case '${provider}': return 'OpenAI Chat'\n    default: return provider`);

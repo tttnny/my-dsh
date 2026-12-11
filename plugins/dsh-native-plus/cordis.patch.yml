@@ -7,9 +7,3 @@
     - id: native-plus-cot-translation
       name: './lib/cot-translation/index.js'
       disabled: !!js "!process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL || !process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL"
-- id: translator
-  name: '@deepseek-ai/dsh-experimental-translator'
-  disabled: !!js "Boolean(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL && process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL)"
-- id: cot-translation
-  name: '@deepseek-ai/dsh-experimental-client-ui-cot-translation'
-  disabled: !!js "Boolean(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL && process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL)"
