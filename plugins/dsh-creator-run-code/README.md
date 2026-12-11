@@ -2,30 +2,44 @@
 
 ## 概述
 
-让内置创造模式使用 DSH 的 `run_code`。模型可以在一次 TypeScript 调用里组合多个工具，只把所需结果写入上下文。插件管理、提问和计划审阅沿用 DSH 的直接调用入口。
+创造模式使用 DSH 原生 `run_code`。在一次 TypeScript 调用中组合工具，通过 `inspect` 选取需要的结果。原生 PTC 预设保持不变。
 
 ## 安装与开关
 
-在 Web 的「插件」页，通过「添加插件」选择本目录的绝对路径。启用后，从原来的创造模式入口新建会话。关闭 bundle 后，新建创造模式会话即可恢复原来的直接调用方式。
+在 Web 的「插件」页添加本地插件目录。按 DSH 提示完成加载后，新建创造模式会话。关闭整个 bundle 并重新加载配置后，新会话恢复官方创造模式。已启动的会话保留原有预设版本。
 
-发布后可用 `dsh plugin --profile web add @lynn123411/dsh-creator-run-code` 安装。
+发布后也可运行 `dsh plugin --profile web add @lynn123411/dsh-creator-run-code` 安装。
 
 ## 配置
 
-本地 bundle 以 DSH `0.3.0-alpha.1` 为基线。它使用内置的 Node PTC 运行时和权限配置，并读取创造模式实际启用的工具和技能，包括在 Web 中保存的预设编辑。
+Web 编辑器保存的预设覆盖优先级更高。如果创造模式没有 `run_code`，先检查 profile 中是否已有 `preset-cordis` 覆盖。保留自定义内容，再决定怎样合并。
 
 ## 实现
 
-第一次运行时，bundle 根据会话选定的预设接入程序化调用。前台和后台工作流都在工具派发内同步发布启动事件，适配层在这里关联当前会话，再把运行与子代理事件写入该会话。DSH 原有的工作流卡片展示进度和状态。返回值仍由前台工具结果或后台任务通知提供。
+构建时从同一版 `@deepseek-ai/dsh-web-app` 读取 `ptc` 和 `cordis`。生成的补丁只替换 `preset-cordis`，保留创造模式的 ID、顺序、身份说明、技能过滤、Cordis 工具、插件市场和工作流。其余配置来自 PTC，包括文档工具、工具注册表和插件管理。
+
+原生 PTC 负责 SDK、权限与执行。插件补充电脑操作的调用说明，并为嵌套的前后台工作流记录进度事件。SDK 使用官方完整类型声明。
 
 ## 模型体验
 
-通过 `tools.cordis_inspect(...)` 检查 DSH API，直接调用 `plugin_manager` 管理当前 profile 插件。提问和计划审阅也直接调用，各自按宿主的交互流程等待。前台工作流受 `run_code` 的超时约束，长工作流可用 `tools.workflow` 的 `run_in_background: true` 取得 job ID。
+- 在 `run_code` 内调用 `tools.cordis_inspect`、`tools.plugin_manager` 和 `tools.ask_user_question`。计划审阅按当前步骤的 SDK 调用。
+- 若有 `tools.cua_run_code`，在内层程序使用全局 `cua`。其他工具在外层调用。
 
 ## 限制
 
-已经开始运行的会话继续使用该会话的工具注册表。升级 DSH 时需要重新验证工具路由和工作流记录。
+交互等待和前台工作流受原生 `run_code` 超时限制。长工作流可设置 `run_in_background: true`，随后按任务 ID 获取结果。
 
 ## 验证
 
-运行 `pnpm check` 验证工具路由、CUA 说明和工作流记录。在独立 Web profile 中验证创造模式的 `run_code`、直接调用、前后台工作流和预设编辑。
+当前基线为 DSH `0.3.0-alpha.1`。在插件目录运行以下命令。
+
+```sh
+pnpm build
+pnpm check
+pnpm run check:upstream
+pnpm run check:runtime
+```
+
+`build` 优先使用 `DSH_INSTALL_DIR`，未指定时使用仓库工具定位的内核。升级 DSH 后重新构建并审查生成差异。发布包携带生成的补丁，安装时无需运行构建脚本。
+
+`check` 运行独立单测。`check:upstream` 用内核的 Cordis 解析器组合补丁，检查生成结果和官方 PTC 配置。`check:runtime` 在独立 Cordis 上下文执行 Node PTC，使用宿主服务替身，验证单一 SDK、提问、插件列表、图片回传和工作流进度。
