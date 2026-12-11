@@ -101,7 +101,7 @@ system:   systemTemplate
 
 **增强**只发一次请求，不带会话历史、附件、工具或项目上下文，和 CodeBuddy 一致：
 
-- system 是 `templates/enhance-prompt-system.txt`，要求模型扮演提示词工程师，按复杂度自动选择排版（多状态/多条件使用总括句 + 紧凑编号列表 + 底部前提约束，单一目标保持简洁段落），保持原语言、保留 `/` 命令与 `@` 引用及其紧邻空格，输出约 800 字符以内，只输出增强后的提示词。
+- system 是 `templates/enhance-prompt-system.txt`，要求模型扮演提示词工程师，按复杂度自动选择排版（多状态/多条件使用总括句 + 紧凑编号列表 + 底部前提约束，单一目标保持简洁段落），保持原语言、逐字符保留 `/` 命令与 `@` 完整路径引用及其前后空格（不缩短绝对/相对路径前缀，不把标点贴到路径末尾），输出约 800 字符以内，只输出增强后的提示词。
 - user 是 `templates/enhance-prompt-user.txt`，把用户原话填进 `{input}`，并用一段语言一致性指令压住翻译成英文的倾向。
 - 默认 `reasoningEffort: "off"`，输出上限 1000 tokens；实测中文结果通常在 150–500 字符。
 
@@ -149,7 +149,7 @@ cd plugins/dsh-enhance-prompt && pnpm check
 
 | 文件 | 字节 | sha256 |
 | --- | --- | --- |
-| `enhance-prompt-system.txt` | 5076 | `2a0509c2f9a859de1a253e41efa434e34f55310404d1acb1ef11f363596a7532` |
+| `enhance-prompt-system.txt` | 6258 | `ae9cfb7166f54e6058aedd866bd5c448fede35712ecfebdd535d68d95a268ae9` |
 | `enhance-prompt-user.txt` | 1248 | `d8da3f95bf16d470d3423d15c681047b5a409e2f28e9e94693422356060fd632` |
 
 输入预测部分取自 [`Stijnus/dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) npm 包 `dsh-composer-predictions@1.3.1`，MIT 许可，版权归上游贡献者。取用并改写的产物是宿主的预测引擎与浏览器幽灵逻辑，现在分别在 `upstream/predict.js` 和 `upstream/client.js` 里，接口从旧的 `/composer-prediction/*` 改为 `/enhance-prompt/predict*`，配置并入统一的 `predict` 段，设置 UI 重写为插件页配置卡，移除了 Codex UI 冲突探测、按浏览器本地开关和星级推广。
