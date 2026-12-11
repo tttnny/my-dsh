@@ -244,15 +244,45 @@ const menuProps = {
 
 const quickOption = () => container.querySelector('button[role="menuitem"][data-model-menu-pane]')
 
-await test('独立快捷入口使用公开 pane 键，原生模型和推理行保留各自动作', () => {
-  const nativeActions = []
-  const nativeRow = (name, label) => createElement('button', {
-    type: 'button', role: 'menuitem', 'data-native': name, onClick: () => nativeActions.push(name),
+function nativeRow(name, label, onClick) {
+  return createElement('button', {
+    type: 'button', role: 'menuitem', 'data-native': name, onClick,
   }, createElement('span', { className: '_host_cellLabel' }, label),
-  createElement('span', { className: '_host_cellValue' }, 'Current'),
+  createElement('span', { className: '_host_cellValue' }, name === 'model'
+    ? createElement('span', { 'data-provider-id': 'magpie', 'data-model-id': 'a' }, 'Current')
+    : 'Current'),
   createElement('svg', { className: '_host_cellChevron' }))
+}
+
+await test('原生模型行打开快捷选择，推理行继续使用宿主动作，覆盖可卸载', () => {
+  const nativeActions = []
   mount(createElement('div', { role: 'menu', 'data-model-menu': '' },
-    nativeRow('model', '模型'), nativeRow('effort', '推理等级'), createElement(optionEntry.component, menuProps)))
+    nativeRow('effort', '推理等级', () => nativeActions.push('effort')),
+    nativeRow('model', '模型', () => nativeActions.push('model')),
+    createElement(optionEntry.component, menuProps)))
+  const model = container.querySelector('[data-native="model"]')
+  assert.ok(quickOption() === model, '快捷入口应复用原生模型行')
+  assert.equal(model.dataset.modelMenuPane, quickEntry.options.key)
+  click(model)
+  click(container.querySelector('[data-native="effort"]'))
+  assert.deepEqual(nativeActions, ['effort'])
+  assert.deepEqual(panes.splice(0), [{ key: quickEntry.options.key, title: '快捷切换模型' }])
+  click(container.querySelector('button[aria-haspopup="dialog"]'))
+  assert.equal(picker.getSnapshot().sessionId, 'session-1')
+  closePicker()
+  dismissals.length = 0
+  unmount()
+  assert.equal(model.hasAttribute('data-model-menu-pane'), false)
+  assert.equal(model.hasAttribute('aria-haspopup'), false)
+  assert.equal(click(model).defaultPrevented, false)
+})
+
+await test('宿主结构变化时显示独立快捷入口并保留原生动作', () => {
+  const nativeActions = []
+  mount(createElement('div', { role: 'menu', 'data-model-menu': '' },
+    createElement('button', { role: 'menuitem', 'data-native': 'model', onClick: () => nativeActions.push('model') }, '模型'),
+    nativeRow('effort', '推理等级', () => nativeActions.push('effort')),
+    createElement(optionEntry.component, menuProps)))
   const option = quickOption()
   assert.equal(option?.textContent, '快捷切换模型')
   assert.equal(option.dataset.modelMenuPane, quickEntry.options.key)
@@ -267,6 +297,30 @@ await test('独立快捷入口使用公开 pane 键，原生模型和推理行�
   assert.deepEqual(panes, [{ key: quickEntry.options.key, title: '快捷切换模型' }])
   assert.equal(picker.getSnapshot().sessionId, null)
   unmount()
+})
+
+await test('覆盖安装中途报错时撤销已改动的属性并显示独立入口', () => {
+  const prototype = dom.window.HTMLButtonElement.prototype
+  const original = prototype.setAttribute
+  prototype.setAttribute = function (name, value) {
+    if (this.dataset.native === 'model' && name === 'aria-haspopup') throw new Error('host rejects override')
+    return original.call(this, name, value)
+  }
+  let nativeClicks = 0
+  try {
+    mount(createElement('div', { role: 'menu', 'data-model-menu': '' },
+      nativeRow('model', '模型', () => { nativeClicks += 1 }),
+      createElement(optionEntry.component, menuProps)))
+    const model = container.querySelector('[data-native="model"]')
+    assert.equal(model.hasAttribute('data-model-menu-pane'), false)
+    assert.equal(container.querySelector('[data-model-menu]').children.length, 3)
+    assert.equal(quickOption()?.textContent, '快捷切换模型')
+    click(model)
+    assert.equal(nativeClicks, 1)
+  } finally {
+    delete prototype.setAttribute
+    unmount()
+  }
 })
 
 await test('宿主锁定或目录保存中时快捷入口禁用，子代理会话不显示入口', () => {

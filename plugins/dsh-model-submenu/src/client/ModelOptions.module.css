@@ -3,6 +3,38 @@
   display: contents;
 }
 
+button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) {
+  anchor-name: --dsh-quick-model-row;
+  padding-inline-end: 14px;
+}
+
+button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) > svg:last-child {
+  visibility: hidden;
+}
+
+.modelBrowse {
+  position: absolute;
+  position-anchor: --dsh-quick-model-row;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  inset-inline-end: anchor(end);
+  width: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.modelBrowse:hover:not(:disabled),
+.modelBrowse:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 .quickOption {
   display: flex;
   align-items: center;

@@ -7,8 +7,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import { ModelMenuBridge } from './ModelMenuBridge.tsx'
 import { ModelPickerFallback, ModelPickerHost } from './ModelPickerHost.tsx'
-import { QUICK_MODELS_PANE, QuickModels, QuickModelsOption } from './QuickModels.tsx'
+import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
 import { createPickerStore } from './picker-state.ts'
 import { createFactsSource, readAccountModels, type DescribeFace } from './facts-source.ts'
 import { NS, en, zh } from './locales.ts'
@@ -86,7 +87,7 @@ export function apply(ctx: ClientContext): void {
       registrant: '@lynn123411/dsh-model-submenu',
       locale: NS,
       inject: faceOf,
-    }, QuickModelsOption))
+    }, ModelMenuBridge))
     scope.slots.inject('conversation.input.model.pane', () => scope.slots.register({
       name: 'conversation.input.model.pane',
       key: QUICK_MODELS_PANE,

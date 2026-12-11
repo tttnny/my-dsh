@@ -152,9 +152,6 @@ check('the bundle no longer imports the removed anchoring primitive', !clientBun
 check('the bundle uses the bundled text search library instead of the removed ranker', !clientBundle.includes('rankByName') && !requires.includes('@deepseek-ai/dsh-util-text-search'))
 
 check('the quick option carries the public focus-return attribute', clientBundle.includes('data-model-menu-pane'))
-check('quick selection has no private Host cell selectors or anchored browse button',
-  !/cellLabel|cellValue|cellChevron|dsh-quick-model-row/.test(clientBundle))
-check('quick selection has no portal mount', !clientBundle.includes('createPortal'))
 
 try {
   makeCtx('teeth').modelDirectories
