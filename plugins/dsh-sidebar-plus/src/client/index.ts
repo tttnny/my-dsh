@@ -2,7 +2,6 @@ import { createElement, useSyncExternalStore, type ComponentType } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
-import { ACTIVITY_BADGE_SLOT, ActivityBadge } from './activity-badge.tsx';
 import { NS, en, zh } from './locales.ts';
 import { createPinHint } from './pin-hint.tsx';
 import { watchSidebarPreview } from './preview.ts';
@@ -39,23 +38,26 @@ function wrapSidebarSlot(
   slots: ClientContext['slots'],
   doc: Document,
   previewWidth: SnapshotSource<number | null>,
-): () => void {
+): { available: () => boolean; dispose: () => void } {
   type SidebarEntry = { component: ComponentType<Record<string, unknown>> };
   const registry = slots as unknown as {
     entries?: (key: string) => readonly SidebarEntry[];
     subscribe?: (key: string, fn: () => void) => () => void;
     register?: (options: { name: string; priority?: number }, component: ComponentType<Record<string, unknown>>) => () => void;
   };
-  if (typeof registry.entries !== 'function') return () => {};
+  if (typeof registry.entries !== 'function' || typeof registry.register !== 'function') {
+    return { available: () => false, dispose: () => {} };
+  }
 
   let activeEntry: SidebarEntry | undefined;
   let original: ComponentType<Record<string, unknown>> | undefined;
   let wrapped: ComponentType<Record<string, unknown>> | undefined;
   let bumping = false;
   const bumpStub: ComponentType<Record<string, unknown>> = () => null;
+  const findToggle = () => doc.querySelector('[data-shell-overlay]')?.parentElement?.querySelector('button[data-sidebar-toggle]');
 
   const bump = () => {
-    if (bumping || (registry.entries?.('sidebar').length ?? 0) === 0 || doc.querySelector('[data-sidebar-toggle]') === null) return;
+    if (bumping || registry.entries?.('sidebar').length !== 1 || findToggle() == null) return;
     bumping = true;
     try {
       const undo = registry.register?.({ name: 'sidebar', priority: 999 }, bumpStub);
@@ -65,17 +67,23 @@ function wrapSidebarSlot(
     }
   };
 
-  const sync = () => {
-    if (bumping) return;
-    const entry = registry.entries?.('sidebar').find(candidate => candidate.component !== bumpStub);
-    if (entry === activeEntry) return;
+  const restore = () => {
     if (activeEntry !== undefined && original !== undefined && activeEntry.component === wrapped) {
       activeEntry.component = original;
     }
     activeEntry = undefined;
     original = undefined;
     wrapped = undefined;
-    if (entry === undefined || entry.component === wrapped) return;
+  };
+
+  const sync = () => {
+    if (bumping) return;
+    const entries = registry.entries?.('sidebar');
+    const entry = entries?.length === 1 ? entries[0] : undefined;
+    if (entry === activeEntry) return;
+    restore();
+    if (entry === undefined || typeof entry.component !== 'function' || findToggle() == null ||
+        Object.getOwnPropertyDescriptor(entry, 'component')?.writable !== true) return;
     const Comp = entry.component;
     const Wrapper: ComponentType<Record<string, unknown>> = (props) => {
       const width = useSyncExternalStore(previewWidth.subscribe, previewWidth.getSnapshot);
@@ -90,16 +98,24 @@ function wrapSidebarSlot(
   };
 
   const unsubscribe = registry.subscribe?.('sidebar', sync);
+  const target = '[data-shell-overlay], button[data-sidebar-toggle]';
+  const observer = doc.defaultView && new doc.defaultView.MutationObserver(records => {
+    if (activeEntry === undefined && records.some(record => [...record.addedNodes].some(node => {
+      const element = node as Element;
+      return node.nodeType === 1 && (element.matches(target) || element.querySelector(target) !== null);
+    }))) sync();
+  });
+  observer?.observe(doc.documentElement, { childList: true, subtree: true });
   sync();
-  return () => {
-    unsubscribe?.();
-    if (activeEntry !== undefined && original !== undefined && activeEntry.component === wrapped) {
-      activeEntry.component = original;
-      bump();
-    }
-    activeEntry = undefined;
-    original = undefined;
-    wrapped = undefined;
+  return {
+    available: () => activeEntry !== undefined && activeEntry.component === wrapped,
+    dispose: () => {
+      observer?.disconnect();
+      unsubscribe?.();
+      const wasWrapped = activeEntry !== undefined;
+      restore();
+      if (wasWrapped) bump();
+    },
   };
 }
 
@@ -108,7 +124,6 @@ export function apply(ctx: ClientContext): void {
   const form = ctx.configForms.get<SidebarPreferences>(SETTINGS_NAMESPACE);
   const legacy = ctx.configForms.get<{ workspaceActivity?: boolean }>('dsh-native-plus');
   const enabled = activitySetting(form, legacy);
-  const desktop = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion?: number } }).dshDesktop;
   const { hint, Overlay } = createPinHint();
   const localized = (key: string): SnapshotSource<string> => ({
     getSnapshot: () => services.locale.bind(NS)(key),
@@ -170,9 +185,9 @@ export function apply(ctx: ClientContext): void {
         style.dataset.pluginCss = `${name}/preview.css`;
         style.textContent = previewCss;
         document.head.append(style);
-        const unwrap = wrapSidebarSlot(ctx.slots, document, previewWidth);
-        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin, previewWidth.set);
-        stopPreview = () => { dispose(); unwrap(); style.remove(); };
+        const wrapper = wrapSidebarSlot(ctx.slots, document, previewWidth);
+        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin, previewWidth.set, wrapper.available);
+        stopPreview = () => { dispose(); wrapper.dispose(); style.remove(); };
       } else {
         stopPreview?.();
         stopPreview = undefined;
@@ -186,22 +201,11 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['workspaces', 'sessions', 'uiSession', 'uiSession.sessionStatus'], (scope) => {
     const injected = scope as unknown as ClientServices;
     scope.effect(() => {
-      const description = localized('activity.running');
-      let stopBadge: (() => void) | undefined;
-      const stopActivity = watchWorkspaceActivity(document, {
+      return watchWorkspaceActivity(document, {
         workspaces: injected.workspaces.list,
         sessions: injected.sessions.list,
         statuses: injected.uiSession.sessionStatus,
-      }, { enabled, description, onActiveChange: active => {
-        if (desktop?.protocolVersion === 1) return;
-        if (active) stopBadge = scope.slots.inject(ACTIVITY_BADGE_SLOT, () => scope.slots.register({
-          name: ACTIVITY_BADGE_SLOT,
-          priority: -1,
-          inject: () => ({ description }),
-        }, ActivityBadge));
-        else { stopBadge?.(); stopBadge = undefined; }
-      } });
-      return () => { stopActivity(); stopBadge?.(); };
+      }, { enabled, description: localized('activity.running') });
     }, 'dsh-sidebar-plus: workspace activity');
   });
 }

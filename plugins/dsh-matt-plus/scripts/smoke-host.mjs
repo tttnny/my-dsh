@@ -8,6 +8,7 @@ import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
+import { ArraySessionData, SessionDataService } from '@deepseek-ai/dsh-session-data';
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope';
@@ -29,11 +30,22 @@ function test(name, fn) {
   );
 }
 
+class SmokeSessionDataService extends SessionDataService {
+  async createData(header) {
+    return new ArraySessionData({ header, events: [], inheritedEventCount: 0 }, this);
+  }
+
+  async open() {
+    throw new Error('The smoke fixture has no persisted sessions');
+  }
+}
+
 function host(options = {}) {
   const ctx = new Context();
   new SystemPrompt(ctx, {});
   new ToolRuntime(ctx);
   ctx.tools.setRoot(new NativeToolRegistry('smoke-host'));
+  new SmokeSessionDataService(ctx);
   if (options.projections !== false) new SessionProjectionRegistry(ctx);
   if (options.skills !== false) new SkillRegistry(ctx);
   return ctx;
@@ -61,25 +73,19 @@ async function assemble(config, options) {
   return { ctx, tool: ctx.tools.get('grilling_form'), config };
 }
 
-function gateState(ctx, session) {
-  return ctx.sessionProjections.checkpoint(session)[GATE_KEY].val;
+function gateState(session) {
+  const entry = session.getState(GATE_KEY);
+  assert.equal(entry?.meta.registered, true);
+  assert.equal(entry.meta.error, false);
+  assert.equal(entry.meta.seq, session.seq - 1);
+  return entry.value;
 }
 
-function makeSession(events = []) {
-  const log = [...events];
-  const session = {
-    id: 'sess-1',
-    header: {},
-    inheritedEventCount: 0,
-    get seq() { return log.length; },
-    snapshotEvents: () => log,
-    eventAt: (seq) => log[seq],
-    readonlyView: () => session,
-  };
+async function makeSession(ctx) {
+  const session = await ctx.sessionData.create('sess-1', { createdAt: 0 });
   return {
-    events: log,
     session,
-    append: (event) => { log.push({ ...event, seq: log.length }); },
+    append: (event) => session.append([{ ...event, seq: session.seq, time: session.seq }]),
   };
 }
 
@@ -313,18 +319,18 @@ await test('缺题干、缺 label、questions 不是数组、题型越界都由 
 
 await test('投影单元真的注册在投影表里：键读得出状态', async () => {
   const { ctx, tool } = await assemble();
-  const world = makeSession();
+  const world = await makeSession(ctx);
   const { exec } = makeExec(world.session);
   await tool.execute({ questions: [{ question: '？' }] }, exec);
   recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '？' }]), result: { ok: true, message: 'x' } });
-  const state = gateState(ctx, world.session);
+  const state = gateState(world.session);
   assert.equal(state.pending.callId, 'call-1');
   assert.deepEqual(state.pending.questions, ['？']);
 });
 
 await test('闸门：有一张待答的表时再调被拦下——不投出、不结束本轮，说明里带着旧表问了什么', async () => {
-  const { tool } = await assemble();
-  const world = makeSession();
+  const { ctx, tool } = await assemble();
+  const world = await makeSession(ctx);
   const first = makeExec(world.session);
   await tool.execute({ questions: [{ question: '第一张问的？' }] }, first.exec);
   recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '第一张问的？' }]), result: { ok: true, message: 'x' } });
@@ -341,7 +347,7 @@ await test('闸门：有一张待答的表时再调被拦下——不投出、�
 
 await test('闸门：带 replace: true 重调就投出，旧表退场、新表接上', async () => {
   const { ctx, tool } = await assemble();
-  const world = makeSession();
+  const world = await makeSession(ctx);
   const first = makeExec(world.session);
   await tool.execute({ questions: [{ question: '第一张问的？' }] }, first.exec);
   recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '第一张问的？' }]), result: { ok: true, message: 'x' } });
@@ -351,13 +357,13 @@ await test('闸门：带 replace: true 重调就投出，旧表退场、新表�
   assert.equal(result.ok, true);
   assert.deepEqual(second.concluded, ['concludeTurn']);
   recordRound(world, { callId: 'call-2', argsRaw: JSON.stringify({ questions: [{ question: '更新的？' }], replace: true }), result });
-  const state = gateState(ctx, world.session);
+  const state = gateState(world.session);
   assert.equal(state.pending.callId, 'call-2');
 });
 
 await test('闸门：用户带着那张表的记号作答之后，下一轮照常投出', async () => {
   const { ctx, tool } = await assemble();
-  const world = makeSession();
+  const world = await makeSession(ctx);
   const first = makeExec(world.session);
   await tool.execute({ questions: [{ question: '？' }] }, first.exec);
   recordRound(world, { callId: 'call-abc123', argsRaw: args([{ question: '？' }]), result: { ok: true, message: 'x' } });
@@ -367,12 +373,12 @@ await test('闸门：用户带着那张表的记号作答之后，下一轮照�
   const second = makeExec(world.session);
   const result = await tool.execute({ questions: [{ question: '新的？' }] }, second.exec);
   assert.equal(result.ok, true);
-  assert.equal(gateState(ctx, world.session).pending, null);
+  assert.equal(gateState(world.session).pending, null);
 });
 
 await test('闸门（PTC）：子调用走 ptc-dispatch 事件，照样记成待答的表', async () => {
   const { ctx, tool } = await assemble();
-  const world = makeSession();
+  const world = await makeSession(ctx);
   const questions = [{ question: 'PTC 下问的？' }];
   await tool.execute({ questions }, makeExec(world.session).exec);
   recordDispatchRound(world, {
@@ -380,13 +386,13 @@ await test('闸门（PTC）：子调用走 ptc-dispatch 事件，照样记成待
     args: { questions },
     result: { ok: true, message: 'x' },
   });
-  const state = gateState(ctx, world.session);
+  const state = gateState(world.session);
   assert.equal(state.pending.callId, 'call-run:ptc:1');
 });
 
 await test('闸门（PTC）：待答的表在，第二次投出会被拦下；用户带记号作答之后才放行', async () => {
   const { ctx, tool } = await assemble();
-  const world = makeSession();
+  const world = await makeSession(ctx);
   const questions = [{ question: 'PTC 下问的？' }];
   await tool.execute({ questions }, makeExec(world.session).exec);
   recordDispatchRound(world, { subCallId: 'call-run:ptc:1', args: { questions }, result: { ok: true, message: 'x' } });
@@ -397,12 +403,12 @@ await test('闸门（PTC）：待答的表在，第二次投出会被拦下；�
   recordUserMessage(world, `${importBlockStart('call-run:ptc:1')}\n1.\n- 甲\n【/拷问作答】`);
   const passed = await tool.execute({ questions: [{ question: '下一批？' }] }, makeExec(world.session).exec);
   assert.equal(passed.ok, true);
-  assert.equal(gateState(ctx, world.session).pending, null);
+  assert.equal(gateState(world.session).pending, null);
 });
 
 await test('闸门：转向消息、聊别的事、答别的表都不解闸', async () => {
-  const { tool } = await assemble();
-  const world = makeSession();
+  const { ctx, tool } = await assemble();
+  const world = await makeSession(ctx);
   await tool.execute({ questions: [{ question: '？' }] }, makeExec(world.session).exec);
   recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '？' }]), result: { ok: true, message: 'x' } });
   recordUserMessage(world, '边跑边补一句');
@@ -413,8 +419,8 @@ await test('闸门：转向消息、聊别的事、答别的表都不解闸', as
 });
 
 await test('闸门：只有开头那行、收尾行没来，不算这张表被答了', async () => {
-  const { tool } = await assemble();
-  const world = makeSession();
+  const { ctx, tool } = await assemble();
+  const world = await makeSession(ctx);
   await tool.execute({ questions: [{ question: '？' }] }, makeExec(world.session).exec);
   recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '？' }]), result: { ok: true, message: 'x' } });
   recordUserMessage(world, importBlockStart('call-1'));
@@ -426,7 +432,8 @@ await test('闸门：只有开头那行、收尾行没来，不算这张表被�
 await test('闸门：没挂投影服务的组合里退化成不拦，工具照常注册、照常投出', async () => {
   const { ctx, tool } = await assemble(undefined, { projections: false });
   assert.equal(ctx.get('sessionProjections'), undefined);
-  const { exec, concluded } = makeExec(makeSession().session);
+  const { session } = await makeSession(ctx);
+  const { exec, concluded } = makeExec(session);
   const result = await tool.execute({ questions: [{ question: '？' }] }, exec);
   assert.equal(result.ok, true);
   assert.deepEqual(concluded, ['concludeTurn']);
@@ -434,13 +441,15 @@ await test('闸门：没挂投影服务的组合里退化成不拦，工具照�
 
 await test('闸门：投影服务比这个插件晚挂上也接得上（单元在服务出现的那一刻注册，句柄随后交回）', async () => {
   const { ctx, tool } = await assemble(undefined, { projections: false });
-  const world = makeSession();
+  const world = await makeSession(ctx);
+  const first = await tool.execute({ questions: [{ question: '第一张问的？' }] }, makeExec(world.session).exec);
+  assert.equal(first.ok, true);
+  recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '第一张问的？' }]), result: first });
+  assert.equal(world.session.getState(GATE_KEY), undefined);
+
   new SessionProjectionRegistry(ctx);
   await new Promise((resolve) => setImmediate(resolve));
-
-  await tool.execute({ questions: [{ question: '第一张问的？' }] }, makeExec(world.session).exec);
-  recordRound(world, { callId: 'call-1', argsRaw: args([{ question: '第一张问的？' }]), result: { ok: true, message: 'x' } });
-  assert.equal(gateState(ctx, world.session).pending.callId, 'call-1');
+  assert.equal(gateState(world.session).pending.callId, 'call-1');
 
   const blocked = await tool.execute({ questions: [{ question: '第二张问的？' }] }, makeExec(world.session).exec);
   assert.equal(blocked.ok, false);

@@ -52,7 +52,7 @@ export function runningWorkspaceKeys(
 export function applyActivity(list: ParentNode, keys: ReadonlySet<string>, description = ''): void {
   for (const row of list.querySelectorAll(ROW_SELECTOR)) {
     const key = row.getAttribute('data-row-key')?.slice(ROW_KEY_PREFIX.length)
-    const active = key !== undefined && keys.has(key)
+    const active = key !== undefined && keys.has(key) && row.getAttribute('aria-expanded') !== 'true'
     row.toggleAttribute(ACTIVITY_ATTRIBUTE, active)
     let label = row.querySelector<HTMLElement>(`[${DESCRIPTION_ATTRIBUTE}]`)
     if (active && description) {
@@ -95,25 +95,18 @@ function containsElement(node: Node, selector: string): boolean {
 export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, options: {
   enabled: SnapshotSource<boolean>
   description: SnapshotSource<string>
-  onActiveChange?(active: boolean): void
 }): () => void {
   const view = doc.defaultView
   const Observer = view?.MutationObserver
   let list: Element | null = null
   let keys: ReadonlySet<string> = new Set()
-  let active = false
   let enabled = options.enabled.getSnapshot()
   let frame: number | undefined
   const paint = (): void => {
     frame = undefined
     if (list !== null) applyActivity(list, enabled ? keys : new Set(), options.description.getSnapshot())
   }
-  const syncActive = (): void => {
-    const next = enabled && keys.size > 0
-    if (active === next) return
-    active = next
-    options.onActiveChange?.(active)
-  }
+  const hasActivity = (): boolean => enabled && keys.size > 0
   const schedule = (): void => {
     if (list === null || frame !== undefined) return
     if (view?.requestAnimationFrame === undefined) paint()
@@ -126,7 +119,6 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     )
     if (next.size === keys.size && [...next].every(key => keys.has(key))) return
     keys = next
-    syncActive()
     schedule()
   }
 
@@ -137,8 +129,9 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
       }
     } else if (!list.isConnected) {
       bindList()
-    } else if (active && records.some(record => list?.contains(record.target)
-      && ([...record.addedNodes].some(node => containsElement(node, ROW_SELECTOR))
+    } else if (hasActivity() && records.some(record => list?.contains(record.target)
+      && ((record.type === 'attributes' && (record.target as Element).matches(ROW_SELECTOR))
+        || [...record.addedNodes].some(node => containsElement(node, ROW_SELECTOR))
         || [...record.removedNodes].some(node => containsElement(node, `[${DESCRIPTION_ATTRIBUTE}]`))))) {
       schedule()
     }
@@ -151,7 +144,7 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
       observer?.observe(doc.documentElement, { childList: true, subtree: true })
       return
     }
-    observer?.observe(list, { childList: true, subtree: true })
+    observer?.observe(list, { childList: true, subtree: true, attributeFilter: ['aria-expanded'] })
     for (let parent = list.parentElement; parent !== null; parent = parent.parentElement) {
       observer?.observe(parent, { childList: true })
     }
@@ -164,9 +157,8 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     if (next === enabled) return
     enabled = next
     if (enabled) recompute()
-    syncActive()
     schedule()
-  }), options.description.subscribe(() => { if (active) schedule() }))
+  }), options.description.subscribe(() => { if (hasActivity()) schedule() }))
   recompute()
   bindList()
   return () => {

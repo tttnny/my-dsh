@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-sidebar-plus",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "悬停临时展开左侧边栏，并标记有会话正在运行的工作区。",
   "type": "module",
   "main": "lib/index.js",
@@ -58,23 +58,22 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.3",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4",
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.2",
-    "@deepseek-ai/cordis-plugin-loader": "1.2.0-alpha.2",
-    "@deepseek-ai/dsh-client-ui-layout": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.4",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.3",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.4",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-ui-layout": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.0",
     "esbuild": "^0.25.0",
@@ -84,7 +83,7 @@
     "typescript": "^6.0.0"
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.4",
+    "dsh": ">=0.3.0-alpha.1",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

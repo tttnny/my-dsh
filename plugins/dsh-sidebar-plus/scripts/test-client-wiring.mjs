@@ -66,6 +66,7 @@ const localeUpdates = source('en');
 const contributions = new Map();
 const sidebarEntries = [];
 const sidebarListeners = new Set();
+let sidebarRegistrations = 0;
 const declaredSlots = [];
 const formLookups = [];
 const watchedNamespaces = [];
@@ -97,6 +98,7 @@ const slots = {
   },
   register(options, component) {
     if (options.name === 'sidebar') {
+      sidebarRegistrations += 1;
       const entry = { options, component };
       sidebarEntries.push(entry);
       for (const fn of [...sidebarListeners]) fn();
@@ -248,37 +250,25 @@ async function verifyPinHint() {
   }
 }
 
-async function verifyActivityBadge() {
-  const { options, component } = contributions.get(badgeSlot);
-  assert.equal(options.priority, -1, 'activity temporarily outranks the default badge');
+async function verifyActivity(row) {
   const button = document.querySelector('[data-sidebar-toggle]');
-  globalThis.window = window;
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const root = createRoot(button);
-  try {
-    await act(() => root.render(createElement(component, options.inject())));
-    const badge = button.querySelector('.dsh-sbp-activity-badge');
-    const description = badge.firstElementChild;
-    assert.equal(button.getAttribute('aria-label'), 'Open sidebar');
-    assert.equal(button.getAttribute('aria-describedby'), `native-description ${description.id}`);
-    assert.equal(description.textContent, 'A session is running');
-    await act(() => localeUpdates.set('zh'));
-    assert.equal(description.textContent, '有会话正在运行');
-    await act(() => localeUpdates.set('en'));
-  } finally {
-    await act(() => root.unmount());
-    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
-    delete globalThis.window;
-  }
+  assert.equal(button.getAttribute('aria-label'), 'Open sidebar');
   assert.equal(button.getAttribute('aria-describedby'), 'native-description');
+  assert.equal(declaredSlots.includes(badgeSlot), false, 'a running workspace leaves the native badge seat available');
+  const nextPaint = () => new Promise(resolve => window.requestAnimationFrame(resolve));
   statuses.set(new Map([['running', { running: false }]]));
-  assert.equal(contributions.has(badgeSlot), false, 'stopping the last session restores the host badge seat');
+  await nextPaint();
+  assert.equal(row.hasAttribute('data-sbp-running'), false);
   statuses.set(new Map());
-  assert.equal(contributions.has(badgeSlot), true);
+  await nextPaint();
+  assert.equal(row.hasAttribute('data-sbp-running'), true);
   current.set({ ...current.getSnapshot(), value: { workspaceActivity: false } });
-  assert.equal(contributions.has(badgeSlot), false, 'the activity preference controls both markers');
+  await nextPaint();
+  assert.equal(row.hasAttribute('data-sbp-running'), false);
   current.set({ ...current.getSnapshot(), value: {} });
-  assert.equal(contributions.has(badgeSlot), true);
+  await nextPaint();
+  assert.equal(row.hasAttribute('data-sbp-running'), true);
+  assert.equal(declaredSlots.includes(badgeSlot), false);
 }
 
 async function verifySettingsSave() {
@@ -432,8 +422,42 @@ try {
   assert.equal(row.hasAttribute('data-sbp-running'), true, 'optional services activate workspace activity');
   for (const store of [workspaces, sessions, statuses]) assert.equal(store.subscriptions, 1);
 
-  await verifyActivityBadge();
+  await verifyActivity(row);
   await verifyPinHint();
+
+  frame.removeAttribute('data-sidebar-drawer');
+  const openerWithoutOwner = frame.querySelector('[data-sidebar-opener]');
+  const matches = openerWithoutOwner.matches;
+  openerWithoutOwner.matches = selector => selector === ':hover' || matches.call(openerWithoutOwner, selector);
+  const pointerOver = target => target.dispatchEvent(Object.assign(new window.MouseEvent('pointerover', { bubbles: true }), { pointerType: 'mouse' }));
+  const sidebarToggle = frame.querySelector('[data-sidebar-toggle]');
+  const expectedComponent = () => null;
+  const entryWithoutButton = { component: expectedComponent };
+  sidebarEntries.push(entryWithoutButton);
+  sidebarToggle.removeAttribute('data-sidebar-toggle');
+  for (const notify of sidebarListeners) notify();
+  assert.equal(sidebarRegistrations, 0, 'the slot is untouched if the expected button is missing');
+  assert.equal(entryWithoutButton.component, expectedComponent, 'the owner is untouched if its button is missing');
+  pointerOver(openerWithoutOwner);
+  await new Promise(resolve => window.setTimeout(resolve, 100));
+  assert.equal(frame.hasAttribute('data-sbp-preview'), false);
+  sidebarEntries.length = 0;
+  for (const notify of sidebarListeners) notify();
+  sidebarToggle.setAttribute('data-sidebar-toggle', '');
+  pointerOver(document.body);
+  pointerOver(openerWithoutOwner);
+  await new Promise(resolve => window.setTimeout(resolve, 100));
+  assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'rail hover falls back when there is no sidebar owner');
+  assert.equal(openerWithoutOwner.hasAttribute('data-sbp-hover-opener'), false);
+  assert.equal(document.querySelector('[data-sbp-drag-guard]'), null);
+  assert.equal(sidebarRegistrations, 0);
+  let nativeClicks = 0;
+  openerWithoutOwner.addEventListener('click', () => { nativeClicks += 1; });
+  openerWithoutOwner.focus();
+  openerWithoutOwner.click();
+  assert.equal(document.activeElement, openerWithoutOwner);
+  assert.equal(nativeClicks, 1, 'keyboard click reaches the native opener when preview is unavailable');
+  delete openerWithoutOwner.matches;
 
   await fiber.dispose();
   fiber = undefined;
@@ -447,7 +471,6 @@ try {
     assert.equal(store.subscriptions, 0);
   }
 
-  window.dshDesktop = { protocolVersion: 1 };
   setFrameWidth(1200);
   frame.removeAttribute('data-sidebar-drawer');
   frame.removeAttribute('data-sidebar-collapsed');
@@ -490,8 +513,8 @@ try {
   });
   assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true, 'a new client restores the collapse saved by the previous client');
   await new Promise(resolve => window.requestAnimationFrame(resolve));
-  assert.equal(row.hasAttribute('data-sbp-running'), true, 'desktop keeps the workspace marker');
-  assert.equal(contributions.has(badgeSlot), false, 'desktop preserves the host update notification');
+  assert.equal(row.hasAttribute('data-sbp-running'), true, 'the rail layout keeps the workspace marker');
+  assert.equal(contributions.has(badgeSlot), false, 'the rail layout preserves the host update notification');
 
   frame.style.gridTemplateColumns = '0px minmax(0px, 1fr) minmax(0px, 0px)';
   const nativeMatches = opener.matches;
@@ -512,6 +535,16 @@ try {
     assert.equal(column.style.getPropertyValue('--sbp-preview-width'), '280px');
     assert.notEqual(window.getComputedStyle(center).borderLeftStyle, 'solid');
 
+    const focusedPin = column.querySelector('[data-sbp-pin]');
+    assert.ok(focusedPin);
+    focusedPin.focus();
+    await act(() => focusedPin.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'Escape dismisses the rail preview');
+    assert.equal(document.activeElement, opener, 'Escape restores the opener focus');
+
+    opener.dispatchEvent(pointer('pointerover', true));
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 100)));
+    assert.equal(frame.getAttribute('data-sbp-preview'), 'rail');
     document.body.dispatchEvent(pointer('pointermove', true));
     await act(() => new Promise(resolve => window.setTimeout(resolve, 250)));
     assert.equal(toggleCount, togglesBefore, 'closing rail preview does not toggle host collapsed state');

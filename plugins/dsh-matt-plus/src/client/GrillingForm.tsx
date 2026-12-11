@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import {
   Button,
   IconBranchOutlineRegular,
@@ -17,106 +18,94 @@ import {
   readCallModel,
   selectsOnClick,
   TOOL_NAME,
+  type Answer,
+  type AnswerTable,
+  type ChatSnapshotLike,
+  type FormState,
+  type Question,
+  type QuestionOption,
 } from '../form-model.js';
 import { formAtTurn, legacyRepliesFromWindow } from '../form-history.ts';
 import { carriedAnswers, createFormSession, initialFormAnswers } from '../form-session.js';
+import { planComposerImport, readComposerDraft } from './composer-import.ts';
 
-/**
- * @typedef {(key: string, params?: Record<string, unknown>) => string} Translate
- */
+type Translate = (key: string, params?: Record<string, unknown>) => string;
+type ConversationSnapshot = { views: { get: (name: string) => unknown } };
+type DraftSpan = { start: number; end: number; draftRev: number };
 
-/**
- * @typedef {{ views: { get: (name: string) => unknown } }} ConversationSnapshot
- */
+interface FormSessionProps {
+  sessionId: unknown;
+  t: Translate;
+  useInput: <T>(selector: (state: { draft: string; draftRev: number; phase: string }) => T) => T;
+  inputActions: {
+    captureInsertion: () => DraftSpan;
+    insertText: (text: string, span: DraftSpan) => boolean;
+  };
+}
 
-/**
- * @typedef {object} FormSessionProps
- * @property {unknown} sessionId 当前会话 id（storage 按它分份）。
- * @property {Translate} t 本插件的取词函数。
- * @property {(selector: (state: { draft: string }) => unknown) => unknown} useInput 订阅原生输入状态。
- * @property {{ setDraft: (text: string) => void }} inputActions 输入动作；写草稿走这里。
- */
+interface TailProps extends FormSessionProps {
+  turn: { turn: unknown; end?: { seq?: unknown } };
+  useConversation: (selector: (snapshot: ConversationSnapshot) => unknown) => unknown;
+  openFile?: (path: string) => void;
+  forkAt?: (seq: number) => Promise<unknown>;
+  eventSource?: { subscribe: (fn: () => void) => () => void; getSnapshot: () => unknown };
+  useSession?: (selector: (state: { openState: string }) => boolean) => boolean;
+}
 
-/**
- * @typedef {FormSessionProps & {
- *   turn: { turn: unknown, end?: { seq?: unknown } },
- *   useConversation: (selector: (snapshot: ConversationSnapshot) => unknown) => unknown,
- *   openFile?: (path: string) => void,
- *   forkAt?: (seq: number) => Promise<unknown>,
- *   eventSource?: { subscribe: (fn: () => void) => () => void, getSnapshot: () => unknown },
- *   useSession?: (selector: (state: { openState: string }) => boolean) => boolean,
- * }} TailProps
- */
+interface RowProps {
+  block: unknown;
+  toolName: string;
+  t: Translate;
+  inspect?: () => void;
+}
 
-/**
- * @typedef {FormSessionProps & {
- *   block: unknown,
- *   toolName: string,
- *   inspect?: () => void,
- * }} RowProps
- */
+interface GrillingFormProps extends FormSessionProps {
+  model: { state: FormState; questions: Question[] };
+  toolName: string;
+  callId: unknown;
+  replacedCallId: unknown;
+  carried: AnswerTable | undefined;
+  replyText: string | undefined;
+  superseded: boolean;
+  forkSeq: number | undefined;
+  openFile?: (path: string) => void;
+  forkAt?: (seq: number) => Promise<unknown>;
+}
 
-/**
- * @typedef {FormSessionProps & {
- *   model: { state: import('../form-model.js').FormState, questions: import('../form-model.js').Question[], message: string|undefined, failure: string|undefined },
- *   toolName: unknown,
- *   callId: unknown,
- *   replacedCallId: unknown,
- *   carried: import('../form-model.js').AnswerTable|undefined,
- *   replyText: string|undefined,
- *   superseded: boolean,
- *   forkSeq: number|undefined,
- *   openFile?: (path: string) => void,
- *   forkAt?: (seq: number) => Promise<unknown>,
- * }} GrillingFormProps
- */
+interface MarkdownLabelsLike {
+  code: { copyLabel: string; copiedLabel: string };
+  footnotes: string;
+}
 
-/**
- * @typedef {{
- *   code: { copyLabel: string, copiedLabel: string },
- *   footnotes: string,
- * }} MarkdownLabelsLike
- */
+interface QuestionListProps {
+  questions: Question[];
+  answers: AnswerTable;
+  locked: boolean;
+  t: Translate;
+  markdownLabels: MarkdownLabelsLike;
+  onToggleOption: (question: Question, label: string) => void;
+  onCustom: (question: Question, custom: string) => void;
+}
 
-/**
- * @typedef {{
- *   questions: import('../form-model.js').Question[],
- *   answers: import('../form-model.js').AnswerTable,
- *   locked: boolean,
- *   t: Translate,
- *   markdownLabels: MarkdownLabelsLike,
- *   onToggleOption: (question: import('../form-model.js').Question, label: string) => void,
- *   onCustom: (question: import('../form-model.js').Question, custom: string) => void,
- * }} QuestionListProps
- */
+interface OptionListProps extends Omit<QuestionListProps, 'questions' | 'answers'> {
+  question: Question;
+  answer: Answer | undefined;
+}
 
-/**
- * @typedef {{
- *   question: import('../form-model.js').Question,
- *   answer: import('../form-model.js').Answer|undefined,
- *   locked: boolean,
- *   t: Translate,
- *   markdownLabels: MarkdownLabelsLike,
- *   onToggleOption: (question: import('../form-model.js').Question, label: string) => void,
- *   onCustom: (question: import('../form-model.js').Question, custom: string) => void,
- * }} OptionListProps
- */
+interface OptionRowProps extends Omit<OptionListProps, 'answer' | 'onCustom'> {
+  option: QuestionOption;
+  checked: boolean;
+}
 
 const emptyEventSource = { subscribe: () => () => {}, getSnapshot: () => undefined };
 
-/**
- * @param {TailProps} props - 轮次尾部的槽位数据、标准属性与注入的分叉动作。
- * @returns {import('react').ReactNode} 本轮的表单；本轮没有表就什么都不画。
- */
-export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation, inputActions, openFile, forkAt, eventSource, useSession }) {
+export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation, inputActions, openFile, forkAt, eventSource, useSession }: TailProps): ReactNode {
   const source = eventSource ?? emptyEventSource;
   const eventWindow = useSyncExternalStore(
     (listener) => source.subscribe(listener), () => source.getSnapshot(), () => source.getSnapshot(),
   );
   const open = useSession?.((state) => state.openState === 'open') ?? false;
-  const chat = /** @type {import('../form-model.js').ChatSnapshotLike|undefined} */ (
-    useConversation((snapshot) => snapshot.views.get('chat'))
-  );
+  const chat = useConversation((snapshot) => snapshot.views.get('chat')) as ChatSnapshotLike | undefined;
   const legacyReplies = legacyRepliesFromWindow(eventWindow, open);
   const form = formAtTurn(chat, turn?.turn, legacyReplies);
   if (form === undefined) return null;
@@ -143,11 +132,7 @@ export function GrillingFormTail({ turn, sessionId, t, useInput, useConversation
   );
 }
 
-/**
- * @param {RowProps} props - 槽位给的行数据与取词函数。
- * @returns {import('react').ReactNode} 说明；投出去的轮次什么都不画。
- */
-export function GrillingFormRow({ block, toolName, t, inspect }) {
+export function GrillingFormRow({ block, toolName, t, inspect }: RowProps): ReactNode {
   const model = readCallModel(block);
   const unrenderable = model.state === 'unknown' || (model.state === 'form' && !drawsForm(model));
   if (!drawsNote(model) && !unrenderable) return null;
@@ -168,23 +153,17 @@ export function GrillingFormRow({ block, toolName, t, inspect }) {
   );
 }
 
-/**
- * @param {Translate} t - 取词函数。
- * @returns {MarkdownLabelsLike} 代码块与脚注的文案。
- */
-function useMarkdownLabels(t) {
+function useMarkdownLabels(t: Translate): MarkdownLabelsLike {
   return useMemo(() => ({
     code: { copyLabel: t('row.copyCode'), copiedLabel: t('row.copiedCode') },
     footnotes: t('row.footnotes'),
   }), [t]);
 }
 
-/**
- * @param {GrillingFormProps} props - 表单模型、作答来源、分叉切点与交互回调。
- * @returns {import('react').ReactNode} 这一轮的表单。
- */
-function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessionId, t, useInput, inputActions, replyText, superseded, forkSeq, openFile, forkAt }) {
+function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessionId, t, useInput, inputActions, replyText, superseded, forkSeq, openFile, forkAt }: GrillingFormProps): ReactNode {
   const draft = useInput((state) => state.draft);
+  const draftRev = useInput((state) => state.draftRev);
+  const phase = useInput((state) => state.phase);
   const markdownLabels = useMarkdownLabels(t);
 
   const [storedAnswers, setStoredAnswers] = useState(
@@ -192,6 +171,7 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
   );
   const forkInFlight = useRef(false);
   const [forkStatus, setForkStatus] = useState('idle');
+  const [importFailed, setImportFailed] = useState(false);
   const session = createFormSession({
     questions: model.questions,
     sessionId,
@@ -203,7 +183,9 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
     storage: storageOf(),
     draft,
   });
-  const { readOnly, answers, draftState } = session;
+  const { readOnly, answers, draftState, importInto } = session;
+  const importState = draftState === 'current' && importInto(draft) !== draft ? 'stale' : draftState;
+  const imported = importState === 'current';
 
   const onFork = typeof forkAt === 'function' && forkSeq !== undefined
     ? async () => {
@@ -222,13 +204,28 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
     : undefined;
   const forkLabel = t(forkStatus === 'pending' ? 'row.forkPending' : forkStatus === 'failed' ? 'row.forkFailed' : 'row.fork');
 
-  /** 勾选 / 取消一个选项：写操作交回用户自己那份的新表，显示那份由内壳重算。
-   * @type {(question: import('../form-model.js').Question, label: string) => void} */
-  const toggleOption = (question, label) => setStoredAnswers(session.toggle(question.id, label));
-  /** 每题的自填空：选项覆盖不到的情况写在这里。
-   * @type {(question: import('../form-model.js').Question, custom: string) => void} */
-  const writeCustom = (question, custom) => setStoredAnswers(session.setCustom(question.id, custom));
-  const onImport = () => inputActions.setDraft(session.importInto(draft));
+  const toggleOption = (question: Question, label: string) => setStoredAnswers(session.toggle(question.id, label));
+  const writeCustom = (question: Question, custom: string) => setStoredAnswers(session.setCustom(question.id, custom));
+  const onImport = (event: MouseEvent<HTMLButtonElement>) => {
+    if (readOnly || imported) return;
+    if (phase === 'plain' || phase === 'claimed') {
+      try {
+        const { draftRev: currentRev } = inputActions.captureInsertion();
+        if (currentRev === draftRev) {
+          const composer = readComposerDraft(event.currentTarget, sessionId);
+          const edit = composer === undefined || (phase === 'claimed' && !composer.leadingCommand)
+            ? undefined : planComposerImport(draft, composer.detect, importInto, composer.leadingCommand);
+          if (edit === 'unchanged' || (edit !== undefined && inputActions.insertText(edit.text, {
+            start: edit.start, end: edit.end, draftRev,
+          }))) {
+            setImportFailed(false);
+            return;
+          }
+        }
+      } catch {}
+    }
+    setImportFailed(true);
+  };
 
   if (superseded) {
     return (
@@ -256,17 +253,21 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
         </Button>
         <span className="dsg-forkStatus" role="status">{forkStatus === 'idle' ? '' : forkLabel}</span>
       </>)}
-      {readOnly ? null : (
+      {readOnly ? null : (<>
+        <span className="dsg-importStatus" role="status">
+          {importFailed && !imported ? t('row.importFailed') : ''}
+        </span>
         <Button
           className="dsg-import"
           variant="outline"
           size="sm"
-          icon={draftState === 'current' ? <IconCheckOutlineRegular /> : <IconDownloadOutlineRegular />}
+          icon={imported ? <IconCheckOutlineRegular /> : <IconDownloadOutlineRegular />}
           onClick={onImport}
+          disabled={imported}
         >
-          {t(importLabelKey(draftState))}
+          {t(importLabelKey(importState))}
         </Button>
-      )}
+      </>)}
     </div>
   );
 
@@ -309,20 +310,13 @@ function GrillingForm({ model, toolName, callId, replacedCallId, carried, sessio
   );
 }
 
-/** 导入键的文案键：还没导入与已经旧了都叫他点「更新输入框」，已经是当前那份就只是「已导入」。
- * @param {string} draftState - 内壳算出来的草稿状态。
- * @returns {string} 字典键。 */
-function importLabelKey(draftState) {
+function importLabelKey(draftState: string): string {
   if (draftState === 'current') return 'row.imported';
   if (draftState === 'stale') return 'row.updateImport';
   return 'row.import';
 }
 
-/** 这一轮答了几题（按显示那份算），冻结摘要用；判据只有 answerItems 一处。
- * @param {import('../form-model.js').Question[]} questions - 题目模型。
- * @param {import('../form-model.js').AnswerTable} answers - 显示中的作答表。
- * @returns {number} 有作答的题数。 */
-function questionsAnswered(questions, answers) {
+function questionsAnswered(questions: Question[], answers: AnswerTable): number {
   return questions.filter((question) => answerItems(answers[question.id]).length > 0).length;
 }
 
@@ -334,11 +328,7 @@ function storageOf() {
   }
 }
 
-/**
- * @param {QuestionListProps} props - 题目、作答与交互回调。
- * @returns {import('react').ReactNode} 列表。
- */
-function QuestionList({ questions, answers, locked, t, markdownLabels, onToggleOption, onCustom }) {
+function QuestionList({ questions, answers, locked, t, markdownLabels, onToggleOption, onCustom }: QuestionListProps): ReactNode {
   return (
     <div className="dsg-list">
       {questions.map((question) => (
@@ -370,11 +360,7 @@ function QuestionList({ questions, answers, locked, t, markdownLabels, onToggleO
   );
 }
 
-/**
- * @param {OptionListProps} props - 题目、当前作答、锁定状态与回调。
- * @returns {import('react').ReactNode} 该题的作答区。
- */
-function OptionList({ question, answer, locked, t, markdownLabels, onToggleOption, onCustom }) {
+function OptionList({ question, answer, locked, t, markdownLabels, onToggleOption, onCustom }: OptionListProps): ReactNode {
   const selected = answer?.selected ?? [];
   const free = question.type === 'free';
   return (
@@ -403,23 +389,9 @@ function OptionList({ question, answer, locked, t, markdownLabels, onToggleOptio
   );
 }
 
-/**
- * @param {{
- *   question: import('../form-model.js').Question,
- *   option: import('../form-model.js').QuestionOption,
- *   checked: boolean,
- *   locked: boolean,
- *   t: Translate,
- *   markdownLabels: MarkdownLabelsLike,
- *   onToggleOption: (question: import('../form-model.js').Question, label: string) => void,
- * }} props - 所属题目、这个选项、当前是否选中、锁定状态与回调。
- * @returns {import('react').ReactNode} 这一项。
- */
-function OptionRow({ question, option, checked, locked, t, markdownLabels, onToggleOption }) {
+function OptionRow({ question, option, checked, locked, t, markdownLabels, onToggleOption }: OptionRowProps): ReactNode {
   const single = question.type === 'single';
-  /** 整行点击：落在链接或按钮上的那次不切勾选（那是跳转，不是选这一项）。
-   * @param {import('react').MouseEvent<HTMLElement>} event - 这次点击。 */
-  const select = (event) => {
+  const select = (event: MouseEvent<HTMLElement>) => {
     if (!selectsOnClick(locked, event.target)) return;
     onToggleOption(question, option.label);
   };

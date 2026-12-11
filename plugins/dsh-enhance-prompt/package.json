@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-enhance-prompt",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "输入框里的输入预测与提示词增强：回复后建议下一句，有草稿时点六芒星按钮把草稿改写成更完整的提示词。",
   "type": "module",
   "main": "index.js",
@@ -59,7 +59,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.4",
+    "dsh": ">=0.3.0-alpha.1",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

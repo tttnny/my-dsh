@@ -37,17 +37,6 @@
   50% { opacity: 1; }
 }
 
-.dsh-sbp-activity-badge {
-  position: absolute;
-  inset-block-start: 2px;
-  inset-inline-end: 2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--dsw-alias-label-primary);
-  pointer-events: none;
-}
-
 .dsh-sbp-visually-hidden {
   position: absolute;
   width: 1px;

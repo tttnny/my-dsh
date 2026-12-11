@@ -101,17 +101,22 @@ assert.ok(css.includes('--dsw-font-family: var(--dsh-claude-font-ui)'));
 assert.ok(css.includes('--ds-font-family-code: var(--dsh-claude-font-code)'));
 assert.ok(css.includes('--dsw-font-mono: var(--dsh-claude-font-code)'));
 assert.ok(css.includes('--dsh-font-mono: var(--dsh-claude-font-code)'));
-assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4)'));
-assert.ok(css.includes("html[data-dsh-claude-fonts] body [data-chat-flow-kind]:not([data-chat-flow-kind='assistant-step']) :is(h1, h2, h3, h4)"));
-assert.ok(css.includes("[class*='_navTitle']"));
-assert.ok(css.includes("[class*='_titleCluster'] [class*='_crumbCurrent']"));
-assert.ok(css.includes("[data-chat-flow-kind='assistant-step'] [class*='_markdown']"));
-assert.ok(css.includes("[data-phase='hero'] [class*='_titleGroup']"));
-assert.ok(css.includes('table, th, td'));
+for (const [role, kind, primary, cjk, generic] of [
+  ['prose', 'text', 'Anthropic Serif Web Text', 'Noto Serif SC', 'serif'],
+  ['ui', 'text', 'Anthropic Sans Web Text', 'Noto Sans SC', 'sans-serif'],
+  ['code', 'code', 'Anthropic Mono Web', 'Noto Sans SC', 'monospace'],
+]) {
+  const expected = `var(--dsh-font-family-${kind}, '${primary}'), '${primary}', '${cjk}', var(--dsh-font-family-${kind}-default, ${generic})`;
+  assert.ok(css.includes(`--dsh-claude-font-${role}: ${expected};`), `${role}: user, bundled Latin/CJK, host`);
+}
+const scoped = 'html[data-dsh-claude-fonts] body';
+const markdown = `${scoped} [data-chat-flow-kind='assistant-step'] :is(.markdown, [class*='_markdown'])`;
+assert.ok(css.includes(`${markdown},\n${markdown} :is(h1, h2, h3, h4, h5, h6, th, td),`));
+assert.ok(css.includes(`${scoped} [data-phase='hero'] :is(.titleGroup, [class*='_titleGroup'])`));
+assert.ok(css.includes(`${scoped} [data-composer-input] {\n  font-family: var(--dsh-claude-font-ui);`));
+assert.ok(!css.includes(`${scoped} :is(h1`));
+assert.ok(!css.includes(`${scoped} :is(input`));
 assert.ok(!css.includes('-webkit-text-stroke'));
-assert.ok(css.includes('html[data-dsh-claude-fonts] body :is(input, textarea, select, [contenteditable])'));
-assert.ok(css.includes('[data-queue-dock]'));
-assert.match(css, /\[data-chat-flow-kind='assistant-step'\] \[class\*='_markdown'\] \{[^}]*font-family: var\(--dsh-claude-font-prose\)/);
 
 cleanups[0]();
 assert.equal(styles.length, 0);

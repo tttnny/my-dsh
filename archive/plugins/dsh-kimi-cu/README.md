@@ -1,5 +1,7 @@
 # @lynn123411/dsh-kimi-cu
 
+此插件已归档。以下文档供查阅历史实现。
+
 把本机装的 KimiCU（macOS / Windows）接进 DSH：它的 MCP 服务变成模型可以直接调用的 `mcp__kimi-cu__*` 工具，随包带一份操作桌面的 `kimi-cu` 技能；插件页还会检测 KimiCU 是否装好、给出对应平台的官方安装命令，并在装好之后把 KimiCU 更新到最新。
 
 ## 概述
@@ -125,7 +127,7 @@ MCP 工具在模型侧的名字是 `mcp__kimi-cu__<name>`（例如 macOS 的 `mc
 ## 验证
 
 ```sh
-cd plugins/dsh-kimi-cu && pnpm check
+cd archive/plugins/dsh-kimi-cu && pnpm check
 ```
 
 `check` 链上每一步：

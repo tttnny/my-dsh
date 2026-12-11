@@ -5,6 +5,9 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 const repo = resolve(import.meta.dirname, '../..');
+const demoManifestPath = 'plugins/dsh-demo/package.json';
+const demoClientPath = 'plugins/dsh-demo/lib/client.js';
+const demoPresetPath = 'presets/demo-preset/demo-preset.patch.yml';
 
 function fixture(t) {
   const tmp = join(repo, 'tmp');
@@ -52,10 +55,10 @@ function fixture(t) {
   put('plugins/dsh-demo/cordis.patch.yml', "- insert:\n    - id: dsh-demo\n      name: '@lynn123411/dsh-demo'\n");
   put('plugins/dsh-demo/src/index.ts', 'export const name = "dsh-demo";\n');
   put('plugins/dsh-demo/lib/index.js', 'export const name = "dsh-demo";\n');
-  put('plugins/dsh-demo/lib/client.js', 'window.__ModuleLoader__.load({ id: "@lynn123411/dsh-demo", factory: () => ({}) });\n');
+  put(demoClientPath, 'window.__ModuleLoader__.load({ id: "@lynn123411/dsh-demo", factory: () => ({}) });\n');
   put('plugins/dsh-demo/locale/en.json', JSON.stringify({ meta: { title: 'Demo', detail: 'docs/DETAIL.md' } }));
   put('plugins/dsh-demo/docs/DETAIL.md', '');
-  put('plugins/dsh-demo/package.json', JSON.stringify({
+  const demoManifest = {
     name: '@lynn123411/dsh-demo',
     version: '0.1.0',
     type: 'module',
@@ -68,7 +71,9 @@ function fixture(t) {
     engines: { dsh: '>=1.0.0' },
     packageManager: 'pnpm@11.7.0',
     publishConfig: { access: 'public' },
-  }, null, 2));
+  };
+  const putDemoManifest = (overrides = {}) => put(demoManifestPath, JSON.stringify({ ...demoManifest, ...overrides }, null, 2));
+  putDemoManifest();
   put('plugins/dsh-demo/README.md', [
     '# @lynn123411/dsh-demo',
     '## 概述',
@@ -80,7 +85,7 @@ function fixture(t) {
     '## 限制',
     '## 验证',
   ].join('\n'));
-  put('presets/demo-preset/demo-preset.patch.yml', '- insert:\n    - id: preset-demo-preset\n      config:\n        id: demo-preset\n        order: 6\n');
+  put(demoPresetPath, '- insert:\n    - id: preset-demo-preset\n      config:\n        id: demo-preset\n        order: 6\n');
   put('presets/demo-preset/DETAILS.md', '# Details\n');
   put('presets/demo-preset/README.md', [
     '# demo-preset — Demo',
@@ -107,13 +112,63 @@ function fixture(t) {
     encoding: 'utf8',
     env: { ...process.env, DSH_HOME: root, DSH_LAUNCHER_DIR: join(root, 'launcher') },
   });
-  return { root, put, run };
+  return { root, put, putDemoManifest, run };
 }
 
 test('baseline fixture passes all ledger invariants', (t) => {
   const { run } = fixture(t);
   const res = run();
   assert.equal(res.status, 0, res.stderr);
+});
+
+test('requires a complete SemVer lower bound and accepts prereleases', (t) => {
+  const { putDemoManifest, run } = fixture(t);
+  for (const dsh of ['>=1bad', '>=01.0.0', '>=1.0.0-alpha.01', '>=1.0.0\n']) {
+    putDemoManifest({ engines: { dsh } });
+    const res = run();
+    assert.equal(res.status, 1, `${dsh}\n${res.stderr}`);
+    assert.match(res.stderr, /engines\.dsh 要写成/u);
+  }
+  for (const dsh of ['>=0.3.0-alpha.1', '>=1.0.0+build.01']) {
+    putDemoManifest({ engines: { dsh } });
+    const res = run();
+    assert.equal(res.status, 0, res.stderr);
+  }
+});
+
+test('detects Web client declarations that the Host rejects or skips', (t) => {
+  const { putDemoManifest, run } = fixture(t);
+  const cases = [
+    [null, /dsh\.client 要写成对象/u],
+    [{ platform: 'desktop' }, /dsh\.client\.platform 要写成 web/u],
+    [{ platform: 'web', inject: '@deepseek-ai/example' }, /dsh\.client\.inject 要写成字符串数组/u],
+    [{ platform: 'web', external: [false] }, /dsh\.client\.external 要写成字符串数组/u],
+    [{ platform: 'web', immediately: 'true' }, /dsh\.client\.immediately 要写成布尔值/u],
+  ];
+  for (const [client, message] of cases) {
+    putDemoManifest({ dsh: { bundle: { patch: './cordis.patch.yml' }, client } });
+    const res = run('--source-only');
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, message);
+  }
+  putDemoManifest({
+    dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: [], external: ['example'], immediately: true } },
+    exports: { '.': './lib/index.js', './client': { default: './lib/client.js' } },
+  });
+  const res = run();
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('checks the Web client artifact for selected packages outside source-only mode', (t) => {
+  const { root, run } = fixture(t);
+  rmSync(join(root, demoClientPath));
+  const source = run('--source-only');
+  assert.equal(source.status, 0, source.stderr);
+  const outOfScope = run('--tool-packages', dirname(demoPresetPath));
+  assert.equal(outOfScope.status, 0, outOfScope.stderr);
+  const res = run('--tool-packages', dirname(demoManifestPath));
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /exports\["\.\/client"\] 指向的浏览器入口文件不存在/u);
 });
 
 test('rejects root dependencies, trailing-slash node_modules, and package tmp/', (t) => {

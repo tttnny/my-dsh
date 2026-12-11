@@ -96,8 +96,8 @@ function createCtx(registrations, injected) {
         injected.push(name)
         return callback()
       },
-      register(options) {
-        registrations.push({ type: 'slot', options })
+      register(options, component) {
+        registrations.push({ type: 'slot', options, component })
         return () => {}
       },
     },
@@ -148,40 +148,86 @@ test('the client test stand-in rejects undeclared services', () => {
   assert.throws(() => ctx.configForms, /undeclared service read/)
 })
 
-test('button state follows draft, phase, request, and revert state', () => {
+test('button state follows draft, phase, and request', () => {
   assert.deepEqual(
-    buttonState({ busy: false, phase: 'plain', draft: '', revert: null }),
+    buttonState({ busy: false, phase: 'plain', draft: '' }),
     { mode: 'empty', disabled: true, label: 'tooShort' },
   )
   assert.deepEqual(
-    buttonState({ busy: false, phase: 'plain', draft: '   ', revert: null }),
+    buttonState({ busy: false, phase: 'sending', draft: '   ' }),
     { mode: 'empty', disabled: true, label: 'tooShort' },
   )
   assert.deepEqual(
-    buttonState({ busy: false, phase: 'plain', draft: 'hello', revert: null }),
+    buttonState({ busy: false, phase: 'plain', draft: 'hello' }),
     { mode: 'idle', disabled: false, label: 'label' },
   )
   assert.deepEqual(
-    buttonState({ busy: true, phase: 'plain', draft: 'hello', revert: null }),
+    buttonState({ busy: true, phase: 'plain', draft: 'hello' }),
     { mode: 'busy', disabled: true, label: 'enhancing' },
   )
   assert.deepEqual(
-    buttonState({ busy: false, phase: 'sending', draft: 'hello', revert: null }),
+    buttonState({ busy: false, phase: 'sending', draft: 'hello' }),
     { mode: 'blocked', disabled: true, label: 'blocked' },
   )
-  const revert = { original: 'old', enhanced: 'new' }
   assert.deepEqual(
-    buttonState({ busy: false, phase: 'plain', draft: 'new', revert }),
-    { mode: 'restore', disabled: false, label: 'revert' },
-  )
-  assert.deepEqual(
-    buttonState({ busy: false, phase: 'plain', draft: 'edited', revert }),
-    { mode: 'idle', disabled: false, label: 'label' },
-  )
-  assert.deepEqual(
-    buttonState({ busy: false, phase: 'plain', draft: 'x'.repeat(20_001), revert: null }),
+    buttonState({ busy: false, phase: 'plain', draft: 'x'.repeat(20_001) }),
     { mode: 'long', disabled: true, label: 'tooLong' },
   )
+})
+
+test('enhancement previews and copies through the registered composer slot without writing the draft', async (t) => {
+  const hooks = []
+  let index = 0
+  const nextHook = (value) => hooks[index++] ?? (hooks[index - 1] = { current: value })
+  const createElement = (type, props, ...children) => ({ type, props, children })
+  const hookReact = {
+    ...React, createElement,
+    useState(value) {
+      const state = nextHook(value)
+      return [state.current, (next) => { state.current = next }]
+    },
+    useRef: nextHook,
+    useId: () => 'preview-id',
+  }
+  const requests = []
+  t.mock.method(globalThis, 'fetch', (url) => url !== '/enhance-prompt/v1'
+    ? Promise.reject(new Error('offline'))
+    : new Promise((resolve) => requests.push((value) => resolve(new Response(JSON.stringify({ text: value }))))))
+  const copied = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => copied.push(text) } })
+  t.after(() => { delete navigator.clipboard })
+  const registrations = []
+  definition.factory(() => hookReact).apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt').component
+  const input = { draft: '根据 @README.md 整理更新说明', draftRev: 2, phase: 'plain' }
+  const render = () => {
+    index = 0
+    const element = slot({ sessionId: 'session-a', useInput: (selector) => selector(input), inputActions: {
+      setDraft: () => assert.fail('enhancement attempted to replace the composer'),
+    } })
+    return element.type(element.props)
+  }
+  const settle = () => new Promise((resolve) => setImmediate(resolve))
+  render().children[1].props.onClick()
+  assert.equal(render().children[1].props.disabled, true)
+  input.draftRev++
+  render()
+  requests.shift()('stale result')
+  await settle()
+  assert.equal(render().children[2], null)
+  assert.deepEqual(render().children[0].children, ['error.draftChanged'])
+
+  render().children[1].props.onClick()
+  requests.shift()('增强结果正文')
+  await settle()
+  const preview = render().children[2]
+  assert.equal(preview.type, 'section')
+  assert.deepEqual(preview.children[1].children, ['增强结果正文'])
+  await preview.children[2].children[1].props.onClick()
+  assert.deepEqual(copied, ['增强结果正文'])
+  assert.deepEqual(render().children[2].children[3].children, ['copiedResult'])
+  render().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} })
+  assert.equal(render().children[2], null)
 })
 
 test('enhancement error codes map to localized messages', () => {

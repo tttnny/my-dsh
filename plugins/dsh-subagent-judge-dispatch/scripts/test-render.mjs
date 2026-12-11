@@ -446,7 +446,12 @@ await test('试通失败时显示本地化原因和上游 HTTP 状态', async ()
 await test('样例先预览同一份正文与标签，点击发送才试判', async () => {
   await type(document.getElementById('judge-sample-label'), '只读检查');
   await type(document.getElementById('judge-sample-text'), '核对一份样例');
-  assert.match(sampleSection().textContent, /http:\/\/typed\.invalid/);
+  const disclosure = sampleSection().querySelector('#judge-sample-disclosure');
+  assert.deepEqual([...disclosure.querySelectorAll('p')].map(line => line.textContent), [
+    '样例正文、任务标签及可用规则会发送到 http://typed.invalid。',
+    '试判验证进程内子代理的候选模型。试判不会派出子代理或写日志。',
+  ]);
+  assert.equal(buttonIn(sampleSection(), zh['sample.send']).getAttribute('aria-describedby'), disclosure.id);
   await click(buttonIn(sampleSection(), zh['preview.open']));
   assert.equal(serviceCalls.length, 1);
   assert.equal(serviceCalls[0].input.label, '只读检查');
@@ -456,9 +461,30 @@ await test('样例先预览同一份正文与标签，点击发送才试判', as
   await click(buttonIn(sampleSection(), zh['sample.send']));
   assert.equal(serviceCalls.length, 2);
   assert.deepEqual(serviceCalls[1].input, { task: '核对一份样例', label: '只读检查', expectedOrigin: 'http://typed.invalid' });
+  assert.equal(sampleSection().querySelector('[role="status"] strong').textContent, '进程内子代理可以使用此模型');
   assert.match(sampleSection().textContent, /fake-model/);
   await type(document.getElementById('judge-sample-text'), '另一份样例');
   assert.doesNotMatch(sampleSection().textContent, /fake-model/);
+});
+
+await test('样例发送前仅展示 HTTP(S) origin，拒绝内含凭据或非 HTTP(S) 的地址', async () => {
+  const input = document.getElementById('judge-service-address');
+  const previous = input.value;
+  const send = () => buttonIn(sampleSection(), zh['sample.send']);
+  const disclosure = () => sampleSection().querySelector('#judge-sample-disclosure').textContent;
+  try {
+    await type(input, 'https://example.invalid:8443/private?token=hidden#fragment');
+    assert.match(disclosure(), /https:\/\/example\.invalid:8443。/);
+    assert.doesNotMatch(disclosure(), /private|token|hidden|fragment/);
+    for (const address of ['https://user:secret@example.invalid', 'file:///private']) {
+      await type(input, address);
+      assert.ok(send().disabled);
+      assert.ok(disclosure().includes(zh['sample.destinationMissing']));
+      assert.doesNotMatch(disclosure(), /user|secret|private/);
+    }
+  } finally {
+    await type(input, previous);
+  }
 });
 
 await test('旧推理等级标作不可用时仍能试判并看到宿主给出的原因', async () => {
@@ -1000,7 +1026,7 @@ await test('会话继承了与默认值相反的设置时，开关仍能切到�
   }
 });
 
-await test('前一会话仍在保存时切换会话，两次开关选择都能保存', async () => {
+await test('前一会话仍在保存时切换会话，旧 revision 被拒后可以重试', async () => {
   const { promise, resolve: releaseWrite } = Promise.withResolvers();
   pauseWrite = promise;
   await renderMenu({ sessionId: 'queued-a' });
@@ -1015,11 +1041,53 @@ await test('前一会话仍在保存时切换会话，两次开关选择都能�
     releaseWrite();
     await writeQueue;
   });
-  assert.deepEqual(toggleFailures, []);
+  assert.deepEqual(toggleFailures.splice(0), [zh['sessionToggle.failed']]);
+  assert.equal(toggle()?.checked, true);
+  await click(toggle());
   assert.equal(toggle()?.checked, false);
   await renderMenu({ sessionId: 'queued-a' });
   assert.equal(toggle()?.checked, false);
   assert.deepEqual(hostForm.getSnapshot().user.sessionOverrides, { 'queued-a': false, 'queued-b': false });
+});
+
+await test('继承配置变动后，旧 revision 的 unset 不会清掉会话选择', async () => {
+  const previousBase = hostBase;
+  const previousUser = hostUser;
+  const { promise, resolve: releaseWrite } = Promise.withResolvers();
+  try {
+    await act(async () => {
+      hostBase = { enabled: true };
+      hostUser = { ...hostUser, enabled: true, sessionOverrides: { 'stale-unset': false } };
+      publishHost();
+    });
+    pauseWrite = promise;
+    const earlier = hostForm.mutate([{ op: 'set', path: ['logEnabled'], value: true }]);
+    await renderMenu({ sessionId: 'stale-unset' });
+    assert.equal(toggle()?.checked, false);
+    await click(toggle());
+    await act(async () => {
+      hostBase = { enabled: true, sessionOverrides: { 'stale-unset': false } };
+      hostRevision += 1;
+      publishHost();
+      releaseWrite();
+      await writeQueue;
+      assert.equal(await earlier, false);
+    });
+    assert.deepEqual(writes.at(-1), [{ op: 'unset', path: ['sessionOverrides', 'stale-unset'] }]);
+    assert.deepEqual(toggleFailures.splice(0), [zh['sessionToggle.failed']]);
+    assert.equal(hostForm.getSnapshot().user.sessionOverrides['stale-unset'], false);
+    await click(toggle());
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['sessionOverrides', 'stale-unset'], value: true }]);
+    assert.equal(toggle()?.checked, true);
+  } finally {
+    releaseWrite();
+    await act(async () => {
+      await writeQueue;
+      hostBase = previousBase;
+      hostUser = previousUser;
+      publishHost();
+    });
+  }
 });
 
 await test('会话设置仍在保存时，配置卡也能保存另一项设置', async () => {

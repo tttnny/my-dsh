@@ -45,6 +45,7 @@ const CARD_CSS = `
 .dsh-judge-switch-row > div { min-width: 0; }
 .dsh-judge-sample-text, .dsh-judge-paste { box-sizing: border-box; width: 100%; resize: vertical; border: 0; box-shadow: var(--dsw-elevation-soft); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: inherit; padding: 8px 10px; }
 .dsh-judge-sample-text { min-height: 5rem; max-height: 40vh; font: var(--dsw-font-xs-13); }
+.dsh-judge-sample-disclosure { display: grid; gap: 4px; }
 .dsh-judge-paste { min-height: 10rem; max-height: 45vh; font: var(--dsw-font-markdown-code-block); }
 .dsh-judge-paste:focus-visible, .dsh-judge-sample-text:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); }
 .dsh-judge-feedback { font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
@@ -186,7 +187,6 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const origin = judgeOrigin(state.endpointUrl);
   const savedOrigin = judgeOrigin(state.committed.endpointUrl);
   const keyConfigured = origin === savedOrigin && state.key.configured;
-  const destination = (site?: string) => site === undefined ? t('sample.destinationMissing') : t('sample.destination').replace('{origin}', site);
   const usableCount = state.catalogStatus === 'ready' ? state.committed.rows.filter(row =>
     dispatchCardStore.rowUsable(row) && ruleModelProblem(state, row) === undefined).length : 0;
   const fixedMode = state.takeoverMode === 'fixed';
@@ -300,6 +300,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
     } finally { setPreviewing(false); }
   };
   const runSample = async () => {
+    if (origin === undefined) return;
     setSampling(true);
     setSampleResult(null);
     try {
@@ -435,7 +436,10 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
 
       {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-sample-title">
         <div className="dsh-judge-head"><h3 className="dsh-judge-title" id="judge-sample-title">{t('sample.title')}</h3></div>
-        <p className="dsh-judge-desc">{destination(origin)} {t('sample.desc')}</p>
+        <div className="dsh-judge-sample-disclosure" id="judge-sample-disclosure">
+          <p className="dsh-judge-desc">{origin === undefined ? t('sample.destinationMissing') : t('sample.destination').replace('{origin}', origin)}</p>
+          <p className="dsh-judge-desc">{t('sample.desc')}</p>
+        </div>
         <label className="dsh-judge-field-group" htmlFor="judge-sample-label">
           <span className="dsh-judge-field-label">{t('sample.label')}</span>
           <Input id="judge-sample-label" aria-label={t('sample.label')} className="dsh-judge-field" value={sample.label} maxLength={500}
@@ -447,7 +451,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
             onChange={event => setSample({ ...sample, text: event.target.value })} />
         </label>
         <div className="dsh-judge-actions">
-          <Button size="sm" variant="primary" disabled={sampling || !sample.text.trim() || !state.available || !origin || !state.judgeModel.trim()}
+          <Button size="sm" variant="primary" aria-describedby="judge-sample-disclosure"
+            disabled={sampling || !sample.text.trim() || !state.available || !origin || !state.judgeModel.trim()}
             onClick={() => void runSample()}>{t(sampling ? 'sample.running' : 'sample.send')}</Button>
           <Button size="sm" variant="outline" aria-haspopup="dialog" disabled={previewing || !state.available}
             onClick={event => { previewButton.current = event.currentTarget; void openPreview(); }}>{t('preview.open')}</Button>
@@ -495,7 +500,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         requestAnimationFrame(() => previewButton.current?.focus());
       }} title={t('preview.title')} closeLabel={t('preview.close')} className="dsh-judge-modal">
         {preview && <>
-          <p className="dsh-judge-desc">{destination(preview.origin)} {t(preview.sample ? 'preview.sample' : 'preview.desc')}</p>
+          <p className="dsh-judge-desc">{preview.origin === undefined ? '' : `${t('preview.destination').replace('{origin}', preview.origin)} `}
+            {t(preview.sample ? 'preview.sample' : 'preview.desc')}</p>
           {preview.body === null ? <p className="dsh-judge-note-bad" role="alert">{t(preview.writeFailed ? 'write.invalid' : 'preview.failed')}</p> : (
             <div className="dsh-judge-prompt"><CodeBlock code={preview.body} copyLabel={t('preview.copy')} copiedLabel={t('preview.copied')} /></div>
           )}

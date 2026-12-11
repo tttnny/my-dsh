@@ -35,7 +35,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tttnny/my-dsh.git",
-    "directory": "plugins/dsh-kimi-cu"
+    "directory": "archive/plugins/dsh-kimi-cu"
   },
   "scripts": {
     "build": "node build.mjs",
@@ -43,7 +43,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/smoke-client.mjs && node scripts/test-exclusivity.mjs && node scripts/test-status.mjs && node scripts/test-update.mjs && node scripts/test-card.mjs && node scripts/test-skill.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
-    "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked && node scripts/check-bundle.mjs && node ../../tools/probes/preset-skills.mjs --skills skills/macos && node ../../tools/probes/preset-skills.mjs --skills skills/windows"
+    "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked && node scripts/check-bundle.mjs && node ../../../tools/probes/preset-skills.mjs --skills skills/macos && node ../../../tools/probes/preset-skills.mjs --skills skills/windows"
   },
   "dsh": {
     "bundle": {
@@ -60,22 +60,22 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.4",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-alpha.1",
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.2",
-    "@deepseek-ai/dsh-client-connection": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-locale": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-system-prompt": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.4",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-connection": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-alpha.1",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.0",
     "esbuild": "^0.25.0",
@@ -85,7 +85,7 @@
     "typescript": "^6.0.0"
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.4",
+    "dsh": ">=0.3.0-alpha.1",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

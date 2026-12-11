@@ -19,7 +19,8 @@ function test(label, fn) {
 const session = () => ({ header: { id: 'main' } });
 
 function controller(readThreshold, readProseResets = () => true, readEnabled = () => true, readSummaryOnly = () => false) {
-  return createNudgeController({ readThreshold, readProseResets, readSummaryOnly, readEnabled });
+  const nudge = createNudgeController({ readThreshold, readProseResets, readSummaryOnly, readEnabled });
+  return { ...nudge, toolCall: who => nudge.toolCall(who, 'native') };
 }
 
 test('未满阈值不催', () => {

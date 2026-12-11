@@ -34,6 +34,21 @@
   position: static;
 }
 
+.dsh-notify-toggle-placeholder {
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-notify-toggle-hint {
+  padding: 0 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .dsh-notify-toggle-switch::after {
   content: '';
   position: absolute;

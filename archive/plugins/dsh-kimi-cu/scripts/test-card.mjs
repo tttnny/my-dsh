@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 
-import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib/dom-harness.mjs';
+import { installDom, loadClientBundle, primitivesStub } from '../../../../tools/lib/dom-harness.mjs';
 import { zh } from '../src/client/locales.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));

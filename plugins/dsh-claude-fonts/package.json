@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-claude-fonts",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC / Noto Sans SC 中文补字：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体。",
   "type": "module",
   "main": "lib/index.js",
@@ -55,17 +55,17 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3"
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.2",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.4",
     "@types/node": "^22.20.0",
     "esbuild": "^0.25.0",
     "typescript": "^6.0.0"
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.4",
+    "dsh": ">=0.3.0-alpha.1",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

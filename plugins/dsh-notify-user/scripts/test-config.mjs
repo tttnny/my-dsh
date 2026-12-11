@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { DEFAULT_ENABLED, enabledFor } from '../src/shared/config.ts';
+import { DEFAULT_ENABLED, enabledFor, resolveNudgeThreshold } from '../src/shared/config.ts';
 
 let passed = 0;
 let total = 0;
@@ -43,6 +43,15 @@ test('字典里的脏数据当没写', () => {
 test('原型上的同名键不算记录', () => {
   assert.equal(enabledFor({}, true, 'constructor'), true);
   assert.equal(enabledFor({}, false, 'toString'), false);
+});
+
+test('分别应用默认阈值，旧显式值只补缺省字段', () => {
+  assert.equal(resolveNudgeThreshold('ptc', undefined, undefined), 15);
+  assert.equal(resolveNudgeThreshold('native', undefined, undefined), 20);
+  assert.equal(resolveNudgeThreshold('native', undefined, 12), 12);
+  assert.equal(resolveNudgeThreshold('ptc', undefined, 0), 0);
+  assert.equal(resolveNudgeThreshold('ptc', 15, 0), 15);
+  assert.equal(resolveNudgeThreshold('native', 0, 12), 0);
 });
 
 console.log(`${passed}/${total} passed`);

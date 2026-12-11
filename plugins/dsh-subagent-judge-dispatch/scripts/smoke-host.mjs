@@ -314,7 +314,7 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     await new Promise(resolveTick => setTimeout(resolveTick, 0));
     const route = mounted.routes.find(item => item.path.endsWith('/sample'));
     const response = await route.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码', label: '评审' }),
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码', label: '评审', expectedOrigin: 'http://judge.invalid' }),
     }));
     const result = await response.json();
     assert.equal(request.url, 'http://judge.invalid/v1/systemone');
@@ -328,16 +328,24 @@ await test('样例试判发送正文并验证选中路线，不写日志', async
     }))).json();
     assert.deepEqual(JSON.parse(preview.preview), request.body);
     assert.equal(requests, 1, '带样例的预览不联系判断服务');
-    const outdated = await (await route.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin: 'https://different.invalid' }),
+    for (const expectedOrigin of [undefined, 'https://different.invalid', 'http://judge.invalid/secret?token=private']) {
+      const rejected = await (await route.fetch(new Request('http://localhost/sample', {
+        method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin }),
+      }))).json();
+      assert.deepEqual(rejected, { ok: false, reason: 'settings-changed' });
+    }
+    mounted.config.endpointUrl = { get: () => '' };
+    const submit = async (expectedOrigin) => (await route.fetch(new Request('http://localhost/sample', {
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin }),
     }))).json();
-    assert.deepEqual(outdated, { ok: false, reason: 'settings-changed' });
-    assert.equal(requests, 1, '页面显示的服务站点改变后不能发样例');
+    assert.deepEqual(await submit('http://judge.invalid'), { ok: false, reason: 'settings-changed' });
+    assert.deepEqual(await submit(undefined), { ok: false, reason: 'unconfigured' });
+    assert.equal(requests, 1, '样例只发送到界面披露的 origin');
     const refused = mount({}, { listModels: async () => [] });
     await new Promise(resolveTick => setTimeout(resolveTick, 0));
     const refusedRoute = refused.routes.find(item => item.path.endsWith('/sample'));
     const refusedResult = await (await refusedRoute.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
+      method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin: 'http://judge.invalid' }),
     }))).json();
     assert.equal(refusedResult.ok, false);
     assert.equal(refusedResult.reason, 'no-authorized-route');
@@ -366,7 +374,7 @@ await test('样例路由经真实 Connection 拒绝匿名及非 owner', async ()
   let calls = 0;
   globalThis.fetch = async () => { calls++; return answer('2')(); };
   const request = () => new Request(`http://localhost${route.path}`, {
-    method: 'POST', body: JSON.stringify({ task: '样例任务' }),
+    method: 'POST', body: JSON.stringify({ task: '样例任务', expectedOrigin: 'http://judge.invalid' }),
   });
   try {
     const anonymous = authentication.authenticate({ headers: {} });
@@ -971,6 +979,27 @@ await test('同一批 ptc 派工里按标签对上自己那次，别的工具的
 await test('父会话没有可关联的派工调用时保留原路线', async () => {
   const mounted = mount({}, { parentSession: { header: { id: 'session-main' }, snapshotEvents: () => [] } });
   await assertNotJudged(mounted.handlers, freshChildAgent('child-fresh-nocall'));
+});
+
+await test('冷父只靠持久化头部识别主会话开关，恢复时保留模型且不外发收件箱正文', async () => {
+  const parentId = 'cold-root';
+  const child = childAgent('cold-resumed', '冷恢复派工', '这段正文只在子代理的收件箱', { pending: true });
+  child.session.header.parentSession = parentId;
+  const [descriptor] = child.session.snapshotEvents();
+  child.session.snapshotEvents = () => [descriptor, {
+    type: 'agent/inbox/spliced',
+    data: { inserted: [delegationMessage('这段正文只在子代理的收件箱', RETURN_GUIDANCE, parentId)] },
+  }];
+  const mounted = mount({ enabled: false, sessionOverrides: { [parentId]: true }, logDetails: true }, {
+    storedHeaders: { [parentId]: { id: parentId } },
+  });
+  await assertNotJudged(mounted.handlers, child);
+  assert.deepEqual(child.model.current(), INHERITED);
+  const log = mounted.routes.find(route => route.path.endsWith('/log'));
+  const { entries } = await (await log.fetch()).json();
+  assert.deepEqual(entries.map(({ status, reason, taskText }) => [status, reason, taskText]), [
+    ['skipped', 'unidentified-task', undefined],
+  ]);
 });
 
 await test('无关工具、已完成或标签重复的派工调用都不能提供任务正文', async () => {

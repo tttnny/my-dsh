@@ -7,7 +7,7 @@ import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const dom = installDom(JSDOM, { storage: true, raf: true })
-const { createElement, act, useEffect, useRef, useState } = await import('react')
+const { createElement, act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 
 const primitives = primitivesStub({
@@ -69,11 +69,11 @@ const ctx = {
 const pluginStyle = 'style[data-plugin-css="@lynn123411/dsh-model-submenu/ModelOptions.module.css"]'
 assert.equal(document.querySelector(pluginStyle), null, '加载模块时不写入样式')
 exported.apply(ctx)
-const bridgeEntry = registrations.find((entry) => entry.options.name === 'conversation.input.model.options')
+const optionEntry = registrations.find((entry) => entry.options.name === 'conversation.input.model.options')
 const quickEntry = registrations.find((entry) => entry.options.key === 'lynn-quick-models')
 const hostEntry = registrations.find((entry) => entry.options.id === 'model-picker')
 const fallbackEntry = registrations.find((entry) => entry.options.name === 'conversation.input.right')
-assert.ok(bridgeEntry !== undefined, '菜单桥没有注册')
+assert.ok(optionEntry !== undefined, '快捷切换模型菜单项没有注册')
 assert.ok(quickEntry !== undefined, '快捷选择详情页没有注册')
 assert.ok(hostEntry !== undefined, '浮层弹窗没有注册')
 assert.ok(fallbackEntry !== undefined, '工具栏兜底入口没有注册')
@@ -183,8 +183,6 @@ const face = {
 
 let container
 let viewRoot
-let surface
-const hostCellClicks = []
 
 function mount(element) {
   container = document.createElement('div')
@@ -193,47 +191,12 @@ function mount(element) {
   act(() => { viewRoot.render(element) })
 }
 
-function hostCell(name, label, value) {
-  const cell = document.createElement('button')
-  cell.type = 'button'
-  cell.setAttribute('role', 'menuitem')
-  cell.setAttribute('data-cell', name)
-  cell.innerHTML = `<span class="_host_cellLabel">${label}</span>`
-    + `<span class="_host_cellValue">${value}</span>`
-    + '<svg class="_host_cellChevron"></svg>'
-  cell.addEventListener('click', () => { hostCellClicks.push(name) })
-  return cell
-}
-
-function mountBridge(element) {
-  surface = document.createElement('div')
-  surface.setAttribute('data-model-menu', '')
-  surface.setAttribute('role', 'menu')
-  surface.append(hostCell('model', '模型', 'Model A'), hostCell('effort', '推理等级', 'High'))
-  document.body.append(surface)
-  container = document.createElement('div')
-  surface.append(container)
-  viewRoot = createRoot(container)
-  act(() => { viewRoot.render(element) })
-}
-
-function mountFreshBridge(props) {
-  unmount()
-  setState(snapshot())
-  mountBridge(createElement(bridgeEntry.component, props ?? bridgeProps))
-}
-
 function unmount() {
   if (viewRoot !== undefined) act(() => { viewRoot.unmount() })
   viewRoot = undefined
   container?.remove()
   container = undefined
-  surface?.remove()
-  surface = undefined
 }
-
-const cell = (name) => surface.querySelector(`[data-cell="${name}"]`)
-const cellValue = (name) => cell(name).querySelector("span[class*='cellValue']")
 
 const click = (element) => {
   const event = new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })
@@ -271,7 +234,7 @@ async function test(name, fn) {
 
 globalThis.localStorage.clear()
 
-const bridgeProps = {
+const menuProps = {
   ...face,
   locked: false,
   dismiss: () => { dismissals.push('dismiss') },
@@ -279,109 +242,53 @@ const bridgeProps = {
   reportFailure: () => {},
 }
 
-const browseAll = () => surface.querySelector('button[aria-haspopup="dialog"]')
+const quickOption = () => container.querySelector('button[role="menuitem"][data-model-menu-pane]')
 
-await test('点击推理等级行交由宿主打开原生面板', () => {
-  panes.length = 0
-  hostCellClicks.length = 0
-  mountFreshBridge()
-  const event = click(cellValue('effort'))
-  assert.deepEqual(hostCellClicks, ['effort'])
-  assert.equal(event.defaultPrevented, false)
+await test('独立快捷入口使用公开 pane 键，原生模型和推理行保留各自动作', () => {
+  const nativeActions = []
+  const nativeRow = (name, label) => createElement('button', {
+    type: 'button', role: 'menuitem', 'data-native': name, onClick: () => nativeActions.push(name),
+  }, createElement('span', { className: '_host_cellLabel' }, label),
+  createElement('span', { className: '_host_cellValue' }, 'Current'),
+  createElement('svg', { className: '_host_cellChevron' }))
+  mount(createElement('div', { role: 'menu', 'data-model-menu': '' },
+    nativeRow('model', '模型'), nativeRow('effort', '推理等级'), createElement(optionEntry.component, menuProps)))
+  const option = quickOption()
+  assert.equal(option?.textContent, '快捷切换模型')
+  assert.equal(option.dataset.modelMenuPane, quickEntry.options.key)
+  assert.equal(option.getAttribute('aria-haspopup'), 'menu')
+  assert.equal(option.closest('[data-native]'), null)
+  click(container.querySelector('[data-native="model"]'))
+  click(container.querySelector('[data-native="effort"]'))
+  assert.deepEqual(nativeActions, ['model', 'effort'])
   assert.deepEqual(panes, [])
-})
-
-await test('原生推理面板聚焦所选档位，返回时焦点回到宿主推理行', () => {
-  unmount()
-  function HostMenu() {
-    const [effortOpen, setEffortOpen] = useState(false)
-    const effortRow = useRef(null)
-    const selectedLevel = useRef(null)
-    useEffect(() => {
-      (effortOpen ? selectedLevel : effortRow).current?.focus()
-    }, [effortOpen])
-    const row = (label, value, props) => createElement('button', { type: 'button', role: 'menuitem', ...props },
-      createElement('span', { className: '_host_cellLabel' }, label),
-      createElement('span', { className: '_host_cellValue' }, value),
-      createElement('svg', { className: '_host_cellChevron' }))
-    return createElement('div', {
-      role: 'menu',
-      'data-model-menu': '',
-      onKeyDown: (event) => { if (event.key === 'Escape') setEffortOpen(false) },
-    }, effortOpen
-      ? createElement('button', { type: 'button', role: 'menuitemradio', 'aria-checked': 'true', ref: selectedLevel }, 'High')
-      : [
-        row('模型', 'Model A', { key: 'model' }),
-        row('推理等级', 'High', { key: 'effort', ref: effortRow, onClick: () => setEffortOpen(true) }),
-        createElement(bridgeEntry.component, { ...bridgeProps, key: 'bridge' }),
-      ])
-  }
-  mount(createElement(HostMenu))
-  const nativeRow = () => container.querySelectorAll('[role="menu"] > button[role="menuitem"]')[1]
-  assert.equal(nativeRow().hasAttribute('data-model-menu-pane'), false)
-  click(nativeRow())
-  const selectedLevel = container.querySelector('[role="menuitemradio"][aria-checked="true"]')
-  assert.ok(selectedLevel)
-  assert.equal(document.activeElement, selectedLevel)
-  key(selectedLevel, 'Escape')
-  assert.equal(document.activeElement, nativeRow())
-  assert.equal(nativeRow().hasAttribute('data-model-menu-pane'), false)
-})
-
-await test('根菜单模型行主体打开快捷选择，右侧按钮打开完整弹窗', () => {
-  closePicker()
-  dismissals.length = 0
-  panes.length = 0
-  hostCellClicks.length = 0
-  mountFreshBridge()
-  click(cellValue('model'))
+  assert.equal(container.querySelector('button[aria-haspopup="dialog"]'), null)
+  click(option)
   assert.deepEqual(panes, [{ key: quickEntry.options.key, title: '快捷切换模型' }])
-  assert.equal(cell('model').dataset.modelMenuPane, quickEntry.options.key)
   assert.equal(picker.getSnapshot().sessionId, null)
-  assert.deepEqual(dismissals, [])
-  assert.equal(cell('model').nextElementSibling.firstElementChild, browseAll())
-  click(browseAll())
-  assert.deepEqual(dismissals, ['dismiss'])
-  assert.equal(picker.getSnapshot().sessionId, 'session-1')
-  assert.deepEqual(hostCellClicks, [], '宿主那格的下钻必须被拦下')
+  unmount()
 })
 
-await test('宿主锁定时插件暂停模型选择，推理行仍交给宿主处理', () => {
-  closePicker()
-  dismissals.length = 0
+await test('宿主锁定或目录保存中时快捷入口禁用，子代理会话不显示入口', () => {
   panes.length = 0
-  hostCellClicks.length = 0
-  selections.length = 0
-  mountFreshBridge({ ...bridgeProps, locked: true })
-  click(cell('model'))
-  browseAll().click()
-  click(cell('effort').querySelector("span[class*='cellLabel']"))
-  assert.equal(picker.getSnapshot().sessionId, null)
-  assert.deepEqual(dismissals, [])
+  mount(createElement(optionEntry.component, { ...menuProps, locked: true }))
+  assert.equal(quickOption().disabled, true)
+  click(quickOption())
+  unmount()
+  mount(createElement(optionEntry.component, menuProps))
+  setState(snapshot({ pending: { provider: 'magpie', model: 'b' } }))
+  assert.equal(quickOption().disabled, true)
+  click(quickOption())
+  setState(snapshot())
+  assert.equal(quickOption().disabled, false)
   assert.deepEqual(panes, [])
-  assert.deepEqual(hostCellClicks, ['effort'])
-  assert.deepEqual(selections, [])
+  unmount()
+  mount(createElement(optionEntry.component, { ...menuProps, available: false }))
+  assert.equal(quickOption(), null)
+  unmount()
 })
 
-await test('点菜单里的非菜单项：一概不动', () => {
-  mountFreshBridge()
-  const plain = document.createElement('div')
-  plain.textContent = '团队协作'
-  surface.append(plain)
-  dismissals.length = 0
-  hostCellClicks.length = 0
-  click(plain)
-  assert.deepEqual(hostCellClicks, [])
-  assert.deepEqual(dismissals, [])
-  plain.remove()
-})
-
-await test('桥本身不画任何可见内容', () => {
-  assert.equal(container.textContent, '')
-  assert.equal(container.querySelector('span[hidden]') !== null, true, '标记必须留在宿主菜单面板里')
-})
-
-await test('快捷列表仅显示当前模型与仍可用的收藏，选中项不重复，选收藏时恢复档位', async () => {
+await test('升级前的收藏仍可读取，当前模型不重复且选收藏时恢复档位', async () => {
   unmount()
   setState(snapshot())
   dismissals.length = 0
@@ -395,11 +302,12 @@ await test('快捷列表仅显示当前模型与仍可用的收藏，选中项�
     { provider: 'a6api', model: 'kimi', effort: 'max' },
   ]))
   try {
-    mount(createElement(quickEntry.component, bridgeProps))
+    mount(createElement(quickEntry.component, menuProps))
     const rows = [...container.querySelectorAll('[role="menuitemradio"]')]
     assert.deepEqual(rows.map((row) => [row.title, row.getAttribute('aria-checked')]), [
       ['Model A', 'true'], ['Kimi K3', 'false'],
     ])
+    assert.equal(document.activeElement, rows[0])
     click(rows[0])
     assert.deepEqual(selections, [])
     key(rows[1], 'Tab')
@@ -414,12 +322,65 @@ await test('快捷列表仅显示当前模型与仍可用的收藏，选中项�
   }
 })
 
+await test('目录更新移除模型后，旧选择与收藏不出现在快捷列表或完整目录中', () => {
+  const favorites = '[{"provider":"magpie","model":"a"},{"provider":"magpie","model":"b"},{"provider":"a6api","model":"kimi"}]'
+  localStorage.setItem('dsh-model-submenu.favorites', favorites)
+  try {
+    const before = snapshot()
+    const after = { ...before, groups: [
+      { ...before.groups[0], models: before.groups[0].models.filter((model) => model.id === 'c') },
+      before.groups[1],
+    ] }
+    setState(before)
+    mount([
+      createElement(quickEntry.component, { ...menuProps, key: 'quick' }),
+      createElement(fallbackEntry.component, { ...face, key: 'fallback' }),
+      createElement(hostEntry.component, { ...face, key: 'picker' }),
+    ])
+    const quickRows = () => [...container.querySelectorAll('[role="menuitemradio"]')]
+    assert.deepEqual(quickRows().map((row) => row.title), ['Model A', 'Model B', 'Kimi K3'])
+    setState(after)
+    assert.deepEqual(quickRows().map((row) => [row.title, row.getAttribute('aria-checked')]), [['Kimi K3', 'false']])
+    const fallback = [...container.querySelectorAll('button')].find((button) => button.textContent === '浏览模型')
+    assert.ok(fallback, '当前选择指向已移除模型时，仍有工具栏入口')
+    click(fallback)
+    assert.deepEqual(rowButtons().map((row) => row.title), ['Kimi K3', 'Model C'])
+    assert.equal(starOf(rowByName('Kimi K3')).getAttribute('aria-pressed'), 'true')
+    assert.equal(localStorage.getItem('dsh-model-submenu.favorites'), favorites)
+  } finally {
+    closePicker()
+    unmount()
+    localStorage.removeItem('dsh-model-submenu.favorites')
+    setState(snapshot())
+  }
+})
+
+await test('快捷切换失败交给宿主提示，二级菜单保持打开', async () => {
+  const failures = []
+  dismissals.length = 0
+  localStorage.setItem('dsh-model-submenu.favorites', '[{"provider":"magpie","model":"b"}]')
+  outcomes.push({ ok: false, error: { code: 'session/writer-held', message: 'held' } })
+  try {
+    mount(createElement(quickEntry.component, { ...menuProps, reportFailure: (text) => failures.push(text) }))
+    const favorite = container.querySelector('button[title="Model B"]')
+    click(favorite)
+    await flush()
+    assert.deepEqual(failures, ['会话被占用'])
+    assert.deepEqual(dismissals, [])
+    assert.equal(favorite.isConnected, true)
+    assert.equal(favorite.getAttribute('aria-checked'), 'false')
+  } finally {
+    unmount()
+    localStorage.removeItem('dsh-model-submenu.favorites')
+  }
+})
+
 await test('快捷菜单底部按 Tab 打开同一个完整弹窗，提交期间不能打开', () => {
   closePicker()
   dismissals.length = 0
   selections.length = 0
   mount([
-    createElement(quickEntry.component, { ...bridgeProps, key: 'quick' }),
+    createElement(quickEntry.component, { ...menuProps, key: 'quick' }),
     createElement(hostEntry.component, { ...face, key: 'picker' }),
   ])
   const menu = container.querySelector('[role="menu"]')
@@ -428,6 +389,9 @@ await test('快捷菜单底部按 Tab 打开同一个完整弹窗，提交期间
   setState(snapshot({ pending: { provider: 'magpie', model: 'b' } }))
   assert.equal(browse.disabled, true)
   click(browse)
+  const current = menu.querySelector('button[aria-checked="true"]')
+  assert.equal(current.getAttribute('aria-disabled'), 'true')
+  click(current)
   assert.equal(dialog(), null)
   assert.deepEqual(dismissals, [])
   setState(snapshot())

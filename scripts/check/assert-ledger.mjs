@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -148,10 +148,13 @@ for (const entry of packages) {
   }
 }
 
+const DSH_LOWER_BOUND = /^>=(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+
 for (const entry of packages) {
   const engine = entry.pkg.engines?.dsh;
-  if (typeof engine !== 'string' || !/^>=\d/.test(engine)) {
-    fail(`${entry.rel}/package.json`, `engines.dsh 要写成 >=<当前内核版本> 的 SemVer 范围（现为 ${JSON.stringify(engine)}）`);
+  const lowerBound = typeof engine === 'string' ? DSH_LOWER_BOUND.exec(engine) : null;
+  if (lowerBound === null || lowerBound[0] !== engine || lowerBound[1]?.split('.').some((part) => /^0\d+$/u.test(part))) {
+    fail(`${entry.rel}/package.json`, `engines.dsh 要写成 >=<完整 SemVer 版本>（含预发布后缀，现为 ${JSON.stringify(engine)}）`);
     continue;
   }
   for (const decl of declaredRanges(entry.pkg, (name) => name.startsWith('@deepseek-ai/dsh-'))) {
@@ -272,6 +275,30 @@ function hasRootBareInsertRow(patchText, packageName) {
   return false;
 }
 
+function clientExportPath(pkg) {
+  const exported = pkg.exports?.['./client'];
+  return typeof exported === 'string' ? exported : exported?.default;
+}
+
+function checkWebClientManifest(entry) {
+  const client = entry.pkg.dsh.client;
+  const file = `${entry.rel}/package.json`;
+  if (!isRecord(client)) {
+    fail(file, 'dsh.client 要写成对象');
+    return;
+  }
+  if (client.platform !== 'web') fail(file, 'dsh.client.platform 要写成 web，才能进入 Web 客户端清单');
+  for (const field of ['inject', 'external']) {
+    const value = client[field];
+    if (value !== undefined && (!Array.isArray(value) || value.some((item) => typeof item !== 'string'))) {
+      fail(file, `dsh.client.${field} 要写成字符串数组`);
+    }
+  }
+  if (client.immediately !== undefined && typeof client.immediately !== 'boolean') {
+    fail(file, 'dsh.client.immediately 要写成布尔值');
+  }
+}
+
 for (const entry of packages) {
   checkGitignoreSymlinkRule(join(entry.dir, '.gitignore'));
   if (existsSync(join(entry.dir, 'tmp'))) {
@@ -327,9 +354,9 @@ for (const entry of packages) {
     }
   }
   if (entry.kind === 'plugin' && entry.pkg.dsh?.client !== undefined) {
-    const clientExport = entry.pkg.exports?.['./client'];
-    const clientEntry = typeof clientExport === 'string' ? clientExport : clientExport?.default;
-    if (typeof clientEntry !== 'string' || clientEntry === '') {
+    checkWebClientManifest(entry);
+    const clientEntry = clientExportPath(entry.pkg);
+    if (typeof clientEntry !== 'string' || clientEntry.trim() === '') {
       fail(`${entry.rel}/package.json`, '声明了 dsh.client，exports 要导出 ./client');
     }
     const patchPath = patchFiles[0] === undefined ? undefined : join(entry.dir, patchFiles[0]);
@@ -566,7 +593,7 @@ for (const profile of localProfiles) {
   }
 }
 
-const NUMBER_LITERAL = /(^|[^\w./:-])(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/g;
+const NUMBER_LITERAL = /(^|[^\w./:-])(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)/g;
 const KERNEL_CONTEXT = /内核|[dD][sS][hH]|engines/;
 const PROSE_FACE = /\.(md|yml|yaml)$/;
 const LITERAL_IGNORED_DIRS = new Set(['.git', 'node_modules', 'lib', 'dist', 'tmp', 'skills', 'upstream']);
@@ -798,13 +825,16 @@ for (const entry of args['source-only'] ? [] : pluginPackages) {
     }
   }
   if (entry.pkg.dsh?.client !== undefined) {
-    const clientExport = entry.pkg.exports?.['./client'];
-    const clientRel = typeof clientExport === 'string' ? clientExport : clientExport?.default;
-    const clientPath = clientRel ? join(entry.dir, clientRel) : undefined;
-    if (clientPath && existsSync(clientPath)) {
-      const clientText = readFileSync(clientPath, 'utf8');
-      if (!clientText.includes('window.__ModuleLoader__.load') || !clientText.includes(entry.name)) {
-        fail(`${entry.rel}/${clientRel.replace(/^\.\//, '')}`, `浏览器入口须通过 window.__ModuleLoader__.load 以 ${entry.name} 自注册`);
+    const clientRel = clientExportPath(entry.pkg);
+    if (typeof clientRel === 'string' && clientRel.trim() !== '') {
+      const clientPath = join(entry.dir, clientRel);
+      if (!statSync(clientPath, { throwIfNoEntry: false })?.isFile()) {
+        fail(`${entry.rel}/package.json`, `exports["./client"] 指向的浏览器入口文件不存在：${clientRel}；先运行包级 pnpm check`);
+      } else {
+        const clientText = readFileSync(clientPath, 'utf8');
+        if (!clientText.includes('window.__ModuleLoader__.load') || !clientText.includes(entry.name)) {
+          fail(`${entry.rel}/${clientRel.replace(/^\.\//, '')}`, `浏览器入口须通过 window.__ModuleLoader__.load 以 ${entry.name} 自注册`);
+        }
       }
     }
   }

@@ -60,13 +60,13 @@ function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter:
     rootCall(agent, name = 'read', result = { isError: false, content: [] }) {
       calls += 1;
       return ctx.emit('tools/result', {
-        callId: `call-${calls}`, rootCallId: `call-${calls}`, name, arguments: {}, signal, agent,
+        callId: `call-${calls}`, rootCallId: `call-${calls}`, token: Symbol(), name, arguments: {}, signal, agent,
       }, result);
     },
     nestedCall(agent, name = 'read', result = { isError: false, content: [] }) {
       calls += 1;
       return ctx.emit('tools/result', {
-        callId: `sub-${calls}`, rootCallId: 'call-parent', parent: Symbol('parent'), name, arguments: {}, signal, agent,
+        callId: `sub-${calls}`, rootCallId: 'call-parent', token: Symbol(), parent: { token: Symbol() }, name, arguments: {}, signal, agent,
       }, result);
     },
     step(agent, messages = [], stepNumber = 2) {
@@ -112,12 +112,18 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['tools', 'agents']);
 });
 
-await test('配置形状：阈值默认 12 / 0 合法 / 越界抛错，折叠默认开，只报摘要默认开，摘要默认无点卡片，正文默认展开，时间默认关，位置默认边界，主动汇报默认关', () => {
-  assert.equal(new plugin.Config({}).nudgeAfter.get(), 12);
+await test('配置形状：没有写入旧阈值时不产生旧默认值，0 合法，两个新阈值均校验范围', () => {
+  assert.equal(new plugin.Config({}).nudgeAfter.get(), undefined);
   assert.equal(new plugin.Config({ nudgeAfter: 0 }).nudgeAfter.get(), 0);
   assert.equal(new plugin.Config({ nudgeAfter: 12 }).nudgeAfter.get(), 12);
   assert.throws(() => new plugin.Config({ nudgeAfter: -1 }), /nudgeAfter/);
   assert.throws(() => new plugin.Config({ nudgeAfter: 101 }), /nudgeAfter/);
+  for (const field of ['nudgeAfterPtc', 'nudgeAfterNative']) {
+    assert.equal(new plugin.Config({})[field]?.get(), undefined);
+    assert.equal(new plugin.Config({ [field]: 0 })[field].get(), 0);
+    assert.throws(() => new plugin.Config({ [field]: -1 }), new RegExp(field));
+    assert.throws(() => new plugin.Config({ [field]: 101 }), new RegExp(field));
+  }
   assert.equal(new plugin.Config({}).resetOnProse.get(), true);
   assert.equal(new plugin.Config({ resetOnProse: false }).resetOnProse.get(), false);
   assert.equal(new plugin.Config({}).collapsible.get(), true);
@@ -193,6 +199,8 @@ await test('只报摘要：催办只要一行标题', async () => {
 await test('只报摘要开关合并进来后重注册工具，无关路径不动', () => {
   let summaryOnly = false;
   const live = {
+    nudgeAfterPtc: { get: () => undefined },
+    nudgeAfterNative: { get: () => undefined },
     nudgeAfter: { get: () => 10 },
     resetOnProse: { get: () => true },
     summaryOnly: { get: () => summaryOnly },
@@ -271,6 +279,42 @@ await test('PTC 子调用不计入阈值', async () => {
   assert.equal(noticeOf(await h.step(agent)), undefined, '子调用不该计数');
   for (let index = 0; index < 8; index += 1) await h.rootCall(agent);
   assert.ok(noticeOf(await h.step(agent)) !== undefined, '根调用满 8 次应当催');
+});
+
+await test('默认阈值为 PTC 15 次、非 PTC 20 次，混合时分别计数', async () => {
+  const h = harness(undefined);
+  const agent = mainAgent();
+  for (let index = 0; index < 14; index += 1) await h.rootCall(agent, 'run_code');
+  for (let index = 0; index < 19; index += 1) await h.rootCall(agent);
+  assert.equal(noticeOf(await h.step(agent)), undefined);
+  await h.rootCall(agent, 'run_code');
+  assert.match(noticeOf(await h.step(agent))?.source.summary, /^15 tool calls/);
+  for (let index = 0; index < 19; index += 1) await h.rootCall(agent);
+  assert.equal(noticeOf(await h.step(agent)), undefined);
+  await h.rootCall(agent);
+  assert.match(noticeOf(await h.step(agent))?.source.summary, /^20 tool calls/);
+});
+
+await test('旧值供缺省模式使用，显式为 0 的模式单独关闭', async () => {
+  const h = harness(2, { nudgeAfterPtc: 0 });
+  const agent = mainAgent();
+  for (let index = 0; index < 3; index += 1) await h.rootCall(agent, 'run_code');
+  await h.rootCall(agent);
+  assert.equal(noticeOf(await h.step(agent)), undefined);
+  await h.rootCall(agent);
+  assert.match(noticeOf(await h.step(agent))?.source.summary, /^2 tool calls/);
+});
+
+await test('同一执行令牌的结果重复出现时只计一次', async () => {
+  const h = harness(2);
+  const agent = mainAgent();
+  const exec = { callId: 'root', rootCallId: 'root', token: Symbol(), name: 'run_code', arguments: {}, signal: h.signal, agent };
+  const result = { isError: false, content: [] };
+  h.ctx.emit('tools/result', exec, result);
+  h.ctx.emit('tools/result', { ...exec }, result);
+  assert.equal(noticeOf(await h.step(agent)), undefined);
+  await h.rootCall(agent, 'run_code');
+  assert.match(noticeOf(await h.step(agent))?.source.summary, /^2 tool calls/);
 });
 
 await test('PTC 程序里的 notify_user 也能清零', async () => {
@@ -384,6 +428,8 @@ await test('默认关掉时新会话不催，显式打开的会话照常催', as
 await test('开关现读：会话中途打开后下一步就催', async () => {
   let enabled = false;
   const live = {
+    nudgeAfterPtc: { get: () => undefined },
+    nudgeAfterNative: { get: () => undefined },
     nudgeAfter: { get: () => 2 },
     resetOnProse: { get: () => true },
     collapsible: { get: () => true },

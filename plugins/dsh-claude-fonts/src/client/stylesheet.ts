@@ -2,50 +2,16 @@ import { CJK_UNICODE_RANGES, FONT_FAMILY, FONTS_PATH } from '../shared/fonts.ts'
 
 const RELATIVE_FONTS = FONTS_PATH.startsWith('/') ? FONTS_PATH.slice(1) : FONTS_PATH;
 
-const SERIF_STACK = [
-  `'${FONT_FAMILY.serif}'`,
-  `'${FONT_FAMILY.cjkSerif}'`,
-  "'Noto Serif CJK SC'",
-  "'Source Han Serif SC'",
-  "'Songti SC'",
-  "'STSong'",
-  "'SimSun'",
-  'serif',
-].join(', ');
+function familyStack(role: 'text' | 'code', family: string, cjk: string, fallback: string): string {
+  return `var(--dsh-font-family-${role}, '${family}'), '${family}', '${cjk}', var(--dsh-font-family-${role}-default, ${fallback})`;
+}
 
-const SANS_STACK = [
-  `'${FONT_FAMILY.sans}'`,
-  `'${FONT_FAMILY.cjkSans}'`,
-  '-apple-system',
-  'BlinkMacSystemFont',
-  "'Segoe UI'",
-  "'PingFang SC'",
-  "'Hiragino Sans GB'",
-  "'Microsoft YaHei'",
-  "'Source Han Sans SC'",
-  "'Helvetica Neue'",
-  'Helvetica',
-  'Arial',
-  'sans-serif',
-].join(', ');
-
-const MONO_STACK = [
-  `'${FONT_FAMILY.mono}'`,
-  `'${FONT_FAMILY.cjkSans}'`,
-  'ui-monospace',
-  "'SF Mono'",
-  "'JetBrains Mono'",
-  "'Fira Code'",
-  'Consolas',
-  "'Liberation Mono'",
-  'Menlo',
-  'Courier',
-  "'PingFang SC'",
-  "'Microsoft YaHei'",
-  'monospace',
-].join(', ');
-
+const SERIF_STACK = familyStack('text', FONT_FAMILY.serif, FONT_FAMILY.cjkSerif, 'serif');
+const SANS_STACK = familyStack('text', FONT_FAMILY.sans, FONT_FAMILY.cjkSans, 'sans-serif');
+const MONO_STACK = familyStack('code', FONT_FAMILY.mono, FONT_FAMILY.cjkSans, 'monospace');
 const CJK_RANGE = CJK_UNICODE_RANGES.join(', ');
+const BODY = 'html[data-dsh-claude-fonts] body';
+const MARKDOWN = `${BODY} [data-chat-flow-kind='assistant-step'] :is(.markdown, [class*='_markdown'])`;
 
 function face(
   family: string,
@@ -76,7 +42,7 @@ export const STYLESHEET = [
   face(FONT_FAMILY.cjkSans, 'NotoSansSC-Medium.woff2', 'woff2', '500', CJK_RANGE),
   face(FONT_FAMILY.cjkSans, 'NotoSansSC-Bold.woff2', 'woff2', '600 900', CJK_RANGE),
   [
-    'html body {',
+    `${BODY} {`,
     `  --dsh-claude-font-prose: ${SERIF_STACK};`,
     `  --dsh-claude-font-ui: ${SANS_STACK};`,
     `  --dsh-claude-font-code: ${MONO_STACK};`,
@@ -87,42 +53,14 @@ export const STYLESHEET = [
     '}',
   ].join('\n'),
   [
-    'html[data-dsh-claude-fonts] body :is(h1, h2, h3, h4) {',
-    '  font-family: var(--dsh-claude-font-prose);',
-    '}',
-  ].join('\n'),
-  [
-    "html[data-dsh-claude-fonts] body [data-chat-flow-kind]:not([data-chat-flow-kind='assistant-step']) :is(h1, h2, h3, h4) {",
+    `${BODY} [data-composer-input] {`,
     '  font-family: var(--dsh-claude-font-ui);',
     '}',
   ].join('\n'),
   [
-    "html[data-dsh-claude-fonts] body :is([class*='_navTitle'], [class*='_titleCluster'] [class*='_crumbCurrent']) {",
-    '  font-family: var(--dsh-claude-font-prose);',
-    '}',
-  ].join('\n'),
-  [
-    'html[data-dsh-claude-fonts] body :is(input, textarea, select, [contenteditable]) {',
-    '  font-family: var(--dsh-claude-font-ui);',
-    '}',
-  ].join('\n'),
-  [
-    "html[data-dsh-claude-fonts] body [data-queue-dock] :is([class*='_count'], [class*='_preview']) {",
-    '  font-family: var(--dsh-claude-font-ui);',
-    '}',
-  ].join('\n'),
-  [
-    "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] {",
-    '  font-family: var(--dsh-claude-font-prose);',
-    '}',
-  ].join('\n'),
-  [
-    "html body [data-chat-flow-kind='assistant-step'] [class*='_markdown'] :is(h1, h2, h3, h4, h5, h6, table, th, td) {",
-    '  font-family: var(--dsh-claude-font-prose);',
-    '}',
-  ].join('\n'),
-  [
-    "html body [data-phase='hero'] [class*='_titleGroup'] {",
+    `${MARKDOWN},`,
+    `${MARKDOWN} :is(h1, h2, h3, h4, h5, h6, th, td),`,
+    `${BODY} [data-phase='hero'] :is(.titleGroup, [class*='_titleGroup']) {`,
     '  font-family: var(--dsh-claude-font-prose);',
     '}',
   ].join('\n'),

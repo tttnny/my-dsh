@@ -250,8 +250,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       },
       sample: async (task, signal, expectedOrigin): Promise<SampleResult> => {
         const snapshot = policy.settings();
-        const fixed = snapshot.takeoverMode === 'fixed';
-        if (!fixed && expectedOrigin !== undefined && expectedOrigin !== judgeOrigin(snapshot.endpointUrl)) {
+        if (snapshot.takeoverMode !== 'fixed' && expectedOrigin !== judgeOrigin(snapshot.endpointUrl)) {
           return { ok: false, reason: 'settings-changed' };
         }
         const plan = policy.prepare(snapshot);

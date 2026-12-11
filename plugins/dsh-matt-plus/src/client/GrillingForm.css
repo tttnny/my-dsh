@@ -289,6 +289,16 @@
   white-space: nowrap;
 }
 
+.dsg-importStatus {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsg-importStatus:empty {
+  position: absolute;
+}
+
 .dsg-root[data-readonly='true'] .dsg-optionText,
 .dsg-root[data-readonly='true'] .dsg-optionDescription,
 .dsg-root[data-readonly='true'] .dsg-badge,

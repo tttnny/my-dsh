@@ -2,8 +2,10 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type { ContentBlock, ContextFormed } from '@deepseek-ai/dsh-llm';
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent';
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session';
+import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools';
 import type { ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
+import type { NudgeMode } from './shared/config.js';
 
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -36,48 +38,53 @@ export function nudgeSummary(count: number): string {
 export interface NudgeController {
   notify(session: Session): void;
   prose(session: Session): void;
-  toolCall(session: Session): void;
+  toolCall(session: Session, mode: NudgeMode): void;
   step(session: Session, freshInput: boolean): UserMessage | null;
 }
 
 export interface NudgeOptions {
-  readThreshold: () => number;
+  readThreshold: (mode: NudgeMode) => number;
   readProseResets: () => boolean;
   readSummaryOnly: () => boolean;
   readEnabled: (session: Session) => boolean;
 }
 
 export function createNudgeController(options: NudgeOptions): NudgeController {
-  const counts = new WeakMap<Session, number>();
+  const counts = new WeakMap<Session, Record<NudgeMode, number>>();
+  const modes: readonly NudgeMode[] = ['ptc', 'native'];
 
   return {
     notify(session) {
-      counts.set(session, 0);
+      counts.delete(session);
     },
     prose(session) {
       if (!options.readProseResets()) return;
-      counts.set(session, 0);
+      counts.delete(session);
     },
-    toolCall(session) {
-      if (!options.readEnabled(session) || options.readThreshold() <= 0) {
+    toolCall(session, mode) {
+      if (!options.readEnabled(session)) {
         counts.delete(session);
         return;
       }
-      counts.set(session, (counts.get(session) ?? 0) + 1);
+      const current = counts.get(session) ?? { ptc: 0, native: 0 };
+      current[mode] = options.readThreshold(mode) > 0 ? current[mode] + 1 : 0;
+      counts.set(session, current);
     },
     step(session, freshInput) {
-      if (!options.readEnabled(session)) {
-        counts.set(session, 0);
+      if (freshInput || !options.readEnabled(session)) {
+        counts.delete(session);
         return null;
       }
-      const threshold = options.readThreshold();
-      if (freshInput || threshold <= 0) {
-        counts.set(session, 0);
-        return null;
+      const current = counts.get(session);
+      if (current === undefined) return null;
+      let count = 0;
+      for (const mode of modes) {
+        const threshold = options.readThreshold(mode);
+        if (threshold <= 0) current[mode] = 0;
+        else if (current[mode] >= threshold) count = Math.max(count, current[mode]);
       }
-      const count = counts.get(session) ?? 0;
-      if (count < threshold) return null;
-      counts.set(session, 0);
+      if (count === 0) return null;
+      counts.delete(session);
       return createUserMessage({
         content: [{ type: 'text', text: renderNudge(count, options.readSummaryOnly()) }],
         source: { ...NUDGE_SOURCE, form: 'notice', summary: nudgeSummary(count) },
@@ -91,13 +98,14 @@ export function isSubagentSession(session: Session): boolean {
 }
 
 export function installNudge(ctx: Context, controller: NudgeController, toolName: string): void {
+  const seen = new WeakSet<ToolExecution['token']>();
   ctx.on('tools/result', (exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): undefined => {
     if (result.isError && result.error.info?.code === 'ABORTED_BEFORE_DISPATCH') return undefined;
     const session = exec.agent?.session;
-    if (session !== undefined && !isSubagentSession(session)) {
-      if (exec.name === toolName && !result.isError) controller.notify(session);
-      else if (exec.parent === undefined) controller.toolCall(session);
-    }
+    if (session === undefined || isSubagentSession(session) || seen.has(exec.token)) return undefined;
+    seen.add(exec.token);
+    if (exec.name === toolName && !result.isError) controller.notify(session);
+    else if (exec.parent === undefined) controller.toolCall(session, exec.name === RUN_CODE_NAME ? 'ptc' : 'native');
     return undefined;
   });
 

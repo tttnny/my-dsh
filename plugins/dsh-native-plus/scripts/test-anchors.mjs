@@ -166,13 +166,24 @@ test('药丸与整圆的每条规则都配了 corner-shape: round', () => {
 });
 
 test('拍平头部的规则自己保留宿主窗口让位（macOS 侧边栏收起时标题不压红绿灯）', () => {
-  const rule = /header:has\(\[data-conversation-tabs\]\) \{[^}]*\}/.exec(strip(sheets['header.css']));
+  const rule = /header:has\(> \[data-slot='conversation\.session\.header'\] > div > \[data-conversation-tabs\]\) \{[^}]*\}/.exec(strip(sheets['header.css']));
   assert.ok(rule, 'header.css 里找不到拍平头部的规则');
   assert.match(
     rule[0],
     /padding-inline-start:[^;]*var\(--dsh-frame-leading-clearance/,
     '拍平头部的规则没有按 --dsh-frame-leading-clearance 让位：标题行被 display: contents 拍平后，宿主的让位内边距失效，标题会压在红绿灯和展开侧边栏按钮下面',
   );
+});
+
+test('单行重排只在实测会话列容器够宽时应用', () => {
+  const css = strip(sheets['header.css']);
+  const gate = /@container native-plus-conversation \(min-width: (\d+)px\)\s*\{/.exec(css);
+  assert.ok(gate && Number(gate[1]) >= 420, '窄会话列应回落到宿主布局');
+  const setup = css.slice(0, gate.index).trim();
+  assert.match(setup, /^html[^{}]*\[data-phase\]:has\(> \[data-slot='conversation\.header'\] > header \[data-conversation-tabs\]\)\s*\{\s*container: native-plus-conversation \/ inline-size;\s*\}$/);
+  const wide = css.slice(gate.index + gate[0].length).trim();
+  assert.match(wide, /display: contents/);
+  assert.match(wide, /^(?:\s*[^{}]+\{[^{}]*\})+\s*\}$/, '全部重排规则都必须在宽容器门控内');
 });
 
 test('表格撑满卡片外框，宿主宽表格收回列宽并保住卡内横向滚动', () => {
@@ -210,15 +221,30 @@ test('文档里写死的数字与实际一致', () => {
   }
 });
 
+function hostClientRoots(source) {
+  const checkout = join(source, 'packages/client');
+  if (existsSync(checkout)) return [checkout];
+  const installed = join(source, 'node_modules/.pnpm/node_modules/@deepseek-ai');
+  if (existsSync(join(installed, 'dsh-client-ui-conversation/src'))) {
+    return readdirSync(installed).filter(name => name.startsWith('dsh-client-'))
+      .map(name => join(installed, name, 'src')).filter(existsSync);
+  }
+  return [];
+}
+
 function findHostSource() {
   const explicit = process.argv.slice(2).find((arg) => arg.startsWith('--source='))?.slice('--source='.length);
-  if (explicit !== undefined) return resolve(explicit);
+  const requested = explicit ?? process.env.DSH_SOURCE;
+  if (requested) {
+    const roots = hostClientRoots(resolve(requested));
+    assert.ok(roots.length, `指定路径缺少宿主客户端源码：${requested}`);
+    return roots;
+  }
   const candidates = [
-    process.env.DSH_SOURCE,
     resolve(root, '../../../github/deepseek-harness'),
     resolve(root, '../../../deepseek-harness'),
-  ].filter((value) => typeof value === 'string' && value !== '');
-  return candidates.find((candidate) => existsSync(join(candidate, 'packages/client')));
+  ];
+  return candidates.map(hostClientRoots).find(roots => roots.length) ?? [];
 }
 
 function findLiteral(dir, needle) {
@@ -240,9 +266,16 @@ function findLiteral(dir, needle) {
   return undefined;
 }
 
-const source = findHostSource();
-const clientDir = source === undefined ? undefined : join(source, 'packages/client');
-if (source === undefined) {
+const clientDirs = findHostSource();
+function hostFile(needle) {
+  for (const dir of clientDirs) {
+    const hit = findLiteral(dir, needle);
+    if (hit !== undefined) return join(dir, hit);
+  }
+  return undefined;
+}
+
+if (clientDirs.length === 0) {
   console.log('  skip 找不到宿主源码（用 --source=<deepseek-harness 路径> 指定），锚点契约这一条跳过');
 } else {
   const anchors = new Set(
@@ -250,15 +283,15 @@ if (source === undefined) {
   );
   for (const anchor of [...anchors].sort()) {
     test('宿主还在发 ' + anchor, () => {
-      const hit = findLiteral(clientDir, anchor);
+      const hit = hostFile(anchor);
       assert.notEqual(hit, undefined, '宿主源码里再也找不到 ' + anchor + '——这条锚点已失效，样式会静默不生效');
     });
   }
 
   test('表格仍被一层 div 直接包住（表格卡片外框挂在这层 div 上）', () => {
-    const hit = findLiteral(clientDir, 'function renderTable');
+    const hit = hostFile('function renderTable');
     assert.notEqual(hit, undefined, '宿主源码里找不到 renderTable，表格结构已变');
-    const text = readFileSync(join(clientDir, hit), 'utf8');
+    const text = readFileSync(hit, 'utf8');
     const start = text.indexOf('function renderTable');
     const end = text.indexOf('function renderTableRow');
     assert.ok(end > start, 'renderTable 与 renderTableRow 的关系变了');
@@ -267,9 +300,21 @@ if (source === undefined) {
 
   test('宿主仍发 md-table-wide 与 md-code-block 钩子', () => {
     for (const hook of ['md-table-wide', 'md-code-block']) {
-      const hit = findLiteral(clientDir, hook);
+      const hit = hostFile(hook);
       assert.notEqual(hit, undefined, '宿主源码里再也找不到 ' + hook + '——挂在它上面的样式会静默失效');
     }
+  });
+
+  test('会话根直接承载头部，标题和溢出标签仍在独立的行中', () => {
+    const panel = readFileSync(hostFile('function ConversationMainPanel('), 'utf8');
+    const header = readFileSync(hostFile('function ConversationHeader('), 'utf8');
+    const session = readFileSync(hostFile('function ConversationSessionHeader('), 'utf8');
+    assert.match(panel, /data-phase=\{phase\}>\s*\{renderSlot\('conversation\.header'/);
+    assert.match(header, /<header[^\n]+\n\s*<div[^\n]+data-conversation-header-leading[^\n]*>[\s\S]+renderSlot\('conversation\.session\.header'/);
+    assert.match(session, /<>\s*<div className=\{css\.titleRow\}>\s*\{!hideChrome[\s\S]+<div className=\{css\.headerCorner\} data-conversation-header-corner="">[\s\S]+?\n\s*<\/div>\s*<\/div>\s*\{showTabs[\s\S]+?<div ref=\{tabRow\} className=\{css\.tabs\}>\s*<div[^\n]+data-conversation-tabs=/);
+    assert.match(session, /observer\.observe\(row, \{ box: 'border-box' \}\)/);
+    const slots = readFileSync(hostFile('data-plugin={rootModule} data-slot={slotKey}'), 'utf8');
+    assert.match(slots, /<Anchor data-plugin=\{rootModule\} data-slot=\{slotKey\} style=\{ANCHOR_STYLE\}>\{content\}<\/Anchor>/);
   });
 }
 

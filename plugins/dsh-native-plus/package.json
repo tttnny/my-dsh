@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-native-plus",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "对话界面增强：会话头部的标签与更多操作重排，Markdown 正文的标题、引用、表格、图片与卡片统一配色。",
   "type": "module",
   "main": "lib/index.js",
@@ -57,22 +57,22 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.4",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.3",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4",
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/dsh-client-locale": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-client-ui-theme": ">=0.2.3-alpha.4",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.3",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-theme": ">=0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.0",
     "esbuild": "^0.25.0",
@@ -82,7 +82,7 @@
     "typescript": "^6.0.0"
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.4",
+    "dsh": ">=0.3.0-alpha.1",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

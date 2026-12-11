@@ -77,7 +77,7 @@ export function apply(ctx: Context, config: PluginConfig): void {
   const enabledIn = (session: Session): boolean => !isSubagentSession(session) && isEnabledFor(config, session.header.id);
 
   const controller = createNudgeController({
-    readThreshold: () => nudgeAfterOf(config),
+    readThreshold: mode => nudgeAfterOf(config, mode),
     readProseResets: () => config.resetOnProse.get(),
     readSummaryOnly: () => config.summaryOnly.get(),
     readEnabled: enabledIn,

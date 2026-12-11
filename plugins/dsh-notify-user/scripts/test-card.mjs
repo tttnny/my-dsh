@@ -56,6 +56,7 @@ const writes = [];
 const bodySnapshots = [];
 const listeners = new Set();
 let configStatus = 'ready';
+let configWritable = true;
 let setDelay = 0;
 let inFlight = 0;
 let maxInFlight = 0;
@@ -76,7 +77,7 @@ function publish(next) {
   for (const listener of listeners) listener();
 }
 const form = {
-  getSnapshot: () => ({ status: configStatus, value: configStatus === 'ready' ? configValue : undefined, revision }),
+  getSnapshot: () => ({ status: configStatus, writable: configWritable, value: configStatus === 'ready' ? configValue : undefined, revision }),
   subscribe: (listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
@@ -87,7 +88,7 @@ const form = {
     try {
       if (setDelay > 0) await new Promise((resolve) => { setTimeout(resolve, setDelay); });
       writes.push([field, value]);
-      if (field === 'nudgeAfter' && thresholdWrite !== undefined && !(await thresholdWrite())) return false;
+      if (field.startsWith('nudgeAfter') && thresholdWrite !== undefined && !(await thresholdWrite())) return false;
       if (expectedRevision !== undefined && expectedRevision !== hostRevision) return false;
       publish({ ...configValue, [field]: value });
       return true;
@@ -96,8 +97,8 @@ const form = {
     }
   },
   mutate: async (ops, expectedRevision = revision) => {
-    if (ops.length === 1 && ops[0].path[0] === 'nudgeAfter') {
-      return form.set('nudgeAfter', ops[0].value, expectedRevision);
+    if (ops.length === 1 && ops[0].path[0].startsWith('nudgeAfter')) {
+      return form.set(ops[0].path[0], ops[0].value, expectedRevision);
     }
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
@@ -151,8 +152,10 @@ const table = {
   'markdown.footnotes': '脚注',
   'row.failed': '汇报失败',
   'config.defaultEnabled.label': '默认开启',
-  'config.threshold.label': '催办阈值',
-  'config.nudgeEnabled.label': '催办提醒',
+  'config.threshold.ptc': 'PTC 催办阈值',
+  'config.threshold.native': '非 PTC 催办阈值',
+  'config.nudgeEnabled.ptc': 'PTC 催办提醒',
+  'config.nudgeEnabled.native': '非 PTC 催办提醒',
   'config.threshold.unit': '次',
   'config.resetOnProse.label': '散文回复清零',
   'config.placement.label': '进度卡位置',
@@ -172,6 +175,8 @@ const table = {
   'config.showTime.label': '显示时间',
   'config.write.failed': '没写进去，再改一次试试。',
   'config.unavailable': '这份配置现在读不到。',
+  'toggle.loading': '正在加载配置…',
+  'toggle.readOnly': '当前配置为只读。',
 };
 const t = (key) => table[key] ?? key;
 
@@ -216,6 +221,7 @@ function reset(value = {}) {
   writes.length = 0;
   bodySnapshots.length = 0;
   configStatus = 'ready';
+  configWritable = true;
   setDelay = 0;
   maxInFlight = 0;
   revision = hostRevision = 1;
@@ -258,7 +264,7 @@ const pillOf = (groupLabel, text) => {
 const click = (element) => {
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 };
-const thresholdInput = () => container.querySelector('input[type="number"]');
+const thresholdInput = (mode = 'native') => container.querySelector(`input[aria-label="${table[`config.threshold.${mode}`]}"]`);
 const changeThreshold = (value) => act(() => {
   const input = thresholdInput();
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -270,17 +276,41 @@ const blurThreshold = () => act(() => {
 
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
 
-await test('配置卡：用单独的开关关闭催办，零值重新打开后恢复到默认正数', async () => {
+await test('配置卡：两种催办分别开关，旧零值各自恢复对应默认值', async () => {
   reset({ nudgeAfter: 0 });
   renderConfigCard();
   assert.equal(container.querySelector('input[type="number"]'), null);
-  click(switchOf('催办提醒'));
+  click(switchOf('非 PTC 催办提醒'));
   await flush();
-  assert.equal(configValue.nudgeAfter, 12);
-  assert.equal(container.querySelector('input[type="number"]').min, '1');
-  click(switchOf('催办提醒'));
+  assert.equal(configValue.nudgeAfterNative, 20);
+  assert.equal(thresholdInput().min, '1');
+  assert.equal(thresholdInput('ptc'), null);
+  click(switchOf('PTC 催办提醒'));
   await flush();
+  assert.equal(configValue.nudgeAfterPtc, 15);
+  click(switchOf('非 PTC 催办提醒'));
+  await flush();
+  assert.equal(configValue.nudgeAfterNative, 0);
+  assert.equal(configValue.nudgeAfterPtc, 15);
   assert.equal(configValue.nudgeAfter, 0);
+});
+
+await test('配置卡：加载时没有假值，只读时显示两个实值且不写入', async () => {
+  reset({ nudgeAfterPtc: 19 });
+  configStatus = 'loading';
+  configWritable = false;
+  renderConfigCard();
+  assert.equal(thresholdInput(), null);
+  assert.match(container.textContent, /正在加载配置/);
+  configStatus = 'ready';
+  act(() => { for (const listener of listeners) listener(); });
+  assert.match(container.textContent, /当前配置为只读/);
+  assert.equal(thresholdInput().value, '10');
+  assert.equal(thresholdInput('ptc').value, '19');
+  assert.equal(thresholdInput().matches(':disabled'), true);
+  click(switchOf('非 PTC 催办提醒'));
+  await flush();
+  assert.deepEqual(writes, []);
 });
 
 await test('配置卡：宿主更新其他字段时，保留阈值草稿，清空也不会关闭催办', async () => {
@@ -291,11 +321,12 @@ await test('配置卡：宿主更新其他字段时，保留阈值草稿，清�
   assert.equal(thresholdInput().value, '14');
   blurThreshold();
   await flush();
-  assert.equal(configValue.nudgeAfter, 14);
+  assert.equal(configValue.nudgeAfterNative, 14);
+  assert.equal(thresholdInput('ptc').value, '10');
   changeThreshold('');
   blurThreshold();
   await flush();
-  assert.equal(configValue.nudgeAfter, 14);
+  assert.equal(configValue.nudgeAfterNative, 14);
   assert.equal(thresholdInput().value, '14');
 });
 
@@ -306,7 +337,7 @@ await test('配置卡：阈值被拒绝后保留输入，其他设置保存后�
   changeThreshold('14');
   blurThreshold();
   await flush();
-  assert.equal(configValue.nudgeAfter, 10);
+  assert.equal(configValue.nudgeAfterNative, undefined);
   assert.equal(thresholdInput().value, '14');
   assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
 
@@ -318,7 +349,7 @@ await test('配置卡：阈值被拒绝后保留输入，其他设置保存后�
   thresholdWrite = undefined;
   blurThreshold();
   await flush();
-  assert.equal(configValue.nudgeAfter, 14);
+  assert.equal(configValue.nudgeAfterNative, 14);
   assert.equal(thresholdInput().value, '14');
   assert.equal(container.querySelector('[role="status"]'), null);
 });
@@ -333,14 +364,14 @@ await test('配置卡：旧阈值写入落定时保留新草稿，并按最新�
   blurThreshold();
   await flush();
   assert.equal(thresholdInput().value, '14');
-  assert.deepEqual(writes, [['nudgeAfter', 14]]);
+  assert.deepEqual(writes, [['nudgeAfterNative', 14]]);
 
   changeThreshold('10');
   blurThreshold();
   firstWrite.resolve(true);
   await flush();
-  assert.deepEqual(writes, [['nudgeAfter', 14], ['nudgeAfter', 10]]);
-  assert.equal(configValue.nudgeAfter, 10);
+  assert.deepEqual(writes, [['nudgeAfterNative', 14], ['nudgeAfterNative', 10]]);
+  assert.equal(configValue.nudgeAfterNative, 10);
   assert.equal(thresholdInput().value, '10');
 });
 
@@ -364,7 +395,7 @@ await test('配置卡：旧阈值提交失败也不覆盖较新的编辑，离�
   assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
   renderCard();
   await flush();
-  assert.deepEqual(writes, [['nudgeAfter', 14], ['nudgeAfter', 17]]);
+  assert.deepEqual(writes, [['nudgeAfterNative', 14], ['nudgeAfterNative', 17]]);
 });
 
 await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不会重新打开催办', async () => {
@@ -375,17 +406,17 @@ await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不�
   changeThreshold('14');
   blurThreshold();
   await flush();
-  act(() => { publish({ ...configValue, nudgeAfter: 0 }); });
+  act(() => { publish({ ...configValue, nudgeAfterNative: 0 }); });
   firstWrite.resolve(true);
   await flush();
-  assert.equal(configValue.nudgeAfter, 0);
+  assert.equal(configValue.nudgeAfterNative, 0);
   assert.equal(thresholdInput(), null);
 
   thresholdWrite = undefined;
-  click(switchOf('催办提醒'));
+  click(switchOf('非 PTC 催办提醒'));
   await flush();
-  assert.equal(configValue.nudgeAfter, 12);
-  assert.equal(thresholdInput().value, '12');
+  assert.equal(configValue.nudgeAfterNative, 20);
+  assert.equal(thresholdInput().value, '20');
 });
 
 await test('只报摘要：按无点卡片渲染成卡片头，但不画圆点', () => {

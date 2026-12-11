@@ -1,70 +1,69 @@
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) {
-  display: flex;
-  align-items: center;
-  min-height: 0;
-  padding-bottom: 8px;
-  padding-inline-start: max(20px, var(--dsh-frame-leading-clearance, 20px));
-  container-type: inline-size;
+html[data-native-plus='on'][data-np-header-tabs] [data-phase]:has(> [data-slot='conversation.header'] > header [data-conversation-tabs]) {
+  container: native-plus-conversation / inline-size;
 }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) > div:has([data-conversation-header-corner]) {
-  display: contents;
-}
+@container native-plus-conversation (min-width: 520px) {
+  html[data-native-plus='on'][data-np-header-tabs] header:has(> [data-slot='conversation.session.header'] > div > [data-conversation-tabs]) {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    padding-bottom: 8px;
+    padding-inline-start: max(20px, var(--dsh-frame-leading-clearance, 20px));
+    container-type: inline-size;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) div:has(> [data-conversation-header-corner]) {
-  display: contents;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div:has(> [data-conversation-header-corner]),
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div > div:has(+ [data-conversation-header-corner]) {
+    display: contents;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) div:has(+ [data-conversation-header-corner]) {
-  display: contents;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div:has(> [data-conversation-header-corner]) > div:has(> nav) {
+    order: 1;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) div:has(> nav) {
-  order: 1;
-  flex: 0 1 auto;
-  min-width: 0;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div > div:has(+ [data-conversation-header-corner]) > [data-slot-factory='contextMenu.button'] > [data-context-menu-trigger] {
+    order: 2;
+    margin-inline-start: 6px;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) [data-context-menu-trigger] {
-  order: 2;
-  margin-inline-start: 6px;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header'] > div:has(> [data-conversation-tabs]) {
+    order: 3;
+    flex: 1 1 auto;
+    min-width: 130px;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) div:has(> [data-conversation-tabs]) {
-  order: 3;
-  flex: 1 1 auto;
-  min-width: 0;
-  width: auto;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) [data-slot='conversation.session.header.utilities'] > [data-slot-item] > * {
+    order: 4;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) div:has(+ [data-conversation-header-corner]) :not([data-context-menu-trigger]) {
-  order: 4;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) [data-slot='conversation.session.header.utilities'] > [data-slot-item] > button {
+    margin-inline-start: 8px;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) div:has(+ [data-conversation-header-corner]) button:not([data-context-menu-trigger]) {
-  margin-inline-start: 8px;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div > [data-conversation-header-corner] {
+    order: 5;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) [data-conversation-header-corner] {
-  order: 5;
-}
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header'] > div > [data-conversation-tabs] {
+    flex-wrap: nowrap;
+    gap: 16px;
+    min-height: 0;
+  }
 
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) [data-conversation-tabs] {
-  flex-wrap: nowrap;
-  gap: 16px;
-  min-height: 0;
-}
-
-html[data-native-plus='on'][data-np-header-tabs] header:has([data-conversation-tabs]) [data-conversation-tabs] > button {
-  --dsh-tab-hit-inline: 6px;
-  min-height: 24px;
-  margin: 0;
-  padding: 4px 6px;
+  html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header'] > div > [data-conversation-tabs] > button {
+    --dsh-tab-hit-inline: 6px;
+    min-height: 24px;
+    margin: 0;
+    padding: 4px 6px;
+  }
 }

@@ -26,7 +26,7 @@ type Preview = {
 export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, label: {
   getSnapshot(): string;
   subscribe(listener: () => void): () => void;
-}, hint: PinHint, onPin?: () => void, onPreviewWidth?: (width: number | null) => void): () => void {
+}, hint: PinHint, onPin?: () => void, onPreviewWidth?: (width: number | null) => void, railAvailable?: () => boolean): () => void {
   if (doc.defaultView === null) return () => {};
   const view = doc.defaultView;
 
@@ -68,7 +68,8 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   function sync(): void {
     if (preview === undefined) return;
     const { frame, column, mode } = preview;
-    if (!frame.isConnected || !column.isConnected || frame.hasAttribute(DRAWER) !== (mode === 'drawer')) {
+    if (!frame.isConnected || !column.isConnected || frame.hasAttribute(DRAWER) !== (mode === 'drawer') ||
+        (mode === 'rail' && railAvailable?.() !== true)) {
       clear();
       return;
     }
@@ -151,10 +152,10 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     if (toggleParent == null) return;
     const column = Array.from(frame.children).find(child => child.contains(toggleParent));
     const mode = frame.hasAttribute(DRAWER) ? 'drawer' : 'rail';
-    if (!(column instanceof view.HTMLElement)) return;
+    if (!(column instanceof view.HTMLElement) || (mode === 'rail' && railAvailable?.() !== true)) return;
     const frameWidth = frame.getBoundingClientRect().width;
     const width = Math.min(DEFAULT_SIDEBAR_WIDTH, Math.max(0, frameWidth - 48));
-    return { frame, column, toggleParent, mode, frameWidth, width } as const;
+    return { frame, column, mode, frameWidth, width } as const;
   }
 
   function open(trigger: HTMLElement): void {
@@ -162,7 +163,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     if (!trigger.isConnected || !trigger.matches(':hover')) return;
     const geometry = previewGeometry(trigger);
     if (geometry === undefined) return;
-    const { frame, column, toggleParent, mode, frameWidth, width } = geometry;
+    const { frame, column, mode, frameWidth, width } = geometry;
     const guard = doc.createElement('div');
     guard.dataset.sbpDragGuard = '';
     const bounds = column.getBoundingClientRect();
@@ -181,7 +182,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     frame.setAttribute(PREVIEW, mode);
     column.setAttribute(COLUMN, '');
     observer.observe(frame, { attributes: true, attributeFilter: [COLLAPSED, DRAWER], childList: true });
-    observer.observe(toggleParent, { childList: true });
+    observer.observe(column, { childList: true, subtree: true });
     frameSize = new view.ResizeObserver(() => {
       if (frame.getBoundingClientRect().width !== frameWidth) close();
     });

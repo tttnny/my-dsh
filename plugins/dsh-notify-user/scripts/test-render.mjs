@@ -12,11 +12,12 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
 const primitives = primitivesStub({
-  Switch: ({ checked, onChange, label, disabled }) => createElement('button', {
+  Switch: ({ checked, onChange, label, disabled, describedBy }) => createElement('button', {
     type: 'button',
     role: 'switch',
     'aria-checked': checked ? 'true' : 'false',
     'aria-label': label,
+    'aria-describedby': describedBy,
     disabled: disabled === true,
     onClick: () => { onChange(!checked); },
   }),
@@ -48,17 +49,20 @@ let configValue = { defaultEnabled: true, sessionOverrides: {} };
 let base;
 let revision = 0;
 let accept = true;
+let loading = false;
+let writable = true;
 let beforeWrite;
 const writes = [];
 const fences = [];
 const listeners = new Set();
 const form = {
   getSnapshot: () => ({
-    status: configValue === undefined ? 'unavailable' : 'ready',
-    value: configValue,
+    status: loading ? 'loading' : configValue === undefined ? 'unavailable' : 'ready',
+    value: loading ? undefined : configValue,
     base,
     user: { sessionOverrides: configValue?.sessionOverrides },
     revision,
+    writable,
   }),
   subscribe: (listener) => {
     listeners.add(listener);
@@ -95,6 +99,8 @@ const table = {
   'toggle.infoLabel': '关于主动汇报',
   'toggle.description': '说明',
   'toggle.failed': '没保存上，请重试。',
+  'toggle.loading': '正在加载配置…',
+  'toggle.readOnly': '当前配置为只读。',
 };
 const t = (key) => table[key] ?? key;
 
@@ -149,6 +155,8 @@ function reset(value = { defaultEnabled: true, sessionOverrides: {} }) {
   base = undefined;
   revision += 1;
   accept = true;
+  loading = false;
+  writable = true;
   beforeWrite = undefined;
   writes.length = 0;
   fences.length = 0;
@@ -284,6 +292,53 @@ await test('宿主拒收：行退回宿主上的值，并报一次失败', async
   await flush();
   assert.equal(switchOf().getAttribute('aria-checked'), 'true', '没存住就不该显示关');
   assert.deepEqual(failures, ['没保存上，请重试。']);
+});
+
+await test('加载时不显示开关值，就绪只读时显示真实值、提示和帮助入口', async () => {
+  reset();
+  loading = true;
+  writable = false;
+  render();
+  act(() => { for (const listener of listeners) listener(); });
+  assert.equal(switchOf(), undefined);
+  assert.match(container.textContent, /正在加载配置/);
+  assert.ok(container.querySelector('[aria-label="关于主动汇报"]'));
+
+  loading = false;
+  act(() => { for (const listener of listeners) listener(); });
+  assert.equal(switchOf().getAttribute('aria-checked'), 'true');
+  assert.equal(switchOf().disabled, true);
+  assert.equal(document.getElementById(switchOf().getAttribute('aria-describedby')).textContent, '当前配置为只读。');
+  click();
+  await flush();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(failures, []);
+});
+
+await test('点击后、队列实际写入前转为只读时，跳过请求且不报保存失败', async () => {
+  reset();
+  render();
+  click();
+  writable = false;
+  act(() => { for (const listener of listeners) listener(); });
+  await flush();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(failures, []);
+  assert.equal(switchOf().getAttribute('aria-checked'), 'true');
+});
+
+await test('有权发出的请求失败且宿主随后只读时，仍报告失败且不重试写入', async () => {
+  reset();
+  render();
+  beforeWrite = () => {
+    writable = false;
+    revision += 1;
+  };
+  click();
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(failures, ['没保存上，请重试。']);
+  assert.equal(switchOf().disabled, true);
 });
 
 await test('写入在途时开关不接受第二次点击', async () => {

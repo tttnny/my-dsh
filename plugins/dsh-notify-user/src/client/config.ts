@@ -10,9 +10,11 @@ import {
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
-  MAX_NUDGE_AFTER,
+  NUDGE_THRESHOLD_FIELDS,
   SUMMARY_RENDERS,
+  resolveNudgeThreshold,
   type CardPlacement,
+  type NudgeMode,
   type SessionOverrides,
   type SummaryRender,
 } from '../shared/config.js';
@@ -29,12 +31,13 @@ export {
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
   MAX_NUDGE_AFTER,
+  NUDGE_THRESHOLD_FIELDS,
   SETTINGS_NAMESPACE,
   SUMMARY_RENDERS,
   enabledFor,
 } from '../shared/config.js';
 
-export type { CardPlacement, SessionOverrides, SummaryRender } from '../shared/config.js';
+export type { CardPlacement, NudgeMode, SessionOverrides, SummaryRender } from '../shared/config.js';
 
 export const BUNDLE_NAME = '@lynn123411/dsh-notify-user';
 
@@ -48,13 +51,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export type ConfigForm = Pick<HostConfigForm<unknown>, 'getSnapshot' | 'subscribe' | 'set' | 'mutate'>;
 
-type ConfigSnapshot = ReturnType<ConfigForm['getSnapshot']>;
+export type ConfigSnapshot = ReturnType<ConfigForm['getSnapshot']>;
 
-const writeQueues = new WeakMap<ConfigForm, Promise<boolean>>();
+const writeQueues = new WeakMap<ConfigForm, Promise<void>>();
 
-export function enqueueConfigWrite(form: ConfigForm, operation: () => Promise<boolean>): Promise<boolean> {
+export function enqueueConfigWrite<T>(form: ConfigForm, operation: () => Promise<T>): Promise<T> {
   const task = (writeQueues.get(form) ?? Promise.resolve()).then(operation);
-  writeQueues.set(form, task.catch(() => false));
+  writeQueues.set(form, task.then(() => {}, () => {}));
   return task;
 }
 
@@ -78,14 +81,14 @@ function mutateSessionEnabled(
   return form.mutate([op], snapshot.revision);
 }
 
-export function writeSessionEnabled(form: ConfigForm, sessionId: string, enabled: boolean): Promise<boolean> {
+export function writeSessionEnabled(form: ConfigForm, sessionId: string, enabled: boolean): Promise<boolean | undefined> {
   return enqueueConfigWrite(form, async () => {
     const snapshot = form.getSnapshot();
-    if (snapshot.status !== 'ready') return false;
+    if (snapshot.status !== 'ready' || !snapshot.writable) return undefined;
     if (await mutateSessionEnabled(form, snapshot, sessionId, enabled)) return true;
 
     const latest = form.getSnapshot();
-    if (latest.status !== 'ready' || latest.revision === snapshot.revision) return false;
+    if (latest.status !== 'ready' || !latest.writable || latest.revision === snapshot.revision) return false;
     const config = decodeConfig(latest.value);
     const currentOverride = sessionOverride(latest.value, sessionId);
     if ((typeof currentOverride === 'boolean' ? currentOverride : config.defaultEnabled) === enabled) return true;
@@ -95,7 +98,7 @@ export function writeSessionEnabled(form: ConfigForm, sessionId: string, enabled
 }
 
 export interface ClientConfig {
-  nudgeAfter: number;
+  nudgeAfter: Readonly<Record<NudgeMode, number>>;
   resetOnProse: boolean;
   collapsible: boolean;
   summaryOnly: boolean;
@@ -130,16 +133,16 @@ function readOverrides(value: unknown): Record<string, boolean> {
 }
 
 export function readConfig(snapshot: ConfigSnapshot): ClientConfig | undefined {
-  if (snapshot.status === 'unavailable') return undefined;
+  if (snapshot.status !== 'ready') return undefined;
   return decodeConfig(snapshot.value);
 }
 
 function decodeConfig(section: unknown): ClientConfig {
   const value = isRecord(section) ? section : {};
-  const rawThreshold = value['nudgeAfter'];
-  const nudgeAfter = typeof rawThreshold === 'number' && Number.isFinite(rawThreshold)
-    ? Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(rawThreshold)))
-    : DEFAULT_CLIENT_CONFIG.nudgeAfter;
+  const nudgeAfter = {
+    ptc: resolveNudgeThreshold('ptc', value[NUDGE_THRESHOLD_FIELDS.ptc], value['nudgeAfter']),
+    native: resolveNudgeThreshold('native', value[NUDGE_THRESHOLD_FIELDS.native], value['nudgeAfter']),
+  };
   const rawResetOnProse = value['resetOnProse'];
   const resetOnProse = typeof rawResetOnProse === 'boolean' ? rawResetOnProse : DEFAULT_CLIENT_CONFIG.resetOnProse;
   const rawCollapsible = value['collapsible'];

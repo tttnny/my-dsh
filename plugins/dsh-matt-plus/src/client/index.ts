@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client';
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type { UiWorkspace } from '@deepseek-ai/dsh-client-ui-workspace/client';
-import { GrillingFormRow, GrillingFormTail } from './GrillingForm.jsx';
+import { GrillingFormRow, GrillingFormTail } from './GrillingForm.tsx';
 import { MattPlusCard } from './Settings.tsx';
 import grillingFormCss from './GrillingForm.css';
 import settingsCss from './Settings.css';

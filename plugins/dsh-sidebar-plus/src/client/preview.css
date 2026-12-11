@@ -1,9 +1,9 @@
 @media (hover: hover) {
-  [data-sidebar-collapsed] [data-sidebar-toggle]:hover > span[aria-hidden='true'] {
+  [data-sidebar-collapsed] [data-sidebar-toggle][data-sbp-hover-opener]:hover > span[aria-hidden='true'] {
     display: inline-flex;
   }
 
-  [data-sidebar-collapsed] [data-sidebar-toggle]:hover > span[aria-hidden='true'] + svg[data-icon='dsw-icon-panel-left-outline-regular'] {
+  [data-sidebar-collapsed] [data-sidebar-toggle][data-sbp-hover-opener]:hover > span[aria-hidden='true'] + svg[data-icon='dsw-icon-panel-left-outline-regular'] {
     display: none;
   }
 }

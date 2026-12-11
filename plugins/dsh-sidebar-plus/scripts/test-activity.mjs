@@ -143,13 +143,22 @@ assert.equal(row().getAttribute('aria-label'), '项目');
 assert.equal(row().getAttribute('aria-describedby'), `host-description ${initialDescription.id}`);
 assert.equal(initialDescription.textContent, '有会话正在运行');
 
+row().setAttribute('aria-expanded', 'true');
+await nextPaint();
+assert.deepEqual(marked(), [], 'expanded groups use their native session state');
+assert.equal(row().getAttribute('aria-describedby'), 'host-description');
+row().setAttribute('aria-expanded', 'false');
+await nextPaint();
+assert.deepEqual(marked(), ['workspace:ws-running']);
+const restoredDescription = row().querySelector(descriptionSelector);
+
 description.push('A session is running');
 await nextPaint();
-assert.equal(initialDescription.textContent, 'A session is running');
-initialDescription.remove();
+assert.equal(restoredDescription.textContent, 'A session is running');
+restoredDescription.remove();
 await nextPaint();
 assert.equal(row().querySelector(descriptionSelector)?.textContent, 'A session is running');
-assert.equal(row().querySelector(descriptionSelector)?.id, initialDescription.id);
+assert.equal(row().querySelector(descriptionSelector)?.id, restoredDescription.id);
 
 enabled.push(false);
 await nextPaint();

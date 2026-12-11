@@ -43,7 +43,7 @@ function RootSessionToggle({ sessionId, form, locked, reportFailure, t }: Toggle
       const afterUnset = enabledFor(base?.sessionOverrides, fallback, sessionId);
       const accepted = await form.mutate([next === fallback && next === afterUnset
         ? { op: 'unset', path }
-        : { op: 'set', path, value: next }]);
+        : { op: 'set', path, value: next }], snapshot.revision);
       if (!accepted) reportFailure(t('sessionToggle.failed'));
     } catch {
       reportFailure(t('sessionToggle.failed'));

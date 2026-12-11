@@ -11,6 +11,32 @@ import css from './ModelOptions.module.css'
 
 export const QUICK_MODELS_PANE = 'lynn-quick-models'
 
+type QuickModelsOptionProps = PropsRuntime<'conversation.input.model.options'>
+  & PropsLocale<'modelSubmenu'>
+  & Pick<ModelSelectInjected, 'available' | 'directory'>
+
+export function QuickModelsOption({ available, directory, locked, openPane, t }: QuickModelsOptionProps) {
+  const pending = useSyncExternalStore((listener) => directory.subscribe(listener), () => directory.getSnapshot().pending)
+  if (!available) return null
+
+  const title = t('picker.quick')
+  return <button
+    type="button"
+    role="menuitem"
+    aria-haspopup="menu"
+    data-model-menu-pane={QUICK_MODELS_PANE}
+    className={css.quickOption}
+    disabled={locked || pending !== null}
+    onClick={() => {
+      if (locked || directory.getSnapshot().pending !== null) return
+      openPane({ key: QUICK_MODELS_PANE, title })
+    }}
+  >
+    <span className={css.quickCopy}>{title}</span>
+    <IconChevronRightOutlineRegular className={css.quickChevron} size={12} aria-hidden="true" />
+  </button>
+}
+
 function confirmOnTab(event: KeyboardEvent<HTMLButtonElement>): void {
   if (event.key !== 'Tab' || event.shiftKey || event.nativeEvent.isComposing) return
   event.preventDefault()

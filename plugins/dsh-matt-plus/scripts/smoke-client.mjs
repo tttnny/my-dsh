@@ -244,7 +244,7 @@ test('样式带有包身份，随插件卸载和重新启用', () => {
   for (const dispose of effects.splice(0).reverse()) dispose();
 });
 
-const jsx = readFileSync(join(root, 'src', 'client', 'GrillingForm.jsx'), 'utf8');
+const jsx = readFileSync(join(root, 'src', 'client', 'GrillingForm.tsx'), 'utf8');
 const css = readFileSync(join(root, 'src', 'client', 'GrillingForm.css'), 'utf8');
 const used = new Set(
   [...jsx.matchAll(/['"]((?:dsg-[A-Za-z0-9-]+\s*)+)['"]/g)]

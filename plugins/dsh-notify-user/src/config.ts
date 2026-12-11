@@ -6,19 +6,23 @@ import {
   DEFAULT_CARD_PLACEMENT,
   DEFAULT_COLLAPSIBLE,
   DEFAULT_ENABLED,
-  DEFAULT_NUDGE_AFTER,
   DEFAULT_RESET_ON_PROSE,
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
   MAX_NUDGE_AFTER,
+  NUDGE_THRESHOLD_FIELDS,
   SUMMARY_RENDERS,
   enabledFor,
+  resolveNudgeThreshold,
+  type NudgeMode,
   type SessionOverrides,
 } from './shared/config.js';
 
 export interface PluginConfig {
-  nudgeAfter: Volatile<number>;
+  nudgeAfter: Volatile<number | undefined>;
+  nudgeAfterPtc: Volatile<number | undefined>;
+  nudgeAfterNative: Volatile<number | undefined>;
   resetOnProse: Volatile<boolean>;
   collapsible: Volatile<boolean>;
   summaryOnly: Volatile<boolean>;
@@ -31,7 +35,9 @@ export interface PluginConfig {
 }
 
 export const Config = z.object({
-  nudgeAfter: z.number().min(0).max(MAX_NUDGE_AFTER).default(DEFAULT_NUDGE_AFTER).volatile(),
+  nudgeAfter: z.number().min(0).max(MAX_NUDGE_AFTER).volatile(),
+  nudgeAfterPtc: z.number().min(0).max(MAX_NUDGE_AFTER).volatile(),
+  nudgeAfterNative: z.number().min(0).max(MAX_NUDGE_AFTER).volatile(),
   resetOnProse: z.boolean().default(DEFAULT_RESET_ON_PROSE).volatile(),
   collapsible: z.boolean().default(DEFAULT_COLLAPSIBLE).volatile(),
   summaryOnly: z.boolean().default(DEFAULT_SUMMARY_ONLY).volatile(),
@@ -47,10 +53,8 @@ export const Config = z.object({
   sessionOverrides: z.dict(z.boolean()).default({}).volatile(),
 });
 
-export function nudgeAfterOf(config: PluginConfig): number {
-  const value = config.nudgeAfter.get();
-  if (!Number.isFinite(value)) return DEFAULT_NUDGE_AFTER;
-  return Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(value)));
+export function nudgeAfterOf(config: PluginConfig, mode: NudgeMode): number {
+  return resolveNudgeThreshold(mode, config[NUDGE_THRESHOLD_FIELDS[mode]].get(), config.nudgeAfter.get());
 }
 
 export function isEnabledFor(config: PluginConfig, sessionId: string): boolean {

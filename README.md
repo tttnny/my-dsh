@@ -30,7 +30,7 @@
     <tr>
       <td rowspan="2"><b>🎨 界面增强</b><br><i>对话正文与左侧边栏</i></td>
       <td><a href="./plugins/dsh-native-plus"><code>@lynn123411/dsh-native-plus</code></a></td>
-      <td><b>对话界面增强</b><br>把对话 / 轨迹 / 统计移到头部右侧，更多操作回到模式标签旁，并整理 Markdown 正文的标题、引用、表格与卡片。</td>
+      <td><b>对话界面增强</b><br>宽窗口将对话 / 轨迹 / 统计放到头部右侧，窄窗口沿用原生会话头部，并整理 Markdown 正文的标题、引用、表格与卡片。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-native-plus</code></td>
     </tr>
     <tr>
@@ -41,19 +41,19 @@
     <tr>
       <td><b>🔤 字体</b><br><i>对话与界面的字体分工</i></td>
       <td><a href="./plugins/dsh-claude-fonts"><code>@lynn123411/dsh-claude-fonts</code></a></td>
-      <td><b>Claude 字体</b><br>随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC / Noto Sans SC 中文补字：对话回复与大标题用衬线体，界面控件与输入用无衬线体，代码用等宽体。</td>
+      <td><b>Claude 字体</b><br>正文和代码优先使用用户在宿主设置的字体，未自定义时使用随包字体。对话回复与大标题用衬线体，界面控件与输入用无衬线体，代码用等宽体。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-claude-fonts</code></td>
     </tr>
     <tr>
       <td><b>🎛️ 模型选择</b><br><i>输入框里模型选择器的形态</i></td>
       <td><a href="./plugins/dsh-model-submenu"><code>@lynn123411/dsh-model-submenu</code></a></td>
-      <td><b>模型选择</b><br>在输入框的模型菜单里快捷切换收藏，点右侧箭头打开可搜索的完整模型目录，切换时恢复各模型上次使用的推理等级。</td>
+      <td><b>模型选择</b><br>在输入框的模型菜单里选「快捷切换模型」访问收藏，点「浏览全部模型」打开可搜索的目录，切换时恢复各模型上次使用的推理等级。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-model-submenu</code></td>
     </tr>
     <tr>
       <td><b>⌨️ 输入辅助</b><br><i>输入框里的补全与改写</i></td>
       <td><a href="./plugins/dsh-enhance-prompt"><code>@lynn123411/dsh-enhance-prompt</code></a></td>
-      <td><b>增强提示词与输入预测</b><br>回复结束后建议下一句，输入停顿后续写草稿（两项可分别关闭），Tab 采纳；点模型选择器左侧的 ✨ 把当前草稿改写成更完整的提示词并直接替换。配置在插件详情页。</td>
+      <td><b>增强提示词与输入预测</b><br>回复结束后建议下一句，输入停顿后续写草稿（两项可分别关闭），Tab 采纳。点模型选择器左侧的 ✨ 预览并复制增强结果，输入框保留原稿。配置在插件详情页。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-enhance-prompt</code></td>
     </tr>
     <tr>
@@ -69,14 +69,8 @@
     </tr>
     <tr>
       <td><a href="./plugins/dsh-notify-user"><code>@lynn123411/dsh-notify-user</code></a></td>
-      <td><b>主动汇报</b><br>给模型一条不结束本轮就能向用户汇报进度的通道；连续多次工具调用没汇报时，插件会催它发一条。</td>
+      <td><b>主动汇报</b><br>让模型在一轮内汇报进度。久未汇报时按 PTC 和非 PTC 根工具调用分别催报，新配置的默认阈值分别为 15 和 20。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-notify-user</code></td>
-    </tr>
-    <tr>
-      <td><b>🖥️ 桌面操作</b><br><i>读写本机 app 的界面</i></td>
-      <td><a href="./plugins/dsh-kimi-cu"><code>@lynn123411/dsh-kimi-cu</code></a></td>
-      <td><b>KimiCU 桌面操作</b><br>接上本机 KimiCU（macOS / Windows），让模型看见并操作已打开的应用窗口；插件页检测安装状态并给出对应平台的安装命令。</td>
-      <td><code>dsh plugin --profile web add @lynn123411/dsh-kimi-cu</code></td>
     </tr>
   </tbody>
 </table>

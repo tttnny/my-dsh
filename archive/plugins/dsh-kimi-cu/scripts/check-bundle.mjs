@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include';
 
-import { currentKernel } from '../../../tools/lib/repo.mjs';
+import { currentKernel } from '../../../../tools/lib/repo.mjs';
 import { resolveInstall } from '../src/server/resolve.ts';
 
 const PACKAGE_NAME = '@lynn123411/dsh-kimi-cu';

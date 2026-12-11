@@ -151,9 +151,10 @@ check('the plugin paints no surface fill of its own', !clientBundle.includes('--
 check('the bundle no longer imports the removed anchoring primitive', !clientBundle.includes('useAnchoredPosition'))
 check('the bundle uses the bundled text search library instead of the removed ranker', !clientBundle.includes('rankByName') && !requires.includes('@deepseek-ai/dsh-util-text-search'))
 
-check('the bridge recognizes the Host model menu surface', clientBundle.includes('data-model-menu'))
-check('the bridge matches the Host root menu\'s cells', clientBundle.includes(':scope > button[role='))
-check('the bridge finds the Host value span by class substring', clientBundle.includes('cellValue'))
+check('the quick option carries the public focus-return attribute', clientBundle.includes('data-model-menu-pane'))
+check('quick selection has no private Host cell selectors or anchored browse button',
+  !/cellLabel|cellValue|cellChevron|dsh-quick-model-row/.test(clientBundle))
+check('quick selection has no portal mount', !clientBundle.includes('createPortal'))
 
 try {
   makeCtx('teeth').modelDirectories
@@ -170,15 +171,15 @@ try {
   console.log(`       ${error.message}`)
 }
 
-check('the bridge is declared through the model menu\'s options slot', injects.includes('slot:conversation.input.model.options'))
+check('the quick option is declared through the model menu\'s options slot', injects.includes('slot:conversation.input.model.options'))
 check('the dialog is declared through the composer overlay slot', injects.includes('slot:conversation.input.overlay'))
 
-const bridge = registrations.find((entry) => entry.name === 'conversation.input.model.options')
-check('the bridge is registered', bridge !== undefined)
-check('the bridge carries a list id', bridge?.id === 'model-menu-bridge')
-check('the bridge names its registrant', bridge?.registrant === '@lynn123411/dsh-model-submenu')
-check('the bridge renders through its own dictionary namespace', bridge?.locale === 'modelSubmenu')
-check('the bridge exports a component', typeof bridge?.component === 'function')
+const options = registrations.filter((entry) => entry.name === 'conversation.input.model.options')
+const [option] = options
+check('only the quick option is registered in the root menu', options.length === 1 && option?.id === 'model-quick-selection')
+check('the quick option names its registrant', option?.registrant === '@lynn123411/dsh-model-submenu')
+check('the quick option renders through its own dictionary namespace', option?.locale === 'modelSubmenu')
+check('the quick option registers a component', typeof option?.component === 'function')
 
 const host = registrations.find((entry) => entry.id === 'model-picker')
 check('overlay dialog registered', host !== undefined)
@@ -193,9 +194,9 @@ const panes = registrations.filter((entry) => entry.name === 'conversation.input
 check('quick selection is the only plugin-owned model menu pane', panes.length === 1 && panes[0] === quick)
 const overlays = registrations.filter((entry) => entry.name === 'conversation.input.overlay')
 check('the model picker is the only plugin-owned composer overlay', overlays.length === 1 && overlays[0] === host)
-check('all picker entries share one store', bridge?.inject?.('s').picker === host?.inject?.('s').picker
-  && bridge?.inject?.('s').picker === fallback?.inject?.('s').picker
-  && bridge?.inject?.('s').picker === quick?.inject?.('s').picker)
+check('all picker entries share one store', option?.inject?.('s').picker === host?.inject?.('s').picker
+  && option?.inject?.('s').picker === fallback?.inject?.('s').picker
+  && option?.inject?.('s').picker === quick?.inject?.('s').picker)
 
 const dictionaries = locales.find((entry) => entry.ns === 'modelSubmenu')?.dictionaries
 check('dictionaries registered on the plugin namespace', dictionaries !== undefined)
@@ -204,7 +205,7 @@ const enKeys = Object.keys(dictionaries?.en ?? {}).sort()
 check('zh/en key sets match', zhKeys.length > 0 && JSON.stringify(zhKeys) === JSON.stringify(enKeys))
 check('every string is non-empty', enKeys.every((key) => typeof dictionaries.en[key] === 'string' && dictionaries.en[key].length > 0))
 
-const face = typeof bridge?.inject === 'function' ? bridge.inject('session-1') : undefined
+const face = typeof option?.inject === 'function' ? option.inject('session-1') : undefined
 check('inject face carries the shared directory store', face?.directory === directoryStore)
 check('inject face names its session', face?.sessionId === 'session-1')
 check('inject face carries the live metadata source', typeof face?.factsSource?.getSnapshot === 'function')
@@ -216,7 +217,7 @@ check('load() reaches the shared directory', directoryCalls.includes('load'))
 await face?.select({ provider: 'aliyun', model: 'deepseek-v4.1-flash' })
 check('select() reaches the shared directory', directoryCalls.includes('select:aliyun/deepseek-v4.1-flash'))
 
-const addressed = typeof bridge?.inject === 'function' ? bridge.inject('subagent') : undefined
+const addressed = typeof option?.inject === 'function' ? option.inject('subagent') : undefined
 check('an addressed subagent session is unavailable', addressed?.available === false)
 directoryCalls.length = 0
 addressed?.load()

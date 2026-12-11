@@ -197,9 +197,36 @@ function fakeStorage(seed = {}) {
   };
 }
 
+class ComposerElement {
+  constructor(tagName, attributes = {}, childNodes = [], textContent = '') {
+    Object.assign(this, { tagName, attributes, childNodes, textContent });
+  }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  hasAttribute(name) { return this.getAttribute(name) !== null; }
+  matches(selectors) {
+    return selectors.split(', ').some((selector) => this.hasAttribute(selector.slice(1, -1)));
+  }
+}
+globalThis.Element = ComposerElement;
+
+function composerTarget(detect, props) {
+  const atomTypes = [...props.atomTypes ?? []];
+  const paragraphs = detect.split('\n').map((line) => new ComposerElement('P', {}, line
+    .split(/(\ufffc)/).filter(Boolean).map((part) => part === '\ufffc'
+      ? new ComposerElement('SPAN', { [`data-composer-${atomTypes.shift() ?? 'chip'}`]: '' })
+      : new ComposerElement('SPAN', { 'data-lexical-text': 'true' }, [], part))));
+  const editor = new ComposerElement('DIV', { contenteditable: 'true', 'data-lexical-editor': 'true' }, paragraphs);
+  const conversation = new ComposerElement('DIV', { 'data-conversation-session': 'sess-1' });
+  editor.closest = () => conversation;
+  conversation.querySelectorAll = () => props.unknownEditor ? [] : [editor];
+  return { closest: () => conversation };
+}
+
 function html(props = {}) {
   const drafts = [];
+  const edits = [];
   const forked = [];
+  const detect = props.detect ?? props.draft ?? '';
   const rounds = props.rounds ?? { 4: props.call ?? settled(shown) };
   if (props.earlier !== undefined) rounds[3] = props.earlier;
   if (props.later !== undefined) rounds[5] = props.later;
@@ -217,13 +244,29 @@ function html(props = {}) {
     seq: props.seq ?? 6,
     sessionId: 'sess-1',
     t: translate,
-    inputActions: { setDraft: (text) => drafts.push(text) },
-    useInput: (selector) => selector({ draft: props.draft ?? '' }),
+    inputActions: {
+      captureInsertion: () => ({ draftRev: props.liveRev ?? 2, start: detect.length, end: detect.length }),
+      insertText(text, span) {
+        edits.push({ text, ...span });
+        if (props.rejectEdit) return false;
+        assert.equal(span.draftRev, 2);
+        assert.doesNotMatch(detect.slice(span.start, span.end), /\ufffc/);
+        drafts.push(detect.slice(0, span.start) + text + detect.slice(span.end));
+        return true;
+      },
+    },
+    useInput: (selector) => selector({ draft: props.draft ?? '', draftRev: 2, phase: props.phase ?? 'plain' }),
     useConversation: (selector) => selector({ views: { get: () => chat } }),
     forkAt: (seq) => { forked.push(seq); return Promise.resolve(); },
     ...props,
   }));
-  return { markup, drafts, forked, buttons: [...buttons] };
+  const renderedButtons = [...buttons];
+  return {
+    markup, drafts, edits, forked, buttons: renderedButtons,
+    importAnswers: () => renderedButtons.find((button) => button.className === 'dsg-import')?.onClick({
+      currentTarget: composerTarget(detect, props),
+    }),
+  };
 }
 
 function rowHtml(block, props = {}) {
@@ -431,12 +474,50 @@ test('点导入：把作答写进原生草稿（带这张表的记号与题号�
   globalThis.localStorage = fakeStorage({
     [SESSION_KEY]: JSON.stringify({ [CALL]: { 2: { selected: [], custom: '只改插件' } } }),
   });
-  const { drafts, buttons } = html({ draft: '我另外想说一句。' });
-  buttons.find((button) => button.className === 'dsg-import').onClick();
+  const { drafts, importAnswers } = html({ draft: '我另外想说一句。' });
+  importAnswers();
   assert.equal(
     drafts[0],
     `${blockOf('1.\n- B：新建一层\n2.\n- 只改插件')}\n\n我另外想说一句。`,
   );
+});
+
+test('首次插入、重复更新与已同步状态都保留文件、引用和命令原子', () => {
+  globalThis.localStorage = fakeStorage();
+  const expanded = '/goal 参数 README.md\n> 引用内容';
+  const detect = '\ufffc 参数 \ufffc\n\ufffc';
+  const atomTypes = ['command', 'chip', 'quote'];
+  const first = html({ draft: expanded, detect, phase: 'claimed', atomTypes });
+  first.importAnswers();
+  const old = blockOf('1.\n- B：新建一层');
+  assert.deepEqual(first.drafts, [`${detect}\n\n${old}`]);
+  assert.deepEqual(first.edits, [{ start: detect.length, end: detect.length, draftRev: 2, text: `\n\n${old}` }]);
+
+  globalThis.localStorage = fakeStorage({ [SESSION_KEY]: JSON.stringify({ [CALL]: { 2: { custom: '修改作答' } } }) });
+  const updated = blockOf('1.\n- B：新建一层\n2.\n- 修改作答');
+  const repeated = html({ draft: `${expanded}\n\n${old}`, detect: first.drafts[0], phase: 'claimed', atomTypes });
+  repeated.importAnswers();
+  assert.deepEqual(repeated.drafts, [`${detect}\n\n${updated}`]);
+  assert.equal(repeated.edits.length, 1);
+  assert.ok(repeated.edits[0].start > detect.length);
+
+  const current = html({ draft: `${expanded}\n\n${updated}`, detect: repeated.drafts[0], phase: 'claimed', atomTypes });
+  assert.equal(current.buttons.find((button) => button.className === 'dsg-import').disabled, true);
+  current.importAnswers();
+  assert.deepEqual(current.edits, []);
+});
+
+test('草稿忙碌、修订冲突或 DOM 范围不明时不写入，宿主拒绝时不作第二次写入', () => {
+  globalThis.localStorage = fakeStorage();
+  for (const props of [{ phase: 'sending' }, { liveRev: 3 }, { unknownEditor: true }, { detect: '其他文本' }]) {
+    const result = html({ draft: '用户原稿', ...props });
+    result.importAnswers();
+    assert.deepEqual(result.edits, []);
+  }
+  const rejected = html({ draft: '用户原稿', rejectEdit: true });
+  rejected.importAnswers();
+  assert.equal(rejected.edits.length, 1);
+  assert.deepEqual(rejected.drafts, []);
 });
 
 
@@ -651,15 +732,29 @@ const seedOldAnswers = () => fakeStorage({
   }),
 });
 
+test('旧表与当前表之间有引用时，拒绝跨引用一次替换两处', () => {
+  globalThis.localStorage = seedOldAnswers();
+  const old = blockWith(earlierForm.callId, '1.\n- 原作答');
+  const current = blockOf('1.\n- 待更新');
+  const result = html({
+    earlier: earlierForm,
+    call: settled(shown, { argsRaw: carriedArgs }),
+    draft: `${old}\n\nREADME.md\n\n${current}`,
+    detect: `${old}\n\n\ufffc\n\n${current}`,
+  });
+  result.importAnswers();
+  assert.deepEqual(result.edits, []);
+});
+
 test('取代时搬勾选：题干一字不差的那道题带着旧表的勾选与自填，改过一个字的不带', () => {
   globalThis.localStorage = seedOldAnswers();
-  const { drafts, buttons } = html({ earlier: earlierForm, call: settled(shown, { argsRaw: carriedArgs }) });
+  const { drafts, importAnswers } = html({ earlier: earlierForm, call: settled(shown, { argsRaw: carriedArgs }) });
   const markup = html({ earlier: earlierForm, call: settled(shown, { argsRaw: carriedArgs }) }).markup;
   assert.match(markup, /data-checked="true"/, '新表上没有推荐项，勾上只可能来自搬运');
   assert.match(markup, /旧表填的/);
   assert.doesNotMatch(markup, /不该搬/, '题干差一个字就不搬');
   assert.deepEqual(drafts, [], '取代发生时不往草稿里写：要等用户自己点导入');
-  buttons.find((button) => button.className === 'dsg-import').onClick();
+  importAnswers();
   assert.match(drafts[0], /- 甲：这样/);
   assert.match(drafts[0], /- 旧表填的/);
 });
@@ -678,7 +773,7 @@ test('相隔 201 轮：成功取代表单后，只能填新表，并能导入迁
   assert.match(next.markup, /data-checked="true"/);
   assert.match(next.markup, /旧表填的/);
   assert.doesNotMatch(next.markup, /不该搬/);
-  next.buttons.find((button) => button.className === 'dsg-import').onClick();
+  next.importAnswers();
   assert.deepEqual(next.drafts, [`前文\n\n${blockOf('1.\n- 甲：这样\n- 旧表填的')}\n\n后文`]);
 });
 

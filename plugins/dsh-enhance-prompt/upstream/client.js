@@ -120,7 +120,11 @@ window.__ModuleLoader__.load({
         label: 'Enhance prompt',
         predictLabel: 'Composer prediction',
         enhancing: 'Enhancing...',
-        revert: 'Revert to original',
+        result: 'Enhanced prompt',
+        closeResult: 'Close',
+        copyResult: 'Copy enhanced prompt',
+        copiedResult: 'Enhanced prompt copied',
+        copyError: 'Could not copy. Select the text to copy it manually.',
         blocked: 'Wait for the current message to finish',
         tooShort: 'Please enter more text for enhancement',
         tooLong: 'The draft is too long to enhance',
@@ -143,14 +147,14 @@ window.__ModuleLoader__.load({
         'error.truncated': 'The model output was truncated, so the original draft was kept.',
         'error.empty': 'The model returned nothing, so the original draft was kept.',
         'error.noModel': 'No model is available. Choose a model in the composer first.',
-        'error.draftChanged': 'The draft changed, so the enhanced prompt was not applied.',
+        'error.draftChanged': 'The draft changed during enhancement. Run it again for the current draft.',
         'config.label': 'Input assistance',
         'config.predict.title': 'Composer prediction',
         'config.predict.description': 'Suggests the next message after a turn, reusing the session context and model. Tab accepts, Alt+Down cycles, and nothing is sent.',
         'config.predict.enabled': 'Enable composer prediction',
         'config.predict.model': 'Prediction model',
         'config.enhance.title': 'Prompt enhancement',
-        'config.enhance.description': 'With a draft, click the hexagram left of the model selector to rewrite it into a fuller prompt in place.',
+        'config.enhance.description': 'Click the hexagram left of the model selector to preview and copy an enhanced prompt.',
         'config.enhance.model': 'Enhancement model',
         'config.enhance.reasoning': 'Reasoning effort',
         'config.enhance.timeout': 'Timeout',
@@ -193,7 +197,11 @@ window.__ModuleLoader__.load({
         label: '增强提示词',
         predictLabel: '输入预测',
         enhancing: '增强中...',
-        revert: '恢复原文',
+        result: '增强结果',
+        closeResult: '关闭',
+        copyResult: '复制增强结果',
+        copiedResult: '已复制增强结果',
+        copyError: '无法复制，请选择文字后手动复制。',
         blocked: '请等待当前消息发送完成',
         tooShort: '请输入更多文本，进行增强',
         tooLong: '草稿过长，请缩短后再试',
@@ -216,14 +224,14 @@ window.__ModuleLoader__.load({
         'error.truncated': '模型输出被截断，已保留原文',
         'error.empty': '模型没有返回内容，已保留原文',
         'error.noModel': '没有可用的模型，请先在输入框选择模型',
-        'error.draftChanged': '草稿已改动，未替换增强结果',
+        'error.draftChanged': '增强期间草稿已改动，请重新增强。',
         'config.label': '输入辅助',
         'config.predict.title': '输入预测',
         'config.predict.description': '回复结束后沿用当前会话上下文与模型建议下一句。Tab 采纳，Alt+↓ 切换，只补全不发送。',
         'config.predict.enabled': '启用输入预测',
         'config.predict.model': '预测模型',
         'config.enhance.title': '增强提示词',
-        'config.enhance.description': '有草稿后，点模型选择器左侧的六芒星按钮，把当前草稿改写成更完整的提示词并直接替换。',
+        'config.enhance.description': '点模型选择器左侧的六芒星按钮，预览并复制增强结果。',
         'config.enhance.model': '增强模型',
         'config.enhance.reasoning': '思考强度',
         'config.enhance.timeout': '超时',
@@ -695,15 +703,23 @@ window.__ModuleLoader__.load({
       '.dse-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .12s,color .12s}',
       '.dse-button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
       '.dse-button:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}',
-      '.dse-button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:2px}',
+      '.dse-root button:focus-visible,.dse-resultText:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:2px}',
       '.dse-button:disabled{cursor:default}',
       '.dse-button[data-state="busy"]{color:var(--dsw-alias-state-business-primary)}',
       '.dse-button[data-state="idle"]:hover{color:var(--dsw-alias-state-business-primary)}',
-      '.dse-button[data-state="restore"]{color:var(--dsw-alias-label-primary)}',
+      '.dse-button[aria-expanded="true"]{color:var(--dsw-alias-state-business-primary)}',
       '.dse-spinner{animation:dse-spin .9s linear infinite;transform-origin:center}',
       '@keyframes dse-spin{to{transform:rotate(360deg)}}',
       '@media (prefers-reduced-motion:reduce){.dse-spinner{animation:none}}',
       '.dse-error{position:absolute;right:0;bottom:calc(100% + 10px);z-index:20;width:max-content;max-width:min(280px,60vw);padding:6px 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;white-space:normal;cursor:pointer}',
+      '.dse-result{position:absolute;right:0;bottom:calc(100% + 10px);z-index:20;width:min(390px,70vw);box-sizing:border-box;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);white-space:normal;user-select:text}',
+      '.dse-result h3{margin:0;font-size:14px;line-height:20px}',
+      '.dse-resultText{margin:8px 0 12px;max-height:min(280px,35vh);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px;line-height:24px}',
+      '.dse-resultActions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}',
+      '.dse-resultActions button{min-height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:transparent;color:inherit;font:inherit;cursor:pointer}',
+      '.dse-resultActions button:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.dse-resultActions button:last-child{border-color:transparent;color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-interactive-bg-hover)}',
+      '.dse-copyStatus:not(:empty){margin-top:8px;font-size:12px;line-height:18px}',
     ].join('')
 
     function StarIcon() {
@@ -719,29 +735,6 @@ window.__ModuleLoader__.load({
         fill: 'none',
         stroke: 'currentColor',
         strokeWidth: 1.5,
-        strokeLinejoin: 'round',
-      }))
-    }
-
-    function RestoreIcon() {
-      return h('svg', {
-        width: 15,
-        height: 15,
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        'aria-hidden': 'true',
-      },
-      h('path', {
-        d: 'M20 12a8 8 0 1 1-2.4-5.7',
-        stroke: 'currentColor',
-        strokeWidth: 2.2,
-        strokeLinecap: 'round',
-      }),
-      h('path', {
-        d: 'M20 4v5h-5',
-        stroke: 'currentColor',
-        strokeWidth: 2.2,
-        strokeLinecap: 'round',
         strokeLinejoin: 'round',
       }))
     }
@@ -766,13 +759,10 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    function buttonState({ busy, phase, draft, revert }) {
+    function buttonState({ busy, phase, draft }) {
       if (busy) return { mode: 'busy', disabled: true, label: 'enhancing' }
-      if (phase !== 'plain') return { mode: 'blocked', disabled: true, label: 'blocked' }
-      if (revert !== null && draft === revert.enhanced) {
-        return { mode: 'restore', disabled: false, label: 'revert' }
-      }
       if (draft.trim().length === 0) return { mode: 'empty', disabled: true, label: 'tooShort' }
+      if (phase !== 'plain') return { mode: 'blocked', disabled: true, label: 'blocked' }
       if (draft.length > MAX_ENHANCE_CHARS) return { mode: 'long', disabled: true, label: 'tooLong' }
       return { mode: 'idle', disabled: false, label: 'label' }
     }
@@ -931,19 +921,24 @@ window.__ModuleLoader__.load({
     }
 
     function EnhanceButton(props) {
-      const { sessionId, useInput, inputActions, t } = props
+      const { sessionId, useInput, t } = props
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
+      const draftEmpty = draft.trim().length === 0
+      const draftRev = useInput((state) => state?.draftRev)
       const phase = useInput((state) => (state === undefined ? 'plain' : state.phase))
       const [busy, setBusy] = React.useState(false)
-      const [revert, setRevert] = React.useState(null)
+      const [preview, setPreview] = React.useState(null)
+      const [copyStatus, setCopyStatus] = React.useState(null)
       const [error, setError] = React.useState(null)
+      const previewId = React.useId()
+      const buttonRef = React.useRef(null)
       const abortRef = React.useRef(null)
       const busyRef = React.useRef(false)
       const mountedRef = React.useRef(true)
       const sequenceRef = React.useRef(0)
       const errorSequenceRef = React.useRef(0)
-      const latestRef = React.useRef({ sessionId, draft, phase })
-      latestRef.current = { sessionId, draft, phase }
+      const latestRef = React.useRef(null)
+      latestRef.current = { sessionId, draft, draftRev, phase, preview }
 
       const raiseError = React.useCallback((key) => {
         errorSequenceRef.current += 1
@@ -964,7 +959,8 @@ window.__ModuleLoader__.load({
         busyRef.current = false
         sequenceRef.current += 1
         setBusy(false)
-        setRevert(null)
+        setPreview(null)
+        setCopyStatus(null)
         setError(null)
       }, [sessionId])
 
@@ -974,7 +970,15 @@ window.__ModuleLoader__.load({
         abortRef.current = null
         busyRef.current = false
         setBusy(false)
+        setPreview(null)
       }, [phase])
+
+      React.useEffect(() => {
+        if (draftEmpty) {
+          setPreview(null)
+          setCopyStatus(null)
+        }
+      }, [draftEmpty])
 
       React.useEffect(() => {
         if (error === null) return undefined
@@ -997,7 +1001,10 @@ window.__ModuleLoader__.load({
         const sequence = sequenceRef.current
         const targetSession = current.sessionId
         const sourceDraft = current.draft
+        const sourceRev = current.draftRev
         setBusy(true)
+        setPreview(null)
+        setCopyStatus(null)
         setError(null)
 
         fetchEnhanceEvents({
@@ -1019,13 +1026,12 @@ window.__ModuleLoader__.load({
 
           const latest = latestRef.current
           if (latest.phase !== 'plain') return
-          if (latest.draft !== sourceDraft) {
+          if (latest.draft !== sourceDraft || latest.draftRev !== sourceRev) {
             raiseError('error.draftChanged')
             return
           }
 
-          inputActions.setDraft(result.text)
-          setRevert({ original: sourceDraft, enhanced: result.text })
+          setPreview({ sessionId: targetSession, text: result.text })
           setError(null)
         }).catch(() => {
           if (!mountedRef.current || controller.signal.aborted) return
@@ -1034,25 +1040,38 @@ window.__ModuleLoader__.load({
           setBusy(false)
           raiseError('error.default')
         })
-      }, [inputActions, raiseError])
+      }, [raiseError])
 
-      const restore = React.useCallback(() => {
-        const latest = latestRef.current
-        if (revert === null || latest.phase !== 'plain') return
-        if (latest.draft !== revert.enhanced) return
-        inputActions.setDraft(revert.original)
-        setRevert(null)
-        setError(null)
-      }, [inputActions, revert])
+      const closePreview = () => {
+        setPreview(null)
+        setCopyStatus(null)
+        buttonRef.current?.focus()
+      }
+      const copyPreview = async () => {
+        let status = 'copiedResult'
+        try {
+          await navigator.clipboard.writeText(preview.text)
+        } catch {
+          status = 'copyError'
+        }
+        if (mountedRef.current && latestRef.current.preview === preview) setCopyStatus(status)
+      }
 
-      const state = buttonState({ busy, phase, draft, revert })
+      const state = buttonState({ busy, phase, draft })
       const label = t(state.label)
+      const showingPreview = !draftEmpty && preview !== null && preview.sessionId === sessionId && phase === 'plain'
 
       if (state.mode === 'empty') return null
 
       return h('span', {
         className: 'dse-root',
         'data-enhance-prompt': state.mode,
+        onKeyDown: (event) => {
+          if (!showingPreview || event.defaultPrevented || event.key !== 'Escape' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          closePreview()
+        },
       },
       error === null ? null : h('span', {
         className: 'dse-error',
@@ -1060,15 +1079,29 @@ window.__ModuleLoader__.load({
         onClick: () => setError(null),
       }, t(error.key)),
       h('button', {
+        ref: buttonRef,
         type: 'button',
         className: 'dse-button',
         title: label,
         'aria-label': label,
         'aria-busy': busy ? 'true' : undefined,
+        'aria-expanded': showingPreview,
+        'aria-controls': showingPreview ? previewId : undefined,
         disabled: state.disabled,
         'data-state': state.mode,
-        onClick: state.mode === 'restore' ? restore : start,
-      }, busy ? h(SpinnerIcon) : state.mode === 'restore' ? h(RestoreIcon) : h(StarIcon)))
+        onClick: showingPreview ? closePreview : start,
+      }, busy ? h(SpinnerIcon) : h(StarIcon)),
+      showingPreview ? h('section', {
+        id: previewId,
+        className: 'dse-result',
+        'aria-label': t('result'),
+      },
+      h('h3', null, t('result')),
+      h('div', { className: 'dse-resultText', tabIndex: 0 }, preview.text),
+      h('div', { className: 'dse-resultActions' },
+        h('button', { type: 'button', onClick: closePreview }, t('closeResult')),
+        h('button', { type: 'button', onClick: copyPreview }, t('copyResult'))),
+      h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus))) : null)
     }
 
     function ComposerPrediction(props) {
@@ -1246,6 +1279,14 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (!visible) return undefined
+        const onEscape = (event) => {
+          const found = elements()
+          const inEditor = found !== null && found.editor.contains(document.activeElement) &&
+            event.target instanceof Node && found.editor.contains(event.target)
+          // Lexical and host overlays receive this key before the prediction.
+          if (event.key === 'Escape' && inEditor && !event.defaultPrevented && !event.isComposing && !event.repeat &&
+            event.keyCode !== 229 && handlers.current.view.kind === 'suggestion') handlers.current.dismiss()
+        }
         const onKeyDown = (event) => {
           if (event.defaultPrevented) return
           if (event.isComposing === true || event.keyCode === 229) return
@@ -1257,12 +1298,6 @@ window.__ModuleLoader__.load({
             found.card.contains(document.activeElement) || (target !== null && found.card.contains(target))
           if (!inCard) return
           const current = handlers.current
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            event.stopPropagation()
-            current.dismiss()
-            return
-          }
           if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
             if (current.view.kind !== 'suggestion' || current.view.count <= 1) return
             event.preventDefault()
@@ -1277,7 +1312,11 @@ window.__ModuleLoader__.load({
           current.accept()
         }
         document.addEventListener('keydown', onKeyDown, true)
-        return () => document.removeEventListener('keydown', onKeyDown, true)
+        window.addEventListener('keydown', onEscape)
+        return () => {
+          document.removeEventListener('keydown', onKeyDown, true)
+          window.removeEventListener('keydown', onEscape)
+        }
       }, [visible])
 
       const anchor = h('span', {
