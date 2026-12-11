@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-creator-run-code",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "让 DSH 创造模式通过 run_code 调用工具，并保留工作流运行卡片。",
   "type": "module",
   "exports": {
