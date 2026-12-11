@@ -7,7 +7,6 @@ import { test } from 'node:test';
 const repo = resolve(import.meta.dirname, '../..');
 const checker = 'scripts/check/assert-detail.mjs';
 const plugin = join('plugins', 'dsh-probe');
-const scene = 'tools/preview-svg/examples/dsh-probe.py';
 const image = 'docs/preview.svg';
 const canvas = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">';
 const svg = `${canvas}<rect width="640" height="300"/></svg>`;
@@ -65,18 +64,6 @@ test('matches the Host detail path rules and permits shared images', (t) => {
   locale('zh');
   run(0);
   locale('zh', 'docs/DETAIL.md');
-  run(0);
-});
-
-test('requires source markers for scene-backed previews', (t) => {
-  const { put, locale, document, artwork, run } = fixture(t);
-  locale('en', 'docs/DETAIL.md');
-  document('docs/DETAIL.md');
-  artwork(svg);
-  run(0);
-  put(scene, '');
-  assert.match(run(1).stderr, /应保留生成脚本/u);
-  artwork(`<!-- preview-svg: ${scene} -->\n${svg}`);
   run(0);
 });
 

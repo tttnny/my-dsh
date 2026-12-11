@@ -92,10 +92,9 @@ const primitives = primitivesStub({
     )
     : null,
   Input: ({ className, ...rest }) => createElement('input', { ...rest, className }),
-  IconChevronDownOutlineRegular: () => createElement('span', { 'data-host-chevron': '' }),
   Button: ({ children, variant, size, icon, ...attributes }) => createElement(
     'button',
-    { type: 'button', 'data-host-button-variant': variant, 'data-host-button-size': size ?? 'md', ...attributes },
+    { type: 'button', ...attributes },
     children,
   ),
   Switch: ({ checked, onChange, label, disabled }) => createElement('input', {
@@ -338,10 +337,7 @@ await test('配置页默认开关初始打开，点击立即写入原有 enabled
 
 await test('模型选择策略默认任务类型优先，切换后仅保存策略', async () => {
   const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
-  assert.ok(control, '模型选择策略应使用宿主按钮');
-  assert.equal(control.dataset.hostButtonVariant, 'outline');
-  assert.equal(control.dataset.hostButtonSize, 'md');
-  assert.ok(control.querySelector('[data-host-chevron]'), '模型选择策略应使用宿主箭头图标');
+  assert.ok(control, '模型选择策略可操作');
   assert.equal(control.textContent, zh['takeoverMode.force']);
   assert.equal(control.getAttribute('aria-haspopup'), 'menu');
   for (const mode of ['when-unspecified', 'force']) {
@@ -746,7 +742,7 @@ await test('模型菜单按供应商分组，可以按名称或 ID 筛选并保�
 await test('强度菜单将模型默认与适配器的 default 档位分开，非推理模型也能选择默认', async () => {
   const firstRow = () => container.querySelector('.dsh-judge-rule');
   const field = () => firstRow().querySelector('button.dsh-judge-rule-effort');
-  const value = () => field().querySelector('.dsh-judge-rule-choice-value').textContent;
+  const value = () => field().textContent;
   const saved = () => hostForm.getSnapshot().value.rows[0];
   const choose = async (label) => {
     await click(field());

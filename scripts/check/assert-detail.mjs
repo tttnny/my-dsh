@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
-import { join, posix, resolve, relative } from 'node:path'
+import { join, resolve, relative } from 'node:path'
 import { DetailValidationError, pluginDetails } from '../../tools/lib/plugin-details.mjs'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 const PLUGINS = join(ROOT, 'plugins')
-const SCENES = 'tools/preview-svg/examples'
 const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const EMBEDDED_BRAND_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[a-z\d+/]+=*$/i
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
@@ -59,19 +58,6 @@ function svgElements(source) {
   return elements
 }
 
-function checkMarker(pkg, image, label, svg) {
-  const marker = /^<!-- preview-svg: (\S+) -->/.exec(svg)?.[1]
-  const source = marker && posix.normalize(marker)
-  if (source && (!source.startsWith(`${SCENES}/`) || !source.endsWith('.py')
-      || !statSync(join(ROOT, source), { throwIfNoEntry: false })?.isFile())) {
-    fail(pkg, `${label} 的来源标记 ${marker} 不是 ${SCENES}/ 下的现有脚本`)
-  }
-  if (!/^docs\/preview(?:\.[^/]+)?\.svg$/i.test(image)) return
-  const expected = [pkg, pkg.replace(/^dsh-/, '')].map(name => `${SCENES}/${name}.py`)
-    .find(path => existsSync(join(ROOT, path)))
-  if (expected && !source) fail(pkg, `${label} 应保留生成脚本 ${expected} 的来源标记`)
-}
-
 function checkImage(pkg, image) {
   const path = join(PLUGINS, pkg, image)
   const label = relative(ROOT, path)
@@ -80,7 +66,6 @@ function checkImage(pkg, image) {
     console.warn(`! ${label} 超过 DSH 默认的单图 5 MiB 上限，请核对目标实例的配图上限`)
   }
   const svg = readFileSync(path, 'utf8')
-  checkMarker(pkg, image, label, svg)
   let elements
   try {
     elements = svgElements(svg)

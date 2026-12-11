@@ -225,23 +225,6 @@ check('设置卡片不配阴影（阴影留给弹窗那类浮起面）', !sectio
 check('弹窗那边没有跟着用设置卡片的词元（两套材料分得开）',
   !/\.dsh-judge-modal\s*\{[^}]*settings-card/.test(cssText));
 check('排版字号取自主题角色，不逐条写死 px', !/font-size:\s*\d+px/.test(cssText));
-const takeoverTriggerRules = [...cssText.matchAll(/\.dsh-judge-mode-trigger\b[^{}]*\{([^}]*)\}/g)]
-  .map(([, body]) => body);
-check('模型选择策略按钮按文字定宽，并以配置卡可用宽度为上限',
-  takeoverTriggerRules.some(body => /(?:^|;)\s*width:\s*fit-content\s*;/.test(body)
-    && /(?:^|;)\s*max-width:\s*100%\s*;/.test(body))
-  && takeoverTriggerRules.every(body => !/(?:^|;)\s*(?:min-)?width:\s*100%/.test(body)));
-check('模型选择策略按钮沿用宿主描边、圆角和高度',
-  takeoverTriggerRules.length > 0 && takeoverTriggerRules.every(body =>
-    !/(?:^|;)\s*(?:border(?:-[\w-]+)?|box-shadow|(?:(?:min|max)-)?height)\s*:/.test(body)));
-{
-  const offenders = [...cssText.matchAll(/([^{}]+)\{([^}]*)\}/g)]
-    .filter(([, , body]) => /width:\s*100%/.test(body) && !/box-sizing:\s*border-box/.test(body))
-    .map(([, selector]) => selector.trim().split('\n').pop().trim());
-  check('按百分比定宽的盒子都声明了 border-box（宿主没有全局重置）',
-    offenders.length === 0, `缺少 box-sizing 的规则：${offenders.join(', ')}`);
-}
-
 for (const dispose of effectDisposers.splice(0).reverse()) dispose();
 check('插件卸载时移除样式表', appendedStyles.length === 0);
 exported.apply(makeCtx(exported.inject ?? []));

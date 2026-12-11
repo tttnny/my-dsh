@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import { Button, CodeBlock, IconChevronDownOutlineRegular, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, CodeBlock, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import controlsCss from '../../../../../tools/ui/config-controls.css';
 import { TAKEOVER_MODES } from '../../contract.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
 import { NS } from '../locales.ts';
@@ -35,9 +36,7 @@ const CARD_CSS = `
 .dsh-judge-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .dsh-judge-field-group { display: grid; align-content: start; min-width: 0; gap: 5px; font: var(--dsw-font-xs-13); }
 .dsh-judge-field-label { font: var(--dsw-font-xs-strong-13); }
-.dsh-judge-field-group .dsh-judge-mode-trigger { box-sizing: border-box; width: fit-content; max-width: 100%; min-width: 0; gap: 12px; padding-inline: 12px; font: var(--dsw-font-xs-13); text-align: start; }
-.dsh-judge-mode-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-judge-mode-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
+.dsh-judge-mode-trigger { width: fit-content; }
 .dsh-judge-field { display: flex; box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-field input { box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-fixed-model { display: grid; gap: 8px; min-width: 0; }
@@ -70,7 +69,7 @@ export function injectCardStyles(): () => void {
   element.id = STYLE_ID;
   element.dataset.plugin = PLUGIN_NAME;
   element.dataset.pluginCss = `${PLUGIN_NAME}/settings/ui`;
-  element.textContent = CARD_CSS + RULES_LIST_CSS + LOG_PANEL_CSS;
+  element.textContent = controlsCss + CARD_CSS + RULES_LIST_CSS + LOG_PANEL_CSS;
   document.head.appendChild(element);
   return () => element.remove();
 }
@@ -251,8 +250,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
     : importDraft?.section === 'judge' ? connectionImportChanges(importDraft.value, state, t) : [];
 
   const transfer = (section: ImportSection) => (
-    <Menu open={menu === section} onClose={() => setMenu(null)}
-      anchor={<Button size="sm" variant="outline" aria-expanded={menu === section} onClick={() => setMenu(menu === section ? null : section)}>
+    <Menu open={menu === section} onClose={() => setMenu(null)} portal autoFocus
+      anchor={<Button className="my-dsh-menu" variant="outline" aria-haspopup="menu" aria-expanded={menu === section} onClick={() => setMenu(menu === section ? null : section)}>
         {t(`transfer.${section}`)}
       </Button>}
       items={[
@@ -339,11 +338,10 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           <Menu open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
             selectedId={state.takeoverMode}
             items={TAKEOVER_MODES.map(mode => ({ id: mode, label: t(`takeoverMode.${mode}`) }))}
-            anchor={<Button ref={takeoverTrigger} variant="outline" className="dsh-judge-mode-trigger" disabled={!state.writable}
+            anchor={<Button ref={takeoverTrigger} variant="outline" className="my-dsh-menu dsh-judge-mode-trigger" disabled={!state.writable}
               aria-haspopup="menu" aria-expanded={takeoverMenuOpen} aria-labelledby="judge-takeover-label judge-takeover-value"
               onClick={() => setMenu(takeoverMenuOpen ? null : 'takeover')}>
-              <span id="judge-takeover-value" className="dsh-judge-mode-value">{t(`takeoverMode.${state.takeoverMode}`)}</span>
-              <IconChevronDownOutlineRegular aria-hidden="true" className="dsh-judge-mode-chevron" />
+              <span id="judge-takeover-value">{t(`takeoverMode.${state.takeoverMode}`)}</span>
             </Button>}
             onSelect={id => {
               takeoverTrigger.current?.focus({ preventScroll: true });

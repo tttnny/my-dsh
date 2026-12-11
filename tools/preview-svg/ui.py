@@ -1,9 +1,70 @@
-"""
-插件页配图里反复出现的 DSH 界面零件：文字、矩形、圆、线、路径，以及箭头、信息图标、
-开关、# 图标。每个函数返回一个场景元素（dict），直接拼进 gen.py 要的 elements 数组。
+"""详情图共用的界面元素。尺寸单位为 640 × 300 画布上的像素。"""
+from functools import lru_cache
+from pathlib import Path
 
-数值来自真实界面的 getBoundingClientRect / getComputedStyle，不要凭印象改。
-"""
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.svgLib.path import parse_path
+from fontTools.ttLib import TTFont
+
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / "plugins/dsh-claude-fonts/assets/fonts"
+INK, SECONDARY, MUTED = "#0F1115", "#505862", "#646E7C"
+BLUE, RULE, FILL = "#3569D8", "#DAE0E9", "#F2F4F8"
+WHITE = "#FFFFFF"
+
+
+@lru_cache(None)
+def font_data(weight, directory=None):
+    if weight == "mono":
+        file = ASSETS / "AnthropicMonoWeb.ttf"
+    elif weight == "serif":
+        file = ASSETS / "AnthropicSerifWebText.ttf"
+    elif weight == "cjk-serif":
+        file = ASSETS / "NotoSerifSC-Medium.woff2"
+    elif weight == "sans":
+        file = ASSETS / "AnthropicSansWebText.ttf"
+    elif directory:
+        weights = {300: "Light", 400: "Regular", 500: "Medium", 700: "Bold"}
+        name = weights[min(weights, key=lambda w: abs(w - weight))]
+        file = directory / f"NotoSansSC-{name}.otf"
+    else:
+        name = "Regular" if weight < 450 else "Medium" if weight <= 600 else "Bold"
+        file = ASSETS / f"NotoSansSC-{name}.woff2"
+    font = TTFont(file)
+    return font["head"].unitsPerEm, font.getBestCmap(), font.getGlyphSet(), font["hmtx"]
+
+
+def glyphs(value, size, weight, condense, directory):
+    for char in value:
+        em, cmap, glyph_set, metrics = font_data(weight, directory)
+        if ord(char) not in cmap:
+            em, cmap, glyph_set, metrics = font_data("sans")
+        name = cmap[ord(char)]
+        scale = size / em
+        yield glyph_set, name, scale, metrics[name][0] * scale * condense
+
+
+def text_width(value, size, weight=400, condense=1, directory=None):
+    return sum(step for _, _, _, step in glyphs(value, size, weight, condense, directory))
+
+
+def icon(d, x, y, size, color, box=16, stroke=1.5):
+    scale = size / box
+    pen = SVGPathPen(None, ntos=lambda v: f"{v:.2f}")
+    parse_path(d, TransformPen(pen, (scale, 0, 0, scale, x, y)))
+    if stroke:
+        return path(pen.getCommands(), color, stroke, linecap="round", linejoin="round")
+    return path(pen.getCommands(), fill=color)
+
+
+def bubble(label, weight=400):
+    width = round(text_width(label, 17, weight) + 36, 2)
+    return [rect(568 - width, 50, width, 46, 18, FILL),
+            text(label, 550, 79, 17, INK, weight, "end")]
+
+
+CHECK = "M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4"
 
 
 def text(s, x, baseline, size, color, weight=400, anchor="start", condense=1.0):
@@ -54,40 +115,3 @@ def path(d, stroke=None, strokeWidth=1, fill="none", linecap=None, linejoin=None
     if linejoin is not None:
         element["linejoin"] = linejoin
     return element
-
-
-def chevron(x, y, color="#353638"):
-    """12×12 的右向箭头，x/y 是左上角。"""
-    return path(f"M{x + 4} {y + 4.5} l4 4 l-4 4", stroke=color, strokeWidth=1.4, linecap="round", linejoin="round")
-
-
-def info_icon(cx, cy, color="#ADB2B8"):
-    """11×11 的信息图标，cx/cy 是圆心。"""
-    return [
-        circle(cx, cy, 5.2, stroke=color, strokeWidth=1.1),
-        circle(cx, cy - 2.6, 0.85, fill=color),
-        path(f"M{cx} {cy - 0.4} v3.6", stroke=color, strokeWidth=1.1, linecap="round"),
-    ]
-
-
-def switch(x, y, on, width=36, height=20):
-    """开关，x/y 是左上角；开是深色底、拇指靠右。"""
-    fill = "#0F1115" if on else "#E0E0E0"
-    cx = x + width - 2 - height / 2 if on else x + 2 + height / 2
-    return [
-        rect(x, y, width, height, r=height / 2, fill=fill),
-        circle(cx, y + height / 2, height / 2 - 2, fill="#FFFFFF"),
-    ]
-
-
-def hash_icon(x, y, color="#81858C"):
-    """16×16 框里的 # 图标，x/y 是框的左上角。"""
-    return [
-        path(f"M{x + 6.2} {y + 3.6} L{x + 5.2} {y + 12.4}", stroke=color, strokeWidth=1.3, linecap="round"),
-        path(f"M{x + 10.8} {y + 3.6} L{x + 9.8} {y + 12.4}", stroke=color, strokeWidth=1.3, linecap="round"),
-        path(f"M{x + 3.8} {y + 6.4} H{x + 12.2}", stroke=color, strokeWidth=1.3, linecap="round"),
-        path(f"M{x + 3.4} {y + 9.8} H{x + 11.8}", stroke=color, strokeWidth=1.3, linecap="round"),
-    ]
-
-
-MENU_SHADOW = {"dy": 3, "blur": 6, "color": "#0F172A", "opacity": 0.08}

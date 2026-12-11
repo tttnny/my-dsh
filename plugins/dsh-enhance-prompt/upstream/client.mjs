@@ -16,33 +16,20 @@ window.__ModuleLoader__.load({
       '.dep-config-section-title{margin:0;font-size:calc(14px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));font-weight:500}',
       '.dep-field{box-sizing:border-box;min-height:44px;border-bottom:.5px solid var(--dsw-alias-border-l2)}',
       '.dep-field-label,.dep-number-unit{color:var(--dsw-alias-label-secondary)}',
-      '.dep-field-invalid .dep-input,.dep-field-invalid .dep-select{border-color:var(--dsw-alias-state-error-primary)}',
-      '.dep-input,.dep-select{box-sizing:border-box;min-width:0;min-height:28px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:inherit;font:inherit}',
-      '.dep-select{width:min(60%,260px);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}',
-      '.dep-input:focus-visible,.dep-select:focus-visible,.dep-advanced summary:focus-visible,.dep-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
-      '.dep-input:disabled,.dep-select:disabled,.dep-btn:disabled{opacity:.5;cursor:default}',
+      '.dep-field-invalid .dep-input{border-color:var(--dsw-alias-state-error-primary)}',
+      '.dep-input{box-sizing:border-box;min-width:0;min-height:28px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:inherit;font:inherit}',
+      '.dep-field .my-dsh-select{width:min(60%,260px)}',
+      '.dep-input:focus-visible,.dep-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.dep-input:disabled,.dep-btn:disabled{opacity:.5;cursor:default}',
       '.dep-number{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none;max-width:100%}',
       '.dep-input{width:8em;text-align:end}',
       '.dep-number-unit{font-size:calc(12px + var(--dep-delta))}',
-      '.dep-advanced summary{padding:10px 2px;cursor:pointer;color:var(--dsw-alias-label-secondary);user-select:none}',
       '.dep-btn{box-sizing:border-box;min-height:28px;padding:3px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}',
       '.dep-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
       '.dep-btn-primary{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}',
       '.dep-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);opacity:.9}',
       '.dep-btn-small{min-height:26px;padding:2px 8px}',
-      '@container (max-width:400px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-select{width:100%}}',
-      'body[data-ds-dark-theme] .dep-config select{color-scheme:dark}',
-      '@supports (appearance:base-select) and selector(::picker(select)){',
-      '.dep-config select,.dep-config select::picker(select){appearance:base-select}',
-      '.dep-config select::picker(select){box-sizing:border-box;margin-block:4px;padding:4px;max-block-size:min(22rem,55dvh);overflow:auto;border:0;border-radius:8px;background:var(--dsw-specific-menu);backdrop-filter:var(--dsw-menu-backdrop-filter);box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}',
-      '.dep-config select::picker-icon{color:var(--dsw-alias-menu-icon)}',
-      '.dep-config optgroup{color:var(--dsw-alias-label-secondary);font-weight:600}',
-      '.dep-config option{min-block-size:30px;padding:5px 8px;border-radius:6px;color:var(--dsw-alias-label-primary);font-weight:400}',
-      '.dep-config option:checked{background:var(--dsw-alias-interactive-bg-active)}',
-      '.dep-config option:is(:hover,:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
-      '.dep-config option::checkmark{color:var(--dsw-alias-state-business-primary)}',
-      '}',
-      '@supports not (appearance:base-select){.dep-config :is(option,optgroup){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}}',
+      '@container (max-width:400px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-field .my-dsh-select{width:100%}}',
     ].join('')
 
     const SWITCH_CSS = [
@@ -712,40 +699,21 @@ window.__ModuleLoader__.load({
       '.dse-copyStatus:not(:empty){margin-top:8px;font-size:12px;line-height:18px}',
     ].join('')
 
+    const iconProps = {
+      width: 15, height: 15, viewBox: '0 0 24 24',
+      fill: 'none', stroke: 'currentColor', 'aria-hidden': true,
+    }
+
     function StarIcon() {
-      return h('svg', {
-        width: 15,
-        height: 15,
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        'aria-hidden': 'true',
-      },
-      h('path', {
-        d: 'M12 2 20.66 17 3.34 17Z M12 22 3.34 7 20.66 7Z',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.5,
-        strokeLinejoin: 'round',
+      return h('svg', iconProps, h('path', {
+        d: 'M12 2 20.66 17H3.34Z M12 22 3.34 7h17.32Z',
+        strokeWidth: 1.8, strokeLinejoin: 'round',
       }))
     }
 
     function SpinnerIcon() {
-      return h('svg', {
-        className: 'dse-spinner',
-        width: 15,
-        height: 15,
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        'aria-hidden': 'true',
-      },
-      h('circle', {
-        cx: 12,
-        cy: 12,
-        r: 8,
-        stroke: 'currentColor',
-        strokeWidth: 2.4,
-        strokeLinecap: 'round',
-        strokeDasharray: '36 16',
+      return h('svg', { ...iconProps, className: 'dse-spinner' }, h('circle', {
+        cx: 12, cy: 12, r: 8, strokeWidth: 2.4, strokeLinecap: 'round', strokeDasharray: '36 16',
       }))
     }
 
@@ -1533,17 +1501,21 @@ window.__ModuleLoader__.load({
       return JSON.stringify(left) === JSON.stringify(right)
     }
 
-    function ModelSelect({ id, value, saved, catalog, disabled, t, onChange }) {
+    function Select({ children, ...props }) {
+      return h('span', { className: 'my-dsh-select' }, h('select', props, children))
+    }
+
+    function ModelSelect({ id, value, saved, catalog, disabled, invalid, t, onChange }) {
       const savedKey = routeKey(saved?.provider ?? '', saved?.model ?? '')
       const selected = routeKey(value.provider, value.model)
       const groups = Array.isArray(catalog) ? catalog : []
       const listed = groups.some((group) => group.models.some((model) => (
         routeKey(group.id, model.id) === savedKey
       )))
-      return h('select', {
+      return h(Select, {
         id,
-        className: 'dep-select',
         value: selected,
+        'aria-invalid': invalid ? 'true' : undefined,
         disabled: disabled || catalog === null,
         onChange: (event) => onChange(splitRouteKey(event.target.value)),
       },
@@ -1584,9 +1556,8 @@ window.__ModuleLoader__.load({
     }
 
     function EffortSelect({ id, value, options, labels = EFFORT_LABELS, disabled, invalid, onChange, t }) {
-      return h('select', {
+      return h(Select, {
         id,
-        className: 'dep-select',
         value,
         disabled,
         'aria-invalid': invalid ? 'true' : undefined,
@@ -1764,6 +1735,19 @@ window.__ModuleLoader__.load({
                 ? t('config.dirty')
                 : ''
 
+      const modelField = (section) => {
+        const id = `dep-${section}-model`
+        const invalid = errors[`${section}.provider`] || errors[`${section}.model`]
+        return h(Field, { id, label: t(`config.${section}.model`), invalid },
+          h(ModelSelect, {
+            id, value: form[section], saved: saved[section], catalog, disabled: saving, invalid, t,
+            onChange: (route) => {
+              update(section, 'provider', route.provider)
+              update(section, 'model', route.model)
+            },
+          }))
+      }
+
       const predict = form.predict
       const enhance = form.enhance
 
@@ -1781,27 +1765,10 @@ window.__ModuleLoader__.load({
               disabled: saving,
               onChange: (value) => update('predict', 'enabled', value),
             })),
-          h(React.Fragment, null,
-            h(Field, {
-              id: 'dep-predict-model',
-              label: t('config.predict.model'),
-              invalid: errors['predict.provider'] || errors['predict.model'],
-              t,
-            }, h(ModelSelect, {
-              id: 'dep-predict-model',
-              value: { provider: predict.provider, model: predict.model },
-              saved: saved.predict,
-              catalog,
-              disabled: saving,
-              t,
-              onChange: (route) => {
-                update('predict', 'provider', route.provider)
-                update('predict', 'model', route.model)
-              },
-            }))),
+          modelField('predict'),
 
-          h('details', { className: 'dep-advanced' },
-            h('summary', {}, t('config.advanced')),
+          h('details', null,
+            h('summary', { className: 'my-dsh-fold' }, t('config.advanced')),
             h(React.Fragment, null,
               h(Field, {
                 id: 'dep-predict-output',
@@ -1871,23 +1838,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dep-config-section-head' },
             h('h3', { className: 'dep-config-section-title', id: 'dep-enhance-title' }, t('config.enhance.title'))),
           h(React.Fragment, null,
-            h(Field, {
-              id: 'dep-enhance-model',
-              label: t('config.enhance.model'),
-              invalid: errors['enhance.provider'] || errors['enhance.model'],
-              t,
-            }, h(ModelSelect, {
-              id: 'dep-enhance-model',
-              value: { provider: enhance.provider, model: enhance.model },
-              saved: saved.enhance,
-              catalog,
-              disabled: saving,
-              t,
-              onChange: (route) => {
-                update('enhance', 'provider', route.provider)
-                update('enhance', 'model', route.model)
-              },
-            })),
+            modelField('enhance'),
             h(Field, {
               id: 'dep-enhance-effort',
               label: t('config.enhance.reasoning'),
@@ -1903,8 +1854,8 @@ window.__ModuleLoader__.load({
               t,
             }))),
 
-          h('details', { className: 'dep-advanced' },
-            h('summary', {}, t('config.advanced')),
+          h('details', null,
+            h('summary', { className: 'my-dsh-fold' }, t('config.advanced')),
             h(React.Fragment, null,
               h(Field, {
                 id: 'dep-enhance-timeout',
@@ -2010,7 +1961,7 @@ window.__ModuleLoader__.load({
           if (typeof document === 'undefined') return undefined
           const style = document.createElement('style')
           style.dataset.plugin = PACKAGE_NAME
-          style.textContent = CONFIG_CSS + SWITCH_CSS + ENHANCE_CSS + PREDICTION_CSS
+          style.textContent = controlsCss + CONFIG_CSS + SWITCH_CSS + ENHANCE_CSS + PREDICTION_CSS
           document.head.append(style)
           return () => style.remove()
         })

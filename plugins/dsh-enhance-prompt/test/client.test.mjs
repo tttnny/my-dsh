@@ -133,9 +133,8 @@ test('registers prediction, enhancement, and the bundle config card', () => {
   assert.equal(registrations.some((entry) => entry.type === 'locale' && entry.namespace === 'enhance-prompt'), true)
 })
 
-test('configuration uses labelled groups, compact fields and independent advanced limits', () => {
-  const form = formFromSettings(undefined)
-  const states = ['ready', payloadFromForm(form), form, []]
+function renderConfig(form) {
+  const states = ['ready', payloadFromForm(form), form, [], validateForm(form).errors]
   const registrations = []
   definition.factory(() => ({
     ...React,
@@ -155,6 +154,21 @@ test('configuration uses labelled groups, compact fields and independent advance
     visit(node.children)
   }
   visit(slot.component({}))
+  return nodes
+}
+
+test('only the incomplete model selection is reported as invalid', () => {
+  const form = formFromSettings({ predict: { provider: 'mock' }, enhance: { provider: 'mock', model: 'valid' } })
+  const nodes = renderConfig(form)
+  const invalid = nodes.filter(({ props }) => String(props?.['aria-invalid']) === 'true')
+  assert.equal(invalid.length, 1)
+  const label = nodes.find(node => node.type === 'label' && node.props.htmlFor === invalid[0].props.id)
+  assert.deepEqual(label.children, ['config.predict.model'])
+})
+
+test('configuration uses labelled groups, compact fields and independent advanced limits', () => {
+  const form = formFromSettings(undefined)
+  const nodes = renderConfig(form)
   const byType = (type) => nodes.filter((node) => node.type === type)
   assert.deepEqual(byType('section').map(({ props }) => props['aria-labelledby']), byType('h3').map(({ props }) => props.id))
   assert.deepEqual(byType('h3').map(({ children }) => children[0]), ['config.predict.title', 'config.enhance.title'])

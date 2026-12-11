@@ -31,22 +31,11 @@
 }
 
 .dsh-notify-config-info {
-  flex: 1 1 150px;
+  flex: 1 1 140px;
   min-width: 0;
 }
 
-.dsh-notify-config select {
-  width: 13em;
-  max-width: 100%;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-base);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-}
+.dsh-notify-config .my-dsh-select { width: 14em; }
 
 .dsh-notify-config-field {
   display: flex;

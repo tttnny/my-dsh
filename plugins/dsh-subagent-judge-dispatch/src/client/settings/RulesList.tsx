@@ -57,16 +57,7 @@ export const RULES_LIST_CSS = `
 .dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .dsh-judge-rule-field-label { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
 .dsh-judge-rule-menu { display: block; min-width: 0; }
-.dsh-judge-rule-field .dsh-judge-rule-choice {
-  justify-content: space-between;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 32px;
-  height: auto;
-  text-align: start;
-  white-space: normal;
-}
-.dsh-judge-rule-choice-value { min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
+.dsh-judge-rule-menu > .my-dsh-menu { width: 100%; }
 .dsh-judge-rule-effort-input { display: flex; gap: 4px; align-items: center; min-width: 0; }
 .dsh-judge-rule-effort-input > span { flex: 1; min-width: 0; }
 @media (pointer: coarse) { .dsh-judge-rule-editor { font: var(--dsw-font-m-16); } }
@@ -168,14 +159,14 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
           className="dsh-judge-rule-menu"
           open={modelMenuOpen}
           anchor={(
-            <Button className="dsh-judge-rule-choice dsh-judge-rule-model" variant="outline" size="sm"
+            <Button className="my-dsh-menu dsh-judge-rule-model" variant="outline" size="sm"
               disabled={!state.writable || state.models.length === 0}
               aria-label={`${modelLabelText}${suffix} · ${modelText}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
               onClick={() => {
                 setModelQuery('');
                 setOpenMenu(modelMenuOpen ? null : 'model');
               }}>
-              <span className="dsh-judge-rule-choice-value">{modelText}</span><span aria-hidden="true">▾</span>
+              <span>{modelText}</span>
             </Button>
           )}
           items={modelMenuOpen ? modelMenuItems(state.models, modelQuery) : []}
@@ -218,16 +209,16 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
                 onChange={(event) => onEffort(event.target.value)}
                 onBlur={onCommit}
               />
-              <Button variant="outline" size="sm" disabled={!state.writable}
+              <Button className="my-dsh-menu" variant="outline" disabled={!state.writable}
                 aria-label={`${t('rows.effortChoices')}${suffix}`} aria-haspopup="menu" aria-expanded={effortMenuOpen}
-                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>▾</Button>
+                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')} />
             </span>
           ) : (
-            <Button className="dsh-judge-rule-choice dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
+            <Button className="my-dsh-menu dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
               aria-label={`${effortLabelText}${suffix} · ${effortText || t('rows.effortPlaceholder')}`}
               aria-haspopup="menu" aria-expanded={effortMenuOpen}
               onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
-              <span className="dsh-judge-rule-choice-value">{effortText || t('rows.effortPlaceholder')}</span><span aria-hidden="true">▾</span>
+              <span>{effortText || t('rows.effortPlaceholder')}</span>
             </Button>
           )}
           items={[
@@ -314,6 +305,7 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
         <div className="dsh-judge-rule-actions">
           <Button
             size="sm"
+            className="my-dsh-fold"
             aria-label={`${editLabel} ${position}`}
             aria-expanded={editingDescription}
             aria-controls={editingDescription ? editorId : undefined}

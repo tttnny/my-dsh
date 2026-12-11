@@ -48,7 +48,7 @@ export function ModelRow({
       disabled={busy}
       onClick={onToggleFavorite}
     >
-      <StarIcon filled={favorited} className={css.star} />
+      <StarIcon />
     </button>
     <span className={css.check} aria-hidden={!selected}>{selected ? <IconCheckOutlineRegular /> : null}</span>
     {children}

@@ -214,8 +214,8 @@ button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) > svg:last-ch
   }
 }
 
-.star {
-  flex: none;
+.starButton[aria-pressed='true'] svg {
+  fill: currentColor;
 }
 
 

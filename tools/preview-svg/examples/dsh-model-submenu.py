@@ -1,21 +1,4 @@
-#!/usr/bin/env python3
-"""The cross-provider picker with a saved favorite and a different active model."""
-import json
-from pathlib import Path
-import sys
-
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.svgLib.path import parse_path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ui import line, path, rect, text
-
-INK = '#0F1115'
-SECONDARY = '#61666B'
-MUTED = '#81858C'
-LINE = '#E6E6E6'
-BLUE = '#4176E6'
+from ui import BLUE, CHECK, FILL, INK, MUTED, RULE, SECONDARY, icon, line, rect, text, text_width
 
 ARTWORK = {
     'close': 'M2.5 2.5L13.5 13.5M13.5 2.5L2.5 13.5',
@@ -26,59 +9,37 @@ ARTWORK = {
         'C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586Z'
         'M10.2991 10.3933L14.7783 14.8725'
     ),
-    'check': 'M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4',
     'star': 'M12 3.2l2.7 5.6 6.1.85-4.45 4.3 1.08 6.05L12 17.1l-5.43 2.9 1.08-6.05L3.2 9.65l6.1-.85z',
 }
 
 
-def glyph(name, x, y, size, color):
-    size_in_viewbox = 24 if name == 'star' else 16
-    factor = size / size_in_viewbox
-    pen = SVGPathPen(None, ntos=lambda value: f'{value:.3f}')
-    parse_path(ARTWORK[name], TransformPen(pen, (factor, 0, 0, factor, x, y)))
-    if name == 'star':
-        return path(pen.getCommands(), fill=color)
-    return path(pen.getCommands(), stroke=color, linecap='round', linejoin='round')
-
-
-def scene(chinese):
-    title, search, all_label, close, effort, images = (
-        ('切换模型', '搜索模型或提供商…', '全部', '关闭', '思考', '图片输入') if chinese
-        else ('Switch model', 'Search models or providers…', 'All', 'close', 'Effort', 'Images')
-    )
-    all_width = 46 if chinese else 36.625
-    elements = [
-        rect(24, 13.406, 656, 303.188, r=22, fill='#FFFFFF', stroke='#AFAFAF', strokeWidth=.5,
-             shadow={'dy': 3, 'blur': 6, 'color': '#000000', 'opacity': .11}),
-        text(title, 48, 55.406, 16, INK, weight=500),
-        glyph('close', 635, 42.406, 14, SECONDARY),
-        rect(68.5, 83.906, 585, 33, r=11.5, fill='#FFFFFF', stroke=BLUE),
-        glyph('search', 78, 93.406, 14, MUTED),
-        text(search, 101, 105.406, 14, MUTED),
-        rect(64, 129.406, all_width, 30, r=8, fill='#F2F3F4'),
-        text(all_label, 74, 148.406, 13, INK, weight=600),
-        text('DeepSeek', 76 + all_width, 148.406, 13, SECONDARY),
-        text('Kimi', 158.719 + all_width, 148.406, 13, SECONDARY),
-        line(48, 159.906, 656, 159.906, LINE),
-        text('Kimi K2.5', 67, 185.406, 11.5, INK),
-        text(f'Kimi · 256k ctx · {effort} · {images}', 67, 203.406, 12, MUTED),
-        glyph('star', 607, 183.906, 14, '#F59E0B'),
-        text('DeepSeek V4 Pro', 67, 230.406, 11.5, INK),
-        text(f'DeepSeek · 1M ctx · {effort}', 67, 248.406, 12, MUTED),
-        glyph('check', 628, 227.906, 16, INK),
-        line(48, 278.094, 656, 278.094, LINE),
-        text('Esc', 68, 301.594, 12, MUTED),
-        text(close, 94.156, 301.594, 12, MUTED),
+def scene(zh):
+    tabs = ("全部" if zh else "All", "DeepSeek", "Kimi")
+    effort, images = ("思考", "图片输入") if zh else ("Effort", "Images")
+    items = [
+        text("切换模型" if zh else "Switch model", 60, 55, 18, INK, 500),
+        icon(ARTWORK["close"], 564, 40, 16, SECONDARY),
+        rect(60, 68, 520, 34, 11, stroke=BLUE, strokeWidth=1.4),
+        icon(ARTWORK["search"], 73, 77, 16, MUTED),
+        text("搜索模型或提供商…" if zh else "Search models or providers…", 100, 91, 15, MUTED),
+        line(60, 141, 580, 141, RULE),
+        text("Kimi K2.5", 72, 163, 16, INK, 500),
+        text(f"Kimi · 256k ctx · {effort} · {images}", 72, 183, 14, MUTED),
+        icon(ARTWORK["star"], 522, 158, 22, "#F59E0B", box=24, stroke=0),
+        text("DeepSeek V4 Pro", 72, 209, 16, INK, 500),
+        text(f"DeepSeek · 1M ctx · {effort}", 72, 229, 14, MUTED),
+        icon(CHECK, 552, 206, 18, INK, stroke=1.8),
+        line(60, 239, 580, 239, RULE),
+        text("Esc", 72, 262, 14, MUTED),
+        text("关闭" if zh else "close", 105, 262, 14, MUTED),
+        text("收藏的模型置顶，并加入快捷菜单" if zh else "Favorites first, also in the quick menu",
+             568, 262, 14, MUTED, anchor="end"),
     ]
-    return {
-        'source': 'tools/preview-svg/examples/dsh-model-submenu.py',
-        'width': 704,
-        'height': 330,
-        'canvas': [640, 300],
-        'background': '#C2C2C2',
-        'elements': elements,
-    }
-
-
-if __name__ == '__main__':
-    print(json.dumps(scene('--zh' in sys.argv), ensure_ascii=False))
+    x = 60
+    for tab in tabs:
+        width = round(text_width(tab, 15, 500) + 24, 2)
+        if tab == tabs[0]:
+            items.append(rect(x, 111, width, 29, 8, FILL))
+        items.append(text(tab, x + 12, 131, 15, INK if tab == tabs[0] else SECONDARY, 500))
+        x += width + 4
+    return items

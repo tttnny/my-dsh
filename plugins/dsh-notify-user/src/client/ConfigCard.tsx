@@ -97,16 +97,18 @@ function ChoiceSelect<T extends string>({ label, options, value, onSelect }: {
   readonly onSelect: (id: T) => void;
 }): ReactElement {
   return (
-    <select
-      aria-label={label}
-      value={value}
-      onChange={event => {
-        const option = options[event.currentTarget.selectedIndex];
-        if (option && option.id !== value) onSelect(option.id);
-      }}
-    >
-      {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-    </select>
+    <span className="my-dsh-select">
+      <select
+        aria-label={label}
+        value={value}
+        onChange={event => {
+          const option = options[event.currentTarget.selectedIndex];
+          if (option && option.id !== value) onSelect(option.id);
+        }}
+      >
+        {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </span>
   );
 }
 

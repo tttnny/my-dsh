@@ -146,9 +146,8 @@ const files = {
     '',
   ].join('\n'),
   'assets/icon.svg': [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">',
-    '  <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" fill="#5B8DEF" stroke="#2F5FC4" stroke-width="1.2"/>',
-    '  <path d="M12 8.2v7.6M8.2 12h7.6" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">',
+    '  <path d="M18 9v18M9 18h18" stroke="#5186E8" stroke-width="3.5" stroke-linecap="round"/>',
     '</svg>',
     '',
   ].join('\n'),

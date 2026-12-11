@@ -1,35 +1,6 @@
-#!/usr/bin/env python3
-"""Preview and copy a rewritten prompt with the original draft intact."""
-import json
-from pathlib import Path
-import sys
+from ui import BLUE, FILL, INK, MUTED, RULE, SECONDARY, WHITE, circle, icon, path, rect, text, text_width
 
-from fontTools.svgLib.path import parse_path
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ui import circle, path, rect, text
-
-INK = '#0F1115'
-SECONDARY = '#61666B'
-MUTED = '#81858C'
-LINE = '#E4E7EC'
-SURFACE = '#F7F8FA'
-ACCENT = '#4F46E5'
-
-STAR = (
-    'M12 2 20.66 17 3.34 17Z M12 22 3.34 7 20.66 7Z'
-)
-
-
-def glyph(d, cx, cy, size, color, view_box=24, stroke=False, stroke_width=1.7):
-    factor = size / view_box
-    pen = SVGPathPen(None, ntos=lambda value: f'{value:.3f}')
-    parse_path(d, TransformPen(pen, (factor, 0, 0, factor, cx - size / 2, cy - size / 2)))
-    if stroke:
-        return path(pen.getCommands(), stroke=color, strokeWidth=stroke_width, linecap='round', linejoin='round')
-    return path(pen.getCommands(), fill=color)
+STAR = "M12 2 20.66 17 3.34 17Z M12 22 3.34 7 20.66 7Z"
 
 
 def plus_button(cx, cy):
@@ -56,58 +27,39 @@ def chevron_down(x, y):
 
 def send_button(cx, cy):
     return [
-        circle(cx, cy, 13, fill='#A8C7FA'),
+        circle(cx, cy, 13, fill='#4176E6'),
         path(f'M{cx} {cy + 4.5} V{cy - 4.5}', stroke='#FFFFFF', strokeWidth=1.8, linecap='round'),
         path(f'M{cx - 3.6} {cy - 1} L{cx} {cy - 4.8} L{cx + 3.6} {cy - 1}', stroke='#FFFFFF',
              strokeWidth=1.8, linecap='round', linejoin='round'),
     ]
 
 
-def toolbar(y, chinese):
-    access = '完全权限' if chinese else 'Full access'
-    access_width = 48 if chinese else 61
-    elements = []
-    elements += plus_button(74, y)
-    elements.append(shield(98, y - 5.5))
-    elements.append(text(access, 114, y + 4, 12, SECONDARY))
-    elements.append(chevron_down(114 + access_width + 5, y + 0.5))
-    elements.append(glyph(STAR, 311, y, 16, ACCENT, stroke=True))
-    elements.append(text('DeepSeek-V4.1-Flash · DeepSeek Max', 329, y + 4, 12, SECONDARY))
-    elements += send_button(568, y)
-    return elements
-
-
-def scene(chinese):
-    title, close, copy, draft, first, second = (
-        ('增强结果', '关闭', '复制增强结果', '帮我改一下登录页',
-         '请优化登录页的布局与视觉层级，统一间距，突出主操作按钮，',
-         '并为移动端补充自适应样式。') if chinese else
-        ('Enhanced prompt', 'Close', 'Copy enhanced prompt', 'Improve the login page',
-         'Refine the login page layout and hierarchy. Align spacing,',
-         'emphasize the primary action, and adapt it for mobile.')
-    )
-    width = 104 if chinese else 166
-    elements = [
-        rect(48, 180, 544, 90, r=20, fill='#FFFFFF', stroke=LINE),
-        text(draft, 72, 214, 15, INK),
-        *toolbar(244, chinese),
-        rect(72, 30, 496, 140, r=16, fill='#FFFFFF', stroke=LINE,
-             shadow={'dy': 4, 'blur': 10, 'color': '#0F172A', 'opacity': 0.06}),
-        text(title, 94, 60, 15, INK, 500),
-        text(first, 94, 88, 14, INK),
-        text(second, 94, 110, 14, INK),
-        text(close, 526 - width, 146, 13, SECONDARY, anchor='end'),
-        rect(548 - width, 126, width, 30, r=9, fill=INK),
-        text(copy, 548 - width / 2, 146, 13, '#FFFFFF', anchor='middle'),
+def scene(zh):
+    access = "完全权限" if zh else "Full access"
+    close = "关闭" if zh else "Close"
+    copy = "复制增强结果" if zh else "Copy enhanced prompt"
+    copy_width = round(text_width(copy, 14) + 24, 2)
+    copy_x = 500 - copy_width
+    close_width = round(text_width(close, 14) + 24, 2)
+    close_x = copy_x - 8 - close_width
+    return [
+        rect(54, 181, 532, 85, 18, WHITE, RULE),
+        text("帮我改一下登录页" if zh else "Improve the login page", 74, 211, 17, INK),
+        *plus_button(82, 241),
+        shield(107, 235),
+        text(access, 125, 246, 14, SECONDARY),
+        chevron_down(round(131 + text_width(access, 14), 2), 240),
+        icon(STAR, 342, 230, 22, BLUE, box=24, stroke=1.8),
+        text("DeepSeek V4 Pro", 376, 246, 14, SECONDARY),
+        *send_button(556, 241),
+        rect(125, 32, 390, 141, 13, WHITE, RULE, shadow={"dy": 3, "blur": 6}),
+        text("增强结果" if zh else "Enhanced prompt", 140, 57, 16, INK, 500),
+        text("请优化登录页布局，突出登录按钮，" if zh else "Refine the login layout. Make the sign-in",
+             140, 85, 16, INK),
+        text("并确保在手机上也能轻松操作。" if zh else "button easy to find and tap on mobile.",
+             140, 108, 16, INK),
+        rect(close_x, 126, close_width, 32, 8, WHITE, RULE),
+        text(close, close_x + 12, 147, 14, INK),
+        rect(copy_x, 126, copy_width, 32, 8, FILL),
+        text(copy, copy_x + 12, 147, 14, BLUE),
     ]
-    return {
-        'source': 'tools/preview-svg/examples/dsh-enhance-prompt.py',
-        'width': 640,
-        'height': 300,
-        'background': SURFACE,
-        'elements': elements,
-    }
-
-
-if __name__ == '__main__':
-    print(json.dumps(scene('--zh' in sys.argv), ensure_ascii=False))

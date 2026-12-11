@@ -42,5 +42,5 @@ export const CARD_CSS = `
 .dsh-np-alert { flex-wrap: wrap; }
 .dsh-np-alert-text { flex: 1 1 12em; color: var(--dsw-alias-state-error-primary); }
 .dsh-np-state { padding-block: 8px; }
-.dsh-np-preview { padding-block: 16px; min-width: 0; overflow-x: auto; }
+.dsh-np-preview { padding-block: 16px; min-width: 0; }
 `;

@@ -54,6 +54,7 @@ await build({
   platform: 'browser',
   target: ['es2022'],
   jsx: 'automatic',
+  loader: { '.css': 'text' },
   external: PLATFORM_MODULES,
   plugins: [clientPurity],
   sourcemap: true,

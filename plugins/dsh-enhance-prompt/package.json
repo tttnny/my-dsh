@@ -13,7 +13,7 @@
   },
   "files": [
     "index.js",
-    "upstream",
+    "upstream/*.js",
     "templates",
     "locale",
     "docs",
@@ -35,7 +35,9 @@
     "directory": "plugins/dsh-enhance-prompt"
   },
   "scripts": {
-    "check": "node --test 'test/*.test.mjs'"
+    "build": "node build.mjs",
+    "prepack": "node build.mjs",
+    "check": "node build.mjs && node --test 'test/*.test.mjs'"
   },
   "dsh": {
     "bundle": {

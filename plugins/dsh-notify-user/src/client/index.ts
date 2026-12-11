@@ -22,6 +22,7 @@ import { NOTIFY_NODE_KIND, createNotifyDefinition } from './notify-node.js';
 import type { CardHooks } from './NotifyCard.js';
 import { NotifyNodeView } from './NotifyNodeView.js';
 import { NotifyRow } from './NotifyRow.js';
+import controlsCss from '../../../../tools/ui/config-controls.css';
 import configCss from './ConfigCard.css';
 import cardCss from './NotifyCard.css';
 import toggleCss from './EnabledToggle.css';
@@ -35,7 +36,7 @@ export const inject = ['configForms', 'slots', 'locale', 'uiConversation'];
 
 const SHEETS: readonly (readonly [string, string])[] = [
   ['NotifyCard.css', cardCss],
-  ['ConfigCard.css', configCss],
+  ['ConfigCard.css', controlsCss + configCss],
   ['EnabledToggle.css', toggleCss],
 ];
 
