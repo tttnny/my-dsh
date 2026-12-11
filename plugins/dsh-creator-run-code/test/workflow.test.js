@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { apply } from '../index.js';
+import { recordWorkflows } from '../workflow.js';
 
 function fixture() {
   const listeners = new Map();
@@ -10,7 +10,7 @@ function fixture() {
     effect: () => {},
     logger: { warn: (...args) => warnings.push(args) },
   };
-  apply(ctx);
+  recordWorkflows(ctx);
   return { emit: (event, ...args) => listeners.get(event)(...args), warnings };
 }
 

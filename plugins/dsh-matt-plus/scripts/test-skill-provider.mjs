@@ -118,6 +118,9 @@ await test('调用策略照 frontmatter：implement-spec 与 retro 只给用户�
 await test('正文带着适配与增强：grilling 的表单轮与收工条件', () => {
   const content = definitions.get('grilling').content;
   assert.match(content, /每轮只调用一次 `grilling_form`/);
+  assert.match(content, /有独立 schema 时直接调用/);
+  assert.match(content, /有 SDK 绑定时在 `run_code` 里单独调用 `tools\.grilling_form`/);
+  assert.match(content, /两种入口都缺席时，用普通对话/);
   assert.match(content, /工具拒绝输入时，.*重调 `grilling_form`/);
   assert.match(content, /本次会话派出的所有子代理都已回报/);
 });

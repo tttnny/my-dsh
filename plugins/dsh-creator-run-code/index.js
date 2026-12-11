@@ -1,56 +1,54 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { creatorToolRegistry, renderCreatorSdk } from './registry.js';
+import { recordWorkflows } from './workflow.js';
 
-export const name = 'creator-run-code-workflow-records';
-export const inject = ['tools', 'workflowEngine'];
+export const name = 'creator-run-code';
+export const inject = ['profileContext', 'agents', 'agentPresets', 'tools', 'systemPrompt', 'ptcRuntime', 'workingDirectory'];
 
-export function apply(ctx) {
-  const dispatch = new AsyncLocalStorage();
-  const sessions = new Map();
-
-  function append(session, event, data) {
-    try {
-      session.append(event, data);
-      return true;
-    } catch (error) {
-      ctx.logger.warn(`creator-run-code: ${event} recording failed`, error);
-      return false;
-    }
-  }
-
-  ctx.on('tools/execute', (exec, next) => {
-    const session = exec.agent?.session;
-    if (exec.name !== 'workflow' || exec.parent === undefined || session === undefined) return next();
-    return dispatch.run({ session, name: exec.arguments?.meta?.name }, next);
+function mount(agent, PtcToolRegistry, NativeToolRegistry) {
+  const owner = agent.ctx;
+  const program = new PtcToolRegistry(owner, { name: 'run_code', host: 'bound' });
+  const native = new NativeToolRegistry('Creator tool registrations');
+  const registry = creatorToolRegistry(program, native);
+  owner.effect(function* () {
+    yield owner.tools.setRoot(registry);
+    yield owner.systemPrompt.section({
+      name: 'tools:ptc-only',
+      order: owner.systemPrompt.getSectionOrder('PTC_ONLY'),
+      interpolate: false,
+      text: ({ toolStep }) => {
+        if (!program.declaredBy(toolStep)) return '';
+        const direct = toolStep.declarations.filter(tool => tool.name !== 'run_code').map(tool => `\`${tool.name}\``);
+        return direct.length > 0
+          ? `Call ${direct.join(', ')} directly as shown in their tool schemas. Call every SDK binding through \`run_code\`.`
+          : 'Call all tools through the SDK bindings in `run_code`.';
+      },
+    });
+    yield owner.systemPrompt.section({
+      name: 'tools:sdk',
+      order: owner.systemPrompt.getSectionOrder('TOOLS_SDK'),
+      interpolate: false,
+      text: ({ toolStep }) => program.declaredBy(toolStep) ? renderCreatorSdk(program.renderSdk(toolStep)) : '',
+    });
+    recordWorkflows(owner);
   });
+}
 
-  ctx.on('workflow/start', (info) => {
-    const call = dispatch.getStore();
-    if (call?.session === undefined || call.name !== info.meta.name) return;
-    const { session } = call;
-    call.session = undefined;
-    if (append(session, 'tool-workflow/run-start', { runId: info.id, name: info.meta.name })) {
-      sessions.set(info.id, session);
-    }
+export async function apply(ctx) {
+  const requireFromDsh = createRequire(ctx.profileContext.installAnchor);
+  const [{ PtcToolRegistry }, { NativeToolRegistry }] = await Promise.all([
+    import(pathToFileURL(requireFromDsh.resolve('@deepseek-ai/dsh-tool-registry-ptc')).href),
+    import(pathToFileURL(requireFromDsh.resolve('@deepseek-ai/dsh-tools/pipeline')).href),
+  ]);
+  const pending = new WeakSet();
+  ctx.on('agent/created', ({ agent }) => {
+    pending.add(agent);
   });
-
-  function recordMember(event, info, member) {
-    const session = sessions.get(info.id);
-    if (session && !append(session, event, { runId: info.id, ...member })) sessions.delete(info.id);
-  }
-
-  ctx.on('workflow/agent-start', (info, { seq, label, phase, childId }) => {
-    recordMember('tool-workflow/agent-start', info, { seq, label, ...(phase === undefined ? {} : { phase }), childId });
-  });
-  ctx.on('workflow/agent-end', (info, { seq, outcome }) => {
-    recordMember('tool-workflow/agent-end', info, { seq, outcome });
-  });
-  ctx.on('workflow/end', (info, { stopReason }) => {
-    const session = sessions.get(info.id);
-    sessions.delete(info.id);
-    if (session) append(session, 'tool-workflow/run-end', { runId: info.id, stopReason });
-  });
-  ctx.effect(() => () => {
-    sessions.clear();
-    dispatch.disable();
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'turn/start') return;
+    const agent = ctx.agents.get(session.id);
+    if (!agent || agent.session !== session || !pending.delete(agent)) return;
+    if (ctx.agentPresets.composedPreset(agent.ctx) === 'cordis') mount(agent, PtcToolRegistry, NativeToolRegistry);
   });
 }

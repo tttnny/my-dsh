@@ -11,13 +11,15 @@
   },
   "files": [
     "index.js",
+    "registry.js",
+    "workflow.js",
     "cordis.patch.yml",
     "assets/icon.svg",
     "locale/*.json",
     "README.md"
   ],
   "scripts": {
-    "check": "node --check index.js && node --test test/workflow.test.js"
+    "check": "node --check index.js && node --test test/*.test.js"
   },
   "engines": {
     "dsh": ">=0.3.0-alpha.1"
