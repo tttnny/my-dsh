@@ -9,7 +9,7 @@
       "renames": [
         { "pattern": "preset-plugin-upgrade-cordis", "replacement": "preset-cordis" },
         { "pattern": "^(\\s*)id: plugin-upgrade-cordis\\s*$", "replacement": "$1id: cordis" },
-        { "pattern": "^(\\s*order:) \\d+\\s*$", "replacement": "$1 4" }
+        { "pattern": "^(\\s*order:) \\d+\\s*$", "replacement": "$1 5" }
       ],
       "dropLines": [
         "^\\s{8,}(?:name|description): .*",

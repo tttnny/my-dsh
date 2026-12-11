@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | persona / 工具矩阵 / 计划 / 压缩 / 子代理 | — | **逐字相同**（`plugin-upgrade-cordis.patch.yml` 是官方 `presets/cordis.patch.yml` 抄一份，只改行 id、`config.id`、显示名与说明、`config.order`，再在 `skill-filesystem` 行加一个 custom root） |
 | 技能目录 | 官方随附 1 个（`dsh-doc`） | **同一行再加一个 custom root**，多出本包的 12 个插件工程技能（官方那个照旧在列） |
-| 显示名 / order | 创造模式 / 4 | 插件升级创造模式 / 6 |
+| 显示名 / order | 创造模式 / 5 | 插件升级创造模式 / 6 |
 
 `skill-filesystem` 那一行只改了 `customSkillDirs`：在官方那条之前插入本包的根，其余字段一字未动。
 
@@ -80,7 +80,7 @@ plugin-upgrade-cordis/
 
 一个 preset 由**插件组合包（bundle）**声明：`package.json` 的 `dsh.bundle.patch` 指向本目录的 `plugin-upgrade-cordis.patch.yml`，该 patch 往 profile 树里插一条 `@deepseek-ai/dsh-agent-preset` 行；preset 的组合行整体进这一行的 `config.plugins`，显示名与描述是 `config.name` / `config.description`，preset id 是 `config.id`。
 
-`order: 6`：官方四条占 1–4（`standard` 1、`ptc` 2、`minimal` 3、`cordis` 4），本 preset 取已占用最大值 +1。台账在 [docs/rules/presets.md](../../docs/rules/presets.md)「order 台账」。
+`order: 6`：官方 `cordis` 的 order 为 5，本 preset 排在其后。抄本的 order 登记在 [preset-copies.json](../../tools/lib/preset-copies.json)。
 
 ### 技能根为什么写成包名而不是相对路径
 
@@ -140,6 +140,10 @@ node presets/plugin-upgrade-cordis/check-upstream.mjs
 `--verify` 只查形态与完整性，**不查技能发现**。要查发现跑 `node tools/probes/preset-skills.mjs --preset plugin-upgrade-cordis`：它用真实的 `@deepseek-ai/dsh-skill-filesystem`，以 `customSkillDirs=[<本目录>/skills]`、`includeDefaultRoots: false`、`watch: false` 构造 `FileSystemSkillProvider`，`list({ cwd })` 应给 12 个 `source=custom` 候选、0 条 `logger.warn`，逐个 `get()` 都能取到正文——这正是 preset 那一行在宿主里跑的同一条代码路径。
 
 **真装载**——隔离 `DSH_HOME` 的 profile 里 `dsh plugin add` 本目录后 boot（`--port 0 --no-open`），在新会话里选中本 preset，打开 `/` 菜单的「技能」段：应与官方的 `dsh-doc` 同时在列。实测记录见下。
+
+### 适配记录（0.3.0-alpha.1，2026-12-11）
+
+官方 `cordis.patch.yml` 相比 0.2.3-alpha.4 仅将 order 从 4 调整为 5；本 preset 保留 order 6，抄本基线与兼容声明跟到 0.3.0-alpha.1。上游技能树与锁定提交一致。
 
 ### 适配实测记录（0.2.3-alpha.4，2026-12-06）
 
@@ -266,7 +270,7 @@ node presets/plugin-upgrade-cordis/check-upstream.mjs
 ## 已知边界
 
 - **上游技能正文按上游仓库根写**：`dsh-benchmark-case` 提到 `benchmark/tasks/`、`scripts/validate.mjs`，`plugin-release` / `plugin-test` 提到上游的 cohort 与快照目录。这些**不是本包内容**，本包只随 `skills/`——用到那些技能时按上游仓库（或用户自己的插件仓库）的实际布局走。上游的 `scripts/`、`benchmark/`、`paper/` 一律未收录。
-- **抄本的基线会随 DSH 漂**：`plugin-upgrade-cordis.patch.yml` 抄自 0.2.3-alpha.4 的官方 `cordis`，官方每版都可能改它。升级 DSH 后要按新版官方文件重抄一遍（步骤见 [UPSTREAM.md](./UPSTREAM.md)「再抄官方 preset」）。抄本落后不会报错，只会静默地少几个插件行；**唯一会当场炸的是引用已被删掉的提示词变量**——那种情况下这一轮的请求会以 `unknown prompt variable` 失败，而 preset 照旧出现在选择器里。
+- **抄本的基线会随 DSH 漂**：`plugin-upgrade-cordis.patch.yml` 抄自 0.3.0-alpha.1 的官方 `cordis`，官方每版都可能改它。升级 DSH 后要按新版官方文件重抄一遍（步骤见 [UPSTREAM.md](./UPSTREAM.md)「再抄官方 preset」）。抄本落后不会报错，只会静默地少几个插件行；**唯一会当场炸的是引用已被删掉的提示词变量**——那种情况下这一轮的请求会以 `unknown prompt variable` 失败，而 preset 照旧出现在选择器里。
 - **`engines.dsh` 按 semver 管不到预发布版**：预发布版的匹配受 semver 规则限制：只有版本范围中明确包含相同主、次、修订号的预发布版本才会匹配；当前范围见 `package.json`。
 - **技能正文逐字复制、不做本地改写**：要改内容就改上游，再按 [UPSTREAM.md](./UPSTREAM.md) 重新同步，否则下次同步会把本地改动冲掉。`check-upstream.mjs --verify` 就是用来抓这种「本地被改过」的。
 - **上游更新了要不要跟**：只看 `skills/` 下的变更——`node check-upstream.mjs` 说了算；上游的 `benchmark/` / `paper/` / CI 再热闹也与此无关。**卡缺口（见上「版本卡覆盖」）不是同步能解决的**，那种目标版本要用 `dsh-upgrade-audit` 自己产证据。
