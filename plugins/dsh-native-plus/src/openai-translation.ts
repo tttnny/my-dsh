@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { openAIEndpoint } from './openai-endpoint.ts';
+import { openAIEndpoint, openAIKeyRef } from './openai-endpoint.ts';
 
 interface TranslationInput {
   text: string;
@@ -12,23 +12,36 @@ export interface OpenAISettings {
   model?: string;
 }
 
-export function openAITranslationConfig(settings: OpenAISettings = {}) {
+interface Credentials {
+  resolve(ref: string): Promise<{ value: string } | undefined>;
+}
+
+export async function openAITranslationConfig(settings: OpenAISettings = {}, credentials?: Credentials) {
   const base = settings.baseUrl?.trim() || process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL?.trim();
   const model = settings.model?.trim() || process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL?.trim();
-  const apiKey = process.env.NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY?.trim();
   const endpoint = openAIEndpoint(base ?? '');
   if (!endpoint || !model) return undefined;
+  let saved: string | undefined;
+  try {
+    saved = (await credentials?.resolve(openAIKeyRef(endpoint)))?.value.trim();
+  } catch {
+    return undefined;
+  }
+  if (saved) return { endpoint, model, apiKey: saved };
+  const apiKey = process.env.NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY?.trim();
   if (apiKey && endpoint !== openAIEndpoint(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '')) return undefined;
   return { endpoint, model, apiKey };
 }
 
-export function openAITranslationRecipe(config: ReturnType<typeof openAITranslationConfig>): string {
+type TranslationConfig = Awaited<ReturnType<typeof openAITranslationConfig>>;
+
+export function openAITranslationRecipe(config: TranslationConfig): string {
   return createHash('sha256').update(JSON.stringify(['openai-chat-v2', config?.endpoint, config?.model])).digest('hex');
 }
 
 export async function translateOpenAI(
   input: TranslationInput,
-  config: ReturnType<typeof openAITranslationConfig>,
+  config: TranslationConfig,
   caller: AbortSignal,
   timeoutMs: number,
   maxResponseBytes: number,

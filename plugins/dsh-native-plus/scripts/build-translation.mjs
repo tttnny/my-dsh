@@ -56,11 +56,11 @@ const patchTranslator = (source) => {
   source = replace(source, "import { TranslationStorage }", "import { openAITranslationConfig, openAITranslationRecipe, translateOpenAI } from 'native-plus:openai'\nimport { TranslationStorage }");
   source = replace(source, "const task = Promise.resolve().then(() => availablePaidProviders(this.ctx, this.config, combined, (work) => { this.track(work) }))", `const task = Promise.resolve().then(async () => {
       const providers = await availablePaidProviders(this.ctx, this.config, combined, (work) => { this.track(work) })
-      return openAITranslationConfig() ? [...providers, '${provider}'] : providers
+      return await openAITranslationConfig({}, this.ctx.get('credentials')) ? [...providers, '${provider}'] : providers
     })`);
   source = replace(source, "case 'google':", `case '${provider}':\n      case 'google':`, 3);
   source = replace(source, 'async translate(spec: TranslationSpec, signal?: AbortSignal)', 'async translate(spec: TranslationSpec, signal?: AbortSignal, openAISettings?: { baseUrl: string; model: string })');
-  source = replace(source, '    const identity: TranslationIdentity', `    const openAI = openAITranslationConfig(openAISettings)
+  source = replace(source, '    const identity: TranslationIdentity', `    const openAI = spec.provider === '${provider}' ? await openAITranslationConfig(openAISettings, this.ctx.get('credentials')) : undefined
     const dispatch = () => spec.provider === '${provider}'
       ? translateOpenAI(spec, openAI, combined, this.config.deepseekTimeoutMs, this.config.maxResponseBytes)
       : translateText(spec, this.config, combined)
@@ -110,8 +110,8 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
   [join(root(controller), 'src/preferences.ts'), (source) => replace(source, "'deepseek-official',", `'deepseek-official', '${provider}',`)],
   [join(root(controller), 'src/client/locales.ts'), (source) => {
     source = replace(source, "export const NS = 'cotTranslation'", `export const NS = '${remoteNamespace}'`);
-    source = replace(source, "  provider: 'Translation service'", "  followOfficial: 'Use DSH setting', openAIRequired: 'Enter an HTTP(S) API base URL and a model ID.', openAIKeyHint: 'A Host API key can only be used with its configured API base URL.', followOfficialLanguage: 'Leave blank to use the DSH setting. Use auto to follow the UI language.',\n  provider: 'Translation service'");
-    return replace(source, "  provider: '翻译服务'", "  followOfficial: '沿用 DSH 设置', openAIRequired: '请填写 HTTP(S) API 基础地址和模型 ID。', openAIKeyHint: '宿主 API Key 只用于与它绑定的 API 基础地址。', followOfficialLanguage: '留空时沿用 DSH 设置。填写 auto 使用界面语言。',\n  provider: '翻译服务'");
+    source = replace(source, "  provider: 'Translation service'", "  keyStored: 'Saved', keyEmpty: 'No saved key', keyUnknown: 'Optional', keyRemoving: 'Removal pending', keyPending: 'Unsaved', keyRemove: 'Remove saved key', keyUndo: 'Undo removal', keyHint: 'Saved for this API Base URL only. Leave blank to keep the key. A matching environment key is used if no key is saved.', followOfficial: 'Use DSH setting', openAIRequired: 'Enter an HTTP(S) API base URL and a model ID.', openAIKeyHint: 'A Host API key can only be used with its configured API base URL.',\n  provider: 'Translation service'");
+    return replace(source, "  provider: '翻译服务'", "  keyStored: '已保存', keyEmpty: '未保存', keyUnknown: '选填', keyRemoving: '待移除', keyPending: '待保存', keyRemove: '移除已保存的密钥', keyUndo: '撤销移除', keyHint: '密钥只用于当前 API 地址，留空保留已保存的密钥。未保存时沿用匹配该地址的环境变量。', followOfficial: '沿用 DSH 设置', openAIRequired: '请填写 HTTP(S) API 基础地址和模型 ID。', openAIKeyHint: '宿主 API Key 只用于与它绑定的 API 基础地址。',\n  provider: '翻译服务'");
   }],
   [join(root(controller), 'src/index.ts'), (source) => {
     source = replace(source, "'cotTranslation'", `'${remoteNamespace}'`, 2);
@@ -129,16 +129,15 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     source = replace(source, "z.union(PROVIDER_PREFERENCES).default('bing')", "z.union(['', ...PROVIDER_PREFERENCES]).default('')");
     source = replace(source, "    targetLanguage: z.string().pattern(LANGUAGE_PREFERENCE_PATTERN).default('auto').volatile(),", `    openAIBaseUrl: z.string().pattern(OPENAI_BASE_URL_PATTERN)
       .default(openAIEndpoint(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '') ? process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL.trim() : '').volatile(),
-    openAIModel: z.string().default(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL ?? '').volatile(),
-    targetLanguage: z.string().pattern(new RegExp('^$|' + LANGUAGE_PREFERENCE_PATTERN.source)).default('').volatile(),`);
+    openAIModel: z.string().default(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL ?? '').volatile(),`);
     source = replace(source, `    const availableProviders = await this.ctx.translator.availableProviders(signal)
     signal.throwIfAborted()
     return { maxTextChars: this.ctx.translator.maxTextChars,
       preferences: { provider: this.config.provider.get(), targetLanguage: this.config.targetLanguage.get() }, availableProviders }`, `    const official = await this.ctx.cotTranslation.limits(signal)
     signal.throwIfAborted()
     const provider = this.config.provider.get() || official.preferences.provider
-    const targetLanguage = this.config.targetLanguage.get() || official.preferences.targetLanguage
-    const openAI = openAITranslationConfig(this.openAISettings())
+    const targetLanguage = official.preferences.targetLanguage
+    const openAI = await openAITranslationConfig(this.openAISettings(), this.ctx.get('credentials'))
     const useOpenAI = provider === '${provider}'
     return { maxTextChars: useOpenAI ? this.ctx.${translatorService}.maxTextChars : official.maxTextChars,
       preferences: { provider, targetLanguage, ...(useOpenAI ? { configRevision: openAITranslationRecipe(openAI) } : {}) },
@@ -148,7 +147,7 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
       const selected = await this.limits(signal)
       const spec = this.resolveSelected(request, selected.preferences)
       const openAISettings = this.openAISettings()
-      if (spec.provider === '${provider}' && openAITranslationRecipe(openAITranslationConfig(openAISettings)) !== selected.preferences.configRevision) {
+      if (spec.provider === '${provider}' && openAITranslationRecipe(await openAITranslationConfig(openAISettings, this.ctx.get('credentials'))) !== selected.preferences.configRevision) {
         throw new Error('Translation configuration changed')
       }
       const dispatch = (spec: TranslationSpec) => spec.provider === '${provider}'
@@ -172,16 +171,25 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     return optionalService(source, 'CotTranslationController', settings);
   }],
   [join(root(controller), 'src/client/preferences-form.ts'), (source) => {
-    source = `import { openAIEndpoint } from 'native-plus:endpoint'\n${source}`;
-    source = replace(source, 'parse: text => LANGUAGE_PREFERENCE_PATTERN.test(text.trim())', "parse: text => text.trim() === '' ? { kind: 'clear' } : LANGUAGE_PREFERENCE_PATTERN.test(text.trim())");
+    source = `import { openAIEndpoint } from 'native-plus:endpoint'\nimport { TranslationKey } from 'native-plus:key'\n${source}`;
+    source = replace(source, 'constructor(scope: SettingsFormScope<CotTranslationPreferences>) {', `constructor(scope, credentials) {
+    this.key = new TranslationKey(credentials, () => scope.getSnapshot().value?.openAIBaseUrl ?? '')`);
+    source = replace(source, '...this.form.actions()', '...this.key.actions(this.form)');
     source = replace(source, "    }])", `    }, {
       ...settingsTextField('openAIBaseUrl'),
       parse: text => !text.trim() ? { kind: 'clear' } : openAIEndpoint(text) ? { kind: 'set', value: text.trim() } : undefined,
-    }, settingsTextField('openAIModel')])`);
+    }, settingsTextField('openAIModel')], this.key.specs())`);
     return replace(source, "targetLanguage: this.form.field('targetLanguage')", `targetLanguage: this.form.field('targetLanguage'),
-      openAIBaseUrl: this.form.field('openAIBaseUrl'), openAIModel: this.form.field('openAIModel')`);
+      openAIBaseUrl: this.form.field('openAIBaseUrl'), openAIModel: this.form.field('openAIModel'),
+      openAIKey: this.form.field('openAIKey'), removeOpenAIKey: this.form.field('removeOpenAIKey')`);
   }],
-  [join(root(controller), 'src/client/mount.ts'), (source) => replace(source, "('cot-translation')", `('${hostEntry}')`)
+  [join(root(controller), 'src/client/mount.ts'), (source) => replace(
+    `import { translationScope } from 'native-plus:scope'\n${source}`,
+    "ctx.configForms.get<CotTranslationPreferences>('cot-translation')",
+    `translationScope(ctx.configForms.get('${hostEntry}'), ctx.configForms.get('cot-translation'))`,
+  )
+    .replace("['remote', 'slots'", "['remote', 'remote.credentials', 'slots'")
+    .replace('new TranslationPreferencesForm(scope)', 'new TranslationPreferencesForm(scope, ctx.remote.credentials)')
     .replace("name: 'conversation.chat.reasoning.body', locale:", "name: 'conversation.chat.reasoning.body', priority: -1, locale:")
     .replace("name: 'plugins.bundle.config', key:", "name: 'plugins.bundle.config', priority: -1, key:")
     .replaceAll('remote.cotTranslation', `remote.${remoteNamespace}`)
@@ -193,6 +201,7 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
       (request, signal) => translate({ ...request, configRevision: preferences.configRevision }, signal), setState)`);
   }],
   [join(root(controller), 'src/client/TranslationSettings.tsx'), (source) => {
+    source = `import { TranslationKeyField } from 'native-plus:key-field'\n${source}`;
     source = replace(source, "    default: return provider", `    case '${provider}': return 'OpenAI Chat'\n    default: return provider`);
     source = replace(source, "  const missingProvider = state.provider.text !== ''", `  const openAI = state.provider.text === '${provider}'
   const missingOpenAIFields = openAI && (!state.openAIBaseUrl.text.trim() || !state.openAIModel.text.trim())
@@ -200,7 +209,6 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     source = replace(source, 'state={state} onSave={props.save}', 'state={{ ...state, invalid: state.invalid || missingOpenAIFields }} onSave={props.save}');
     source = replace(source, '{availableProviders.map(provider =>', `<option value="">{t('followOfficial')}</option>
         {[...availableProviders.filter(provider => provider !== '${provider}'), '${provider}'].map(provider =>`);
-    source = replace(source, "hint={t('targetLanguageHint')}", "hint={t('followOfficialLanguage')}");
     source = replace(source, "<p className={css.notice}>{t(paid ? 'paidNotice' : 'anonymousNotice')}</p>",
       `{state.provider.text !== '${provider}' && <p className={css.notice}>{t(paid ? 'paidNotice' : 'anonymousNotice')}</p>}`);
     return replace(source, '    <SettingsValueField id={languageId}', `    {state.provider.text === '${provider}' && <>
@@ -210,6 +218,9 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
       <SettingsValueField id={providerId + '-model'} label="Model ID" {...state.openAIModel}
         overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidProvider')}
         disabled={disabled} onEdit={value => edit('openAIModel', value)} onReset={() => resetField('openAIModel')} />
+      <TranslationKeyField id={providerId + '-key'} base={state.openAIBaseUrl.text} text={state.openAIKey.text}
+        removing={!!state.removeOpenAIKey.text} disabled={disabled} saving={state.saving}
+        describe={props.describeKey} edit={edit} t={t} />
       {missingOpenAIFields && <p role="status" className={css.notice}>{t('openAIRequired')}</p>}
       {!missingOpenAIFields && !state.dirty && !availableProviders.includes('${provider}') &&
         <p role="status" className={css.notice}>{t('openAIKeyHint')}</p>}
@@ -223,6 +234,9 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
 const compatibility = {
   name: 'dsh-translation-compatibility',
   setup(builder) {
+    builder.onResolve({ filter: /^native-plus:scope$/ }, () => ({ path: require.resolve('../src/client/translation-scope.ts') }));
+    builder.onResolve({ filter: /^native-plus:key$/ }, () => ({ path: require.resolve('../src/client/translation-key.ts') }));
+    builder.onResolve({ filter: /^native-plus:key-field$/ }, () => ({ path: require.resolve('../src/client/translation-key-field.tsx') }));
     builder.onResolve({ filter: /^native-plus:openai$/ }, () => ({ path: require.resolve('../src/openai-translation.ts') }));
     builder.onResolve({ filter: /^native-plus:endpoint$/ }, () => ({ path: require.resolve('../src/openai-endpoint.ts') }));
     builder.onLoad({ filter: /\.[jt]sx?$/ }, (args) => {

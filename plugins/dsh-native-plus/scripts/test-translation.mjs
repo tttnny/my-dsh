@@ -8,6 +8,27 @@ import { buildSessionHeader } from '@deepseek-ai/dsh-session';
 import { SessionStore } from '@deepseek-ai/dsh-session-store';
 import { TYPERT } from '../lib/translation-typert.js';
 import * as nativePlus from '../lib/index.js';
+import { TranslationKey } from '../src/client/translation-key.ts';
+import { translationScope } from '../src/client/translation-scope.ts';
+
+const writes = [];
+const scopeFor = (revision, value, user) => ({
+  getSnapshot: () => ({ status: 'ready', writable: true, revision, value, user, base: value }),
+  async mutate(ops, expected) { writes.push([expected, ops]); return true; },
+});
+const combined = translationScope(
+  scopeFor(3, { provider: 'openai-chat', targetLanguage: 'fr' }, { targetLanguage: 'fr' }),
+  scopeFor(7, { provider: 'bing', targetLanguage: 'auto' }, {}),
+);
+const snapshot = combined.getSnapshot();
+assert.deepEqual(snapshot.value, { provider: 'openai-chat', targetLanguage: 'auto' });
+assert.equal(Object.hasOwn(snapshot.user, 'targetLanguage'), false);
+const languageOp = { op: 'set', path: ['targetLanguage'], value: 'ja' };
+const modelOp = { op: 'set', path: ['openAIModel'], value: 'test' };
+assert.equal(await combined.mutate([languageOp, modelOp], snapshot.revision), true);
+assert.deepEqual(writes, [[7, [languageOp]], [3, [modelOp]]]);
+assert.equal(await combined.mutate([languageOp], snapshot.revision + 1), false);
+assert.equal(writes.length, 2);
 
 const root = new Context();
 const settings = ['BASE_URL', 'MODEL', 'API_KEY'].map((key) => `NATIVE_PLUS_TRANSLATION_OPENAI_${key}`);
@@ -72,8 +93,9 @@ try {
   assert.deepEqual(await translator.availableProviders(), ['bing', 'google']);
   const request = { provider: 'openai-chat', text: 'Sample', targetLanguage: 'zh-CN' };
   await assert.rejects(translator.translate(translator.resolve(request)), /not configured/);
+  let officialLanguage = 'ja';
   const removeOfficialController = root.provide('cotTranslation', {
-    async limits() { return { maxTextChars: 3400, preferences: { provider: 'google', targetLanguage: 'ja' }, availableProviders: ['bing', 'google'] }; },
+    async limits() { return { maxTextChars: 3400, preferences: { provider: 'google', targetLanguage: officialLanguage }, availableProviders: ['bing', 'google'] }; },
   });
   controllerFiber = root.plugin(Controller);
   await controllerFiber;
@@ -98,6 +120,11 @@ try {
   controllerFiber = root.plugin(Controller, { provider: 'openai-chat', targetLanguage: 'zh-CN' });
   await controllerFiber;
   const signal = new AbortController().signal;
+  assert.equal((await root.nativePlusCotTranslation.limits(signal)).preferences.targetLanguage, 'ja');
+  await assert.rejects(root.nativePlusCotTranslation.translate(request, signal), /Translation failed/);
+  officialLanguage = 'auto';
+  assert.equal((await root.nativePlusCotTranslation.limits(signal)).preferences.targetLanguage, 'auto');
+  officialLanguage = 'zh-CN';
   const { preferences } = await root.nativePlusCotTranslation.limits(signal);
   assert.equal(typeof preferences.configRevision, 'string');
   await assert.rejects(root.nativePlusCotTranslation.translate({ ...request, configRevision: 'stale' }, signal), /Translation failed/);
@@ -120,6 +147,55 @@ try {
   const spec = translator.resolve(request);
   await assert.rejects(translator.translate(spec, undefined, { baseUrl: 'https://other.test/v1' }), /not configured/);
   assert.equal(calls, 0);
+  const base = 'https://example.test/gateway/v1/';
+  let acceptedBase = base;
+  const keys = new Map();
+  const credentials = {
+    async describe([ref]) { return { ok: true, value: { [ref]: { configured: keys.has(ref), writable: true } } }; },
+    async set(ref, value) { keys.set(ref, value); return { ok: true }; },
+    async unset(ref) { keys.delete(ref); return { ok: true }; },
+    async resolve(ref) { return keys.has(ref) ? { value: keys.get(ref) } : undefined; },
+  };
+  root.provide('credentials', credentials);
+  const resolveKey = credentials.resolve;
+  credentials.resolve = async () => { throw new Error('Credential store unavailable'); };
+  assert.deepEqual((await root.nativePlusCotTranslation.limits(signal)).availableProviders, ['bing', 'google']);
+  credentials.resolve = resolveKey;
+  const key = new TranslationKey(credentials, () => acceptedBase);
+  const drafts = new Map();
+  const actions = key.actions({
+    field: () => ({ text: base }),
+    actions: () => ({ edit: (field, value) => drafts.set(field, value) }),
+  });
+  const [saveKey, removeKey] = key.specs();
+  actions.edit('openAIKey', 'stored-key');
+  acceptedBase = 'https://other.test/v1';
+  assert.equal(await saveKey.write('stored-key'), false);
+  assert.equal(keys.size, 0);
+  actions.edit('openAIBaseUrl', acceptedBase);
+  assert.equal(drafts.get('openAIKey'), '');
+  acceptedBase = base;
+  actions.edit('openAIKey', 'stored-key');
+  assert.equal(await saveKey.write('stored-key'), true);
+  assert.equal((await key.describe(base.slice(0, -1))).configured, true);
+  assert.equal((await key.describe('https://other.test/v1')).configured, false);
+  assert.equal(JSON.stringify(await root.nativePlusCotTranslation.limits(signal)).includes('stored-key'), false);
+  const originalMock = globalThis.fetch;
+  let expectedKey = 'stored-key';
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(init.headers.Authorization, `Bearer ${expectedKey}`);
+    return Response.json(payload);
+  };
+  assert.equal(await root.nativePlusCotTranslation.translate(request, signal), '译文');
+  expectedKey = 'replacement';
+  actions.edit('openAIKey', expectedKey);
+  assert.equal(await saveKey.write(expectedKey), true);
+  assert.equal(await root.nativePlusCotTranslation.translate(request, signal), '译文');
+  await assert.rejects(translator.translate(spec, undefined, { baseUrl: 'https://other.test/v1' }), /not configured/);
+  actions.edit('removeOpenAIKey', 'remove');
+  assert.equal(await removeKey.write('remove'), true);
+  assert.equal(keys.size, 0);
+  globalThis.fetch = originalMock;
   assert.equal(await translator.translate(spec), '译文');
   payload = { choices: [{ message: { content: 'partial' }, finish_reason: 'length' }] };
   await assert.rejects(translator.translate(spec), /OpenAI Chat translation request failed/);
