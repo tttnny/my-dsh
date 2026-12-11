@@ -703,7 +703,7 @@ window.__ModuleLoader__.load({
       '.dse-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .12s,color .12s}',
       '.dse-button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
       '.dse-button:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}',
-      '.dse-root button:focus-visible,.dse-resultText:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:2px}',
+      '.dse-root button:focus-visible,.dse-result button:focus-visible,.dse-resultText:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:2px}',
       '.dse-button:disabled{cursor:default}',
       '.dse-button[data-state="busy"]{color:var(--dsw-alias-state-business-primary)}',
       '.dse-button[data-state="idle"]:hover{color:var(--dsw-alias-state-business-primary)}',
@@ -712,8 +712,9 @@ window.__ModuleLoader__.load({
       '@keyframes dse-spin{to{transform:rotate(360deg)}}',
       '@media (prefers-reduced-motion:reduce){.dse-spinner{animation:none}}',
       '.dse-error{position:absolute;right:0;bottom:calc(100% + 10px);z-index:20;width:max-content;max-width:min(280px,60vw);padding:6px 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;white-space:normal;cursor:pointer}',
-      '.dse-result{position:absolute;right:0;bottom:calc(100% + 10px);z-index:20;width:min(390px,70vw);box-sizing:border-box;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);white-space:normal;user-select:text}',
-      '.dse-result h3{margin:0;font-size:14px;line-height:20px}',
+      '.dse-result{position:fixed;top:0;left:0;z-index:20;width:min(390px,70vw);box-sizing:border-box;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-panel);color:var(--dsw-alias-label-primary);white-space:normal;user-select:text}',
+      '.dse-resultHandle{margin:-14px -14px 0;padding:14px 14px 0;font-size:14px;line-height:20px;cursor:grab;touch-action:none;user-select:none}',
+      '.dse-resultHandle[data-dragging]{cursor:grabbing}',
       '.dse-resultText{margin:8px 0 12px;max-height:min(280px,35vh);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px;line-height:24px}',
       '.dse-resultActions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}',
       '.dse-resultActions button{min-height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:transparent;color:inherit;font:inherit;cursor:pointer}',
@@ -920,8 +921,83 @@ window.__ModuleLoader__.load({
       return consumeEnhanceSse(response.body, signal, onDelta)
     }
 
+    function EnhanceResult(props) {
+      const { id, t, text, copyStatus, onClose, onCopy, anchorRef, focusResult } = props
+      const panelRef = React.useRef(null)
+      const textRef = React.useRef(null)
+      const positionRef = React.useRef({ x: 0, y: 0 })
+      const dragRef = React.useRef(null)
+
+      function placePanel(panel, x, y) {
+        const viewport = panel.ownerDocument.documentElement
+        x = Math.max(0, Math.min(viewport.clientWidth - panel.offsetWidth, x))
+        y = Math.max(0, Math.min(viewport.clientHeight - panel.offsetHeight, y))
+        positionRef.current = { x, y }
+        panel.style.translate = `${x}px ${y}px`
+      }
+
+      React.useLayoutEffect(() => {
+        const panel = panelRef.current
+        const anchor = anchorRef.current
+        const { right, top } = anchor.getBoundingClientRect()
+        placePanel(panel, right - panel.offsetWidth, top - panel.offsetHeight - 10)
+        const { activeElement, body } = anchor.ownerDocument
+        if (focusResult && (activeElement === anchor || activeElement === body)) {
+          textRef.current.focus({ preventScroll: true })
+        }
+        const keepVisible = () => {
+          panel.style.visibility = anchor.getClientRects().length === 0 ? 'hidden' : ''
+          const { x, y } = positionRef.current
+          placePanel(panel, x, y)
+        }
+        const view = panel.ownerDocument.defaultView
+        const observer = new view.ResizeObserver(keepVisible)
+        observer.observe(panel)
+        observer.observe(anchor)
+        view.addEventListener('resize', keepVisible)
+        return () => {
+          observer.disconnect()
+          view.removeEventListener('resize', keepVisible)
+        }
+      }, [anchorRef, focusResult])
+
+      function startDrag(event) {
+        if (event.button !== 0 || !event.isPrimary || dragRef.current !== null) return
+        const { x, y } = positionRef.current
+        dragRef.current = { id: event.pointerId, offsetX: event.clientX - x, offsetY: event.clientY - y }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        event.currentTarget.dataset.dragging = ''
+      }
+
+      function moveDrag(event) {
+        const drag = dragRef.current
+        if (drag?.id !== event.pointerId) return
+        placePanel(panelRef.current, event.clientX - drag.offsetX, event.clientY - drag.offsetY)
+      }
+
+      function stopDrag(event) {
+        if (dragRef.current?.id !== event.pointerId) return
+        dragRef.current = null
+        delete event.currentTarget.dataset.dragging
+      }
+
+      return h('section', { ref: panelRef, id, className: 'dse-result', 'aria-label': t('result') },
+        h('h3', {
+          className: 'dse-resultHandle',
+          onPointerDown: startDrag,
+          onPointerMove: moveDrag,
+          onLostPointerCapture: stopDrag,
+        }, t('result')),
+        h('div', { ref: textRef, className: 'dse-resultText', tabIndex: 0 }, text),
+        h('div', { className: 'dse-resultActions' },
+          h('button', { type: 'button', onClick: onClose }, t('closeResult')),
+          h('button', { type: 'button', onClick: onCopy }, t('copyResult'))),
+        h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus)))
+    }
+
     function EnhanceButton(props) {
-      const { sessionId, useInput, t } = props
+      const { sessionId, useInput, useDocumentPortal, t } = props
+      const DocumentPortal = useDocumentPortal()
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const draftEmpty = draft.trim().length === 0
       const draftRev = useInput((state) => state?.draftRev)
@@ -986,7 +1062,8 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer)
       }, [error])
 
-      const start = React.useCallback(() => {
+      const start = React.useCallback((event) => {
+        const focusResult = event?.detail === 0
         const current = latestRef.current
         if (busyRef.current) return
         if (current.phase !== 'plain') return
@@ -1031,7 +1108,7 @@ window.__ModuleLoader__.load({
             return
           }
 
-          setPreview({ sessionId: targetSession, text: result.text })
+          setPreview({ sessionId: targetSession, text: result.text, focusResult })
           setError(null)
         }).catch(() => {
           if (!mountedRef.current || controller.signal.aborted) return
@@ -1091,17 +1168,16 @@ window.__ModuleLoader__.load({
         'data-state': state.mode,
         onClick: showingPreview ? closePreview : start,
       }, busy ? h(SpinnerIcon) : h(StarIcon)),
-      showingPreview ? h('section', {
+      showingPreview ? h(DocumentPortal, null, h(EnhanceResult, {
         id: previewId,
-        className: 'dse-result',
-        'aria-label': t('result'),
-      },
-      h('h3', null, t('result')),
-      h('div', { className: 'dse-resultText', tabIndex: 0 }, preview.text),
-      h('div', { className: 'dse-resultActions' },
-        h('button', { type: 'button', onClick: closePreview }, t('closeResult')),
-        h('button', { type: 'button', onClick: copyPreview }, t('copyResult'))),
-      h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus))) : null)
+        anchorRef: buttonRef,
+        focusResult: preview.focusResult,
+        t,
+        text: preview.text,
+        copyStatus,
+        onClose: closePreview,
+        onCopy: copyPreview,
+      })) : null)
     }
 
     function ComposerPrediction(props) {

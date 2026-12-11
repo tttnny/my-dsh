@@ -202,9 +202,13 @@ test('enhancement previews and copies through the registered composer slot witho
   const input = { draft: '根据 @README.md 整理更新说明', draftRev: 2, phase: 'plain' }
   const render = () => {
     index = 0
-    const element = slot({ sessionId: 'session-a', useInput: (selector) => selector(input), inputActions: {
+    const element = slot({ sessionId: 'session-a', useDocumentPortal: () => ({ children }) => children, useInput: (selector) => selector(input), inputActions: {
       setDraft: () => assert.fail('enhancement attempted to replace the composer'),
     } })
+    return element.type(element.props)
+  }
+  const renderPreview = () => {
+    const [element] = render().children[2].children
     return element.type(element.props)
   }
   const settle = () => new Promise((resolve) => setImmediate(resolve))
@@ -220,12 +224,12 @@ test('enhancement previews and copies through the registered composer slot witho
   render().children[1].props.onClick()
   requests.shift()('增强结果正文')
   await settle()
-  const preview = render().children[2]
+  const preview = renderPreview()
   assert.equal(preview.type, 'section')
   assert.deepEqual(preview.children[1].children, ['增强结果正文'])
   await preview.children[2].children[1].props.onClick()
   assert.deepEqual(copied, ['增强结果正文'])
-  assert.deepEqual(render().children[2].children[3].children, ['copiedResult'])
+  assert.deepEqual(renderPreview().children[3].children, ['copiedResult'])
   render().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} })
   assert.equal(render().children[2], null)
 })
