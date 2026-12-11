@@ -13,6 +13,14 @@ const bundlePackage = '@lynn123411/dsh-native-plus';
 const remoteNamespace = 'nativePlusCotTranslation';
 const translatorService = 'nativePlusTranslator';
 const root = (name) => dirname(require.resolve(`${name}/package.json`));
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+const hostManifest = (name) => `${JSON.stringify({
+  name,
+  version,
+  type: 'module',
+  main: './index.js',
+}, null, 2)}\n`;
 
 function replace(source, before, after, count = 1) {
   if (source.split(before).length !== count + 1) throw new Error(`Official translation source changed: ${before}`);
@@ -43,6 +51,10 @@ const patchTranslator = (source) => {
 const patchRemote = (source) => {
   source = replace(source, 'z.literal("deepseek-official")', `z.literal("deepseek-official"), z.literal("${provider}")`, 4);
   source = replace(source, '"deepseek-official"]', `"deepseek-official","${provider}"]`, 4);
+  source = replace(source, "  'preferences': z.object({", "  'preferences': z.object({\n  'configRevision': z.string().optional(),");
+  source = replace(source, '"preferences":{"type":"object","properties":{', '"preferences":{"type":"object","properties":{"configRevision":{"type":"string"},');
+  source = replace(source, "  'sessionId': z.string()", "  'configRevision': z.string().optional(),\n  'sessionId': z.string()", 2);
+  source = replace(source, '"sessionId":{"type":"string"', '"configRevision":{"type":"string"},"sessionId":{"type":"string"', 2);
   return source.replaceAll(controller, bundlePackage).replaceAll('cotTranslation', remoteNamespace);
 };
 
@@ -74,41 +86,101 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     'FiberState.ACTIVE', '2 /* Cordis 4.2.0-alpha.4 FiberState.ACTIVE */', 2,
   )],
   [join(root(controller), 'src/preferences.ts'), (source) => replace(source, "'deepseek-official',", `'deepseek-official', '${provider}',`)],
-  [join(root(controller), 'src/client/locales.ts'), (source) => replace(source, "export const NS = 'cotTranslation'", `export const NS = '${remoteNamespace}'`)],
+  [join(root(controller), 'src/client/locales.ts'), (source) => {
+    source = replace(source, "export const NS = 'cotTranslation'", `export const NS = '${remoteNamespace}'`);
+    source = replace(source, "  provider: 'Translation service'", "  followOfficial: 'Use DSH setting', openAIRequired: 'Enter an HTTP(S) API base URL and a model ID.', openAIKeyHint: 'A Host API key can only be used with its configured API base URL.', followOfficialLanguage: 'Leave blank to use the DSH setting. Use auto to follow the UI language.',\n  provider: 'Translation service'");
+    return replace(source, "  provider: '翻译服务'", "  followOfficial: '沿用 DSH 设置', openAIRequired: '请填写 HTTP(S) API 基础地址和模型 ID。', openAIKeyHint: '宿主 API Key 只用于与它绑定的 API 基础地址。', followOfficialLanguage: '留空时沿用 DSH 设置。填写 auto 使用界面语言。',\n  provider: '翻译服务'");
+  }],
   [join(root(controller), 'src/index.ts'), (source) => {
     source = replace(source, "'cotTranslation'", `'${remoteNamespace}'`, 2);
-    source = replace(source, "'translator'", `'${translatorService}'`);
-    source = replace(source, 'this.ctx.translator', `this.ctx.${translatorService}`, 5);
-    source = replace(source, '    targetLanguage: z.string()', `    openAIBaseUrl: z.string().default(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '').volatile(),
+    source = replace(source, "import { TranslationError } from '@deepseek-ai/dsh-experimental-translator'", "import { openAITranslationConfig, openAITranslationRecipe } from 'native-plus:openai'\nimport { openAIEndpoint, OPENAI_BASE_URL_PATTERN } from 'native-plus:endpoint'");
+    source = replace(source, "'translator', 'typert'", `'translator', 'cotTranslation', '${translatorService}', 'typert'`);
+    source = replace(source, "z.union(PROVIDER_PREFERENCES).default('bing')", "z.union(['', ...PROVIDER_PREFERENCES]).default('')");
+    source = replace(source, "    targetLanguage: z.string().pattern(LANGUAGE_PREFERENCE_PATTERN).default('auto').volatile(),", `    openAIBaseUrl: z.string().pattern(OPENAI_BASE_URL_PATTERN)
+      .default(openAIEndpoint(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '') ? process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL.trim() : '').volatile(),
     openAIModel: z.string().default(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL ?? '').volatile(),
-    targetLanguage: z.string()`);
-    source = replace(source, '    signal.throwIfAborted()\n    try {\n      const spec', `    signal.throwIfAborted()
-    const openAISettings = { baseUrl: this.config.openAIBaseUrl.get(), model: this.config.openAIModel.get() }
-    try {
-      const spec`);
-    source = replace(source, 'translate(spec, signal)', 'translate(spec, signal, openAISettings)');
-    return replace(source, 'translate(this.resolveSelected(spec), signal)', 'translate(this.resolveSelected(spec), signal, openAISettings)');
+    targetLanguage: z.string().pattern(new RegExp('^$|' + LANGUAGE_PREFERENCE_PATTERN.source)).default('').volatile(),`);
+    source = replace(source, `    const availableProviders = await this.ctx.translator.availableProviders(signal)
+    signal.throwIfAborted()
+    return { maxTextChars: this.ctx.translator.maxTextChars,
+      preferences: { provider: this.config.provider.get(), targetLanguage: this.config.targetLanguage.get() }, availableProviders }`, `    const official = await this.ctx.cotTranslation.limits(signal)
+    signal.throwIfAborted()
+    const provider = this.config.provider.get() || official.preferences.provider
+    const targetLanguage = this.config.targetLanguage.get() || official.preferences.targetLanguage
+    const openAI = openAITranslationConfig(this.openAISettings())
+    const useOpenAI = provider === '${provider}'
+    return { maxTextChars: useOpenAI ? this.ctx.${translatorService}.maxTextChars : official.maxTextChars,
+      preferences: { provider, targetLanguage, ...(useOpenAI ? { configRevision: openAITranslationRecipe(openAI) } : {}) },
+      availableProviders: openAI ? [...official.availableProviders, '${provider}'] : official.availableProviders }`);
+    source = replace(source, 'async translate(request: TranslationRequest, signal:', 'async translate(request: TranslationRequest & { configRevision?: string }, signal:');
+    source = replace(source, '    try {\n      const spec = this.resolveSelected(request)', `    try {
+      const selected = await this.limits(signal)
+      const spec = this.resolveSelected(request, selected.preferences)
+      const openAISettings = this.openAISettings()
+      if (spec.provider === '${provider}' && openAITranslationRecipe(openAITranslationConfig(openAISettings)) !== selected.preferences.configRevision) {
+        throw new Error('Translation configuration changed')
+      }
+      const dispatch = (spec: TranslationSpec) => spec.provider === '${provider}'
+        ? this.ctx.${translatorService}.translate(spec, signal, openAISettings)
+        : this.ctx.translator.translate(spec, signal)`);
+    source = replace(source, 'return await this.ctx.translator.translate(spec, signal)', 'return await dispatch(spec)');
+    source = replace(source, "!(error instanceof TranslationError) || error.code !== 'TRANSLATION_SESSION_INACTIVE'", "(error as { code?: string } | null)?.code !== 'TRANSLATION_SESSION_INACTIVE'");
+    source = replace(source, 'return await this.ctx.translator.translate(this.resolveSelected(spec), signal)', `const current = await this.limits(signal)
+      if (current.preferences.configRevision !== selected.preferences.configRevision) throw new Error('Translation configuration changed')
+      return await dispatch(this.resolveSelected(request, current.preferences))`);
+    source = replace(source, 'private resolveSelected(request: TranslationRequest): TranslationSpec {\n    const accepted = this.config.provider.get()', `private openAISettings() {
+    return { baseUrl: this.config.openAIBaseUrl.get(), model: this.config.openAIModel.get() }
+  }
+
+  private resolveSelected(request: TranslationRequest & { configRevision?: string }, preferences): TranslationSpec {
+    const accepted = preferences.provider
+    if (request.configRevision !== undefined && request.configRevision !== preferences.configRevision) throw new Error('Translation configuration changed')`);
+    source = replace(source, 'const targetLanguage = this.config.targetLanguage.get()\n', 'const targetLanguage = preferences.targetLanguage\n');
+    return replace(source, 'return this.ctx.translator.resolve({ ...request, provider })', `return provider === '${provider}'
+      ? this.ctx.${translatorService}.resolve({ ...request, provider }) : this.ctx.translator.resolve({ ...request, provider })`);
   }],
   [join(root(controller), 'src/client/preferences-form.ts'), (source) => {
-    source = replace(source, "    }])", `    }, settingsTextField('openAIBaseUrl'), settingsTextField('openAIModel')])`);
+    source = `import { openAIEndpoint } from 'native-plus:endpoint'\n${source}`;
+    source = replace(source, 'parse: text => LANGUAGE_PREFERENCE_PATTERN.test(text.trim())', "parse: text => text.trim() === '' ? { kind: 'clear' } : LANGUAGE_PREFERENCE_PATTERN.test(text.trim())");
+    source = replace(source, "    }])", `    }, {
+      ...settingsTextField('openAIBaseUrl'),
+      parse: text => !text.trim() ? { kind: 'clear' } : openAIEndpoint(text) ? { kind: 'set', value: text.trim() } : undefined,
+    }, settingsTextField('openAIModel')])`);
     return replace(source, "targetLanguage: this.form.field('targetLanguage')", `targetLanguage: this.form.field('targetLanguage'),
       openAIBaseUrl: this.form.field('openAIBaseUrl'), openAIModel: this.form.field('openAIModel')`);
   }],
   [join(root(controller), 'src/client/mount.ts'), (source) => replace(source, "('cot-translation')", `('${hostEntry}')`)
     .replace("name: 'conversation.chat.reasoning.body', locale:", "name: 'conversation.chat.reasoning.body', priority: -1, locale:")
     .replace("name: 'plugins.bundle.config', key:", "name: 'plugins.bundle.config', priority: -1, key:")
-    .replaceAll('remote.cotTranslation', `remote.${remoteNamespace}`)],
+    .replaceAll('remote.cotTranslation', `remote.${remoteNamespace}`)
+    .replace('|| request.text.length > translationLimit', '|| request.configRevision !== accepted.configRevision\n        || request.text.length > translationLimit')],
+  [join(root(controller), 'src/client/TranslationBody.tsx'), (source) => {
+    source = replace(source, 'preferences.provider, targetLanguage, maxTextChars, translate]',
+      'preferences.provider, preferences.configRevision, targetLanguage, maxTextChars, translate]', 2);
+    return replace(source, 'maxTextChars, translate, setState)', `maxTextChars,
+      (request, signal) => translate({ ...request, configRevision: preferences.configRevision }, signal), setState)`);
+  }],
   [join(root(controller), 'src/client/TranslationSettings.tsx'), (source) => {
     source = replace(source, "    default: return provider", `    case '${provider}': return 'OpenAI Chat'\n    default: return provider`);
+    source = replace(source, "  const missingProvider = state.provider.text !== ''", `  const openAI = state.provider.text === '${provider}'
+  const missingOpenAIFields = openAI && (!state.openAIBaseUrl.text.trim() || !state.openAIModel.text.trim())
+  const missingProvider = state.provider.text !== '' && !openAI`);
+    source = replace(source, 'state={state} onSave={props.save}', 'state={{ ...state, invalid: state.invalid || missingOpenAIFields }} onSave={props.save}');
+    source = replace(source, '{availableProviders.map(provider =>', `<option value="">{t('followOfficial')}</option>
+        {[...availableProviders.filter(provider => provider !== '${provider}'), '${provider}'].map(provider =>`);
+    source = replace(source, "hint={t('targetLanguageHint')}", "hint={t('followOfficialLanguage')}");
     source = replace(source, "<p className={css.notice}>{t(paid ? 'paidNotice' : 'anonymousNotice')}</p>",
       `{state.provider.text !== '${provider}' && <p className={css.notice}>{t(paid ? 'paidNotice' : 'anonymousNotice')}</p>}`);
     return replace(source, '    <SettingsValueField id={languageId}', `    {state.provider.text === '${provider}' && <>
       <SettingsValueField id={providerId + '-base-url'} label="API Base URL" {...state.openAIBaseUrl}
-        overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidProvider')}
+        overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('openAIRequired')}
         disabled={disabled} onEdit={value => edit('openAIBaseUrl', value)} onReset={() => resetField('openAIBaseUrl')} />
       <SettingsValueField id={providerId + '-model'} label="Model ID" {...state.openAIModel}
         overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidProvider')}
         disabled={disabled} onEdit={value => edit('openAIModel', value)} onReset={() => resetField('openAIModel')} />
+      {missingOpenAIFields && <p role="status" className={css.notice}>{t('openAIRequired')}</p>}
+      {!missingOpenAIFields && !state.dirty && !availableProviders.includes('${provider}') &&
+        <p role="status" className={css.notice}>{t('openAIKeyHint')}</p>}
     </>}
     <SettingsValueField id={languageId}`);
   }],
@@ -120,7 +192,7 @@ const compatibility = {
   name: 'dsh-translation-compatibility',
   setup(builder) {
     builder.onResolve({ filter: /^native-plus:openai$/ }, () => ({ path: require.resolve('../src/openai-translation.ts') }));
-    builder.onResolve({ filter: /^@deepseek-ai\/dsh-experimental-translator$/ }, () => ({ path: '../translator/index.js', external: true }));
+    builder.onResolve({ filter: /^native-plus:endpoint$/ }, () => ({ path: require.resolve('../src/openai-endpoint.ts') }));
     builder.onLoad({ filter: /\.[jt]sx?$/ }, (args) => {
       const patch = patches.get(args.path);
       if (patch) return { contents: patch(readFileSync(args.path, 'utf8')), loader: args.path.split('.').pop() };
@@ -144,6 +216,8 @@ export async function buildTranslation() {
         export async function apply(ctx) {
           const dispose = await mount(ctx);
           const style = document.createElement('style');
+          style.dataset.plugin = '${bundlePackage}';
+          style.dataset.pluginCss = '${bundlePackage}/translation.css';
           style.textContent = __TRANSLATION_CSS__;
           document.head.append(style);
           return async () => { style.remove(); await dispose(); };
@@ -157,8 +231,12 @@ export async function buildTranslation() {
   const css = browser.outputFiles.find((file) => file.path.endsWith('.css')).text;
   const client = browser.outputFiles.find((file) => file.path.endsWith('.js')).text;
   writeFileSync(`${output}/client.js`, replace(client, '__TRANSLATION_CSS__', JSON.stringify(css)));
-  for (const [directory, upstream] of [[translateDir, translator], [output, controller]]) {
+  for (const [directory, upstream, host] of [
+    [translateDir, translator, `${bundlePackage}-translator-host`],
+    [output, controller, `${bundlePackage}-cot-translation-host`],
+  ]) {
     mkdirSync(directory, { recursive: true });
     writeFileSync(`${directory}/LICENSE`, readFileSync(join(root(upstream), 'LICENSE')));
+    writeFileSync(join(directory, 'package.json'), hostManifest(host));
   }
 }

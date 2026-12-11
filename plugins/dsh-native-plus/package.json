@@ -37,7 +37,7 @@
     "build": "node build.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-translation.mjs && node scripts/test-projection.mjs && node scripts/smoke-client.mjs && node scripts/test-tokens.mjs && node scripts/test-anchors.mjs",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-translation.mjs && node scripts/test-projection.mjs && node scripts/smoke-client.mjs && node scripts/assert-host-manifests.mjs && node scripts/test-tokens.mjs && node scripts/test-anchors.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
   },

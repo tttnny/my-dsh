@@ -28,7 +28,9 @@ dsh plugin --profile web add @lynn123411/dsh-native-plus
 
 ### 思考过程机器翻译
 
-启用 DSH 官方「思考过程机器翻译」插件。将以下环境变量写到 DSH 宿主的 `.env` 后重启宿主，再从官方插件详情页的「翻译服务」里选 **OpenAI Chat** 并保存。选择该选项后，可在同一表单修改 API 基础地址和模型 ID，API Key 由宿主读取。
+启用 DSH 官方「思考过程机器翻译」插件。在官方插件详情页的「翻译服务」选择 **OpenAI Chat**，填写 API 基础地址和模型 ID 后保存。供应商和目标语言默认沿用已有的 DSH 设置。关闭官方翻译组件或套件会停止兼容翻译。
+
+需要认证时，在 DSH 宿主的 `.env` 设置 `NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL` 和 `NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY` 后重启宿主。宿主只会把 Key 发给该基础地址对应的 `/chat/completions`。更换带认证的地址时，一同更新宿主的地址和凭据配置。以下变量也可用于预填表单。
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -97,6 +99,8 @@ Markdown 总开关不占属性：它关掉后，表里属于 Markdown 分组的�
 - **浏览器半边**（`lib/client.js`）注入四张样式表（tokens / markdown / header / card），把配置投影到 `<html>`，并在「插件」页挂配置卡片。
 
 宿主半边使用 `settings`。浏览器半边使用 `configForms` 读配置，通过 `slots` 与 `locale` 挂载配置卡片及翻译。`package.json` 的 `dsh.client.inject` 声明客户端依赖的插件契约包。
+
+`cordis.patch.yml` 除包根这条行外，还插入 `native-plus-translator` 与 `native-plus-cot-translation` 两条宿主子行，承载翻译服务与翻译控制器。子行加载 `lib/translator/`、`lib/cot-translation/` 下的构建产物，构建时给这两个目录各写一份 `package.json`：loader 行按最近的清单认领包名和客户端声明，共用包根清单会让子行被算成本包的第二个客户端来源，启动直接失败。子清单不声明 `dsh`，客户端半边只由包根提供。
 
 样式表用 `data-plugin` 与 `data-plugin-css` 标记来源，卸载时按本次挂载插入的实际节点移除。
 
@@ -169,11 +173,13 @@ Markdown 总开关不占属性：它关掉后，表里属于 Markdown 分组的�
 cd plugins/dsh-native-plus && pnpm check
 ```
 
-`check` = `typecheck` + `build` + 五个自检 + `assert:lib-untracked`：
+`check` = `typecheck` + `build` + 七个自检 + `assert:lib-untracked`：
 
 - `smoke-host.mjs` 验证宿主配置字段、默认值、动态更新和 `auto: false` 的登记，并检查保留的旧运行标记能读出已保存的关闭值。
+- `test-translation.mjs` 验证官方偏好继承、停用、凭据绑定、取消和会话记录写入，并用不同的会话存储模块实例覆盖本地链接安装。
 - `test-projection.mjs`：开关脏值的收拢（非布尔退回默认、关掉的值原样保留）、每个开关只影响自己的属性、行内代码父子项的约束、卸载后不留痕迹。
 - `smoke-client.mjs` 按 Web shell 的方式装载 `lib/client.js`，验证四张样式表的归属、配置投影、配置卡片注册和服务声明，以及卡片的三组结构、总开关位置、置灰与保存失败提示落在出问题的分组。
+- `assert-host-manifests.mjs`：两个宿主子入口各有自己的清单，与包根不同名、不声明 `dsh`，包根仍是唯一的客户端来源。
 - `test-tokens.mjs` 读取包依赖提供的宿主主题令牌，核对标题与列表标记共用链接蓝、面板底色固定且深色有覆盖、原生蓝在两套主题下达到 4.2:1 / 4.5:1 的下限。验证另一份宿主源码时，把 `DSH_THEME_CSS` 指向它的 `packages/client/ui-theme/src/styles/design-platform.css`。
 - `test-anchors.mjs`：tokens / markdown / header 三张页面样式表都挂在根属性下（card.css 是插件自己的设置卡样式）、样式表用到的 `data-np-*` 属性与投影表一一对应、拍平头部的规则保留宿主窗口让位、宿主头部与正文的语义属性仍存在、表格仍被一层 div 包住、没有哈希类名、文档里写死的数字与实际一致。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，不入 git。

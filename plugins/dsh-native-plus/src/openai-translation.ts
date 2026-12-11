@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { openAIEndpoint } from './openai-endpoint.ts';
 
 interface TranslationInput {
   text: string;
@@ -6,7 +7,7 @@ interface TranslationInput {
   targetLanguage: string;
 }
 
-interface OpenAISettings {
+export interface OpenAISettings {
   baseUrl?: string;
   model?: string;
 }
@@ -15,15 +16,10 @@ export function openAITranslationConfig(settings: OpenAISettings = {}) {
   const base = settings.baseUrl?.trim() || process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL?.trim();
   const model = settings.model?.trim() || process.env.NATIVE_PLUS_TRANSLATION_OPENAI_MODEL?.trim();
   const apiKey = process.env.NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY?.trim();
-  if (!base || !model) return undefined;
-  try {
-    const endpoint = new URL(base);
-    if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return undefined;
-    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/chat/completions`;
-    return { endpoint: endpoint.href, model, apiKey };
-  } catch {
-    return undefined;
-  }
+  const endpoint = openAIEndpoint(base ?? '');
+  if (!endpoint || !model) return undefined;
+  if (apiKey && endpoint !== openAIEndpoint(process.env.NATIVE_PLUS_TRANSLATION_OPENAI_BASE_URL ?? '')) return undefined;
+  return { endpoint, model, apiKey };
 }
 
 export function openAITranslationRecipe(config: ReturnType<typeof openAITranslationConfig>): string {

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createRequire, registerHooks } from 'node:module';
+import { dirname } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import OfficialTranslator from '@deepseek-ai/dsh-experimental-translator';
-import Translator from '../lib/translator/index.js';
-import Controller from '../lib/cot-translation/index.js';
+import { buildSessionHeader } from '@deepseek-ai/dsh-session';
+import { SessionStore } from '@deepseek-ai/dsh-session-store';
 import { TYPERT } from '../lib/translation-typert.js';
 
 const root = new Context();
@@ -13,8 +15,27 @@ let calls = 0;
 let payload = { choices: [{ message: { content: '译文' }, finish_reason: 'stop' }] };
 let fiber;
 let officialFiber;
+let detachSession;
+let storeFiber;
+let controllerFiber;
 try {
   for (const key of settings) delete process.env[key];
+  const require = createRequire(import.meta.url);
+  const translatorUrl = new URL('../lib/translator/index.js', import.meta.url).href;
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const result = nextResolve(specifier, context);
+      return specifier === '@deepseek-ai/dsh-session-store' && context.parentURL === translatorUrl
+        ? { ...result, url: `${result.url}?translation-test-alt-module` } : result;
+    },
+  });
+  let Translator;
+  try {
+    ({ default: Translator } = await import(translatorUrl));
+  } finally {
+    hook.deregister();
+  }
+  const { default: Controller } = await import('../lib/cot-translation/index.js');
   officialFiber = root.plugin(OfficialTranslator);
   await officialFiber;
   fiber = root.plugin(Translator);
@@ -25,12 +46,37 @@ try {
   assert.deepEqual(await translator.availableProviders(), ['bing', 'google']);
   const request = { provider: 'openai-chat', text: 'Sample', targetLanguage: 'zh-CN' };
   await assert.rejects(translator.translate(translator.resolve(request)), /not configured/);
+  root.provide('typert', {});
+  root.provide('sessionController', {});
+  const removeOfficialController = root.provide('cotTranslation', {
+    async limits() { return { maxTextChars: 3400, preferences: { provider: 'google', targetLanguage: 'ja' }, availableProviders: ['bing', 'google'] }; },
+  });
+  controllerFiber = root.plugin(Controller);
+  await controllerFiber;
+  assert.deepEqual(await root.nativePlusCotTranslation.limits(new AbortController().signal), {
+    maxTextChars: 3400, preferences: { provider: 'google', targetLanguage: 'ja' }, availableProviders: ['bing', 'google'],
+  });
+  await controllerFiber.dispose();
+  controllerFiber = root.plugin(Controller, {
+    provider: 'openai-chat', openAIBaseUrl: 'https://example.test/gateway/v1', openAIModel: 'test-model',
+  });
+  await controllerFiber;
+  assert.ok((await root.nativePlusCotTranslation.limits(new AbortController().signal)).availableProviders.includes('openai-chat'));
+  await controllerFiber.dispose();
+  controllerFiber = undefined;
 
   process.env[settings[0]] = 'https://example.test/gateway/v1/';
   process.env[settings[1]] = 'test-model';
   process.env[settings[2]] = 'test-key';
   assert.ok((await translator.availableProviders()).includes('openai-chat'));
   assert.equal(Controller.Config({ provider: 'openai-chat' }).provider.get(), 'openai-chat');
+  assert.throws(() => Controller.Config({ openAIBaseUrl: 'not a URL' }), /openAIBaseUrl/);
+  controllerFiber = root.plugin(Controller, { provider: 'openai-chat', targetLanguage: 'zh-CN' });
+  await controllerFiber;
+  const signal = new AbortController().signal;
+  const { preferences } = await root.nativePlusCotTranslation.limits(signal);
+  assert.equal(typeof preferences.configRevision, 'string');
+  await assert.rejects(root.nativePlusCotTranslation.translate({ ...request, configRevision: 'stale' }, signal), /Translation failed/);
   assert.equal(TYPERT.package, '@lynn123411/dsh-native-plus');
   assert.ok(TYPERT.model.services.some((service) => service.key === 'nativePlusCotTranslation'));
 
@@ -48,6 +94,8 @@ try {
     return Response.json(payload);
   };
   const spec = translator.resolve(request);
+  await assert.rejects(translator.translate(spec, undefined, { baseUrl: 'https://other.test/v1' }), /not configured/);
+  assert.equal(calls, 0);
   assert.equal(await translator.translate(spec), '译文');
   payload = { choices: [{ message: { content: 'partial' }, finish_reason: 'length' }] };
   await assert.rejects(translator.translate(spec), /OpenAI Chat translation request failed/);
@@ -56,12 +104,56 @@ try {
   abort.abort(reason);
   await assert.rejects(translator.translate(spec, abort.signal), (error) => error === reason);
   assert.equal(calls, 2);
+
+  const sessionId = 'translation-regression';
+  const events = [];
+  const stored = [];
+  storeFiber = root.plugin(SessionStore);
+  await storeFiber;
+  root.provide('pluginPackages', { resolution: { entries: [{
+    name: '@deepseek-ai/dsh-session-store', scope: 'installation',
+    packageDir: dirname(require.resolve('@deepseek-ai/dsh-session-store/package.json')),
+  }] } });
+  root.provide('sessionPersistence', {
+    identity: {},
+    async stat() { return {}; },
+    async open() {
+      return { async read(start, count) { return { events: stored.slice(start, count === undefined ? undefined : start + count) }; }, async [Symbol.asyncDispose]() {} };
+    },
+  });
+  const data = {
+    header: buildSessionHeader(sessionId), inheritedEventCount: 0, isEmpty: true,
+    snapshotEvents: () => [...events], append: batch => events.push(...batch),
+  };
+  root.on('session/flush', () => { stored.splice(0, stored.length, ...events); });
+  const session = root.sessions.prepare(data, { mode: 'create' });
+  detachSession = root.sessions.enter(session);
+  root.sessions.announce(session);
+  const sessionRequest = { ...request, sessionId, configRevision: preferences.configRevision };
+  payload = { choices: [{ message: { content: '会话译文' }, finish_reason: 'stop' }] };
+  assert.equal(await root.nativePlusCotTranslation.translate(sessionRequest, signal), '会话译文');
+  assert.deepEqual(stored.map(event => event.type), ['plugin:translator/request', 'plugin:translator/result']);
+  assert.equal(await root.nativePlusCotTranslation.translate(sessionRequest, signal), '会话译文');
+  assert.equal(calls, 3);
+  await controllerFiber.dispose();
+  controllerFiber = root.plugin(Controller, {
+    provider: 'openai-chat', openAIBaseUrl: 'https://other.test/v1', openAIModel: 'test-model',
+  });
+  await controllerFiber;
+  const unavailable = await root.nativePlusCotTranslation.limits(signal);
+  assert.ok(!unavailable.availableProviders.includes('openai-chat'));
+  assert.notEqual(unavailable.preferences.configRevision, preferences.configRevision);
+  await removeOfficialController();
+  assert.equal(root.get('nativePlusCotTranslation'), undefined);
 } finally {
   globalThis.fetch = originalFetch;
   for (const [index, key] of settings.entries()) {
     if (original[index] === undefined) delete process.env[key];
     else process.env[key] = original[index];
   }
+  await controllerFiber?.dispose();
+  detachSession?.();
+  await storeFiber?.dispose();
   await fiber?.dispose();
   await officialFiber?.dispose();
 }
