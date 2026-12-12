@@ -72,7 +72,7 @@ await build({
       import { apply as nativePlus, readSettings, SETTINGS_NAMESPACE } from './src/client/index.ts';
       import * as translation from './lib/cot-translation/client.js';
       export function apply(ctx) {
-        nativePlus(ctx);
+        nativePlus(ctx, translation.TranslationPanel);
         const forms = ctx.configForms;
         ctx.effect(() => forms.whileServed(['native-plus-cot-translation'], () =>
           forms.whileServed(['cot-translation'], () => {

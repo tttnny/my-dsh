@@ -20,6 +20,7 @@ const TOP_LEVEL = SWITCHES.filter((field) => field.master !== true && !INLINE_CO
 const SECTION_OF = new Map(SWITCHES.map((field) => [field.key, field.section]));
 
 export interface NativePlusCardInjected {
+  TranslationPanel: React.ComponentType<{ t: Translate }>;
   hooks: { configuration: HostObservable<Configuration> };
   setField(field: string, value: boolean): Promise<boolean>;
 }
@@ -159,6 +160,7 @@ export function NativePlusCard(
                   </Fragment>
                 );
               })}
+              {section === 'translation' && saved.thirdPartyTranslation && props.TranslationPanel && <props.TranslationPanel t={t} />}
               {groupFailed.length > 0 && (
                 <Alert
                   text={t(section === 'translation' ? 'state.translationSaveFailed' : 'state.saveFailed')}

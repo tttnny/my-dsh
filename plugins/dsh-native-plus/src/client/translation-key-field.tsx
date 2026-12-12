@@ -28,7 +28,7 @@ export function TranslationKeyField({ id, base, text, removing, disabled, saving
   }, [base, saving, describe]);
   const current = status?.base === base ? status : undefined;
   const label = removing ? 'keyRemoving' : text.trim() ? 'keyPending' : !current ? 'keyUnknown' : current.configured ? 'keyStored' : 'keyEmpty';
-  return <>
+  return <div className="dsh-np-key">
     <SettingsSecretField id={id} label="API Key" text={text} configured={!!current?.configured}
       stateLabel={t(label)} hint={t('keyHint')} disabled={disabled || removing || current?.writable === false}
       onEdit={value => edit('openAIKey', value)} />
@@ -36,5 +36,5 @@ export function TranslationKeyField({ id, base, text, removing, disabled, saving
       onClick={() => edit('removeOpenAIKey', removing ? '' : 'remove')}>
       {t(removing ? 'keyUndo' : 'keyRemove')}
     </Button>}
-  </>;
+  </div>;
 }

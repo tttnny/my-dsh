@@ -60,7 +60,7 @@ interface ClientServices {
   };
 }
 
-export function apply(ctx: ClientContext): void {
+export function apply(ctx: ClientContext, TranslationPanel: NativePlusCardInjected['TranslationPanel']): void {
   const services = ctx as unknown as ClientServices;
 
   ctx.effect(injectStyles, 'dsh-native-plus: stylesheets');
@@ -84,7 +84,7 @@ export function apply(ctx: ClientContext): void {
         locale: NS,
         inject: (): NativePlusCardInjected => {
           const form = services.configForms.get(SETTINGS_NAMESPACE);
-          return { hooks: { configuration: form }, setField: (field, value) => form.set(field, value) };
+          return { TranslationPanel, hooks: { configuration: form }, setField: (field, value) => form.set(field, value) };
         },
       }, NativePlusCard),
     )),

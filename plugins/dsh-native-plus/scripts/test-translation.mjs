@@ -16,6 +16,10 @@ const scopeFor = (revision, value, user) => ({
   getSnapshot: () => ({ status: 'ready', writable: true, revision, value, user, base: value }),
   async mutate(ops, expected) { writes.push([expected, ops]); return true; },
 });
+const inherited = translationScope(scopeFor(1, { provider: '' }, {}), scopeFor(2, { provider: 'google' }, {})).getSnapshot();
+assert.equal(inherited.value.provider, 'google');
+assert.equal(inherited.base.provider, 'google');
+assert.equal(Object.hasOwn(inherited.user, 'provider'), false);
 const combined = translationScope(
   scopeFor(3, { provider: 'openai-chat', targetLanguage: 'fr' }, { targetLanguage: 'fr' }),
   scopeFor(7, { provider: 'bing', targetLanguage: 'auto' }, {}),
@@ -108,6 +112,17 @@ try {
   });
   await controllerFiber;
   assert.ok((await root.nativePlusCotTranslation.limits(new AbortController().signal)).availableProviders.includes('openai-chat'));
+  const probe = { ...request, probe: true, sessionId: 'ignored' };
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, 'https://example.test/gateway/v1/chat/completions');
+    const body = JSON.parse(init.body);
+    assert.equal(body.model, 'test-model');
+    assert.equal(body.messages[1].content, 'Hello');
+    return Response.json({ choices: [{ message: { content: '你好' } }] });
+  };
+  assert.equal(await root.nativePlusCotTranslation.translate(probe, new AbortController().signal), 'ok');
+  globalThis.fetch = async () => Response.json({ choices: [] });
+  await assert.rejects(root.nativePlusCotTranslation.translate(probe, new AbortController().signal), /Translation failed/);
   await controllerFiber.dispose();
   controllerFiber = undefined;
 

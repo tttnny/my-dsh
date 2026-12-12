@@ -2,7 +2,14 @@ export const NS = 'nativeplus';
 
 export const en = {
   'field.thirdPartyTranslation': 'Translate reasoning with a third-party API',
-  'hint.thirdPartyTranslation': 'Adds OpenAI Chat to Reasoning translation. Turning this off restores DSH translation settings and keeps your OpenAI Chat configuration.',
+  'hint.thirdPartyTranslation': 'Select OpenAI Chat in Reasoning translation to send expanded reasoning to the URL below. Turning this off keeps your settings.',
+  'translation.test': 'Test connection',
+  'translation.pending': 'Testing…',
+  'translation.idle': 'The test sends “Hello” and may incur a charge.',
+  'translation.saveFirst': 'Save the API settings before testing.',
+  'translation.success': 'Connection successful',
+  'translation.failed': 'Test failed. Check the URL, model, key and network.',
+  'translation.unavailable': 'Enable Reasoning translation to configure the API.',
   'field.markdown': 'Markdown enhancement',
   'master.markdown': 'Markdown enhancement master switch',
   'field.headerTabs': 'Single-row session header',
@@ -33,7 +40,14 @@ export const en = {
 
 export const zh: Record<keyof typeof en, string> = {
   'field.thirdPartyTranslation': '使用第三方 API 翻译思考过程',
-  'hint.thirdPartyTranslation': '为官方「思考过程机器翻译」添加 OpenAI Chat 选项。关闭后使用原生翻译设置，并保留 OpenAI Chat 配置。',
+  'hint.thirdPartyTranslation': '在「思考过程机器翻译」中选择 OpenAI Chat 后，展开的思考内容会发送至此服务。',
+  'translation.test': '测试连通性',
+  'translation.pending': '测试中…',
+  'translation.idle': '测试会发送「Hello」，可能产生费用。',
+  'translation.saveFirst': '请先保存 API 地址、模型和密钥更改。',
+  'translation.success': '连接成功',
+  'translation.failed': '测试失败，请检查地址、模型、密钥和网络。',
+  'translation.unavailable': '请先启用官方「思考过程机器翻译」插件。',
   'field.markdown': 'Markdown 增强',
   'master.markdown': 'Markdown 增强总开关',
   'field.headerTabs': '单行会话头部',

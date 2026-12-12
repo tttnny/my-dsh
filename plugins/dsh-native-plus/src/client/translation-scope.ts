@@ -3,8 +3,9 @@ import type { SettingsFormScope } from '@deepseek-ai/dsh-client-ui-primitives/cl
 type Fields = Record<string, unknown>;
 type Scope = SettingsFormScope<Fields>;
 
-function withHostLanguage(local: unknown, host: unknown): Fields {
+function withHostPreferences(local: unknown, host: unknown, fallbackProvider?: unknown): Fields {
   const result = { ...local as Fields };
+  if (!result.provider && fallbackProvider) result.provider = fallbackProvider;
   delete result.targetLanguage;
   if (host && Object.hasOwn(host, 'targetLanguage')) result.targetLanguage = (host as Fields).targetLanguage;
   return result;
@@ -25,9 +26,9 @@ export function translationScope(local: Scope, host: Scope): Scope {
     return {
       status: settings.status === 'ready' ? native.status : settings.status,
       writable: settings.writable && native.writable,
-      value: withHostLanguage(settings.value, native.value),
-      base: withHostLanguage(settings.base, native.base),
-      user: withHostLanguage(settings.user, native.user),
+      value: withHostPreferences(settings.value, native.value, native.value?.provider),
+      base: withHostPreferences(settings.base, native.base, native.value?.provider),
+      user: withHostPreferences(settings.user, native.user),
       revision,
     };
   }

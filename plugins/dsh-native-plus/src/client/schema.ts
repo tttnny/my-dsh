@@ -7,7 +7,7 @@ export interface Toggle {
   master?: boolean;
 }
 
-export const SECTIONS = ['header', 'markdown', 'translation'] as const;
+export const SECTIONS = ['translation', 'header', 'markdown'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const INLINE_CODE_CHILDREN: readonly string[] = ['inlineCodeTint', 'inlineCodeStroke'];
