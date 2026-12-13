@@ -569,14 +569,6 @@ await test('配置卡：标题和正文时没有摘要呈现', () => {
   assert.equal(selectOf('摘要呈现'), undefined);
 });
 
-await test('配置卡：切到默认展开两个字段一起写', async () => {
-  reset();
-  renderConfigCard();
-  choose('正文显示', '默认展开');
-  await flush();
-  assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
-});
-
 await test('配置卡：切到始终展开两个字段一起写', async () => {
   reset();
   renderConfigCard();

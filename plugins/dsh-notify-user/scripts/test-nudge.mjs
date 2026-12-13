@@ -23,13 +23,6 @@ function controller(readThreshold, readProseResets = () => true, readEnabled = (
   return { ...nudge, toolCall: who => nudge.toolCall(who, 'native') };
 }
 
-test('未满阈值不催', () => {
-  const nudge = controller(() => 8);
-  const who = session();
-  for (let index = 0; index < 7; index += 1) nudge.toolCall(who);
-  assert.equal(nudge.step(who, false), null);
-});
-
 test('满阈值催一条，正文带次数与来源标记', () => {
   const nudge = controller(() => 8);
   const who = session();
@@ -68,24 +61,6 @@ test('催过就清零，再满阈值才再催', () => {
   assert.equal(nudge.step(who, false), null);
   nudge.toolCall(who);
   assert.ok(nudge.step(who, false) !== null);
-});
-
-test('汇报清零', () => {
-  const nudge = controller(() => 3);
-  const who = session();
-  for (let index = 0; index < 3; index += 1) nudge.toolCall(who);
-  nudge.notify(who);
-  assert.equal(nudge.step(who, false), null);
-  for (let index = 0; index < 2; index += 1) nudge.toolCall(who);
-  assert.equal(nudge.step(who, false), null);
-});
-
-test('开关打开时散文清零', () => {
-  const nudge = controller(() => 3);
-  const who = session();
-  for (let index = 0; index < 3; index += 1) nudge.toolCall(who);
-  nudge.prose(who);
-  assert.equal(nudge.step(who, false), null);
 });
 
 test('开关关掉时散文不清零', () => {

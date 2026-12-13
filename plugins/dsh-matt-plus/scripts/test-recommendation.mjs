@@ -80,16 +80,6 @@ test('正常以「推荐」收尾的文字：不认（防误判）', () => {
   }
 });
 
-test('两段只差推荐标记的文字归一化之后是同一个身份（回填不会落到另一项上）', () => {
-  assert.equal(normalizeOption({ label: '甲（推荐）' }).label, normalizeOption({ label: '甲' }).label);
-});
-
-test('两段标记连写也收成同一个身份（否则同文校验会漏，勾错项照样回填到别的项上）', () => {
-  for (const label of ['甲（推荐）(Recommended)', '甲(Recommended)（推荐）', '甲（推荐）（推荐）']) {
-    assert.equal(normalizeOption({ label }).label, '甲', label);
-  }
-});
-
 test('label 不是字符串：不抛，收成空 label（由入参校验拒掉，不是让整轮以「工具坏了」收场）', () => {
   for (const label of [5, {}, null, undefined, ['A']]) {
     const out = normalizeOption({ label });

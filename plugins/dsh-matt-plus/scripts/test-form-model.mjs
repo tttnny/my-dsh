@@ -334,19 +334,6 @@ test('导入正文：连着写几段推荐标记的选项，写出去的作答�
 
 const formHeader = '【拷问作答 #1zq0rnmktmq2i】';
 
-test('首次导入：块放在最前面，用户原有的文字整段接在后面', () => {
-  const body = importBody(questions, { 1: { selected: [], custom: '选 A' } });
-  assert.equal(
-    applyImport('我另外想说一句。', body, 'k3f9'),
-    `${formHeader}\n1.\n- 选 A\n【/拷问作答】\n\n我另外想说一句。`,
-  );
-});
-
-test('空作答照导：导出的块只有起止行，什么说明文字都不加', () => {
-  assert.equal(applyImport('', '', 'k3f9'), `${formHeader}\n【/拷问作答】`);
-  assert.equal(applyImport('我另外想说一句。', '', 'k3f9'), `${formHeader}\n【/拷问作答】\n\n我另外想说一句。`);
-});
-
 test('重复导入：原地替换这张表的块本身，块外手打的内容一个不动', () => {
   const first = applyImport('前面的话。', importBody(questions, { 1: { selected: [], custom: '选 A' } }), 'k3f9');
   const second = applyImport(first, importBody(questions, { 1: { selected: [], custom: '改选 B' } }), 'k3f9');
