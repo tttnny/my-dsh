@@ -669,11 +669,21 @@ for (const top of ['archive/plugins', 'archive/presets']) {
   const base = join(root, top);
   if (!existsSync(base)) continue;
   for (const entry of readdirSync(base, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const pkgPath = join(base, entry.name, 'package.json');
-    const name = existsSync(pkgPath) ? readJson(pkgPath).name : null;
-    if (typeof name === 'string') archivedNames.set(name, `${top}/${entry.name}`);
-    archivedNames.set(entry.name, `${top}/${entry.name}`);
+    const archivedAt = `${top}/${entry.name}`;
+    let slug = entry.name;
+    let name;
+    if (entry.isDirectory()) {
+      const pkgPath = join(base, slug, 'package.json');
+      if (existsSync(pkgPath)) name = readJson(pkgPath).name;
+    } else if (entry.isFile() && slug.endsWith('.tar.gz')) {
+      slug = slug.slice(0, -'.tar.gz'.length);
+      const manifest = execFileSync('tar', ['-xOzf', join(base, entry.name), `${slug}/package.json`], { encoding: 'utf8' });
+      name = JSON.parse(manifest).name;
+    } else {
+      continue;
+    }
+    if (typeof name === 'string') archivedNames.set(name, archivedAt);
+    archivedNames.set(slug, archivedAt);
   }
 }
 function nameHits(line) {

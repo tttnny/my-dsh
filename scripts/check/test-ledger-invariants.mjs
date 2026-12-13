@@ -121,6 +121,22 @@ test('baseline fixture passes all ledger invariants', (t) => {
   assert.equal(res.status, 0, res.stderr);
 });
 
+test('reports both the directory name and npm name of a compressed archive', (t) => {
+  const { root, put, run } = fixture(t);
+  const slug = 'retired-example';
+  const name = '@fixture/former-package';
+  const archive = join(root, 'archive', 'presets', slug + '.tar.gz');
+  put(join('tmp', slug, 'package.json'), JSON.stringify({ name }));
+  mkdirSync(dirname(archive), { recursive: true });
+  execFileSync('tar', ['-czf', archive, '-C', join(root, 'tmp'), slug]);
+  put('docs/history.md', [slug, name].join('\n'));
+  const res = run('--source-only');
+  assert.equal(res.status, 1, res.stderr);
+  for (const alias of [slug, name]) {
+    assert.ok(res.stderr.includes(`提到已归档的 ${alias}（现在在 archive/presets/${slug}.tar.gz）`), res.stderr);
+  }
+});
+
 test('requires a complete SemVer lower bound and accepts prereleases', (t) => {
   const { putDemoManifest, run } = fixture(t);
   for (const dsh of ['>=1bad', '>=01.0.0', '>=1.0.0-alpha.01', '>=1.0.0\n']) {
