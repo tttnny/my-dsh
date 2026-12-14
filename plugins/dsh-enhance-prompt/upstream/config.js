@@ -1,5 +1,6 @@
-export const REASONING_EFFORTS = ['', 'off', 'minimal', 'low', 'medium', 'high', 'max']
+export const REASONING_EFFORTS = ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 export const REASONING_EFFORT_SET = new Set(REASONING_EFFORTS)
+export const REASONING_FALLBACKS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 export const ENHANCE_DEFAULTS = {
   provider: '',
@@ -79,8 +80,7 @@ export function resolvePredict(source) {
   const followsSession = provider === '' || model === ''
   const enabled = typeof value.enabled === 'boolean' ? value.enabled : PREDICT_DEFAULTS.enabled
   return {
-    // The removed per-feature switch still turns prediction off when a saved config disabled it.
-    enabled: enabled && value.nextEnabled !== false,
+    enabled,
     provider: followsSession ? '' : provider,
     model: followsSession ? '' : model,
     maxOutputTokens: integerOption(value.maxOutputTokens, PREDICT_RANGES.maxOutputTokens, PREDICT_DEFAULTS.maxOutputTokens),
@@ -95,6 +95,32 @@ export function publicSettings(options) {
     enhance: { ...options.enhance },
     predict: { ...options.predict },
   }
+}
+
+export function settingsPayload(options) {
+  return {
+    values: publicSettings(options),
+    defaults: publicSettings(resolveOptions(undefined)),
+    ranges: {
+      enhance: { ...ENHANCE_RANGES },
+      predict: { ...PREDICT_RANGES },
+    },
+    efforts: [...REASONING_EFFORTS],
+  }
+}
+
+/**
+ * One-time migration for profiles that still carry the removed `predict.nextEnabled` key.
+ * A saved `nextEnabled: false` becomes `predict.enabled: false`, matching the old runtime
+ * behavior; the legacy key itself is always dropped so it is never read again after migration.
+ */
+export function migrateLegacyConfig(config) {
+  const source = isRecord(config) ? config : {}
+  const predict = source.predict
+  if (!isRecord(predict) || !Object.hasOwn(predict, 'nextEnabled')) return source
+  const { nextEnabled, ...rest } = predict
+  if (nextEnabled === false) rest.enabled = false
+  return { ...source, predict: rest }
 }
 
 export function textOption(value, maximum) {
@@ -115,6 +141,7 @@ function effortOption(value, fallback) {
 
 export const __testing = {
   REASONING_EFFORTS,
+  REASONING_FALLBACKS,
   ENHANCE_DEFAULTS,
   PREDICT_DEFAULTS,
   ENHANCE_RANGES,
@@ -123,4 +150,6 @@ export const __testing = {
   resolveEnhance,
   resolvePredict,
   publicSettings,
+  settingsPayload,
+  migrateLegacyConfig,
 }

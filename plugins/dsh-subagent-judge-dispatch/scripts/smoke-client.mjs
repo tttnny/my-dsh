@@ -66,11 +66,17 @@ const servedWatches = [];
 const errors = [];
 const effectDisposers = [];
 let formSubscribes = 0;
+let activeFormSubscriptions = 0;
 let catalogReads = 0;
+const openedBundles = [];
 
 const form = {
   getSnapshot: () => ({ status: 'ready', value: { enabled: true }, writable: true, revision: 1 }),
-  subscribe: () => { formSubscribes += 1; return () => {}; },
+  subscribe: () => {
+    formSubscribes += 1;
+    activeFormSubscriptions += 1;
+    return () => { activeFormSubscriptions -= 1; };
+  },
   mutate: async () => true,
 };
 
@@ -110,7 +116,8 @@ const services = {
     get: (ns) => { formLookups.push(ns); return form; },
     whileServed: (namespaces, register) => {
       servedWatches.push([...namespaces]);
-      return register(new Set(namespaces));
+      const dispose = register(new Set(namespaces));
+      return () => { if (typeof dispose === 'function') dispose(); };
     },
   },
   remote: {
@@ -198,6 +205,7 @@ check('卡片声明了 models 服务且不依赖 session 服务', (exported.inje
 check('卡片声明了凭据服务（判断密钥的写入通道）', (exported.inject ?? []).includes('remote.credentials'));
 check('卡片以「宿主在服务本插件条目」为挂载条件', JSON.stringify(servedWatches[0]) === '["dsh-subagent-judge-dispatch"]');
 check('store 订阅了共享配置表单', formSubscribes > 0);
+check('加载期间表单订阅仍然活跃', activeFormSubscriptions === 1);
 check('字典注册上了', locales.includes('subagentjudgedispatch'));
 const toggle = registrations.find(record => record.id === 'subagent-judge-dispatch-enabled');
 check('会话开关注册在模型菜单并使用同一份配置表单',
@@ -206,6 +214,31 @@ check('会话开关注册在模型菜单并使用同一份配置表单',
     && injects.includes('slot:conversation.input.model.options')
     && toggle?.inject()?.form === form
     && formLookups.at(-1) === 'dsh-subagent-judge-dispatch');
+const toggleWithoutNavigation = toggle?.inject();
+check('没有 pluginNavigation 时模型菜单不提供配置入口',
+  toggleWithoutNavigation?.form === form && toggleWithoutNavigation?.openBundle === undefined);
+const pane = registrations.find(record => record.name === 'conversation.input.model.pane');
+check('设置 pane 注册在模型菜单的 pane 座位、同 key 并共用配置表单',
+  pane?.name === 'conversation.input.model.pane'
+    && pane.key === 'subagent-judge-dispatch'
+    && pane.locale === 'subagentjudgedispatch'
+    && injects.includes('slot:conversation.input.model.pane')
+    && typeof pane.component === 'function'
+    && pane.component !== toggle?.component
+    && pane?.inject()?.form === form
+    && pane?.inject()?.openBundle === undefined);
+check('pluginNavigation 不进入顶层 inject，只通过可选 ctx.get 读取',
+  !exported.inject.includes('pluginNavigation'));
+services.pluginNavigation = { openBundle: (name) => { openedBundles.push(name); } };
+const toggleWithNavigation = toggle?.inject();
+check('有 pluginNavigation 时 openBundle 指向本 bundle 包名',
+  typeof toggleWithNavigation?.openBundle === 'function'
+    && typeof pane?.inject()?.openBundle === 'function');
+toggleWithNavigation?.openBundle('@lynn123411/dsh-subagent-judge-dispatch');
+pane?.inject()?.openBundle('@lynn123411/dsh-subagent-judge-dispatch');
+check('summary 与 pane 的 openBundle 都收到完整包名',
+  openedBundles.length === 2 && openedBundles.every(name => name === '@lynn123411/dsh-subagent-judge-dispatch'));
+delete services.pluginNavigation;
 check('没有占用设置页', registrations.every((record) => record.name !== 'settings.section'));
 
 check('样式表在 apply() 时追加一次，且带 id 便于判重', appendedStyles.length === 1 && appendedStyles[0].id === 'dsh-subagent-judge-dispatch-styles');
@@ -225,10 +258,36 @@ check('设置卡片不配阴影（阴影留给弹窗那类浮起面）', !sectio
 check('弹窗那边没有跟着用设置卡片的词元（两套材料分得开）',
   !/\.dsh-judge-modal\s*\{[^}]*settings-card/.test(cssText));
 check('排版字号取自主题角色，不逐条写死 px', !/font-size:\s*\d+px/.test(cssText));
+check('旧模型菜单会话样式已移除', !cssText.includes('.dsh-judge-session-'));
+const summaryRule = /\.dsh-judge-summary\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
+check('模型菜单摘要行按宿主团队样式：34px、左右 8px、tertiary 状态与 chevron',
+  summaryRule.includes('height: 34px') && summaryRule.includes('padding: 0 8px')
+    && /\.dsh-judge-summary-label\s*\{[^}]*flex:\s*1[^}]*text-overflow:\s*ellipsis/.test(cssText)
+    && /\.dsh-judge-summary-state, \.dsh-judge-summary-chevron\s*\{[^}]*--dsw-alias-label-tertiary/.test(cssText));
+const paneRowRule = /\.dsh-judge-pane-row\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
+check('设置 pane 行与描述按宿主团队样式，开关覆盖整行点击区',
+  paneRowRule.includes('min-height: 34px') && paneRowRule.includes('padding: 0 8px')
+    && /\.dsh-judge-pane-toggle::after\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0/.test(cssText)
+    && /\.dsh-judge-pane-summary, \.dsh-judge-pane-desc\s*\{[^}]*padding: 4px 8px[^}]*--dsw-font-xxs-12/.test(cssText));
+const paneConfigRule = /\.dsh-judge-pane-config\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
+const paneActionRule = /\.dsh-judge-pane-action\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
+check('二级菜单配置按钮热区同原生菜单项',
+  paneActionRule.includes('padding: 4px 0 0') && paneConfigRule.includes('display: flex')
+    && paneConfigRule.includes('width: 100%') && paneConfigRule.includes('height: 34px')
+    && paneConfigRule.includes('padding: 6px 8px') && paneConfigRule.includes('justify-content: flex-start')
+    && paneConfigRule.includes('text-align: start'));
 for (const dispose of effectDisposers.splice(0).reverse()) dispose();
 check('插件卸载时移除样式表', appendedStyles.length === 0);
+check('插件卸载时取消表单订阅并清空单例状态',
+  activeFormSubscriptions === 0 && exported.dispatchCardStore.getState().models.length === 0
+    && exported.dispatchCardStore.getState().available === false);
+check('插件卸载时撤下插件页卡片注册', card?.disposed === true);
 exported.apply(makeCtx(exported.inject ?? []));
 check('插件重新启用后只有一份样式表', appendedStyles.length === 1);
+check('重新启用后重新订阅表单并可重新读取模型目录',
+  activeFormSubscriptions === 1 && exported.dispatchCardStore.getState().available === true);
+await exported.dispatchCardStore.loadModels();
+check('重新启用后模型目录仍可加载', exported.dispatchCardStore.getState().models.length === 1);
 for (const dispose of effectDisposers.splice(0).reverse()) dispose();
 
 const dictionaries = exported.__dictionaries;

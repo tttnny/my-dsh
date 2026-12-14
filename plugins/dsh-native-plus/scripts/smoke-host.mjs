@@ -46,12 +46,11 @@ function valueOf(resolved, field) {
   return slot !== null && typeof slot === 'object' && typeof slot.get === 'function' ? slot.get() : slot;
 }
 
-await test('Config 保留正文开关和供迁移读取的旧工作区开关', () => {
+await test('Config 只声明正文开关，不再寄存工作区开关', () => {
   const resolved = new plugin.Config({});
-  assert.deepEqual(Object.keys(resolved).sort(), [...SWITCHES.map((field) => field.key), 'workspaceActivity'].sort());
+  assert.deepEqual(Object.keys(resolved).sort(), SWITCHES.map((field) => field.key).sort());
+  assert.equal(Object.hasOwn(resolved, 'workspaceActivity'), false);
   assert.ok(!SWITCHES.some((field) => field.key === 'workspaceActivity'));
-  assert.equal(valueOf(resolved, 'workspaceActivity'), true);
-  assert.equal(valueOf(new plugin.Config({ workspaceActivity: false }), 'workspaceActivity'), false);
   assert.equal(valueOf(resolved, 'markdown'), true, 'Markdown 总开关应当随字段表生成，默认打开');
 });
 

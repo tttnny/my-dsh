@@ -15,6 +15,7 @@ const { createElement, act, useSyncExternalStore } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
 const primitives = primitivesStub({
+  Button: ({ children, variant, size, ...rest }) => createElement('button', { type: 'button', ...rest }, children),
   Switch: ({ checked, onChange, label, disabled }) => createElement('button', {
     type: 'button',
     role: 'switch',
@@ -36,21 +37,23 @@ const exported = await loadClientBundle({ root, primitives });
 
 const registrations = [];
 
-let configValue = {
-  nudgeAfter: 10,
+const DEFAULT_CONFIG = {
+  nudgeAfterPtc: 10,
+  nudgeAfterNative: 10,
   collapsible: true,
   summaryOnly: false,
-  summaryRender: 'blue',
+  summaryRender: 'card',
   bodyExpandedByDefault: false,
   showTime: false,
-  cardPlacement: 'boundary',
   defaultEnabled: true,
   sessionOverrides: {},
 };
+let configValue = { ...DEFAULT_CONFIG };
 const writes = [];
 const bodySnapshots = [];
 const listeners = new Set();
 let configStatus = 'ready';
+let configError;
 let configWritable = true;
 let setDelay = 0;
 let inFlight = 0;
@@ -60,6 +63,7 @@ let hostRevision = 0;
 let rejectMutation = false;
 let mutationGate;
 let thresholdWrite;
+let sessionById = {};
 const bodyFields = ({ collapsible, bodyExpandedByDefault }) => [collapsible, bodyExpandedByDefault];
 const bodyOps = (collapsible, bodyExpandedByDefault) => [
   { op: 'set', path: ['collapsible'], value: collapsible },
@@ -72,7 +76,7 @@ function publish(next) {
   for (const listener of listeners) listener();
 }
 const form = {
-  getSnapshot: () => ({ status: configStatus, writable: configWritable, value: configStatus === 'ready' ? configValue : undefined, revision }),
+  getSnapshot: () => ({ status: configStatus, error: configError, writable: configWritable, value: configStatus === 'ready' ? configValue : undefined, revision }),
   subscribe: (listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
@@ -105,7 +109,20 @@ const form = {
         revision = hostRevision;
         return false;
       }
-      publish({ ...configValue, ...Object.fromEntries(ops.map(({ path, value }) => [path[0], value])) });
+      const next = { ...configValue };
+      for (const { op, path, value } of ops) {
+        if (path[0] === 'sessionOverrides' && path.length === 2) {
+          const overrides = { ...(next.sessionOverrides ?? {}) };
+          if (op === 'unset') delete overrides[path[1]];
+          else overrides[path[1]] = value;
+          next.sessionOverrides = overrides;
+        } else if (op === 'set') {
+          next[path[0]] = value;
+        } else if (op === 'unset') {
+          delete next[path[0]];
+        }
+      }
+      publish(next);
       return true;
     } finally {
       inFlight -= 1;
@@ -133,15 +150,20 @@ const ctx = {
   uiConversation: { events: { register: () => () => {} } },
 };
 
-const synced = syncedConfig(field => field === 'cardPlacement' ? 'inline' : form.getSnapshot().value?.[field], form.subscribe);
+const synced = syncedConfig(field => form.getSnapshot().value?.[field], form.subscribe);
 exported.apply(ctx, synced);
 
-const toolview = registrations.find((entry) => entry.options?.name === 'tool.call.toolview');
+const nodeView = registrations.find((entry) => entry.options?.name === 'conversation.chat.node');
 const configCard = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config');
-assert.ok(toolview !== undefined, '工具行兜底渲染没有注册');
+assert.ok(nodeView !== undefined, '对话节点渲染器没有注册');
 assert.ok(configCard !== undefined, '配置卡没有注册');
+assert.equal(registrations.some((entry) => entry.options?.name === 'tool.call.toolview'), false, '不再注册工具行渲染');
 
-const t = (key) => table[key] ?? key;
+const t = (key, params = {}) => {
+  let text = table[key] ?? key;
+  for (const [name, value] of Object.entries(params)) text = text.split('{' + name + '}').join(String(value));
+  return text;
+};
 
 let passed = 0;
 let total = 0;
@@ -150,9 +172,9 @@ async function test(label, fn) {
   try {
     await fn();
     passed += 1;
-    console.log(`  ok   ${label}`);
+    console.log('  ok   ' + label);
   } catch (error) {
-    console.error(`  FAIL ${label}: ${error.message}`);
+    console.error('  FAIL ' + label + ': ' + error.message);
     process.exit(1);
   }
 }
@@ -169,21 +191,11 @@ function mount(element) {
 }
 
 function reset(value = {}) {
-  configValue = {
-    nudgeAfter: 10,
-    collapsible: true,
-    summaryOnly: false,
-    summaryRender: 'blue',
-    bodyExpandedByDefault: false,
-    showTime: false,
-    cardPlacement: 'boundary',
-    defaultEnabled: true,
-    sessionOverrides: {},
-    ...value,
-  };
+  configValue = { ...DEFAULT_CONFIG, ...value };
   writes.length = 0;
   bodySnapshots.length = 0;
   configStatus = 'ready';
+  configError = undefined;
   configWritable = true;
   setDelay = 0;
   maxInFlight = 0;
@@ -191,25 +203,40 @@ function reset(value = {}) {
   rejectMutation = false;
   mutationGate = undefined;
   thresholdWrite = undefined;
+  sessionById = {};
 }
 
-function renderCard({ meta = { title: '标题', message: '正文' }, ...props } = {}) {
-  const hooks = Object.fromEntries(Object.entries(toolview.options.inject().hooks).map(([name, ref]) => [
-    `use${name[0].toUpperCase()}${name.slice(1)}`,
+function nodeHooks() {
+  return Object.fromEntries(Object.entries(nodeView.options.inject().hooks).map(([name, ref]) => [
+    'use' + name[0].toUpperCase() + name.slice(1),
     selector => selector(useSyncExternalStore(ref.subscribe, ref.getSnapshot)),
   ]));
-  mount(createElement(toolview.component, {
-    phase: 'result',
-    block: { time: 1000, meta },
+}
+
+function renderCard({ data = {}, ...props } = {}) {
+  mount(createElement(nodeView.component, {
+    node: {
+      data: {
+        title: '标题',
+        message: '正文',
+        time: 1000,
+        settled: true,
+        ...data,
+      },
+    },
     openFile: () => {},
-    ...hooks,
+    ...nodeHooks(),
     t,
     ...props,
   }));
 }
 
 function renderConfigCard() {
-  mount(createElement(configCard.component, { form, t }));
+  mount(createElement(configCard.component, {
+    ...configCard.options.inject(),
+    t,
+    useSessions: selector => selector({ byId: sessionById }),
+  }));
 }
 
 const bodyText = () => container.querySelector('.dsh-notify-body')?.textContent ?? undefined;
@@ -217,8 +244,8 @@ const timeText = () => container.querySelector('.dsh-notify-time')?.textContent 
 const hasChevron = () => container.querySelector('.dsh-notify-chevron') !== null;
 const chevronInDot = () => container.querySelector('.dsh-notify-dot .dsh-notify-chevron') !== null;
 const hasToggle = () => container.querySelector('.dsh-notify-toggle') !== null;
-const switchOf = (label) => container.querySelector(`[role="switch"][aria-label="${label}"]`) ?? undefined;
-const selectOf = (label) => container.querySelector(`select[aria-label="${label}"]`) ?? undefined;
+const switchOf = (label) => container.querySelector('[role="switch"][aria-label="' + label + '"]') ?? undefined;
+const selectOf = (label) => container.querySelector('select[aria-label="' + label + '"]') ?? undefined;
 const optionOf = (label, text) => [...selectOf(label).options].find(option => option.textContent === text);
 const choose = (label, text) => act(() => {
   const select = selectOf(label);
@@ -228,7 +255,7 @@ const choose = (label, text) => act(() => {
 const click = (element) => {
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 };
-const thresholdInput = (mode = 'native') => container.querySelector(`input[aria-label="${table[`config.threshold.${mode}`]}"]`);
+const thresholdInput = (mode = 'native') => container.querySelector('input[aria-label="' + table['config.threshold.' + mode] + '"]');
 const changeThreshold = (value) => act(() => {
   const input = thresholdInput();
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -237,23 +264,28 @@ const changeThreshold = (value) => act(() => {
 const blurThreshold = () => act(() => {
   thresholdInput().dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
 });
+const alertOf = () => container.querySelector('[role="alert"]') ?? undefined;
+const preview = () => container.querySelector('.dsh-notify-config-preview') ?? undefined;
+const previewCard = () => preview()?.querySelector('.dsh-notify-card') ?? null;
+const previewProse = () => preview()?.querySelector('.dsh-notify-prose') ?? null;
 
 const flush = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
 
-await test('配置卡：按提醒和显示分组，位置选择仍写入 cardPlacement', async () => {
+await test('配置卡：按提醒和显示分组，不再有汇报位置选择', async () => {
   reset();
   renderConfigCard();
   const groups = container.querySelectorAll('section');
   assert.equal(groups.length, 2);
   assert.ok(groups[0].contains(thresholdInput()));
-  assert.ok(groups[1].contains(selectOf('汇报位置')));
-  choose('汇报位置', '跟随工具行');
-  await flush();
-  assert.deepEqual(writes, [['cardPlacement', 'inline']]);
+  assert.ok(groups[0].contains(container.querySelector('.dsh-notify-config-overrides')));
+  assert.ok(groups[1].contains(selectOf('汇报形态')));
+  assert.ok(groups[1].contains(preview()));
+  assert.equal(selectOf('汇报位置'), undefined);
+  assert.equal(container.querySelector('[role="textbox"][aria-label="汇报位置"]'), null);
 });
 
-await test('配置卡：两种催办分别开关，旧零值各自恢复对应默认值', async () => {
-  reset({ nudgeAfter: 0 });
+await test('配置卡：两种催办分别开关，零值各自恢复默认值', async () => {
+  reset({ nudgeAfterPtc: 0, nudgeAfterNative: 0 });
   renderConfigCard();
   assert.equal(container.querySelector('input[type="number"]'), null);
   click(switchOf('开启非 PTC 提醒'));
@@ -268,11 +300,10 @@ await test('配置卡：两种催办分别开关，旧零值各自恢复对应�
   await flush();
   assert.equal(configValue.nudgeAfterNative, 0);
   assert.equal(configValue.nudgeAfterPtc, 15);
-  assert.equal(configValue.nudgeAfter, 0);
 });
 
 await test('配置卡：加载时没有假值，只读时显示两个实值且不写入', async () => {
-  reset({ nudgeAfterPtc: 19 });
+  reset({ nudgeAfterPtc: 19, nudgeAfterNative: 10 });
   configStatus = 'loading';
   configWritable = false;
   renderConfigCard();
@@ -288,6 +319,18 @@ await test('配置卡：加载时没有假值，只读时显示两个实值且�
   click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.deepEqual(writes, []);
+});
+
+await test('配置卡：schema 解码失败时显示具体原因，不再停在加载中', async () => {
+  reset({ nudgeAfterPtc: 19, nudgeAfterNative: 10 });
+  configStatus = 'error';
+  configError = 'The settings schema could not be read: bad transform';
+  renderConfigCard();
+  assert.equal(thresholdInput(), null);
+  const note = container.querySelector('[role="alert"]');
+  assert.match(note?.textContent ?? '', /读取配置失败/);
+  assert.match(note?.textContent ?? '', /bad transform/);
+  assert.doesNotMatch(container.textContent, /正在加载配置/);
 });
 
 await test('配置卡：宿主更新其他字段时，保留阈值草稿，清空也不会关闭催办', async () => {
@@ -307,45 +350,58 @@ await test('配置卡：宿主更新其他字段时，保留阈值草稿，清�
   assert.equal(thresholdInput().value, '14');
 });
 
-await test('配置卡：无效间隔不写入，提示有效范围，继续编辑清除提示', async () => {
+await test('配置卡：无效间隔不写入，aria-invalid/aria-describedby 指向 role=alert', async () => {
   reset();
   renderConfigCard();
+  assert.equal(thresholdInput().getAttribute('aria-invalid'), null);
+  assert.equal(thresholdInput().getAttribute('aria-describedby'), null);
   for (const invalid of ['0', '101', '1.5']) {
     changeThreshold(invalid);
     blurThreshold();
     await flush();
-    assert.match(container.querySelector('[role="status"]')?.textContent ?? '', /1.*100/);
+    const alert = alertOf();
+    assert.ok(alert !== undefined, '无效值应当出现 role=alert');
+    assert.match(alert.textContent ?? '', /1.*100/);
+    assert.equal(thresholdInput().getAttribute('aria-invalid'), 'true');
+    assert.equal(thresholdInput().getAttribute('aria-describedby'), alert.id);
+    assert.notEqual(alert.id, '');
+    assert.equal(container.querySelector('.dsh-notify-config-error[role="status"]'), null, '错误不再用独立 role=status');
     assert.deepEqual(writes, []);
     changeThreshold('12');
-    assert.equal(container.querySelector('[role="status"]'), null);
+    assert.equal(thresholdInput().getAttribute('aria-invalid'), null);
+    assert.equal(thresholdInput().getAttribute('aria-describedby'), null);
+    assert.equal(alertOf(), undefined);
   }
   blurThreshold();
   await flush();
   assert.equal(configValue.nudgeAfterNative, 12);
 });
 
-await test('配置卡：阈值被拒绝后保留输入，其他设置保存后仍可用原值重试', async () => {
+await test('配置卡：阈值被拒绝后保留输入，错误与输入关联，其他设置保存后仍可用原值重试', async () => {
   reset();
   thresholdWrite = () => false;
   renderConfigCard();
   changeThreshold('14');
   blurThreshold();
   await flush();
-  assert.equal(configValue.nudgeAfterNative, undefined);
+  assert.equal(configValue.nudgeAfterNative, 10, '被拒绝的写入不该改动宿主值');
   assert.equal(thresholdInput().value, '14');
-  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+  assert.equal(alertOf().textContent, table['config.write.failed']);
+  assert.equal(thresholdInput().getAttribute('aria-describedby'), alertOf().id);
+  assert.equal(thresholdInput().getAttribute('aria-invalid'), null);
 
   click(switchOf('显示时间'));
   await flush();
   assert.equal(thresholdInput().value, '14');
-  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+  assert.equal(alertOf().textContent, table['config.write.failed']);
 
   thresholdWrite = undefined;
   blurThreshold();
   await flush();
   assert.equal(configValue.nudgeAfterNative, 14);
   assert.equal(thresholdInput().value, '14');
-  assert.equal(container.querySelector('[role="status"]'), null);
+  assert.equal(alertOf(), undefined);
+  assert.equal(thresholdInput().getAttribute('aria-describedby'), null);
 });
 
 await test('配置卡：旧阈值写入落定时保留新草稿，并按最新宿主值保存', async () => {
@@ -381,12 +437,12 @@ await test('配置卡：旧阈值提交失败也不覆盖较新的编辑，离�
   firstWrite.resolve(false);
   await flush();
   assert.equal(thresholdInput().value, '17');
-  assert.equal(container.querySelector('[role="status"]'), null);
+  assert.equal(alertOf(), undefined);
 
   blurThreshold();
   await flush();
   assert.equal(thresholdInput().value, '17');
-  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+  assert.equal(alertOf().textContent, table['config.write.failed']);
   renderCard();
   await flush();
   assert.deepEqual(writes, [['nudgeAfterNative', 14], ['nudgeAfterNative', 17]]);
@@ -413,34 +469,74 @@ await test('配置卡：保存阈值期间宿主关闭催办时，旧提交不�
   assert.equal(thresholdInput().value, '20');
 });
 
-await test('只报摘要：按无点卡片渲染成卡片头，但不画圆点', () => {
+await test('配置卡：阈值恢复默认写入 15 / 20，已是默认值时按钮禁用', async () => {
+  reset({ nudgeAfterPtc: 7, nudgeAfterNative: 10 });
+  renderConfigCard();
+  const resetPtc = container.querySelector('button[aria-label="' + '将PTC 提醒间隔恢复默认（15）' + '"]');
+  const resetNative = container.querySelector('button[aria-label="' + '将非 PTC 提醒间隔恢复默认（20）' + '"]');
+  assert.ok(resetPtc !== undefined && resetNative !== undefined, '两条阈值都应带恢复默认按钮');
+  assert.equal(resetPtc.textContent, '恢复默认（15）');
+  assert.equal(resetNative.textContent, '恢复默认（20）');
+  assert.equal(resetPtc.disabled, false);
+  assert.equal(resetNative.disabled, false);
+  click(resetPtc);
+  await flush();
+  assert.equal(configValue.nudgeAfterPtc, 15);
+  assert.equal(configValue.nudgeAfterNative, 10);
+  assert.equal(resetPtc.disabled, true);
+  click(resetNative);
+  await flush();
+  assert.equal(configValue.nudgeAfterNative, 20);
+  assert.equal(resetNative.disabled, true);
+});
+
+await test('配置卡：阈值恢复默认失败时保留原值并把错误关联到输入框', async () => {
+  reset({ nudgeAfterPtc: 7 });
+  thresholdWrite = () => false;
+  renderConfigCard();
+  const button = container.querySelector('.dsh-notify-config-reset');
+  click(button);
+  await flush();
+  assert.equal(configValue.nudgeAfterPtc, 7);
+  assert.equal(thresholdInput('ptc').value, '7');
+  assert.equal(alertOf().textContent, table['config.write.failed']);
+  assert.equal(thresholdInput('ptc').getAttribute('aria-describedby'), alertOf().id);
+});
+
+await test('只报摘要 + 圆点卡片：画圆点与标题行，没有正文', () => {
   reset({ summaryOnly: true });
   renderCard();
   assert.equal(bodyText(), undefined, '摘要模式不该画正文');
   assert.equal(hasChevron(), false, '摘要模式不该有折叠键');
   assert.equal(hasToggle(), false, '摘要模式不该有折叠按钮');
-  assert.ok(container.querySelector('.dsh-notify-card') !== null, '无点卡片按卡片头渲染');
-  assert.equal(container.querySelector('.dsh-notify-card')?.getAttribute('data-tone'), 'blue');
-  assert.equal(container.querySelector('.dsh-notify-dot'), null, '无点卡片不该画圆点');
+  assert.ok(container.querySelector('.dsh-notify-card') !== null, '圆点卡片画卡片');
+  assert.equal(container.querySelector('.dsh-notify-card')?.getAttribute('data-tone'), 'card');
+  assert.ok(container.querySelector('.dsh-notify-dot') !== null, '圆点卡片要画圆点');
   assert.equal(timeText(), undefined, '时间默认关');
   assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '标题');
 });
 
-await test('只报摘要 + 圆点卡片：画圆点与标题行，没有正文', () => {
-  reset({ summaryOnly: true, summaryRender: 'card' });
+await test('旧 summaryRender blue 一次映射为圆点卡片', () => {
+  reset({ summaryOnly: true, summaryRender: 'blue' });
   renderCard();
-  assert.ok(container.querySelector('.dsh-notify-card') !== null, '圆点卡片画卡片');
+  assert.ok(container.querySelector('.dsh-notify-card') !== null);
   assert.equal(container.querySelector('.dsh-notify-card')?.getAttribute('data-tone'), 'card');
-  assert.ok(container.querySelector('.dsh-notify-dot') !== null, '圆点卡片要画圆点');
-  assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '标题');
-  assert.equal(bodyText(), undefined, '摘要模式不该画正文');
+  assert.ok(container.querySelector('.dsh-notify-dot') !== null, 'blue 映射后带圆点');
 });
 
 await test('只报摘要：历史卡片没有标题时取正文首行当摘要', () => {
   reset({ summaryOnly: true });
-  renderCard({ meta: { message: '第一行\n第二行' } });
+  renderCard({ data: { title: undefined, message: '第一行\n第二行' } });
   assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '第一行');
   assert.equal(bodyText(), undefined, '摘要模式不该画正文');
+});
+
+await test('空白标题回退正文首行，正文也为空白时用兜底文案', () => {
+  reset({ summaryOnly: true });
+  renderCard({ data: { title: '   ', message: '正文首行\n第二行' } });
+  assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '正文首行');
+  renderCard({ data: { title: '   ', message: '   ' } });
+  assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '更新');
 });
 
 await test('只报摘要 + 纯文本：不画卡片，标题按普通段落渲染', () => {
@@ -452,6 +548,29 @@ await test('只报摘要 + 纯文本：不画卡片，标题按普通段落渲�
   assert.equal(container.querySelector('.dsh-notify-prose')?.getAttribute('data-tone'), 'prose');
   assert.equal(hasChevron(), false, '纯文本模式不该有折叠键');
   assert.match(container.textContent, /标题/);
+});
+
+await test('未落定的卡片 aria-busy=true 并有可读状态，落定后切换', () => {
+  reset();
+  renderCard({ data: { settled: false } });
+  const card = container.querySelector('.dsh-notify-card');
+  assert.equal(card.getAttribute('aria-busy'), 'true');
+  assert.equal(card.getAttribute('data-state'), 'running');
+  assert.equal(container.querySelector('.dsh-notify-sr-only[role="status"]')?.textContent, '正在汇报…');
+  assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '标题');
+
+  renderCard({ data: { settled: true } });
+  assert.equal(container.querySelector('.dsh-notify-card').getAttribute('aria-busy'), null);
+  assert.equal(container.querySelector('.dsh-notify-card').getAttribute('data-state'), 'settled');
+  assert.equal(container.querySelector('.dsh-notify-sr-only[role="status"]')?.textContent, '汇报已发送');
+});
+
+await test('纯文本未落定同样带 aria-busy 与可读状态', () => {
+  reset({ summaryOnly: true, summaryRender: 'prose' });
+  renderCard({ data: { settled: false } });
+  const prose = container.querySelector('.dsh-notify-prose');
+  assert.equal(prose.getAttribute('aria-busy'), 'true');
+  assert.equal(container.querySelector('.dsh-notify-sr-only[role="status"]')?.textContent, '正在汇报…');
 });
 
 await test('正文默认收起：折叠键长在圆点里，点圆点展开正文', () => {
@@ -493,33 +612,82 @@ await test('打开显示时间后画出 MM-DD HH:mm', () => {
   assert.match(timeText() ?? '', /^\d{2}-\d{2} \d{2}:\d{2}$/, '应当画出格式化后的时间');
 });
 
-await test('配置卡：显示时间默认关，点开关写入 showTime', async () => {
+await test('配置卡：显示时间默认关，点开关写入 showTime，预览立即出现时间', async () => {
   reset();
   renderConfigCard();
   const toggle = switchOf('显示时间');
   assert.ok(toggle !== undefined, '缺显示时间开关');
   assert.equal(toggle.getAttribute('aria-checked'), 'false', '默认应当是关的');
+  assert.equal(preview()?.querySelector('.dsh-notify-time'), null);
   click(toggle);
+  assert.ok(preview()?.querySelector('.dsh-notify-time') !== null, '预览随开关即时出现时间');
   await flush();
   assert.deepEqual(writes, [['showTime', true]]);
 });
 
-await test('配置卡：只报摘要 + 圆点卡片时有显示时间这一行', () => {
-  reset({ summaryOnly: true, summaryRender: 'card' });
+await test('预览：用同一示例卡片，默认收起时没有正文、有点击展开键', () => {
+  reset();
   renderConfigCard();
-  assert.ok(switchOf('显示时间') !== undefined, '圆点卡片带时间');
+  const box = preview();
+  assert.ok(box !== undefined, '汇报显示区应当有预览');
+  assert.equal(box.getAttribute('role'), 'group');
+  assert.equal(box.getAttribute('aria-label'), '预览');
+  assert.ok(previewCard() !== null);
+  assert.equal(box.querySelector('.dsh-notify-title')?.textContent, '检查发布说明链接');
+  assert.equal(box.querySelector('.dsh-notify-body'), null, '默认收起不画正文');
+  assert.ok(box.querySelector('.dsh-notify-toggle') !== null, '收起态有展开键');
+  assert.equal(box.querySelector('.dsh-notify-dot') !== null, true);
+  assert.match(box.querySelector('[aria-live="polite"]')?.textContent ?? '', /预览：标题和正文，默认收起/);
 });
 
-await test('配置卡：只报摘要 + 无点卡片时也有显示时间这一行', () => {
-  reset({ summaryOnly: true });
+await test('预览：点开只在本地展开，不写入配置', () => {
+  reset();
   renderConfigCard();
-  assert.ok(switchOf('显示时间') !== undefined, '无点卡片带时间');
+  assert.deepEqual(writes, []);
+  click(preview().querySelector('.dsh-notify-toggle'));
+  assert.match(preview().querySelector('.dsh-notify-body')?.textContent ?? '', /已核对 3 个链接/);
+  assert.deepEqual(writes, []);
 });
 
-await test('配置卡：只报摘要 + 纯文本时没有显示时间这一行', () => {
-  reset({ summaryOnly: true, summaryRender: 'prose' });
+await test('预览：正文显示三态即时变化', async () => {
+  reset();
   renderConfigCard();
-  assert.equal(switchOf('显示时间') === undefined, true, '纯文本模式不该有这一行');
+  choose('正文显示', '默认展开');
+  assert.match(preview().querySelector('.dsh-notify-body')?.textContent ?? '', /已核对 3 个链接/, '默认展开即时出现正文');
+  await flush();
+  assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
+  choose('正文显示', '始终展开');
+  await flush();
+  assert.equal(preview().querySelector('.dsh-notify-toggle'), null, '始终展开没有折叠键');
+  assert.match(preview().querySelector('.dsh-notify-body')?.textContent ?? '', /已核对 3 个链接/);
+  choose('正文显示', '默认收起');
+  await flush();
+  assert.equal(preview().querySelector('.dsh-notify-body'), null);
+});
+
+await test('预览：切换只报摘要、摘要呈现、显示时间即时变化', async () => {
+  reset();
+  renderConfigCard();
+  choose('汇报形态', '只报摘要');
+  await flush();
+  assert.equal(previewCard()?.getAttribute('data-tone'), 'card');
+  assert.equal(preview().querySelector('.dsh-notify-body'), null);
+  assert.ok(preview().querySelector('.dsh-notify-dot') !== null);
+  assert.equal(selectOf('摘要呈现')?.value, 'card');
+  assert.equal(optionOf('摘要呈现', '无点卡片'), undefined, '无点卡片档已删除');
+  choose('摘要呈现', '纯文本');
+  await flush();
+  assert.ok(previewProse() !== null);
+  assert.equal(previewCard(), null);
+  assert.equal(preview().querySelector('.dsh-notify-time'), null);
+  assert.equal(switchOf('显示时间'), undefined);
+  choose('摘要呈现', '圆点卡片');
+  await flush();
+  assert.ok(previewCard() !== null);
+  click(switchOf('显示时间'));
+  await flush();
+  assert.ok(preview().querySelector('.dsh-notify-time') !== null);
+  assert.match(preview().querySelector('[aria-live="polite"]')?.textContent ?? '', /只报摘要，圆点卡片/);
 });
 
 await test('配置卡：汇报形态两选一，正文显示三选一', () => {
@@ -542,13 +710,13 @@ await test('配置卡：切到只报摘要写入 summaryOnly，正文显示整�
   assert.equal(selectOf('正文显示'), undefined, '摘要模式不该再画正文显示');
 });
 
-await test('配置卡：只报摘要时出现圆点卡片/无点卡片/纯文本，切换写入 summaryRender', async () => {
+await test('配置卡：只报摘要时只有圆点卡片/纯文本两项，切换写入 summaryRender', async () => {
   reset({ summaryOnly: true });
   renderConfigCard();
   assert.ok(optionOf('摘要呈现', '圆点卡片') !== undefined, '缺圆点卡片');
-  assert.ok(optionOf('摘要呈现', '无点卡片') !== undefined, '缺无点卡片');
+  assert.equal(optionOf('摘要呈现', '无点卡片'), undefined, '无点卡片已合并');
   assert.ok(optionOf('摘要呈现', '纯文本') !== undefined, '缺纯文本');
-  assert.equal(optionOf('摘要呈现', '无点卡片').selected, true, '默认应当是无点卡片');
+  assert.equal(optionOf('摘要呈现', '圆点卡片').selected, true, '默认应当是圆点卡片');
   choose('摘要呈现', '纯文本');
   await flush();
   assert.deepEqual(writes, [['summaryRender', 'prose']]);
@@ -557,9 +725,10 @@ await test('配置卡：只报摘要时出现圆点卡片/无点卡片/纯文本
   assert.deepEqual(writes, [['summaryRender', 'prose'], ['summaryRender', 'card']]);
 });
 
-await test('配置卡：圆点卡片值显示为圆点卡片选中', () => {
-  reset({ summaryOnly: true, summaryRender: 'card' });
+await test('配置卡：旧 blue 值在摘要呈现里显示为圆点卡片', () => {
+  reset({ summaryOnly: true, summaryRender: 'blue' });
   renderConfigCard();
+  assert.equal(selectOf('摘要呈现').value, 'card');
   assert.equal(optionOf('摘要呈现', '圆点卡片').selected, true);
 });
 
@@ -567,6 +736,18 @@ await test('配置卡：标题和正文时没有摘要呈现', () => {
   reset();
   renderConfigCard();
   assert.equal(selectOf('摘要呈现'), undefined);
+});
+
+await test('配置卡：只报摘要 + 纯文本时没有显示时间这一行', () => {
+  reset({ summaryOnly: true, summaryRender: 'prose' });
+  renderConfigCard();
+  assert.equal(switchOf('显示时间') === undefined, true, '纯文本模式不该有这一行');
+});
+
+await test('配置卡：只报摘要 + 圆点卡片时有显示时间这一行', () => {
+  reset({ summaryOnly: true, summaryRender: 'card' });
+  renderConfigCard();
+  assert.ok(switchOf('显示时间') !== undefined, '圆点卡片带时间');
 });
 
 await test('配置卡：切到始终展开两个字段一起写', async () => {
@@ -595,13 +776,13 @@ await test('配置卡：宿主拒绝正文显示变更时保留两个原值，�
   assert.deepEqual(bodyFields(configValue), [true, true]);
   assert.deepEqual(bodySnapshots, []);
   assert.equal(optionOf('正文显示', '默认展开').selected, true);
-  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+  assert.equal(alertOf().textContent, table['config.write.failed']);
 
   rejectMutation = false;
   choose('正文显示', '始终展开');
   await flush();
   assert.deepEqual(bodySnapshots, [[false, false]]);
-  assert.equal(container.querySelector('[role="status"]'), null);
+  assert.equal(alertOf(), undefined);
 });
 
 await test('配置卡：正文显示变更遇到修订号冲突时保留宿主两字段', async () => {
@@ -614,7 +795,7 @@ await test('配置卡：正文显示变更遇到修订号冲突时保留宿主�
   assert.deepEqual(bodyFields(configValue), [true, true]);
   assert.deepEqual(bodySnapshots, []);
   assert.equal(optionOf('正文显示', '默认展开').selected, true);
-  assert.equal(container.querySelector('[role="status"]').textContent, table['config.write.failed']);
+  assert.equal(alertOf().textContent, table['config.write.failed']);
 });
 
 await test('配置卡：快速点过三种正文显示，每次用新的修订号提交整组字段', async () => {
@@ -651,32 +832,83 @@ await test('配置卡：写入排成一条队列，不并行', async () => {
   assert.equal(maxInFlight, 1, '写入不该并行');
 });
 
+await test('配置卡：按会话覆盖列表显示标题、状态与 id 尾部，并可恢复继承', async () => {
+  reset({ sessionOverrides: { 'session-a': false, 'session-very-long-identifier-12345678': true } });
+  sessionById = { 'session-a': { displayTitle: '发布排查' } };
+  renderConfigCard();
+  const items = [...container.querySelectorAll('.dsh-notify-config-override')];
+  assert.equal(items.length, 2);
+  const first = items.find((item) => item.dataset.sessionId === 'session-a');
+  const second = items.find((item) => item.dataset.sessionId === 'session-very-long-identifier-12345678');
+  assert.match(first.textContent, /发布排查/);
+  assert.match(first.textContent, /关闭/);
+  assert.match(second.textContent, /…12345678/);
+  assert.match(second.textContent, /开启/);
+  const button = first.querySelector('button');
+  assert.equal(button.textContent, '恢复继承');
+  assert.equal(button.getAttribute('aria-label'), '让 发布排查 恢复继承');
+  click(button);
+  await flush();
+  assert.deepEqual(configValue.sessionOverrides, { 'session-very-long-identifier-12345678': true });
+  assert.equal(container.querySelector('.dsh-notify-config-override[data-session-id="session-a"]'), null);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].ops, [{ op: 'unset', path: ['sessionOverrides', 'session-a'] }]);
+});
+
+await test('配置卡：没有按会话覆盖时显示空说明', () => {
+  reset();
+  renderConfigCard();
+  assert.match(container.textContent, /没有单独设置的会话/);
+  assert.equal(container.querySelectorAll('.dsh-notify-config-override').length, 0);
+});
+
+await test('配置卡：恢复继承被拒时保留原记录并提示失败', async () => {
+  reset({ sessionOverrides: { 'session-a': false } });
+  rejectMutation = true;
+  renderConfigCard();
+  click(container.querySelector('.dsh-notify-config-override-reset'));
+  await flush();
+  assert.deepEqual(configValue.sessionOverrides, { 'session-a': false });
+  assert.ok(container.querySelector('.dsh-notify-config-override[data-session-id="session-a"]') !== null);
+  assert.equal(alertOf().textContent, table['config.write.failed']);
+});
+
+await test('配置卡：只读时恢复继承按钮禁用且不写入', async () => {
+  reset({ sessionOverrides: { 'session-a': false } });
+  configWritable = false;
+  renderConfigCard();
+  const button = container.querySelector('.dsh-notify-config-override-reset');
+  assert.equal(button.disabled, true);
+  click(button);
+  await flush();
+  assert.deepEqual(writes, []);
+});
+
 await test('配置晚到：默认展开在配置就绪后生效', () => {
-  reset({ bodyExpandedByDefault: true });
+  reset({ bodyExpandedByDefault: false });
   configStatus = 'loading';
   renderCard();
   assert.equal(bodyText(), undefined, '加载中先按收起');
+  configValue = { ...configValue, bodyExpandedByDefault: true };
   configStatus = 'ready';
   act(() => { for (const listener of listeners) listener(); });
   assert.equal(bodyText(), '正文');
 });
 
-await test('失败的工具行显示原因，即便开启纯文本也不画成功卡', () => {
+await test('失败的汇报节点显示原因，即便开启纯文本也不画成功卡', () => {
   reset({ summaryOnly: true, summaryRender: 'prose' });
-  renderCard({ block: {
-    time: 1000,
-    isError: true,
-    content: [],
-    error: { name: 'ValidationError', code: 'INVALID_ARGUMENTS' },
-    meta: { title: '未送出的标题' },
+  renderCard({ data: {
+    title: undefined,
+    message: '',
+    settled: true,
+    failure: { detail: 'ValidationError: INVALID_ARGUMENTS' },
   } });
   assert.match(container.textContent, /汇报失败/);
   assert.match(container.textContent, /ValidationError: INVALID_ARGUMENTS/);
-  assert.doesNotMatch(container.textContent, /未送出的标题/);
   assert.equal(container.querySelector('.dsh-notify-prose, .dsh-notify-card'), null);
 });
 
 act(() => { viewRoot.unmount(); });
 container.remove();
 
-console.log(`${passed}/${total} passed`);
+console.log(passed + '/' + total + ' passed');

@@ -72,16 +72,57 @@ await build({
       import { apply as nativePlus, readSettings, SETTINGS_NAMESPACE } from './src/client/index.ts';
       import * as translation from './lib/cot-translation/client.js';
       export function apply(ctx) {
-        nativePlus(ctx, translation.TranslationPanel);
+        let currentPanel;
+        const panelListeners = new Set();
+        const panelSource = {
+          getSnapshot: () => currentPanel,
+          subscribe: (listener) => { panelListeners.add(listener); return () => { panelListeners.delete(listener); }; },
+        };
+        const setPanel = (panel) => {
+          currentPanel = panel;
+          for (const listener of [...panelListeners]) listener();
+        };
+        nativePlus(ctx, translation.TranslationPanel, panelSource);
         const forms = ctx.configForms;
         ctx.effect(() => forms.whileServed(['native-plus-cot-translation'], () =>
           forms.whileServed(['cot-translation'], () => {
             const form = forms.get(SETTINGS_NAMESPACE);
             let mounted;
-            const stop = () => { void mounted?.dispose(); mounted = undefined; };
+            let releasePanel;
+            const stop = () => {
+              releasePanel?.();
+              releasePanel = undefined;
+              const current = mounted;
+              mounted = undefined;
+              void current?.dispose();
+            };
             const sync = () => {
               if (!readSettings(form)?.thirdPartyTranslation) return stop();
-              mounted ??= ctx.inject(translation.inject, child => translation.apply(child));
+              if (mounted !== undefined) return;
+              mounted = ctx.inject(translation.inject, async child => {
+                const panel = translation.createPanel(child);
+                let released = false;
+                const release = () => {
+                  if (released) return;
+                  released = true;
+                  if (currentPanel === panel) setPanel(undefined);
+                  panel.dispose();
+                };
+                releasePanel = release;
+                setPanel(panel);
+                try {
+                  const dispose = await translation.apply(child);
+                  return async () => {
+                    release();
+                    if (releasePanel === release) releasePanel = undefined;
+                    await dispose();
+                  };
+                } catch (error) {
+                  release();
+                  if (releasePanel === release) releasePanel = undefined;
+                  throw error;
+                }
+              });
             };
             const off = form.subscribe(sync);
             sync();

@@ -7,6 +7,8 @@ import { QUICK_MODELS_PANE, QuickModelsOption } from './QuickModels.tsx'
 import type { PickerStore } from './picker-state.ts'
 import css from './ModelOptions.module.css'
 
+const ROW_READY_TIMEOUT_MS = 120
+
 function findModelRow(marker: HTMLSpanElement | null): HTMLButtonElement | null {
   const rows = marker?.closest('[data-model-menu][role="menu"]')?.querySelectorAll<HTMLButtonElement>(
     ':scope > button[role="menuitem"]:has(> span > span[data-provider-id][data-model-id])',
@@ -41,42 +43,104 @@ export function ModelMenuBridge(props: ModelMenuBridgeProps) {
       return
     }
 
+    let cancelled = false
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let frame: number | undefined
+    let observer: MutationObserver | undefined
     const undo: (() => void)[] = []
-    const restore = () => { for (const cleanup of undo.reverse()) cleanup() }
-    try {
-      const row = findModelRow(marker.current)
-      if (row === null) {
-        setOverride('fallback')
-        return
+    const restore = () => { for (const cleanup of undo.splice(0).reverse()) cleanup() }
+    const stopWaiting = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
       }
-
-      const mount = row.ownerDocument.createElement('span')
-      mount.style.display = 'contents'
-      row.after(mount)
-      undo.push(() => mount.remove())
-      for (const [name, value] of [['data-model-menu-pane', QUICK_MODELS_PANE], ['aria-haspopup', 'menu']] as const) {
-        const previous = row.getAttribute(name)
-        row.setAttribute(name, value)
-        undo.push(() => {
-          if (previous === null) row.removeAttribute(name)
-          else row.setAttribute(name, previous)
-        })
+      if (frame !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(frame)
       }
-      const redirect = (event: MouseEvent) => {
-        if (event.defaultPrevented) return
-        event.preventDefault()
-        event.stopPropagation()
-        activate.current()
-      }
-      row.addEventListener('click', redirect, true)
-      undo.push(() => row.removeEventListener('click', redirect, true))
-      setOverride(mount)
-    } catch {
+      frame = undefined
+      observer?.disconnect()
+      observer = undefined
+    }
+    const fallback = () => {
+      if (cancelled || settled) return
+      settled = true
+      stopWaiting()
       restore()
       setOverride('fallback')
-      return
     }
-    return restore
+    const attempt = (): boolean => {
+      if (cancelled || settled) return true
+      const row = findModelRow(marker.current)
+      if (row === null) return false
+      try {
+        const mount = row.ownerDocument.createElement('span')
+        mount.style.display = 'contents'
+        row.after(mount)
+        undo.push(() => mount.remove())
+        for (const [name, value] of [['data-model-menu-pane', QUICK_MODELS_PANE], ['aria-haspopup', 'menu']] as const) {
+          const previous = row.getAttribute(name)
+          row.setAttribute(name, value)
+          undo.push(() => {
+            if (previous === null) row.removeAttribute(name)
+            else row.setAttribute(name, previous)
+          })
+        }
+        const redirect = (event: MouseEvent) => {
+          if (event.defaultPrevented) return
+          event.preventDefault()
+          event.stopPropagation()
+          activate.current()
+        }
+        row.addEventListener('click', redirect, true)
+        undo.push(() => row.removeEventListener('click', redirect, true))
+        settled = true
+        stopWaiting()
+        setOverride(mount)
+        return true
+      } catch {
+        restore()
+        fallback()
+        return true
+      }
+    }
+
+    if (attempt()) {
+      return () => {
+        cancelled = true
+        stopWaiting()
+        restore()
+      }
+    }
+
+    const menu = marker.current?.closest('[data-model-menu]') ?? marker.current?.parentElement
+    if (menu !== null && menu !== undefined && typeof MutationObserver !== 'undefined') {
+      observer = new MutationObserver(() => {
+        if (!cancelled && !settled) attempt()
+      })
+      observer.observe(menu, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-provider-id', 'data-model-id', 'role', 'data-model-menu'],
+      })
+    }
+    const retry = () => {
+      if (cancelled || settled) return
+      if (attempt()) return
+      if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(retry)
+    }
+    if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(retry)
+    timer = setTimeout(() => {
+      if (cancelled || settled) return
+      if (!attempt()) fallback()
+    }, ROW_READY_TIMEOUT_MS)
+
+    return () => {
+      cancelled = true
+      stopWaiting()
+      restore()
+    }
   }, [available])
 
   if (!available) return null

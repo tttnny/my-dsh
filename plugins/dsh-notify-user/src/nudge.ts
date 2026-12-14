@@ -5,7 +5,7 @@ import type { Session, UserMessage } from '@deepseek-ai/dsh-session';
 import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools';
 import type { ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
-import type { NudgeMode } from './shared/config.js';
+import { isSubagent, type NudgeMode } from './shared/config.ts';
 
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -94,7 +94,10 @@ export function createNudgeController(options: NudgeOptions): NudgeController {
 }
 
 export function isSubagentSession(session: Session): boolean {
-  return session.header.origin === 'subagent';
+  return isSubagent({
+    origin: session.header.origin,
+    delegationDepth: session.header.delegationDepth,
+  });
 }
 
 export function installNudge(ctx: Context, controller: NudgeController, toolName: string): void {

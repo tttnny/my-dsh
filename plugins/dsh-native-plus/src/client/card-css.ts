@@ -82,4 +82,19 @@ export const CARD_CSS = `
   .dsh-np-key > button { grid-area: auto; justify-self: start; }
 }
 .dsh-np-preview { padding-block: 16px; min-width: 0; }
+.dsh-np-preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.dsh-np-readonly { padding-block: 0; }
+.dsh-np-unavailable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-block: 12px;
+}
+.dsh-np-unavailable .dsh-np-state { padding-block: 0; }
 `;

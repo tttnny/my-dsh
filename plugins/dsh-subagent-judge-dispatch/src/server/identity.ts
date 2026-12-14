@@ -47,9 +47,9 @@ function readText(block: unknown): string | undefined {
   return data?.type === 'text' && typeof data.text === 'string' ? data.text : undefined;
 }
 
-const RETURN_GUIDANCE = 'Your final answer is delivered automatically if your parent is still online.';
-
-function readInitialTask(events: readonly SessionEventLike[], parentId: string): string | undefined {
+function initialTaskMatches(events: readonly SessionEventLike[], parentId: string, expected: string): boolean {
+  const wanted = expected.trim();
+  if (wanted === '') return false;
   for (const event of events) {
     const inserted = asRecord(event.data)?.inserted;
     const messages = event.type === 'user/message' ? [event.data]
@@ -58,15 +58,25 @@ function readInitialTask(events: readonly SessionEventLike[], parentId: string):
       const message = asRecord(value);
       const source = asRecord(message?.source);
       if (source?.kind !== 'agent-message' || source.form !== 'relay' || source.senderSessionId !== parentId) continue;
-      if (!Array.isArray(message?.content)) return undefined;
-      const [sender, ...body] = message.content;
-      if (!/^Agent .+ sent a message: $/.test(readText(sender) ?? '')) return undefined;
-      const texts = body.map(readText).filter((text): text is string => text !== undefined);
-      if (texts.length > 1 && texts.at(-1)?.startsWith(RETURN_GUIDANCE)) texts.pop();
-      return texts.join('\n').trim() || undefined;
+      if (!Array.isArray(message?.content)) continue;
+      const texts = message.content.map(readText).filter((text): text is string => text !== undefined);
+      if (texts.length === 0) continue;
+
+
+
+
+
+
+      const body = texts.slice(1);
+      const candidates = [
+        body.join('\n').trim(),
+        body[0]?.trim() ?? '',
+        texts.join('\n').trim(),
+      ].filter((text) => text !== '');
+      if (candidates.some((body) => body === wanted || body.startsWith(`${wanted}\n`))) return true;
     }
   }
-  return undefined;
+  return false;
 }
 
 const DELEGATION_TOOLS: ReadonlySet<unknown> = new Set(['subagent', 'subagent_fork']);
@@ -155,7 +165,7 @@ export function readDelegatedTask(
   if (typeof label !== 'string' || label.trim() === '') return undefined;
   const task = outstandingDelegation(ownEventsOf(parent), label.trim(), resumed ? agent.id : undefined);
   if (task === undefined) return undefined;
-  if (resumed && readInitialTask(own, parentId) !== task.text) return undefined;
+  if (resumed && !initialTaskMatches(own, parentId, task.text)) return undefined;
   return task;
 }
 

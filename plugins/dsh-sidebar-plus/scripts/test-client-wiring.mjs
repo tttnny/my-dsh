@@ -3,11 +3,10 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Context } from '@deepseek-ai/cordis';
 import { JSDOM } from 'jsdom';
-import { act, createElement, useSyncExternalStore } from 'react';
-import { createRoot } from 'react-dom/client';
 
 const require = createRequire(import.meta.url);
 const packageName = '@lynn123411/dsh-sidebar-plus';
+const pluginVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const settingsNamespace = 'dsh-sidebar-plus';
 const settingsSlot = 'plugins.bundle.config';
 const overlaySlot = 'shell.overlay';
@@ -27,6 +26,10 @@ const dom = new JSDOM(`
 });
 const { window } = dom;
 const { document } = window;
+globalThis.window = window;
+globalThis.document = document;
+const { act, createElement, useSyncExternalStore } = await import('react');
+const { createRoot } = await import('react-dom/client');
 const ctx = new Context();
 const frame = document.querySelector('[data-shell-overlay]').parentElement;
 const setFrameWidth = width => { frame.getBoundingClientRect = () => ({ width }); };
@@ -57,7 +60,6 @@ current.mutate = async (changes, revision) => {
   current.set({ ...current.getSnapshot(), value, revision: baseRevision + 1 });
   return true;
 };
-const legacy = source({ status: 'ready', value: {}, revision: 1, writable: true });
 const workspaces = source({ items: [{ workspaceId: 'project', sessionIds: ['running'] }] });
 const sessions = source({ ids: ['running'], byId: { running: { running: true } }, projectionsBySession: {} });
 const statuses = source(new Map());
@@ -76,8 +78,8 @@ let stopRegistration;
 const configForms = {
   get(namespace) {
     formLookups.push(namespace);
-    assert.ok([settingsNamespace, 'dsh-native-plus'].includes(namespace));
-    return namespace === settingsNamespace ? current : legacy;
+    assert.equal(namespace, settingsNamespace, 'the legacy dsh-native-plus namespace is never read');
+    return current;
   },
   whileServed(namespaces, register) {
     watchedNamespaces.push(...namespaces);
@@ -203,17 +205,64 @@ async function verifyPinHint() {
     assert.equal(hint.style.top, '8px', 'the hint clamps against the top if neither side fits');
     await act(() => pin.dispatchEvent(pointer('pointerleave')));
     assert.equal(overlay.querySelector('[data-sbp-pin-hint]'), null);
-    const nativeTooltip = document.createElement('span');
-    nativeTooltip.setAttribute('role', 'tooltip');
-    opener.after(nativeTooltip);
     await act(async () => {
       document.body.dispatchEvent(pointer('pointermove', true));
       await new Promise(resolve => window.setTimeout(resolve, 250));
     });
     assert.equal(frame.hasAttribute('data-sbp-preview'), false);
     assert.equal(pin.isConnected, false);
-    assert.equal(window.getComputedStyle(nativeTooltip).display, 'none', 'collapse keeps the stale native tooltip hidden');
-    nativeTooltip.remove();
+    assert.equal(hostTooltipOpen, false, 'no stale host tooltip appears after the preview closes');
+    assert.doesNotMatch(document.querySelector('[data-plugin-css$="/preview.css"]').textContent, /role=['"]tooltip['"]/);
+
+    await act(() => current.set({ ...current.getSnapshot(), value: { hoverOpenDelayMs: 0, hoverCloseDelayMs: 0 } }));
+    opener.dispatchEvent(pointer('pointerover', true));
+    await new Promise(resolve => window.setTimeout(resolve, 20));
+    assert.equal(frame.getAttribute('data-sbp-preview'), 'drawer', '0ms open delay opens immediately');
+    document.body.dispatchEvent(pointer('pointermove', true));
+    await new Promise(resolve => window.setTimeout(resolve, 20));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, '0ms close delay closes immediately');
+
+    await act(() => current.set({ ...current.getSnapshot(), value: { hoverOpenDelayMs: 200, hoverCloseDelayMs: 1000 } }));
+    opener.dispatchEvent(pointer('pointerover', true));
+    await new Promise(resolve => window.setTimeout(resolve, 100));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'configured open delay is read instead of the old 80ms constant');
+    await new Promise(resolve => window.setTimeout(resolve, 150));
+    assert.equal(frame.getAttribute('data-sbp-preview'), 'drawer', 'configured 200ms open delay opens the preview');
+    await act(() => current.set({ ...current.getSnapshot(), value: { hoverOpenDelayMs: 200, hoverCloseDelayMs: 0 } }));
+    document.body.dispatchEvent(pointer('pointermove', true));
+    await new Promise(resolve => window.setTimeout(resolve, 20));
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'changing the close delay takes effect without rebinding listeners');
+    await act(() => current.set({ ...current.getSnapshot(), value: {} }));
+
+    const key = (target, init) => target.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+    opener.focus();
+    const plainSpace = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    opener.dispatchEvent(plainSpace);
+    assert.equal(plainSpace.defaultPrevented, false, 'Space keeps its native button behavior');
+    const plainEnter = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    opener.dispatchEvent(plainEnter);
+    assert.equal(plainEnter.defaultPrevented, false, 'Enter keeps its native button behavior');
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false);
+    const altDown = new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true });
+    opener.dispatchEvent(altDown);
+    assert.equal(altDown.defaultPrevented, true);
+    assert.equal(frame.getAttribute('data-sbp-preview'), 'drawer', 'Alt+ArrowDown opens a keyboard preview');
+    const keyboardPin = frame.querySelector('[data-sbp-pin]');
+    assert.ok(keyboardPin);
+    assert.equal(document.activeElement, keyboardPin, 'keyboard preview moves focus into the sidebar');
+    key(document.activeElement, { key: 'Escape' });
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'Escape dismisses the keyboard preview');
+    assert.equal(document.activeElement, opener, 'Escape returns focus to the opener');
+    const ctrlAltDown = new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+    opener.dispatchEvent(ctrlAltDown);
+    assert.equal(ctrlAltDown.defaultPrevented, false);
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'modified Alt+ArrowDown is left to the host');
+    document.activeElement?.blur?.();
+    const unfocusedDown = new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(unfocusedDown);
+    assert.equal(unfocusedDown.defaultPrevented, false);
+    assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'Alt+ArrowDown needs a focused sidebar opener');
+
     opener.dispatchEvent(pointer('pointerover', true));
     await new Promise(resolve => window.setTimeout(resolve, 100));
     assert.equal(frame.getAttribute('data-sbp-preview'), 'drawer');
@@ -237,16 +286,17 @@ async function verifyPinHint() {
     opener.dispatchEvent(pointer('pointerover', true));
     await new Promise(resolve => window.setTimeout(resolve, 100));
     assert.equal(frame.hasAttribute('data-sbp-preview'), false, 'disabled preview ignores hover');
-    current.set({ ...current.getSnapshot(), value: { hoverPreview: true } });
+    await act(async () => {
+      current.set({ ...current.getSnapshot(), value: { hoverPreview: true } });
+      localeUpdates.set('en');
+    });
     assert.ok(document.querySelector('[data-plugin-css$="/preview.css"]'));
-    localeUpdates.set('en');
   } finally {
     await act(() => root.unmount());
     opener.removeEventListener('pointerover', armHostTooltip);
     opener.removeEventListener('pointerout', closeHostTooltip);
     window.HTMLElement.prototype.getBoundingClientRect = nativeRect;
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
-    delete globalThis.window;
   }
 }
 
@@ -262,12 +312,16 @@ async function verifyActivity(row) {
   statuses.set(new Map());
   await nextPaint();
   assert.equal(row.hasAttribute('data-sbp-running'), true);
+  assert.equal(row.getAttribute('data-sbp-running-count'), '1');
+  assert.equal(row.querySelector('[data-sbp-activity-description]')?.textContent, 'A session is running');
   current.set({ ...current.getSnapshot(), value: { workspaceActivity: false } });
   await nextPaint();
   assert.equal(row.hasAttribute('data-sbp-running'), false);
+  assert.equal(row.hasAttribute('data-sbp-running-count'), false);
   current.set({ ...current.getSnapshot(), value: {} });
   await nextPaint();
   assert.equal(row.hasAttribute('data-sbp-running'), true);
+  assert.equal(row.getAttribute('data-sbp-running-count'), '1');
   assert.equal(declaredSlots.includes(badgeSlot), false);
 }
 
@@ -283,9 +337,14 @@ async function verifySettingsSave() {
     await act(() => root.render(createElement(component, { ...options.inject(), t, view: 'page' })));
     const switches = [...container.querySelectorAll('button[role="switch"]')];
     const states = () => switches.map(input => input.getAttribute('aria-checked'));
-    assert.deepEqual(states(), ['true', 'true']);
+    const switchFields = ['workspaceActivity', 'hoverPreview', 'rememberCollapsed'];
+    assert.equal(switches.length, 3);
+    assert.deepEqual(states(), ['true', 'true', 'true']);
+    assert.ok(switches.every(input => input.hasAttribute('data-host-switch')), 'settings use the host Switch primitive');
+    assert.equal(container.querySelector('.dsh-sbp-switch'), null);
+    assert.doesNotMatch(readFileSync(new URL('../src/client/settings.css', import.meta.url), 'utf8'), /\.dsh-sbp-switch\b/, 'the handwritten switch styles are gone');
     assert.equal(container.querySelector('form, button:not([role="switch"])'), null, 'no separate save control');
-    for (const [index, field] of ['workspaceActivity', 'hoverPreview'].entries()) {
+    for (const [index, field] of switchFields.entries()) {
       const input = switches[index];
       const label = input.closest('.dsh-sbp-setting-row').querySelector('.dsh-sbp-setting-label');
       const hint = document.getElementById(input.getAttribute('aria-describedby'));
@@ -295,22 +354,38 @@ async function verifySettingsSave() {
       assert.equal(input.getAttribute('aria-label'), t(`${field}.label`));
       assert.equal(hint?.textContent, t(`${field}.hint`));
     }
-    await act(() => legacy.set({ ...legacy.getSnapshot(), value: { workspaceActivity: false } }));
-    assert.deepEqual(states(), ['false', 'true']);
+    const inputs = [...container.querySelectorAll('input[type="number"]')];
+    const delayFields = ['hoverOpenDelayMs', 'hoverCloseDelayMs'];
+    assert.equal(inputs.length, 2);
+    assert.deepEqual(inputs.map(input => input.value), ['80', '220']);
+    for (const [index, field] of delayFields.entries()) {
+      const input = inputs[index];
+      const row = input.closest('.dsh-sbp-setting-row');
+      const label = row.querySelector('.dsh-sbp-setting-label');
+      const hint = document.getElementById(input.getAttribute('aria-describedby'));
+      assert.equal(label.textContent, input.getAttribute('aria-label'));
+      assert.equal(input.getAttribute('aria-label'), t(`${field}.label`));
+      assert.equal(hint?.textContent, t(`${field}.hint`));
+      assert.equal(input.min, '0');
+      assert.equal(input.max, '1000');
+      assert.equal(input.step, '1');
+      assert.equal(row.querySelector('.dsh-sbp-delay-unit').textContent, 'ms');
+    }
     await act(() => current.set({ ...current.getSnapshot(), writable: false, value: { workspaceActivity: true } }));
-    assert.deepEqual(states(), ['true', 'true'], 'explicit preference overrides the legacy value');
+    assert.deepEqual(states(), ['true', 'true', 'true']);
     assert.ok(switches.every(input => input.disabled));
-    await act(() => legacy.set({ ...legacy.getSnapshot(), value: {} }));
+    assert.ok(inputs.every(input => input.disabled));
     await act(() => current.set({ ...current.getSnapshot(), writable: true, value: {} }));
     const save = current.mutate;
     let rejectSave;
+    writes.length = 0;
     current.mutate = () => new Promise(resolve => { rejectSave = () => resolve(false); });
     await act(() => switches[0].click());
-    assert.deepEqual(states(), ['false', 'true']);
+    assert.deepEqual(states(), ['false', 'true', 'true']);
     assert.ok(switches[0].disabled, 'prevent duplicate edits during save');
     await act(async () => { rejectSave(); });
     current.mutate = save;
-    assert.deepEqual(states(), ['true', 'true'], 'failed save restores the prior state');
+    assert.deepEqual(states(), ['true', 'true', 'true'], 'failed save restores the prior state');
     assert.equal(container.querySelector('[role=status]')?.textContent, t('settings.failed'));
     await act(async () => { switches[1].click(); });
     assert.equal(container.querySelector('[role=status]'), null);
@@ -321,11 +396,66 @@ async function verifySettingsSave() {
     );
     assert.equal(document.querySelector('[data-plugin-css$="/preview.css"]'), null);
     await act(() => current.set({ ...current.getSnapshot(), value: {} }));
+    assert.ok(document.querySelector('[data-plugin-css$="/preview.css"]'), 're-enabling preview restores its stylesheet');
+
+    writes.length = 0;
+    const setInput = async (input, value) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      await act(async () => {
+        setter.call(input, value);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+    const blurInput = async (input) => {
+      await act(async () => {
+        input.focus();
+        input.blur();
+        await Promise.resolve();
+      });
+    };
+    await setInput(inputs[0], '1001');
+    await blurInput(inputs[0]);
+    assert.equal(container.querySelector('[role=status]')?.textContent, t('delay.invalid'));
+    assert.deepEqual(writes, [], 'an out-of-range delay is not saved');
+    await setInput(inputs[0], '-1');
+    await blurInput(inputs[0]);
+    assert.equal(container.querySelector('[role=status]')?.textContent, t('delay.invalid'));
+    await setInput(inputs[0], '1.5');
+    await blurInput(inputs[0]);
+    assert.equal(container.querySelector('[role=status]')?.textContent, t('delay.invalid'));
+    await setInput(inputs[0], '');
+    await blurInput(inputs[0]);
+    assert.equal(container.querySelector('[role=status]')?.textContent, t('delay.invalid'));
+    assert.deepEqual(writes, []);
+
+    await setInput(inputs[0], '0');
+    await blurInput(inputs[0]);
+    assert.equal(container.querySelector('[role=status]'), null);
+    assert.equal(inputs[0].value, '0');
+    assert.deepEqual(writes.at(-1).changes, [{ op: 'set', path: ['hoverOpenDelayMs'], value: 0 }]);
+    await setInput(inputs[0], '1000');
+    await blurInput(inputs[0]);
+    assert.deepEqual(writes.at(-1).changes, [{ op: 'set', path: ['hoverOpenDelayMs'], value: 1000 }]);
+    await setInput(inputs[1], '0');
+    await blurInput(inputs[1]);
+    assert.deepEqual(writes.at(-1).changes, [{ op: 'set', path: ['hoverCloseDelayMs'], value: 0 }]);
+    await setInput(inputs[1], '1000');
+    await act(async () => {
+      inputs[1].focus();
+      inputs[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    assert.deepEqual(writes.at(-1).changes, [{ op: 'set', path: ['hoverCloseDelayMs'], value: 1000 }], 'Enter commits the delay');
+
+    await act(async () => { switches[2].click(); });
+    assert.deepEqual(writes.at(-1).changes, [{ op: 'set', path: ['rememberCollapsed'], value: false }]);
+    assert.equal(switches[2].getAttribute('aria-checked'), 'false');
+    await act(() => current.set({ ...current.getSnapshot(), value: {} }));
+    writes.length = 0;
   } finally {
     await act(() => root.unmount());
     container.remove();
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
-    delete globalThis.window;
   }
 }
 
@@ -359,6 +489,20 @@ try {
       assert.equal(client, undefined);
       client = factory(spec => {
         if (['react', 'react/jsx-runtime', 'react-dom'].includes(spec)) return require(spec);
+        if (spec === '@deepseek-ai/dsh-client-ui-primitives') return {
+          Switch({ checked, onChange, label, disabled, describedBy, className, title }) {
+            return createElement('button', {
+              type: 'button', role: 'switch', className, title,
+              'data-host-switch': '',
+              'aria-checked': checked, 'aria-label': label, 'aria-describedby': describedBy,
+              disabled,
+              onClick: () => { if (!disabled) onChange(!checked); },
+            }, createElement('span'));
+          },
+          Input({ className, ...props }) {
+            return createElement('span', { className }, createElement('input', props));
+          },
+        };
         throw new Error(`module table miss: ${spec}`);
       });
     },
@@ -400,7 +544,7 @@ try {
   await Promise.resolve();
   assert.equal(window.localStorage.getItem(sidebarStorageKey), 'true', 'drawer use preserves the wide preference');
   frame.setAttribute('data-sidebar-collapsed', '');
-  assert.deepEqual(formLookups, [settingsNamespace, 'dsh-native-plus']);
+  assert.deepEqual(formLookups, [settingsNamespace]);
   assert.deepEqual(watchedNamespaces, [settingsNamespace]);
   assert.deepEqual([...contributions.keys()], [hintId], 'the settings row waits for the Host form');
   serveForm();
@@ -412,8 +556,20 @@ try {
   assert.equal(typeof component, 'function');
   const props = options.inject();
   assert.equal(props.settingsForm, current, 'the row receives the actual settings form');
-  assert.equal(props.activity.getSnapshot(), true);
+  assert.equal(props.preview.getSnapshot().state, 'idle', 'no degraded notice before the sidebar slot mounts');
   assert.equal(locales.get('sidebarPlus').en['activity.running'], 'A session is running');
+  assert.equal(locales.get('sidebarPlus').en['activity.runningCount'], '{count} sessions or subagents are running');
+
+  current.set({ ...current.getSnapshot(), value: { rememberCollapsed: false } });
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), null, 'disabling collapse memory clears the saved preference');
+  frame.removeAttribute('data-sidebar-collapsed');
+  await Promise.resolve();
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), null, 'disabled collapse memory does not save changes');
+  setFrameWidth(1200);
+  current.set({ ...current.getSnapshot(), value: {} });
+  frame.setAttribute('data-sidebar-collapsed', '');
+  await Promise.resolve();
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), 'true', 're-enabling collapse memory saves the wide state again');
   await verifySettingsSave();
 
   const row = document.querySelector('[data-row-key]');
@@ -445,14 +601,23 @@ try {
   const entryWithoutButton = { component: expectedComponent };
   sidebarEntries.push(entryWithoutButton);
   sidebarToggle.removeAttribute('data-sidebar-toggle');
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { warnings.push(args.join(' ')); };
   for (const notify of sidebarListeners) notify();
   assert.equal(sidebarRegistrations, 0, 'the slot is untouched if the expected button is missing');
   assert.equal(entryWithoutButton.component, expectedComponent, 'the owner is untouched if its button is missing');
   pointerOver(openerWithoutOwner);
   await new Promise(resolve => window.setTimeout(resolve, 100));
   assert.equal(frame.hasAttribute('data-sbp-preview'), false);
+  assert.equal(props.preview.getSnapshot().state, 'degraded', 'missing anchors surface as a degraded preview');
+  assert.equal(props.preview.getSnapshot().reason, 'anchor');
+  assert.ok(warnings.some(line => line.includes('dsh-sidebar-plus@' + pluginVersion) && line.includes('DSH unknown') && line.includes('anchor')),
+    'degradation warns with the plugin and host versions');
+  console.warn = originalWarn;
   sidebarEntries.length = 0;
   for (const notify of sidebarListeners) notify();
+  assert.equal(props.preview.getSnapshot().state, 'idle', 'removing the sidebar owner clears the degraded state');
   sidebarToggle.setAttribute('data-sidebar-toggle', '');
   pointerOver(document.body);
   pointerOver(openerWithoutOwner);
@@ -469,6 +634,55 @@ try {
   assert.equal(nativeClicks, 1, 'keyboard click reaches the native opener when preview is unavailable');
   delete openerWithoutOwner.matches;
 
+  {
+    const degradedWarnings = [];
+    const previousWarn = console.warn;
+    console.warn = (...args) => { degradedWarnings.push(args.join(' ')); };
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const degradedContainer = document.createElement('section');
+    document.body.append(degradedContainer);
+    const degradedRoot = createRoot(degradedContainer);
+    const t = locale.bind('sidebarPlus');
+    try {
+      const first = { component: () => null };
+      const second = { component: () => null };
+      sidebarEntries.push(first, second);
+      for (const notify of sidebarListeners) notify();
+      assert.equal(props.preview.getSnapshot().state, 'degraded', 'multiple sidebar entries are reported instead of silently skipped');
+      assert.equal(props.preview.getSnapshot().reason, 'slot-entries');
+      assert.equal(typeof first.component, 'function');
+      assert.equal(typeof second.component, 'function');
+      assert.ok(degradedWarnings.some(line => line.includes('slot-entries') && line.includes('dsh-sidebar-plus@' + pluginVersion)));
+      await act(() => degradedRoot.render(createElement(component, { ...props, t, view: 'page' })));
+      assert.ok(degradedContainer.querySelector('.dsh-sbp-settings-degraded'));
+      assert.ok(degradedContainer.textContent.includes(t('preview.degraded')));
+      assert.ok(degradedContainer.textContent.includes(t('preview.degraded.slotEntries')));
+      sidebarEntries.length = 0;
+      const frozenTarget = () => null;
+      const frozen = {};
+      Object.defineProperty(frozen, 'component', { value: frozenTarget, writable: false, configurable: true });
+      sidebarEntries.push(frozen);
+      await act(async () => { for (const notify of sidebarListeners) notify(); });
+      assert.equal(props.preview.getSnapshot().state, 'degraded');
+      assert.equal(props.preview.getSnapshot().reason, 'slot-writable', 'a non-writable sidebar entry is reported');
+      assert.equal(frozen.component, frozenTarget, 'a frozen entry is never mutated');
+      assert.ok(degradedContainer.textContent.includes(t('preview.degraded.slotWritable')));
+      sidebarEntries.length = 0;
+      sidebarEntries.push({ component: null });
+      await act(async () => { for (const notify of sidebarListeners) notify(); });
+      assert.equal(props.preview.getSnapshot().reason, 'slot-entry');
+      sidebarEntries.length = 0;
+      await act(async () => { for (const notify of sidebarListeners) notify(); });
+      assert.equal(props.preview.getSnapshot().state, 'idle');
+      assert.ok(degradedWarnings.some(line => line.includes('slot-writable')));
+    } finally {
+      await act(() => degradedRoot.unmount());
+      degradedContainer.remove();
+      console.warn = previousWarn;
+      delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    }
+  }
+
   await fiber.dispose();
   fiber = undefined;
   assert.equal(contributions.size, 0);
@@ -477,11 +691,12 @@ try {
   assert.equal(styleNodes().length, 0);
   assert.equal(row.hasAttribute('data-sbp-running'), false);
   assert.equal(row.hasAttribute('aria-describedby'), false);
-  for (const store of [current, legacy, workspaces, sessions, statuses, localeUpdates]) {
+  for (const store of [current, workspaces, sessions, statuses, localeUpdates]) {
     assert.equal(store.subscriptions, 0);
   }
 
-  setFrameWidth(1200);
+  assert.equal(window.localStorage.getItem(sidebarStorageKey), 'true');
+  setFrameWidth(700);
   frame.removeAttribute('data-sidebar-drawer');
   frame.removeAttribute('data-sidebar-collapsed');
   const opener = document.querySelector('[data-sidebar-opener]');
@@ -521,7 +736,11 @@ try {
     fiber = ctx.plugin({ name: client.name, inject: [...client.inject], apply: client.apply });
     await fiber;
   });
-  assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true, 'a new client restores the collapse saved by the previous client');
+  assert.equal(frame.hasAttribute('data-sidebar-collapsed'), false, 'narrow startup waits before restoring the saved collapse');
+  setFrameWidth(1200);
+  window.dispatchEvent(new window.Event('resize'));
+  await Promise.resolve();
+  assert.equal(frame.hasAttribute('data-sidebar-collapsed'), true, 'the first wide width restores the saved collapse');
   await new Promise(resolve => window.requestAnimationFrame(resolve));
   assert.equal(row.hasAttribute('data-sbp-running'), true, 'the rail layout keeps the workspace marker');
   assert.equal(contributions.has(badgeSlot), false, 'the rail layout preserves the host update notification');
@@ -576,7 +795,6 @@ try {
     sidebarListeners.delete(bumpSidebarVersion);
     await act(() => sidebarRoot.unmount());
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
-    delete globalThis.window;
     sidebarEntries.length = 0;
     opener.matches = nativeMatches;
     delete document.documentElement.dataset.platform;

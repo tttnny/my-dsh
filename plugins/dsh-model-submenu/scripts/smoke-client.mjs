@@ -149,6 +149,12 @@ const clientBundle = await readFile(join(root, 'lib/client.js'), 'utf8')
 check('the picker renders through the shared Modal', clientBundle.includes('Modal'))
 check('the plugin paints no surface fill of its own', !clientBundle.includes('--dsw-specific-menu'))
 check('the bundle no longer imports the removed anchoring primitive', !clientBundle.includes('useAnchoredPosition'))
+check('the bundle takes over the native model row with its anchor CSS',
+  clientBundle.includes('--dsh-quick-model-row') && clientBundle.includes('anchor-name')
+  && clientBundle.includes('position-anchor'))
+check('model information HoverCard and its elevated styles are gone',
+   !clientBundle.includes('HoverCard') && !clientBundle.includes('data-model-hovercard')
+   && !clientBundle.includes('hoverContent') && !/z-index:\s*1001/.test(clientBundle))
 check('the bundle uses the bundled text search library instead of the removed ranker', !clientBundle.includes('rankByName') && !requires.includes('@deepseek-ai/dsh-util-text-search'))
 
 check('the quick option carries the public focus-return attribute', clientBundle.includes('data-model-menu-pane'))

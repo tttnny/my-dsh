@@ -5,10 +5,13 @@ const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.ur
 
 const PLATFORM_MODULES = [
   '@deepseek-ai/cordis',
+  'react',
+  'react/jsx-runtime',
 ];
 
 const KERNEL_MODULES = [
   '@deepseek-ai/cordis',
+  '@deepseek-ai/schemastery',
 ];
 
 const clientPurity = {
@@ -42,6 +45,7 @@ await build({
   format: 'cjs',
   platform: 'browser',
   target: ['es2022'],
+  jsx: 'automatic',
   external: PLATFORM_MODULES,
   plugins: [clientPurity],
   sourcemap: true,

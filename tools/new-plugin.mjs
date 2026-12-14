@@ -38,7 +38,11 @@ if (link && profile !== DEV_PROFILE) {
 const kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined);
 const baselines = kernelBaselines(kernel);
 const dshRange = `>=${baselines.dsh}`;
-const cordisRange = baselines.cordis ?? '^4.0.5-alpha.2';
+const cordisRange = baselines.cordis;
+if (cordisRange === undefined) {
+  console.error(`new-plugin: 内核 ${kernel.version} 没有声明 @deepseek-ai/cordis，读不到要跟随的独立基线`);
+  process.exit(2);
+}
 const short = dirName.replace(/^dsh-/, '');
 const pkgName = `@lynn123411/${dirName}`;
 const rowId = dirName;

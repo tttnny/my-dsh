@@ -39,7 +39,7 @@ export async function loadClientBundle(root) {
 
 export function syncedConfig(read = () => undefined, subscribe = () => () => {}) {
   return Object.fromEntries(
-    ['cardPlacement', 'collapsible', 'summaryOnly', 'summaryRender', 'bodyExpandedByDefault', 'showTime']
+    ['collapsible', 'summaryOnly', 'summaryRender', 'bodyExpandedByDefault', 'showTime']
       .map(field => {
         const get = () => read(field);
         return [field, { get, getSnapshot: get, subscribe }];

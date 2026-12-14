@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
-import { Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
+import { Button, Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type {} from '@deepseek-ai/dsh-client-ui-session/client';
 import {
-  CARD_PLACEMENTS,
   DEFAULT_NUDGE_AFTER,
   MAX_NUDGE_AFTER,
   NUDGE_THRESHOLD_FIELDS,
@@ -12,12 +12,14 @@ import {
   readConfig,
   type ClientConfig,
   type ConfigForm,
+  type ConfigSnapshot,
   type NudgeMode,
   type SummaryRender,
 } from './config.js';
 import { NS, type NotifyKey } from './locales.js';
+import { NotifyCardView } from './NotifyCard.js';
 
-type ConfigCardProps = PropsLocale<typeof NS> & { form: ConfigForm };
+type ConfigCardProps = PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & { form: ConfigForm };
 
 const REPORT_MODES = ['structured', 'summary'] as const;
 
@@ -42,7 +44,6 @@ const REPORT_MODE_LABELS = {
 
 const SUMMARY_RENDER_LABELS = {
   card: 'config.summaryRender.card',
-  blue: 'config.summaryRender.blue',
   prose: 'config.summaryRender.prose',
 } as const satisfies Record<SummaryRender, NotifyKey>;
 
@@ -51,6 +52,8 @@ const BODY_MODE_LABELS = {
   collapsed: 'config.bodyMode.collapsed',
   expanded: 'config.bodyMode.expanded',
 } as const satisfies Record<BodyMode, NotifyKey>;
+
+const PREVIEW_TIME = new Date(2025, 9, 28, 18, 47).getTime();
 
 function bodyModeOf(config: ClientConfig): BodyMode {
   if (!config.collapsible) return 'always';
@@ -118,6 +121,7 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
   writable: boolean;
 }): ReactElement {
   const label = t(mode === 'ptc' ? 'config.threshold.ptc' : 'config.threshold.native');
+  const errorId = useId();
   const [draft, setDraft] = useState<ThresholdDraft>();
   const [toggleFailed, setToggleFailed] = useState(false);
   const [invalid, setInvalid] = useState(false);
@@ -159,6 +163,21 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
     });
   };
 
+  const resetThreshold = (): void => {
+    if (!writable) return;
+    setInvalid(false);
+    setToggleFailed(false);
+    updateDraft();
+    void writeThreshold(form, mode, DEFAULT_NUDGE_AFTER[mode], false)
+      .catch(() => false).then((accepted) => { setToggleFailed(accepted === false); });
+  };
+
+  const error = invalid
+    ? t('config.threshold.invalid')
+    : toggleFailed || draft?.status === 'rejected'
+      ? t('config.write.failed')
+      : null;
+
   return (
     <>
       <SettingRow label={label} hint={t(mode === 'ptc' ? 'config.threshold.ptcHint' : 'config.threshold.nativeHint')}>
@@ -174,6 +193,8 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
                 step={1}
                 value={draft?.text ?? String(value)}
                 aria-label={label}
+                aria-invalid={invalid ? true : undefined}
+                aria-describedby={error === null ? undefined : errorId}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => {
                   setInvalid(false);
                   updateDraft({ text: event.target.value, status: 'editing' });
@@ -184,6 +205,16 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
                 }}
               />
               <span className="dsh-notify-config-unit">{t('config.threshold.unit')}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="dsh-notify-config-reset"
+                disabled={!writable || value === DEFAULT_NUDGE_AFTER[mode]}
+                aria-label={t('config.threshold.resetLabel', { label, value: DEFAULT_NUDGE_AFTER[mode] })}
+                onClick={resetThreshold}
+              >
+                {t('config.threshold.reset', { value: DEFAULT_NUDGE_AFTER[mode] })}
+              </Button>
             </>
           )}
           <Switch
@@ -197,23 +228,22 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
           />
         </div>
       </SettingRow>
-      {invalid ? (
-        <div className="dsh-notify-config-error" role="status">{t('config.threshold.invalid')}</div>
-      ) : toggleFailed || draft?.status === 'rejected' ? (
-        <div className="dsh-notify-config-error" role="status">{t('config.write.failed')}</div>
-      ) : null}
+      {error === null ? null : (
+        <div id={errorId} className="dsh-notify-config-error" role="alert">{error}</div>
+      )}
     </>
   );
 }
 
 export function ConfigCard(props: ConfigCardProps): ReactElement {
-  const { form, t } = props;
+  const { form, t, useSessions } = props;
   const remindersId = useId();
   const displayId = useId();
-  const [snapshot, setSnapshot] = useState(() => form.getSnapshot());
+  const [snapshot, setSnapshot] = useState<ConfigSnapshot>(() => form.getSnapshot());
   const [config, setConfig] = useState(() => readConfig(snapshot));
   const [error, setError] = useState<string | null>(null);
   const [bodyModeDraft, setBodyModeDraft] = useState<{ mode: BodyMode }>();
+  const sessionById = useSessions(state => state.byId);
 
   const enqueue = async (operation: () => Promise<boolean>): Promise<void> => {
     const accepted = await enqueueConfigWrite(form, () => {
@@ -235,9 +265,14 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   }, [form]);
 
   if (config === undefined) {
+    const note = snapshot.status === 'loading'
+      ? t('toggle.loading')
+      : snapshot.status === 'error'
+        ? t('config.error', { message: snapshot.error ?? t('toggle.stateError') })
+        : t('config.unavailable');
     return (
       <div className="dsh-notify-config">
-        <div className="dsh-notify-config-note">{t(snapshot.status === 'loading' ? 'toggle.loading' : 'config.unavailable')}</div>
+        <div className="dsh-notify-config-note" role={snapshot.status === 'error' ? 'alert' : undefined}>{note}</div>
       </div>
     );
   }
@@ -257,6 +292,37 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     });
   };
 
+  const resetOverride = (sessionId: string): void => {
+    setConfig((current) => {
+      if (current === undefined) return current;
+      const sessionOverrides = { ...current.sessionOverrides };
+      delete sessionOverrides[sessionId];
+      return { ...current, sessionOverrides };
+    });
+    void enqueue(() => form.mutate([{ op: 'unset', path: ['sessionOverrides', sessionId] }]));
+  };
+
+  const sessionLabel = (sessionId: string): string => {
+    const row = sessionById?.[sessionId];
+    const title = row?.displayTitle?.trim() || row?.title?.trim() || '';
+    if (title.length > 0 && title !== sessionId) return title;
+    return sessionId.length > 16 ? `…${sessionId.slice(-8)}` : sessionId;
+  };
+
+  const overrideIds = Object.keys(config.sessionOverrides)
+    .sort((left, right) => sessionLabel(left).localeCompare(sessionLabel(right)) || left.localeCompare(right));
+
+  const reportModeLabel = t(config.summaryOnly ? 'config.reportMode.summary' : 'config.reportMode.structured');
+  const displayLabel = config.summaryOnly
+    ? t(SUMMARY_RENDER_LABELS[config.summaryRender])
+    : t(BODY_MODE_LABELS[bodyMode]);
+  const previewData = {
+    title: t('config.preview.title'),
+    message: t('config.preview.body'),
+    time: PREVIEW_TIME,
+    settled: true,
+  };
+
   return (
     <fieldset className="dsh-notify-config" disabled={!snapshot.writable}>
       {snapshot.writable ? null : <div className="dsh-notify-config-note">{t('toggle.readOnly')}</div>}
@@ -272,6 +338,37 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
             }}
           />
         </SettingRow>
+        <div className="dsh-notify-config-overrides">
+          <div className="dsh-notify-config-subhead">{t('config.overrides.title')}</div>
+          {overrideIds.length === 0 ? (
+            <div className="dsh-notify-config-hint">{t('config.overrides.empty')}</div>
+          ) : (
+            <ul className="dsh-notify-config-override-list">
+              {overrideIds.map((sessionId) => {
+                const label = sessionLabel(sessionId);
+                const enabled = config.sessionOverrides[sessionId] === true;
+                return (
+                  <li key={sessionId} className="dsh-notify-config-override" data-session-id={sessionId}>
+                    <span className="dsh-notify-config-override-title">{label}</span>
+                    <span className="dsh-notify-config-override-value">
+                      {t(enabled ? 'config.overrides.on' : 'config.overrides.off')}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="dsh-notify-config-override-reset"
+                      disabled={!snapshot.writable}
+                      aria-label={t('config.overrides.resetLabel', { session: label })}
+                      onClick={() => { resetOverride(sessionId); }}
+                    >
+                      {t('config.overrides.reset')}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
         <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
         <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
         <SettingRow label={t('config.resetOnProse.label')} hint={t('config.resetOnProse.hint')}>
@@ -321,20 +418,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
             />
           </SettingRow>
         )}
-        <SettingRow label={t('config.placement.label')} hint={t('config.placement.hint')}>
-          <ChoiceSelect
-            label={t('config.placement.label')}
-            value={config.cardPlacement}
-            options={CARD_PLACEMENTS.map((id) => ({
-              id,
-              label: t(id === 'boundary' ? 'config.placement.boundary' : 'config.placement.inline'),
-            }))}
-            onSelect={(id) => {
-              setConfig({ ...config, cardPlacement: id });
-              write('cardPlacement', id);
-            }}
-          />
-        </SettingRow>
         {drawsCard ? (
           <SettingRow label={t('config.showTime.label')}>
             <Switch
@@ -347,8 +430,26 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
             />
           </SettingRow>
         ) : null}
+        <div className="dsh-notify-config-preview" role="group" aria-label={t('config.preview.label')}>
+          <div className="dsh-notify-config-preview-label">{t('config.preview.label')}</div>
+          <span className="dsh-notify-sr-only" aria-live="polite">
+            {t('config.preview.description', { mode: reportModeLabel, display: displayLabel })}
+          </span>
+          <NotifyCardView
+            data={previewData}
+            openFile={() => {}}
+            t={t}
+            presentation={{
+              collapsible: bodyMode !== 'always',
+              summaryOnly: config.summaryOnly,
+              summaryRender: config.summaryRender,
+              bodyExpandedByDefault: bodyMode === 'expanded',
+              showTime: config.showTime,
+            }}
+          />
+        </div>
       </section>
-      {error === null ? null : <div className="dsh-notify-config-error" role="status">{error}</div>}
+      {error === null ? null : <div className="dsh-notify-config-error" role="alert">{error}</div>}
     </fieldset>
   );
 }

@@ -798,6 +798,52 @@ await test('日志：文件大小按实际序列化字节限制，优先保留�
   assert.deepEqual(store.list(), persisted);
 });
 
+await test('日志：同一批并发追加合并重写，写入期间的新追加再合成下一批', async () => {
+  const file = join(tmpHome, 'batch.json');
+  const store = new LogStore(file);
+  await store.init();
+  const rename = fsPromises.rename;
+  let rewrites = 0;
+  try {
+    fsPromises.rename = async (from, to, ...args) => {
+      if (to === file) rewrites += 1;
+      return rename(from, to, ...args);
+    };
+    syncBuiltinESMExports();
+    for (let i = 1; i <= 40; i += 1) store.append(entryAt(i));
+    await store.flush();
+    assert.equal(rewrites, 1, '40 条同步追加只做一次整文件重写');
+    assert.equal((await new LogStore(file).readLatest()).length, 40);
+
+    const entered = Promise.withResolvers();
+    const paused = Promise.withResolvers();
+    fsPromises.rename = async (from, to, ...args) => {
+      if (to === file) {
+        rewrites += 1;
+        if (rewrites === 2) {
+          entered.resolve();
+          await paused.promise;
+        }
+      }
+      return rename(from, to, ...args);
+    };
+    syncBuiltinESMExports();
+    for (let i = 41; i <= 50; i += 1) store.append(entryAt(i));
+    await entered.promise;
+    for (let i = 51; i <= 60; i += 1) store.append(entryAt(i));
+    paused.resolve();
+    await store.flush();
+    assert.equal(rewrites, 3, '写入期间的新追加合并成下一批，而不是每条重写一次');
+    const persisted = await new LogStore(file).readLatest();
+    assert.equal(persisted.length, 60);
+    assert.deepEqual(persisted.slice(0, 10).map(({ typeId }) => typeId), [60, 59, 58, 57, 56, 55, 54, 53, 52, 51]);
+  } finally {
+    fsPromises.rename = rename;
+    syncBuiltinESMExports();
+    await store.flush();
+  }
+});
+
 await test('日志：缺失文件从空日志起步，数组内的旧记录仍能读取', async () => {
   const missing = newLog('missing.json');
   await missing.init();

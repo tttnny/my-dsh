@@ -35,8 +35,10 @@ export function ModelRow({
       onClick={onPick}
     >
       <span className={css.rowCopy}>
-        <span className={css.rowName}>{name}</span>
-        {badge}
+        <span className={css.rowHead}>
+          <span className={css.rowName}>{name}</span>
+          {badge}
+        </span>
         {meta !== undefined && meta !== '' && <span className={css.rowMeta}>{meta}</span>}
       </span>
     </button>

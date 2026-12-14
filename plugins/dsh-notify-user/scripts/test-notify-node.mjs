@@ -261,6 +261,15 @@ test('结果没有 meta 时保留调用参数里的内容', () => {
   assert.deepEqual(node.data, { title: '标题', message: '正文', time: 1000, settled: true });
 });
 
+test('空白标题按未提供处理，节点数据不带 title', () => {
+  const contexts = feed(registered, [
+    callEvent('whitespace-title', { title: '   ', message: '正文' }),
+    resultEvent('whitespace-title', { title: '   ', message: '正文' }),
+  ]);
+  const node = registered.buildViewNode(contexts.get(registered.kind + ':whitespace-title'));
+  assert.deepEqual(node.data, { message: '正文', time: 1000, settled: true });
+});
+
 test('结果先到时按结果补出节点', () => {
   registered.match(callEvent('call-late'));
   const contexts = feed(registered, [resultEvent('call-late', { title: '结果标题', message: '结果正文' }, 11, 1100)]);

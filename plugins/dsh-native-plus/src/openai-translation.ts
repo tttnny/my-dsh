@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import { openAIEndpoint, openAIKeyRef } from './openai-endpoint.ts';
+import { OpenAITranslationError, safeFinishReason } from './openai-failure.ts';
+
+export { OpenAITranslationError, translationFailureOf } from './openai-failure.ts';
+export type { TranslationFailureDetail } from './openai-failure.ts';
 
 interface TranslationInput {
   text: string;
@@ -46,35 +50,46 @@ export async function translateOpenAI(
   timeoutMs: number,
   maxResponseBytes: number,
 ): Promise<string> {
-  if (!config) throw new Error('OpenAI Chat translation is not configured');
-  const signal = AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]);
+  if (!config) throw new OpenAITranslationError({ reason: 'not-configured' }, 'OpenAI Chat translation is not configured');
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = AbortSignal.any([caller, timeout]);
   const languageTag = /^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/;
   if (!languageTag.test(input.sourceLanguage) || !languageTag.test(input.targetLanguage)) {
-    throw new Error('Invalid translation language');
+    throw new OpenAITranslationError({ reason: 'invalid-language' }, 'Invalid translation language');
   }
   const source = input.sourceLanguage === 'auto' ? '' : ` from ${input.sourceLanguage}`;
   try {
-    const response = await fetch(config.endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-      },
-      redirect: 'error',
-      signal,
-      body: JSON.stringify({
-        model: config.model,
-        stream: false,
-        messages: [
-          { role: 'system', content: `Translate the user's text${source} to ${input.targetLanguage}. Return only the translation. Preserve Markdown and code.` },
-          { role: 'user', content: input.text },
-        ],
-      }),
-    });
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw new Error('Invalid translation response');
+    let response: Response;
+    try {
+      response = await fetch(config.endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+        },
+        redirect: 'error',
+        signal,
+        body: JSON.stringify({
+          model: config.model,
+          stream: false,
+          messages: [
+            { role: 'system', content: `Translate the user's text${source} to ${input.targetLanguage}. Return only the translation. Preserve Markdown and code.` },
+            { role: 'user', content: input.text },
+          ],
+        }),
+      });
+    } catch {
+      caller.throwIfAborted();
+      if (timeout.aborted) throw new OpenAITranslationError({ reason: 'timeout' });
+      throw new OpenAITranslationError({ reason: 'network' });
     }
+    if (!response.ok) {
+      const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+        ? response.status : undefined;
+      try { await response.body?.cancel(); } catch {  }
+      throw new OpenAITranslationError(status === undefined ? { reason: 'invalid-response' } : { reason: 'http', status });
+    }
+    if (!response.body) throw new OpenAITranslationError({ reason: 'invalid-response' });
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let size = 0;
@@ -85,21 +100,39 @@ export async function translateOpenAI(
         if (done) break;
         size += value.byteLength;
         if (size > maxResponseBytes) {
-          await reader.cancel();
-          throw new Error('Translation response exceeds the size limit');
+          try { await reader.cancel(); } catch {  }
+          throw new OpenAITranslationError({ reason: 'too-large' });
         }
         json += decoder.decode(value, { stream: true });
       }
       json += decoder.decode();
+    } catch (error) {
+      if (error instanceof OpenAITranslationError) throw error;
+      caller.throwIfAborted();
+      if (timeout.aborted) throw new OpenAITranslationError({ reason: 'timeout' });
+      throw new OpenAITranslationError({ reason: 'network' });
     } finally {
       reader.releaseLock();
     }
-    const choice = JSON.parse(json)?.choices?.[0];
+    let parsed: unknown;
+    try { parsed = JSON.parse(json); } catch { throw new OpenAITranslationError({ reason: 'invalid-json' }); }
+    const choice = (parsed as { choices?: { message?: { content?: unknown }; finish_reason?: unknown }[] } | null)?.choices?.[0];
     const text: unknown = choice?.message?.content;
-    if (choice?.finish_reason === 'length' || typeof text !== 'string' || !text.trim()) throw new Error('Missing complete translation');
+    const finishReason = safeFinishReason(choice?.finish_reason);
+    if (choice?.finish_reason === 'length') {
+      throw new OpenAITranslationError({ reason: 'incomplete', finishReason: 'length' });
+    }
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new OpenAITranslationError({
+        reason: 'incomplete',
+        ...(finishReason === undefined ? {} : { finishReason }),
+      });
+    }
     return text;
-  } catch {
+  } catch (error) {
     caller.throwIfAborted();
-    throw new Error('OpenAI Chat translation request failed');
+    if (error instanceof OpenAITranslationError) throw error;
+    if (timeout.aborted) throw new OpenAITranslationError({ reason: 'timeout' });
+    throw new OpenAITranslationError({ reason: 'network' });
   }
 }

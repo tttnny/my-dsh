@@ -2,12 +2,14 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, SettingsFormModel, SettingsValueField, settingsTextField,
   type SettingsFormScope } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { openAIEndpoint } from '../openai-endpoint.ts';
+import type { TranslationFailureDetail } from '../openai-failure.ts';
+import type { Translate } from './locales.ts';
 import { TranslationKey } from './translation-key.ts';
 import { TranslationKeyField } from './translation-key-field.tsx';
+import { probeFailure, translationFailureMessage, type ProbeResult } from './translation-failure.ts';
 
 type Scope = SettingsFormScope<Record<string, unknown>>;
-type Probe = (signal: AbortSignal) => Promise<{ ok: boolean; value?: string }>;
-type Translate = (key: string) => string;
+type Probe = (signal: AbortSignal) => Promise<ProbeResult>;
 
 function bindPanel(local: Scope, credentials: ConstructorParameters<typeof TranslationKey>[0],
   t: Translate, probe: Probe) {
@@ -21,30 +23,41 @@ function bindPanel(local: Scope, credentials: ConstructorParameters<typeof Trans
   return { state, ...key.actions(form), t, probe, dispose: () => form.dispose() };
 }
 
-type Panel = ReturnType<typeof bindPanel>;
-let active: Panel | undefined;
-const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-export function mountPanel(...args: Parameters<typeof bindPanel>) {
-  const panel = active = bindPanel(...args);
-  listeners.forEach(listener => listener());
-  return () => {
-    panel.dispose();
-    if (active !== panel) return;
-    active = undefined;
-    listeners.forEach(listener => listener());
-  };
+export type TranslationPanelHandle = ReturnType<typeof bindPanel>;
+
+export function createTranslationPanel(...args: Parameters<typeof bindPanel>): TranslationPanelHandle {
+  return bindPanel(...args);
 }
 
-export function TranslationPanel({ t }: { t: Translate }) {
-  const panel = useSyncExternalStore(subscribe, () => active);
-  return panel ? <Fields panel={panel} t={t} /> : <p className="dsh-np-state">{t('translation.unavailable')}</p>;
+export function TranslationPanel({ t, panel, openOfficial }: {
+  t: Translate;
+  panel?: TranslationPanelHandle | undefined;
+  openOfficial?: (() => void) | undefined;
+}) {
+  if (panel === undefined) {
+    return <Unavailable message={t('translation.unavailable')} t={t} openOfficial={openOfficial} />;
+  }
+  return <Fields panel={panel} t={t} openOfficial={openOfficial} />;
 }
 
-function Fields({ panel, t }: { panel: Panel; t: Translate }) {
+function Unavailable({ message, t, openOfficial }: {
+  message: string;
+  t: Translate;
+  openOfficial?: (() => void) | undefined;
+}) {
+  return <div className="dsh-np-unavailable">
+    <p className="dsh-np-state">{message}</p>
+    {openOfficial !== undefined && <Button variant="outline" size="sm" onClick={openOfficial}>
+      {t('translation.openOfficial')}
+    </Button>}
+  </div>;
+}
+
+function Fields({ panel, t, openOfficial }: {
+  panel: TranslationPanelHandle;
+  t: Translate;
+  openOfficial?: (() => void) | undefined;
+}) {
   const id = useId();
   const { state, edit, resetField, t: label } = panel;
   const draft = useSyncExternalStore<ReturnType<typeof state.getSnapshot>>(state.subscribe, state.getSnapshot);
@@ -54,7 +67,9 @@ function Fields({ panel, t }: { panel: Panel; t: Translate }) {
   const incomplete = !ready && !!(base.text.trim() || model.text.trim() || draft.key.text.trim());
   const common = { disabled, overriddenLabel: label('overridden'), resetLabel: label('reset') };
   useEffect(() => () => panel.discard(), [panel]);
-  if (!draft.available) return <p className="dsh-np-state">{label('unavailable')}</p>;
+  if (!draft.available) {
+    return <Unavailable message={label('unavailable')} t={t} openOfficial={openOfficial} />;
+  }
   return <div className="dsh-np-translation">
     {!draft.writable && <p className="dsh-np-state">{label('readOnly')}</p>}
     <div className="dsh-np-endpoint">
@@ -78,7 +93,8 @@ function Fields({ panel, t }: { panel: Panel; t: Translate }) {
 }
 
 function ProbeButton({ disabled, probe, t }: { disabled: boolean; probe: Probe; t: Translate }) {
-  const [status, setStatus] = useState('idle');
+  const [status, setStatus] = useState<'idle' | 'pending' | 'success' | 'failed'>('idle');
+  const [failure, setFailure] = useState<TranslationFailureDetail>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const pending = status === 'pending';
@@ -86,16 +102,30 @@ function ProbeButton({ disabled, probe, t }: { disabled: boolean; probe: Probe; 
     if (request.current || disabled) return;
     request.current = new AbortController();
     setStatus('pending');
+    setFailure(undefined);
     try {
       const result = await probe(AbortSignal.any([request.current.signal, AbortSignal.timeout(15000)]));
-      setStatus(result.ok && typeof result.value === 'string' && result.value.trim() ? 'success' : 'failed');
-    } catch { setStatus('failed'); }
+      if (result.ok && typeof result.value === 'string' && result.value.trim()) {
+        setStatus('success');
+      } else {
+        setStatus('failed');
+        setFailure(probeFailure(result, undefined));
+      }
+    } catch (error) {
+      setStatus('failed');
+      setFailure(probeFailure(undefined, error));
+    }
     finally { request.current = null; }
   }
+  const message = disabled
+    ? t('translation.saveFirst')
+    : status === 'failed'
+      ? translationFailureMessage(t, failure)
+      : t(`translation.${status}`);
   return <>
     <Button variant="outline" disabled={disabled || pending} onClick={test}>{t(pending ? 'translation.pending' : 'translation.test')}</Button>
-    <span role="status" data-state={status}>
-      {!pending && t(disabled ? 'translation.saveFirst' : `translation.${status}`)}
+    <span role="status" data-state={status} data-failure={failure?.reason}>
+      {!pending && message}
     </span>
   </>;
 }

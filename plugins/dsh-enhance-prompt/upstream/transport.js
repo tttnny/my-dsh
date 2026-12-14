@@ -112,27 +112,6 @@ export function respondJson(response, status, payload) {
   response.end(JSON.stringify(payload))
 }
 
-export function watchDisconnect(response) {
-  const controller = new AbortController()
-  response.on('close', () => {
-    if (!response.writableEnded) controller.abort(new Error('client-closed'))
-  })
-  return controller
-}
-
-export function joinSignals(signals) {
-  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals)
-  const controller = new AbortController()
-  for (const signal of signals) {
-    if (signal.aborted) {
-      controller.abort(signal.reason)
-      break
-    }
-    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
-  }
-  return controller.signal
-}
-
 export function timedSignal(signal, timeoutMs) {
   const controller = new AbortController()
   let timedOut = false

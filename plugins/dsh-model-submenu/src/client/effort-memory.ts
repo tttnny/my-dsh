@@ -42,11 +42,25 @@ export function rememberEffort(
 ): RememberedEffort[] {
   const rest = readEfforts(storage).filter((row) => row.provider !== provider || row.model !== model)
   const next = effort === undefined ? rest : [...rest, { provider, model, effort }]
+  writeEfforts(storage, next)
+  return next
+}
+
+export function writeEfforts(
+  storage: EffortStorage | undefined,
+  memory: readonly RememberedEffort[],
+): void {
   try {
-    storage?.setItem(EFFORTS_KEY, JSON.stringify(next))
+    storage?.setItem(EFFORTS_KEY, JSON.stringify(memory))
   } catch {
   }
-  return next
+}
+
+export function keepKnownEfforts(
+  memory: readonly RememberedEffort[],
+  isKnown: (provider: string, model: string) => boolean,
+): RememberedEffort[] {
+  return memory.filter((row) => isKnown(row.provider, row.model))
 }
 
 function getItem(storage: EffortStorage | undefined): string | null {

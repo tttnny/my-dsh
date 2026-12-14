@@ -7,6 +7,8 @@ import { createPinHint } from './pin-hint.tsx';
 import { watchSidebarPreview } from './preview.ts';
 import { activitySetting, SETTINGS_NAMESPACE, SETTINGS_SLOT, SidebarPlusSettings, type SidebarPreferences } from './settings.tsx';
 import { persistSidebar } from './sidebar-preference.ts';
+import { hoverDelays } from './defaults.ts';
+import { createPreviewStatus, type PreviewStatus } from './preview-status.ts';
 import {
   watchWorkspaceActivity,
   type ActivitySources, type SnapshotSource,
@@ -18,7 +20,9 @@ import settingsCss from './settings.css';
 
 export { watchSidebarPreview } from './preview.ts';
 export { activitySetting } from './settings.tsx';
-export { ACTIVITY_ATTRIBUTE, applyActivity, runningWorkspaceKeys, watchWorkspaceActivity } from './workspace-activity.ts';
+export {
+  ACTIVITY_ATTRIBUTE, ACTIVITY_COUNT_ATTRIBUTE, applyActivity, runningWorkspaceCounts, runningWorkspaceKeys, watchWorkspaceActivity,
+} from './workspace-activity.ts';
 
 export const name = '@lynn123411/dsh-sidebar-plus';
 export const inject = ['configForms', 'slots', 'locale', 'layout'];
@@ -34,34 +38,57 @@ interface ClientServices {
   uiSession: { sessionStatus: ActivitySources['statuses'] };
 }
 
+function hostVersion(doc: Document): string {
+  const boot = (doc.defaultView as unknown as { __DSH_BOOT__?: { release?: { version?: string } } } | null)?.__DSH_BOOT__;
+  return typeof boot?.release?.version === 'string' ? boot.release.version : 'unknown';
+}
+
+type SidebarEntry = { component: ComponentType<Record<string, unknown>> };
+interface SidebarSlotRegistry {
+  entries(key: string): readonly SidebarEntry[];
+  subscribe(key: string, fn: () => void): () => void;
+  register(options: { name: string; priority?: number }, component: ComponentType<Record<string, unknown>>): () => void;
+}
+
 function wrapSidebarSlot(
   slots: ClientContext['slots'],
   doc: Document,
   previewWidth: SnapshotSource<number | null>,
+  report: (status: PreviewStatus) => void,
 ): { available: () => boolean; dispose: () => void } {
-  type SidebarEntry = { component: ComponentType<Record<string, unknown>> };
-  const registry = slots as unknown as {
-    entries?: (key: string) => readonly SidebarEntry[];
-    subscribe?: (key: string, fn: () => void) => () => void;
-    register?: (options: { name: string; priority?: number }, component: ComponentType<Record<string, unknown>>) => () => void;
-  };
-  if (typeof registry.entries !== 'function' || typeof registry.register !== 'function') {
+
+
+
+
+
+  const candidate = slots as unknown as Partial<SidebarSlotRegistry>;
+  if (typeof candidate.entries !== 'function' || typeof candidate.subscribe !== 'function' || typeof candidate.register !== 'function') {
+    report({ state: 'degraded', reason: 'slot-api' });
     return { available: () => false, dispose: () => {} };
   }
-
+  const registry = candidate as SidebarSlotRegistry;
+  const view = doc.defaultView;
   let activeEntry: SidebarEntry | undefined;
   let original: ComponentType<Record<string, unknown>> | undefined;
   let wrapped: ComponentType<Record<string, unknown>> | undefined;
   let bumping = false;
+  let anchorTimer: number | undefined;
   const bumpStub: ComponentType<Record<string, unknown>> = () => null;
   const findToggle = () => doc.querySelector('[data-shell-overlay]')?.parentElement?.querySelector('button[data-sidebar-toggle]');
 
+  const clearAnchorTimer = () => {
+    if (anchorTimer === undefined) return;
+    view?.clearTimeout(anchorTimer);
+    anchorTimer = undefined;
+  };
+
   const bump = () => {
-    if (bumping || registry.entries?.('sidebar').length !== 1 || findToggle() == null) return;
+    if (bumping || registry.entries('sidebar').length !== 1 || findToggle() == null) return;
     bumping = true;
     try {
-      const undo = registry.register?.({ name: 'sidebar', priority: 999 }, bumpStub);
-      undo?.();
+      const undo = registry.register({ name: 'sidebar', priority: 999 }, bumpStub);
+      if (typeof undo !== 'function') throw new Error('sidebar slot register returned no disposer');
+      undo();
     } finally {
       bumping = false;
     }
@@ -76,14 +103,51 @@ function wrapSidebarSlot(
     wrapped = undefined;
   };
 
-  const sync = () => {
+  const sync = (): void => {
     if (bumping) return;
-    const entries = registry.entries?.('sidebar');
-    const entry = entries?.length === 1 ? entries[0] : undefined;
-    if (entry === activeEntry) return;
+    clearAnchorTimer();
+    const entries = registry.entries('sidebar');
+    if (entries.length === 0) {
+      restore();
+      report({ state: 'idle' });
+      return;
+    }
+    if (entries.length !== 1) {
+      restore();
+      report({ state: 'degraded', reason: 'slot-entries' });
+      return;
+    }
+    const entry = entries[0];
+    if (typeof entry.component !== 'function') {
+      restore();
+      report({ state: 'degraded', reason: 'slot-entry' });
+      return;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(entry, 'component');
+    if (descriptor === undefined || !(descriptor.writable === true || typeof descriptor.set === 'function')) {
+      restore();
+      report({ state: 'degraded', reason: 'slot-writable' });
+      return;
+    }
+    if (findToggle() === null) {
+
+
+      restore();
+      report({ state: 'idle' });
+      if (view !== null) {
+        anchorTimer = view.setTimeout(() => {
+          anchorTimer = undefined;
+          if (findToggle() === null) report({ state: 'degraded', reason: 'anchor' });
+          else sync();
+        }, 0);
+      }
+      return;
+    }
+    if (entry === activeEntry && entry.component === wrapped) {
+      report({ state: 'ready' });
+      return;
+    }
     restore();
-    if (entry === undefined || typeof entry.component !== 'function' || findToggle() == null ||
-        Object.getOwnPropertyDescriptor(entry, 'component')?.writable !== true) return;
     const Comp = entry.component;
     const Wrapper: ComponentType<Record<string, unknown>> = (props) => {
       const width = useSyncExternalStore(previewWidth.subscribe, previewWidth.getSnapshot);
@@ -94,12 +158,19 @@ function wrapSidebarSlot(
     original = Comp;
     wrapped = Wrapper;
     entry.component = Wrapper;
-    bump();
+    try {
+      bump();
+    } catch {
+      restore();
+      report({ state: 'degraded', reason: 'slot-bump' });
+      return;
+    }
+    report({ state: 'ready' });
   };
 
-  const unsubscribe = registry.subscribe?.('sidebar', sync);
+  const unsubscribe = registry.subscribe('sidebar', sync);
   const target = '[data-shell-overlay], button[data-sidebar-toggle]';
-  const observer = doc.defaultView && new doc.defaultView.MutationObserver(records => {
+  const observer = view && new view.MutationObserver(records => {
     if (activeEntry === undefined && records.some(record => [...record.addedNodes].some(node => {
       const element = node as Element;
       return node.nodeType === 1 && (element.matches(target) || element.querySelector(target) !== null);
@@ -110,11 +181,14 @@ function wrapSidebarSlot(
   return {
     available: () => activeEntry !== undefined && activeEntry.component === wrapped,
     dispose: () => {
+      clearAnchorTimer();
       observer?.disconnect();
-      unsubscribe?.();
+      unsubscribe();
       const wasWrapped = activeEntry !== undefined;
       restore();
-      if (wasWrapped) bump();
+      if (wasWrapped) {
+        try { bump(); } catch {}
+      }
     },
   };
 }
@@ -122,8 +196,21 @@ function wrapSidebarSlot(
 export function apply(ctx: ClientContext): void {
   const services = ctx as unknown as ClientServices;
   const form = ctx.configForms.get<SidebarPreferences>(SETTINGS_NAMESPACE);
-  const legacy = ctx.configForms.get<{ workspaceActivity?: boolean }>('dsh-native-plus');
-  const enabled = activitySetting(form, legacy);
+  const enabled = activitySetting(form);
+  const previewStatus = createPreviewStatus();
+  let warned: string | undefined;
+  const reportStatus = (next: PreviewStatus) => {
+    previewStatus.set(next);
+    if (next.state === 'degraded') {
+      const message = `[dsh-sidebar-plus@${__SIDEBAR_PLUS_VERSION__}] hover preview degraded (DSH ${hostVersion(document)}): ${next.reason}`;
+      if (warned !== message) {
+        warned = message;
+        console.warn(message);
+      }
+    } else {
+      warned = undefined;
+    }
+  };
   const { hint, Overlay } = createPinHint();
   const localized = (key: string): SnapshotSource<string> => ({
     getSnapshot: () => services.locale.bind(NS)(key),
@@ -133,7 +220,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => services.locale.register(NS, { zh, en }), 'dsh-sidebar-plus: dictionaries');
   ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => ctx.slots.inject(
     SETTINGS_SLOT,
-    () => ctx.slots.register({ name: SETTINGS_SLOT, key: name, locale: NS, inject: () => ({ settingsForm: form, activity: enabled }) }, SidebarPlusSettings),
+    () => ctx.slots.register({ name: SETTINGS_SLOT, key: name, locale: NS, inject: () => ({ settingsForm: form, preview: previewStatus }) }, SidebarPlusSettings),
   )), 'dsh-sidebar-plus: plugin settings');
   ctx.effect(() => ctx.slots.inject(
     'shell.overlay',
@@ -160,7 +247,11 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => {
     const toggleSidebar = () => ctx.layout.toggleSidebar();
-    const preference = persistSidebar(document, `${name}:sidebar-collapsed`, toggleSidebar);
+    const remembered: SnapshotSource<boolean> = {
+      getSnapshot: () => form.getSnapshot().value?.rememberCollapsed !== false,
+      subscribe: listener => form.subscribe(listener),
+    };
+    const preference = persistSidebar(document, `${name}:sidebar-collapsed`, toggleSidebar, remembered);
     let width: number | null = null;
     const widthListeners = new Set<() => void>();
     const previewWidth = {
@@ -185,12 +276,14 @@ export function apply(ctx: ClientContext): void {
         style.dataset.pluginCss = `${name}/preview.css`;
         style.textContent = previewCss;
         document.head.append(style);
-        const wrapper = wrapSidebarSlot(ctx.slots, document, previewWidth);
-        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin, previewWidth.set, wrapper.available);
-        stopPreview = () => { dispose(); wrapper.dispose(); style.remove(); };
+        const wrapper = wrapSidebarSlot(ctx.slots, document, previewWidth, reportStatus);
+        const dispose = watchSidebarPreview(document, toggleSidebar, localized('pin'), hint, preference.pin, previewWidth.set, wrapper.available,
+          () => hoverDelays(form.getSnapshot().value));
+        stopPreview = () => { dispose(); wrapper.dispose(); style.remove(); reportStatus({ state: 'idle' }); };
       } else {
         stopPreview?.();
         stopPreview = undefined;
+        reportStatus({ state: 'idle' });
       }
     };
     update();
@@ -205,7 +298,7 @@ export function apply(ctx: ClientContext): void {
         workspaces: injected.workspaces.list,
         sessions: injected.sessions.list,
         statuses: injected.uiSession.sessionStatus,
-      }, { enabled, description: localized('activity.running') });
+      }, { enabled, description: localized('activity.running'), countDescription: localized('activity.runningCount') });
     }, 'dsh-sidebar-plus: workspace activity');
   });
 }

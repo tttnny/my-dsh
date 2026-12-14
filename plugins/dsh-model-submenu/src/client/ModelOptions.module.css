@@ -107,7 +107,6 @@ button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) > svg:last-ch
 
 .rowBadge {
   flex: none;
-  margin-inline-start: 6px;
 }
 
 .row {
@@ -153,6 +152,13 @@ button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) > svg:last-ch
   display: flex;
 }
 
+.rowHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .rowName {
   color: inherit;
   text-overflow: ellipsis;
@@ -161,6 +167,7 @@ button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) > svg:last-ch
   font-weight: 400;
   line-height: 17px;
   overflow: hidden;
+  min-width: 0;
 }
 
 .rowMeta {
@@ -337,13 +344,17 @@ button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) > svg:last-ch
   display: flex;
 }
 
-.footerHint {
-  align-items: center;
-  gap: 6px;
-  display: flex;
-  flex-wrap: wrap;
+.footerCleanup {
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  background: 0 0;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
 }
 
 .footerFavorites {
+  margin-inline-start: auto;
   text-align: end;
 }

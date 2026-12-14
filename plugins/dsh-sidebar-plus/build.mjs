@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 
-const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+const pkgName = pkg.name;
 
 const PLATFORM_MODULES = [
   'react',
@@ -54,6 +55,7 @@ await build({
   jsx: 'automatic',
   external: PLATFORM_MODULES,
   loader: { '.css': 'text' },
+  define: { __SIDEBAR_PLUS_VERSION__: JSON.stringify(pkg.version) },
   plugins: [clientPurity],
   sourcemap: true,
   banner: {

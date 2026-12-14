@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { creatorPatch } from '../build.mjs';
+import { assertBaselineDocument, baselineDocument, bundlePatch, CARRIER_ROW_ID, creatorPatch } from '../build.mjs';
 
 function fixture() {
   const preset = id => ({
@@ -42,4 +43,31 @@ test('rejects upstream changes that would lose or duplicate a required tool', ()
   assert.throws(() => creatorPatch(ptc, creator), /tool-workflow/);
   ptc.plugins.push(ptc.plugins[4]);
   assert.throws(() => creatorPatch(ptc, creator), /tool-registry-ptc/);
+});
+
+test('bundle patch inserts a root carrier row for the browser manifest and keeps the preset override', () => {
+  const { ptc, creator } = fixture();
+  const patches = bundlePatch(ptc, creator);
+  assert.equal(patches.length, 2);
+  assert.deepEqual(patches[0], {
+    insert: [{
+      id: CARRIER_ROW_ID,
+      name: '@lynn123411/dsh-creator-run-code',
+      config: { carrier: true },
+    }],
+  });
+  assert.deepEqual(patches[1], creatorPatch(ptc, creator)[0]);
+});
+
+test('generated preset carries the web-app baseline document and root carrier row', () => {
+  const text = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
+  const baseline = readFileSync(new URL('../preset-baseline.json', import.meta.url), 'utf8');
+  const record = JSON.parse(baseline);
+  assert.equal(record.package, '@deepseek-ai/dsh-web-app');
+  assert.equal(baselineDocument(record.version), baseline);
+  assert.doesNotThrow(() => assertBaselineDocument(baseline, record.version));
+  assert.throws(() => assertBaselineDocument(baseline, '0.3.0-rc.1'), /baseline mismatch/);
+  assert.ok(text.includes('insert:'));
+  assert.ok(text.includes(`id: ${CARRIER_ROW_ID}`));
+  assert.ok(text.includes(`name: '@lynn123411/dsh-creator-run-code'`));
 });

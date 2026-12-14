@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url'
 import {
   EFFORTS_KEY,
   effortFor,
+  keepKnownEfforts,
   readEfforts,
   rememberEffort,
+  writeEfforts,
 } from '../src/client/effort-memory.ts'
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'))
@@ -90,6 +92,31 @@ await test('a storage that throws reads empty and writes nowhere', () => {
   }
   assert.deepEqual(readEfforts(hostile), [])
   assert.deepEqual(rememberEffort(hostile, 'magpie', 'a', 'high'), [{ provider: 'magpie', model: 'a', effort: 'high' }])
+})
+
+await test('stale remembered efforts are filtered against the loaded catalog, keeping order', () => {
+  const memory = [
+    { provider: 'magpie', model: 'a', effort: 'high' },
+    { provider: 'ghost', model: 'x', effort: 'max' },
+    { provider: 'magpie', model: 'b', effort: 'low' },
+  ]
+  assert.deepEqual(
+    keepKnownEfforts(memory, (provider, model) => provider === 'magpie' && (model === 'a' || model === 'b')),
+    [
+      { provider: 'magpie', model: 'a', effort: 'high' },
+      { provider: 'magpie', model: 'b', effort: 'low' },
+    ],
+  )
+})
+
+await test('writing a filtered memory persists exactly that table', () => {
+  const storage = fakeStorage()
+  writeEfforts(storage, [{ provider: 'magpie', model: 'a', effort: 'high' }])
+  assert.deepEqual(JSON.parse(storage.getItem(EFFORTS_KEY)), [
+    { provider: 'magpie', model: 'a', effort: 'high' },
+  ])
+  const hostile = { getItem: () => null, setItem: () => { throw new Error('blocked') } }
+  assert.doesNotThrow(() => writeEfforts(hostile, []))
 })
 
 console.log(passed === total ? `\neffort-memory: PASS (${passed}/${total})` : `\neffort-memory: FAIL (${total - passed} of ${total})`)

@@ -10,6 +10,8 @@ import { TYPERT } from '../lib/translation-typert.js';
 import * as nativePlus from '../lib/index.js';
 import { TranslationKey } from '../src/client/translation-key.ts';
 import { translationScope } from '../src/client/translation-scope.ts';
+import { probeFailure, translationFailureMessage } from '../src/client/translation-failure.ts';
+import { translateOpenAI } from '../src/openai-translation.ts';
 
 const writes = [];
 const scopeFor = (revision, value, user) => ({
@@ -27,6 +29,21 @@ const combined = translationScope(
 const snapshot = combined.getSnapshot();
 assert.deepEqual(snapshot.value, { provider: 'openai-chat', targetLanguage: 'auto' });
 assert.equal(Object.hasOwn(snapshot.user, 'targetLanguage'), false);
+const t = (key, params) => key + (params?.status === undefined ? '' : ':' + params.status);
+assert.equal(translationFailureMessage(t, undefined), 'translation.failed');
+assert.equal(translationFailureMessage(t, { reason: 'http', status: 401 }), 'translation.failedHttp:401');
+assert.equal(translationFailureMessage(t, { reason: 'timeout' }), 'translation.failedTimeout');
+assert.equal(translationFailureMessage(t, { reason: 'network' }), 'translation.failedNetwork');
+assert.equal(translationFailureMessage(t, { reason: 'too-large' }), 'translation.failedTooLarge');
+assert.equal(translationFailureMessage(t, { reason: 'invalid-json' }), 'translation.failedInvalidJson');
+assert.equal(translationFailureMessage(t, { reason: 'incomplete', finishReason: 'length' }), 'translation.failedIncompleteLength');
+assert.equal(translationFailureMessage(t, { reason: 'incomplete' }), 'translation.failedIncomplete');
+assert.equal(translationFailureMessage(t, { reason: 'not-configured' }), 'translation.failedNotConfigured');
+assert.equal(translationFailureMessage(t, { reason: 'invalid-response' }), 'translation.failed');
+assert.deepEqual(probeFailure({ ok: false, error: { details: { reason: 'http', status: 503 } } }, undefined), { reason: 'http', status: 503 });
+assert.deepEqual(probeFailure({ ok: false }, undefined), undefined);
+assert.deepEqual(probeFailure(undefined, Object.assign(new Error('timed out'), { name: 'TimeoutError' })), { reason: 'timeout' });
+assert.deepEqual(probeFailure(undefined, new Error('socket closed')), { reason: 'network' });
 const languageOp = { op: 'set', path: ['targetLanguage'], value: 'ja' };
 const modelOp = { op: 'set', path: ['openAIModel'], value: 'test' };
 assert.equal(await combined.mutate([languageOp, modelOp], snapshot.revision), true);
@@ -122,7 +139,20 @@ try {
   };
   assert.equal(await root.nativePlusCotTranslation.translate(probe, new AbortController().signal), 'ok');
   globalThis.fetch = async () => Response.json({ choices: [] });
-  await assert.rejects(root.nativePlusCotTranslation.translate(probe, new AbortController().signal), /Translation failed/);
+  await assert.rejects(root.nativePlusCotTranslation.translate(probe, new AbortController().signal), (error) => {
+    assert.equal(error.code, 'cotTranslation/failed');
+    assert.equal(error.message, 'Translation failed');
+    assert.deepEqual(error.details, { reason: 'incomplete' });
+    return true;
+  });
+  globalThis.fetch = async () => new Response('unauthorised response body', { status: 401 });
+  await assert.rejects(root.nativePlusCotTranslation.translate(probe, new AbortController().signal), (error) => {
+    assert.equal(error.code, 'cotTranslation/failed');
+    assert.equal(error.message, 'Translation failed');
+    assert.deepEqual(error.details, { reason: 'http', status: 401 });
+    assert.equal(error.message.includes('unauthorised'), false);
+    return true;
+  });
   await controllerFiber.dispose();
   controllerFiber = undefined;
 
@@ -213,12 +243,68 @@ try {
   globalThis.fetch = originalMock;
   assert.equal(await translator.translate(spec), '译文');
   payload = { choices: [{ message: { content: 'partial' }, finish_reason: 'length' }] };
-  await assert.rejects(translator.translate(spec), /OpenAI Chat translation request failed/);
+  await assert.rejects(translator.translate(spec), (error) => {
+    assert.match(error.message, /OpenAI Chat translation request failed/);
+    assert.deepEqual(error.failure, { reason: 'incomplete', finishReason: 'length' });
+    return true;
+  });
   const abort = new AbortController();
   const reason = new Error('caller cancelled');
   abort.abort(reason);
   await assert.rejects(translator.translate(spec, abort.signal), (error) => error === reason);
   assert.equal(calls, 2);
+  const config = { endpoint: 'https://example.test/gateway/v1/chat/completions', model: 'test-model', apiKey: 'secret-key' };
+  const directInput = { text: 'Sample', sourceLanguage: 'auto', targetLanguage: 'zh-CN' };
+  const call = (timeoutMs = 1000, maxResponseBytes = 100000) =>
+    translateOpenAI(directInput, config, new AbortController().signal, timeoutMs, maxResponseBytes);
+  await assert.rejects(translateOpenAI(directInput, undefined, new AbortController().signal, 1000, 1000), (error) => {
+    assert.deepEqual(error.failure, { reason: 'not-configured' });
+    assert.match(error.message, /not configured/);
+    return true;
+  });
+  await assert.rejects(translateOpenAI({ ...directInput, targetLanguage: 'bad language' }, config, new AbortController().signal, 1000, 1000), (error) => {
+    assert.deepEqual(error.failure, { reason: 'invalid-language' });
+    return true;
+  });
+  globalThis.fetch = async () => new Response('unauthorised response body', { status: 401 });
+  await assert.rejects(call(), (error) => {
+    assert.deepEqual(error.failure, { reason: 'http', status: 401 });
+    assert.equal(error.message.includes('secret-key'), false);
+    assert.equal(error.message.includes('unauthorised'), false);
+    return true;
+  });
+  globalThis.fetch = async () => { throw new TypeError('network down'); };
+  await assert.rejects(call(), (error) => {
+    assert.deepEqual(error.failure, { reason: 'network' });
+    return true;
+  });
+  globalThis.fetch = async (_url, init) => {
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 200);
+      init.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+    init.signal.throwIfAborted();
+  };
+  await assert.rejects(call(20), (error) => {
+    assert.deepEqual(error.failure, { reason: 'timeout' });
+    return true;
+  });
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: 'x'.repeat(100) }, finish_reason: 'stop' }] });
+  await assert.rejects(call(1000, 16), (error) => {
+    assert.deepEqual(error.failure, { reason: 'too-large' });
+    return true;
+  });
+  globalThis.fetch = async () => new Response('not json');
+  await assert.rejects(call(), (error) => {
+    assert.deepEqual(error.failure, { reason: 'invalid-json' });
+    return true;
+  });
+  globalThis.fetch = async () => new Response(null, { status: 204 });
+  await assert.rejects(call(), (error) => {
+    assert.deepEqual(error.failure, { reason: 'invalid-response' });
+    return true;
+  });
+  globalThis.fetch = originalMock;
 
   const sessionId = 'translation-regression';
   const events = [];

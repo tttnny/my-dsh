@@ -5,18 +5,22 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { FactsSource } from './facts-source.ts';
 import {
+  keepKnownFavorites,
   readFavorites,
   storageOf,
   toggleFavorite,
+  writeFavorites,
   type FavoriteModel,
 } from './favorites.ts';
 import {
-  effortFor,
+  keepKnownEfforts,
   readEfforts,
   rememberEffort,
+  writeEfforts,
   type RememberedEffort,
 } from './effort-memory.ts';
-import { currentCatalogModel, selectionOf, type Selection } from './selection.ts';
+import { modelKey, reasoningOf } from './rows.ts';
+import { commitSelection, currentCatalogModel, selectionOf } from './selection.ts';
 import type { PickerStore } from './picker-state.ts';
 import css from './ModelOptions.module.css';
 
@@ -75,18 +79,39 @@ export function ModelPickerHost({
     toastSeq.current += 1;
     setToast({ seq: toastSeq.current, text });
   };
-  const submit = (selection: Selection): void => {
-    if (directory.getSnapshot().pending !== null) return;
-    void select(selection).then((result) => {
-      if (result?.ok) {
-        setMemory(rememberEffort(storageOf(), selection.provider, selection.model, selection.reasoningEffort));
-        if (picker.getSnapshot() === request) picker.close();
-        return;
-      }
-      if (result === undefined || picker.getSnapshot() !== request) return;
-      raiseToast(result.error.code === 'session/writer-held'
-        ? t('error.sessionInUse')
-        : t('error.action', { message: `${result.error.code}: ${result.error.message}` }));
+  const isKnown = useMemo(() => {
+    const known = new Set<string>();
+    for (const group of state.groups) {
+      for (const model of group.models) known.add(modelKey(group.id, model.id));
+    }
+    return (provider: string, model: string): boolean => known.has(modelKey(provider, model));
+  }, [state.groups]);
+  const canCleanup = state.status === 'ready' && state.error === null && state.failures.length === 0;
+  const staleCount = canCleanup
+    ? favorites.length - keepKnownFavorites(favorites, isKnown).length
+      + memory.length - keepKnownEfforts(memory, isKnown).length
+    : 0;
+  const cleanupStale = (): void => {
+    const storage = storageOf();
+    const nextFavorites = keepKnownFavorites(readFavorites(storage), isKnown);
+    const nextMemory = keepKnownEfforts(readEfforts(storage), isKnown);
+    writeFavorites(storage, nextFavorites);
+    writeEfforts(storage, nextMemory);
+    setFavorites(nextFavorites);
+    setMemory(nextMemory);
+  };
+  const submit = (provider: string, model: string): void => {
+    void commitSelection({
+      live,
+      provider,
+      model,
+      reasoningOf: reasoningOf(state.groups),
+      isPending: () => directory.getSnapshot().pending !== null,
+      active: () => picker.getSnapshot() === request,
+      select,
+      close: () => { picker.close(); },
+      reportFailure: raiseToast,
+      t,
     });
   };
 
@@ -100,11 +125,12 @@ export function ModelPickerHost({
       favorites={favorites}
       busy={busy}
       t={t}
-      rememberedOf={(provider, model) => effortFor(memory, provider, model)}
+      staleCount={staleCount}
       onPick={submit}
       onToggleFavorite={(provider, model) => {
         setFavorites(toggleFavorite(storageOf(), provider, model));
       }}
+      onCleanupStale={cleanupStale}
       onReload={load}
       onClose={() => {
         picker.close();

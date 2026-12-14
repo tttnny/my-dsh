@@ -24,6 +24,10 @@ export interface PickerTab {
 
 export const ALL_TAB = '*'
 
+export function modelKey(provider: string, model: string): string {
+  return `${provider}\u0000${model}`
+}
+
 export function flattenGroups(groups: readonly ProviderGroup[]): readonly ModelRow[] {
   return groups.flatMap((group) => group.models.map((model) => ({
     provider: group.id,

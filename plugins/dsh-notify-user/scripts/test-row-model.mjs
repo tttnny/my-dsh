@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { formatClock, readUpdate, titleOf } from '../src/client/row-model.ts';
+import { formatClock, parseUpdate, titleOf } from '../src/client/row-model.ts';
 
 let passed = 0;
 let total = 0;
@@ -16,40 +16,21 @@ function test(label, fn) {
   }
 }
 
-const args = JSON.stringify({ title: '标题', message: '正文' });
-
-test('原生 result 优先读 meta', () => {
-  const update = readUpdate({ meta: { title: 'M', message: 'meta 正文' }, call: { argsRaw: args } });
-  assert.deepEqual(update, { title: 'M', message: 'meta 正文' });
-});
-
-test('没有 meta 时回退到 call.argsRaw（窗口截断或旧构建）', () => {
-  const update = readUpdate({ call: { argsRaw: args } });
-  assert.deepEqual(update, { title: '标题', message: '正文' });
-});
-
-test('start 相位读 argsRaw', () => {
-  const update = readUpdate({ argsRaw: args });
-  assert.deepEqual(update, { title: '标题', message: '正文' });
-});
-
-test('meta 只有正文、没有标题', () => {
-  assert.deepEqual(readUpdate({ meta: { message: '只有正文' } }), { message: '只有正文' });
-});
-
-test('空标题当没有', () => {
-  assert.deepEqual(readUpdate({ meta: { title: '', message: '正文' } }), { message: '正文' });
-});
-
-test('坏 JSON 不抛，给空正文', () => {
-  assert.deepEqual(readUpdate({ argsRaw: '{"title":' }), { message: '' });
-  assert.deepEqual(readUpdate({}), { message: '' });
-  assert.deepEqual(readUpdate(null), { message: '' });
+test('meta 保留标题与正文，空白标题当没有', () => {
+  assert.deepEqual(parseUpdate({ title: 'M', message: 'meta 正文' }), { title: 'M', message: 'meta 正文' });
+  assert.deepEqual(parseUpdate({ message: '只有正文' }), { message: '只有正文' });
+  assert.deepEqual(parseUpdate({ title: '', message: '正文' }), { message: '正文' });
+  assert.deepEqual(parseUpdate({ title: '   ', message: '正文' }), { message: '正文' });
+  assert.equal(parseUpdate({ title: '   ' }), null);
+  assert.deepEqual(parseUpdate({ title: '  标题  ', message: '正文' }), { title: '标题', message: '正文' });
 });
 
 test('标题优先，其次正文首行，最后兜底', () => {
   assert.equal(titleOf({ title: '模型给的', message: '正文首行\n第二行' }, '更新'), '模型给的');
+  assert.equal(titleOf({ title: '  模型给的  ', message: '' }, '更新'), '模型给的');
+  assert.equal(titleOf({ title: '   ', message: '正文首行\n第二行' }, '更新'), '正文首行');
   assert.equal(titleOf({ message: '\n  正文首行  \n第二行' }, '更新'), '正文首行');
+  assert.equal(titleOf({ title: '   ', message: '   ' }, '更新'), '更新');
   assert.equal(titleOf({ message: '   ' }, '更新'), '更新');
 });
 

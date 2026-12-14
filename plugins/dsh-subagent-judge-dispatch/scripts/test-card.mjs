@@ -18,7 +18,7 @@ import {
   splitRouteKey,
   SETTINGS_NAMESPACE,
 } from '../src/client/settings/store.ts';
-import { judgeKeyRef, JUDGE_API_KEY_REF } from '../src/server/credentials.ts';
+import { judgeKeyRef } from '../src/server/credentials.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -53,6 +53,7 @@ function makeForm(initial = {}, accept = true) {
   const listeners = new Set();
   return {
     writes,
+    subscriberCount: () => listeners.size,
     setWritable(next) {
       writable = next;
     },
@@ -296,6 +297,8 @@ await test('没填完的行照常写入，页面只在行上提示', async () =>
   assert.deepEqual(hints(store.getState().rows.length - 1), [
     'rows.incomplete',
     'rows.hintNoDescription',
+    'rows.hintNoModel',
+    'rows.hintNoEffort',
   ]);
 });
 
@@ -311,7 +314,9 @@ await test('描述为空或与别的行重复时各给一句提示，但不拦�
   store.addRow();
   store.describeRow(1, '机械修改');
   await store.commit('rows');
-  assert.deepEqual(hints(1), ['rows.incomplete', 'rows.hintDuplicateDescription']);
+  assert.deepEqual(hints(1), [
+    'rows.incomplete', 'rows.hintDuplicateDescription', 'rows.hintNoModel', 'rows.hintNoEffort',
+  ]);
 });
 
 await test('宿主回 false 是拒绝，不是成功：页面必须报没写进去', async () => {
@@ -348,7 +353,7 @@ await test('密钥在提交时按服务地址写入', async () => {
 await test('密钥写入被拒时，设置一个字节都不写', async () => {
   const { store, keys, host } = makeStore({ keyOptions: { accept: false } });
   store.key('magpie');
-  store.field('endpointUrl', 'http://never.invalid/v1/systemone');
+  store.field('endpointUrl', 'http://judge.invalid/v2/systemone');
   await store.commit('judge');
   assert.equal(keys.set.length, 1);
   assert.equal(host.writes.length, 0, '密钥没写进去就不该再动设置');
@@ -372,17 +377,43 @@ await test('已经存了密钥时状态栏说已存', async () => {
   assert.equal(store.getState().key.configured, true);
 });
 
-await test('等待保存时改服务地址，已输入的密钥仍只绑定原站点', async () => {
+await test('先填密钥后改服务站点：清空输入且不把旧密钥写到旧站点，按新站点重填后保存', async () => {
   const { store, keys } = makeStore();
   store.key('previous-origin-key');
   store.field('endpointUrl', 'https://second-judge.invalid');
+  assert.equal(store.getState().key.text, '', '站点变了，刚输入的密钥不能留给新站点或旧站点');
+  assert.equal(store.getState().key.originChanged, true);
   await store.commit('judge');
+  assert.equal(keys.set.length, 0, '旧站点与新站点都不该收到这个密钥');
   store.key('new-origin-key');
+  assert.equal(store.getState().key.originChanged, false);
   await store.commit('judge');
   assert.deepEqual(keys.set, [
-    [await judgeKeyRef('http://judge.invalid'), 'previous-origin-key'],
     [await judgeKeyRef('https://second-judge.invalid'), 'new-origin-key'],
   ]);
+});
+
+await test('同一站点只改地址路径时，已输入的密钥仍可写给该站点', async () => {
+  const { store, keys } = makeStore();
+  store.key('same-origin-key');
+  store.field('endpointUrl', 'http://judge.invalid/v2/systemone');
+  assert.equal(store.getState().key.text, 'same-origin-key');
+  await store.commit('judge');
+  assert.deepEqual(keys.set, [[await judgeKeyRef('http://judge.invalid/v2/systemone'), 'same-origin-key']]);
+});
+
+await test('导入或宿主换到另一个服务站点时也清空已输入的密钥', async () => {
+  const { store, host } = makeStore();
+  store.key('draft-key');
+  store.replaceJudgeConfig({ endpointUrl: 'https://imported.invalid', judgeModel: 'judge-next' });
+  assert.equal(store.getState().key.text, '');
+  assert.equal(store.getState().key.originChanged, true);
+  await store.commit('judge');
+
+  store.key('another-draft');
+  host.push({ endpointUrl: 'https://host-changed.invalid' });
+  assert.equal(store.getState().key.text, '');
+  assert.equal(store.getState().key.originChanged, true);
 });
 
 await test('判断服务设置：导出就是那两项，不带密钥', () => {
@@ -392,7 +423,7 @@ await test('判断服务设置：导出就是那两项，不带密钥', () => {
     endpointUrl: 'http://judge.invalid',
     judgeModel: 'jev-latest',
   });
-  assert.equal(text.includes(JUDGE_API_KEY_REF), false, '密钥不进这份文本');
+  assert.equal(text.includes('SUBAGENT_JUDGE_API_KEY'), false, '密钥不进这份文本');
   assert.deepEqual(parseJudgeJson(text), {
     ok: true,
     value: { endpointUrl: 'http://judge.invalid', judgeModel: 'jev-latest' },
@@ -481,6 +512,29 @@ await test('排序与开关立即保存并保留行内容', async () => {
   const rows = host.writes.at(-1)[0].value;
   assert.deepEqual(rows.map(row => [row.description, row.enabled]), [['乙', false], ['甲', true]]);
   assert.deepEqual(parseRowsJson(exportRowsJson(rows)).rows, rows.map(({ stableId, ...row }) => row));
+});
+
+await test('复制规则插在原行后并补新标识，全部启用／停用一次写入', async () => {
+  const { store, host } = makeStore();
+  store.describeRow(0, '机械修改（已保存）');
+  await store.commit('rows');
+  const original = store.getState().committed.rows[0];
+  assert.ok(original.stableId);
+  store.duplicateRow(0);
+  await store.commit('rows');
+  const rows = store.getState().committed.rows;
+  assert.equal(rows.length, 2);
+  assert.deepEqual({ ...rows[0], stableId: undefined }, { ...original, stableId: undefined }, '复制保留原行内容');
+  assert.equal(rows[0].stableId, original.stableId);
+  assert.ok(rows[1].stableId && rows[1].stableId !== original.stableId, '副本拿到新的稳定标识');
+  const writesBefore = host.writes.length;
+  store.setAllRowsEnabled(false);
+  await store.commit('rows');
+  assert.equal(host.writes.length, writesBefore + 1);
+  assert.deepEqual(store.getState().committed.rows.map(row => row.enabled), [false, false]);
+  store.setAllRowsEnabled(true);
+  await store.commit('rows');
+  assert.deepEqual(store.getState().committed.rows.map(row => row.enabled), [true, true]);
 });
 
 await test('加一行与删一行都当场写入', async () => {
@@ -609,8 +663,22 @@ await test('行提示：不生效、没描述、描述重复，各一句', () =>
   assert.deepEqual(rowHints(rows, 0, t), ['rows.hintDuplicateDescription'], '两条一模一样的描述都算重');
   assert.deepEqual(rowHints(rows, 1, t), ['rows.hintNoDescription']);
   assert.deepEqual(rowHints(rows, 2, t), ['rows.hintDuplicateDescription']);
-  assert.deepEqual(rowHints(rows, 3, t), ['rows.incomplete']);
+  assert.deepEqual(rowHints(rows, 3, t), ['rows.incomplete', 'rows.hintNoModel', 'rows.hintNoEffort']);
   assert.deepEqual(rowHints(rows, 4, t), []);
+});
+
+await test('行提示只有一个来源，也标出目录里缺模型和不支持的强度', () => {
+  const t = (key) => key;
+  const catalog = {
+    catalogStatus: 'ready',
+    models: [{ provider: 'p', providerName: 'P', model: 'm', label: 'M', efforts: ['low'] }],
+  };
+  const rows = [
+    { description: '缺模型', provider: 'gone', model: 'm', effort: 'low' },
+    { description: '强度不支持', provider: 'p', model: 'm', effort: 'max' },
+  ];
+  assert.deepEqual(rowHints(rows, 0, t, catalog), ['rows.hintModelUnavailable']);
+  assert.deepEqual(rowHints(rows, 1, t, catalog), ['rows.hintEffortUnavailable']);
 });
 
 await test('路由键能原样拆回来（分隔符不会撞进 id）', () => {
@@ -795,6 +863,62 @@ await test('按保留模式导入后，自定义兜底规则留在末尾且标�
   const rows = store.getState().committed.rows;
   assert.deepEqual(rows.map(row => row.description), ['评审代码', fallback.description]);
   assert.equal(rows[1].stableId, fallback.stableId);
+});
+
+await test('卸载清理表单订阅、监听和全部单例状态，重挂后重新订阅', async () => {
+  const { store, host } = makeStore();
+  let notifications = 0;
+  store.subscribe(() => { notifications += 1; });
+  store.field('judgeModel', 'another');
+  assert.ok(notifications > 0);
+  assert.equal(host.subscriberCount(), 1);
+  store.detach();
+  assert.equal(host.subscriberCount(), 0, '表单订阅被取消');
+  assert.deepEqual(store.getState(), {
+    available: false, writable: false, enabled: true, takeoverMode: 'force',
+    logEnabled: true, logDetails: true, endpointUrl: '', judgeModel: '',
+    fixedRoute: { provider: '', model: '', effort: '' }, connectionRevision: 0,
+    rows: [], models: [], catalogStatus: 'loading',
+    committed: {
+      enabled: true, takeoverMode: 'force', logEnabled: true, logDetails: true,
+      endpointUrl: '', judgeModel: '', fixedRoute: { provider: '', model: '', effort: '' }, rows: [],
+    },
+    writing: '', writeErrors: {},
+    key: { text: '', configured: false, unavailable: false, writing: false, failed: false, error: '', originChanged: false },
+    log: [], logRecovered: false, logLoaded: false, logFailed: false, logLoading: false,
+  });
+  const afterDetach = notifications;
+  host.push({ judgeModel: 'changed elsewhere' });
+  assert.equal(notifications, afterDetach, '旧表单订阅与旧监听都不再触发');
+  store.attach({
+    form: host.form, models: null, remote: null, credentials: null, t: (key) => key,
+  });
+  assert.equal(host.subscriberCount(), 1);
+  assert.equal(store.getState().available, true);
+  assert.equal(store.getState().judgeModel, 'changed elsewhere');
+  assert.equal(notifications, afterDetach, '卸载前的监听器没有被重新挂回');
+});
+
+await test('静默刷新日志不进入加载态，失败保留上一次记录', async () => {
+  const original = globalThis.fetch;
+  let response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 1, provider: 'p', model: 'm', effort: '', at: 1, latencyMs: 1 }], recovered: false }));
+  globalThis.fetch = async () => response;
+  try {
+    const store = new DispatchCardStore();
+    store.attach({ form: null, models: null, remote: createDispatchRemote(), credentials: null, t: (key) => key });
+    await store.refreshLog();
+    const seen = [];
+    store.subscribe(() => seen.push(store.getState().logLoading));
+    response = new Response(JSON.stringify({ ok: true, entries: [{ typeId: 2, provider: 'p', model: 'm', effort: '', at: 2, latencyMs: 1 }], recovered: false }));
+    await store.refreshLog({ silent: true });
+    assert.equal(seen.includes(true), false, '静默刷新期间不进入加载态');
+    assert.equal(store.getState().log[0].typeId, 2);
+    response = new Response('failed', { status: 500 });
+    await store.refreshLog({ silent: true });
+    assert.equal(store.getState().logFailed, true);
+    assert.equal(store.getState().log[0].typeId, 2, '静默刷新失败也保留旧列表');
+    assert.equal(store.getState().logLoading, false);
+  } finally { globalThis.fetch = original; }
 });
 
 console.log(`${passed}/${total} passed`);

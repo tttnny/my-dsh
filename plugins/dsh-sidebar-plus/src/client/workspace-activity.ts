@@ -21,6 +21,7 @@ export interface SessionListLike {
 export type SessionStatusLike = ReadonlyMap<string, { readonly running?: boolean }>
 
 export const ACTIVITY_ATTRIBUTE = 'data-sbp-running'
+export const ACTIVITY_COUNT_ATTRIBUTE = 'data-sbp-running-count'
 const LIST_SELECTOR = '[data-sidebar-list-area]'
 const ROW_KEY_PREFIX = 'workspace:'
 const ROW_SELECTOR = `[data-row-key^="${ROW_KEY_PREFIX}"]`
@@ -29,31 +30,49 @@ const DESCRIPTION_ATTRIBUTE = 'data-sbp-activity-description'
 let nextDescriptionId = 0
 const descriptionIds = new WeakMap<Element, string>()
 
+export function runningWorkspaceCounts(
+  workspaces: WorkspaceListLike,
+  sessions: SessionListLike,
+  statuses: SessionStatusLike,
+): Map<string, number> {
+  const counts = new Map<string, number>()
+  const accounted = new Set<string>()
+  const running = (id: string): boolean =>
+    (statuses.get(id)?.running ?? sessions.byId[id]?.running) === true
+  const activeCount = (id: string): number => {
+    let count = running(id) ? 1 : 0
+    for (const child of sessions.projectionsBySession[id]?.values.subagentCatalog ?? []) {
+      if (running(child.id)) count += 1
+    }
+    return count
+  }
+
+  for (const workspace of workspaces.items) {
+    for (const id of workspace.sessionIds) accounted.add(id)
+    const count = workspace.sessionIds.reduce((total, id) => total + activeCount(id), 0)
+    if (count > 0) counts.set(workspace.workspaceId, count)
+  }
+  const ungrouped = sessions.ids.reduce((total, id) => accounted.has(id) ? total : total + activeCount(id), 0)
+  if (ungrouped > 0) counts.set(UNGROUPED_KEY, ungrouped)
+  return counts
+}
+
 export function runningWorkspaceKeys(
   workspaces: WorkspaceListLike,
   sessions: SessionListLike,
   statuses: SessionStatusLike,
 ): Set<string> {
-  const keys = new Set<string>()
-  const accounted = new Set<string>()
-  const running = (id: string): boolean =>
-    (statuses.get(id)?.running ?? sessions.byId[id]?.running) === true
-  const active = (id: string): boolean => running(id)
-    || sessions.projectionsBySession[id]?.values.subagentCatalog?.some(child => running(child.id)) === true
-
-  for (const workspace of workspaces.items) {
-    for (const id of workspace.sessionIds) accounted.add(id)
-    if (workspace.sessionIds.some(active)) keys.add(workspace.workspaceId)
-  }
-  if (sessions.ids.some(id => !accounted.has(id) && active(id))) keys.add(UNGROUPED_KEY)
-  return keys
+  return new Set(runningWorkspaceCounts(workspaces, sessions, statuses).keys())
 }
 
-export function applyActivity(list: ParentNode, keys: ReadonlySet<string>, description = ''): void {
+export function applyActivity(list: ParentNode, counts: ReadonlyMap<string, number>, description = '', countDescription = ''): void {
   for (const row of list.querySelectorAll(ROW_SELECTOR)) {
     const key = row.getAttribute('data-row-key')?.slice(ROW_KEY_PREFIX.length)
-    const active = key !== undefined && keys.has(key) && row.getAttribute('aria-expanded') !== 'true'
+    const count = key !== undefined && row.getAttribute('aria-expanded') !== 'true' ? counts.get(key) ?? 0 : 0
+    const active = count > 0
     row.toggleAttribute(ACTIVITY_ATTRIBUTE, active)
+    if (active) row.setAttribute(ACTIVITY_COUNT_ATTRIBUTE, String(count))
+    else row.removeAttribute(ACTIVITY_COUNT_ATTRIBUTE)
     let label = row.querySelector<HTMLElement>(`[${DESCRIPTION_ATTRIBUTE}]`)
     if (active && description) {
       if (label === null) {
@@ -64,7 +83,8 @@ export function applyActivity(list: ParentNode, keys: ReadonlySet<string>, descr
         label.className = 'dsh-sbp-visually-hidden'
         row.appendChild(label)
       }
-      if (label.textContent !== description) label.textContent = description
+      const text = count > 1 ? (countDescription ? countDescription.replace('{count}', String(count)) : `${description} (${count})`) : description
+      if (label.textContent !== text) label.textContent = text
       const ids = (row.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
       if (!ids.includes(label.id)) row.setAttribute('aria-describedby', [...ids, label.id].join(' '))
     } else {
@@ -95,18 +115,21 @@ function containsElement(node: Node, selector: string): boolean {
 export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, options: {
   enabled: SnapshotSource<boolean>
   description: SnapshotSource<string>
+  countDescription?: SnapshotSource<string>
 }): () => void {
   const view = doc.defaultView
   const Observer = view?.MutationObserver
   let list: Element | null = null
-  let keys: ReadonlySet<string> = new Set()
+  let counts: ReadonlyMap<string, number> = new Map()
   let enabled = options.enabled.getSnapshot()
   let frame: number | undefined
   const paint = (): void => {
     frame = undefined
-    if (list !== null) applyActivity(list, enabled ? keys : new Set(), options.description.getSnapshot())
+    if (list !== null) {
+      applyActivity(list, enabled ? counts : new Map(), options.description.getSnapshot(), options.countDescription?.getSnapshot() ?? '')
+    }
   }
-  const hasActivity = (): boolean => enabled && keys.size > 0
+  const hasActivity = (): boolean => enabled && counts.size > 0
   const schedule = (): void => {
     if (list === null || frame !== undefined) return
     if (view?.requestAnimationFrame === undefined) paint()
@@ -114,11 +137,11 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   }
   const recompute = (): void => {
     if (!enabled) return
-    const next = runningWorkspaceKeys(
+    const next = runningWorkspaceCounts(
       sources.workspaces.getSnapshot(), sources.sessions.getSnapshot(), sources.statuses.getSnapshot(),
     )
-    if (next.size === keys.size && [...next].every(key => keys.has(key))) return
-    keys = next
+    if (next.size === counts.size && [...next].every(([key, count]) => counts.get(key) === count)) return
+    counts = next
     schedule()
   }
 
@@ -138,7 +161,7 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   })
   function bindList(): void {
     observer?.disconnect()
-    if (list !== null) applyActivity(list, new Set())
+    if (list !== null) applyActivity(list, new Map())
     list = doc.querySelector(LIST_SELECTOR)
     if (list === null) {
       observer?.observe(doc.documentElement, { childList: true, subtree: true })
@@ -159,12 +182,15 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     if (enabled) recompute()
     schedule()
   }), options.description.subscribe(() => { if (hasActivity()) schedule() }))
+  if (options.countDescription !== undefined) {
+    disposers.push(options.countDescription.subscribe(() => { if (hasActivity()) schedule() }))
+  }
   recompute()
   bindList()
   return () => {
     for (const dispose of disposers) dispose()
     observer?.disconnect()
     if (frame !== undefined) view?.cancelAnimationFrame?.(frame)
-    if (list !== null) applyActivity(list, new Set())
+    if (list !== null) applyActivity(list, new Map())
   }
 }

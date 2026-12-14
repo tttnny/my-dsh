@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
+const require = createRequire(join(root, 'scripts', 'noop.mjs'));
+
+const dummy = new Proxy(function () {}, {
+  get: (_target, key) => key === '__esModule' ? false : key === 'default' ? dummy : dummy,
+  apply: () => dummy,
+  construct: () => ({}),
+});
+
+function snapshotStore(value) {
+  let current = value;
+  const listeners = new Set();
+  return {
+    getSnapshot: () => current,
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    set: (next) => { current = next; for (const listener of [...listeners]) listener(); },
+    update: (fn) => { current = fn(current); for (const listener of [...listeners]) listener(); },
+  };
+}
+
+const storeApi = {
+  notifySubscribers: (listeners, _label, ...args) => { for (const listener of [...listeners]) listener(...args); },
+  createSnapshotStore: snapshotStore,
+  defineStore: () => ({ getSnapshot: () => ({ turnProcesses: [] }), subscribe: () => () => {} }),
+  shallowEqual: (left, right) => left === right,
+};
+
+function hostModule(spec) {
+  if (spec === 'react') return require('react');
+  if (spec === 'react-dom') return require('react-dom');
+  if (spec === 'react/jsx-runtime') return require('react/jsx-runtime');
+  if (spec === '@deepseek-ai/dsh-client-store') return storeApi;
+  if (spec === '@deepseek-ai/dsh-client-ui-primitives' || spec === '@deepseek-ai/dsh-client-ui-primitives/client') {
+    return new Proxy({}, { get: () => dummy });
+  }
+  return new Proxy({}, { get: () => dummy });
+}
+
+let loaded;
+globalThis.window = {
+  __ModuleLoader__: {
+    load: ({ factory }) => { loaded = factory(hostModule); },
+  },
+};
+
+const hostBundle = (relative) => pathToFileURL(join(root, 'node_modules', relative)).href;
+
+await import(hostBundle('@deepseek-ai/dsh-client-ui-conversation/lib/client.js') + '?host=conversation');
+const conversation = loaded;
+
+await import(hostBundle('@deepseek-ai/dsh-client-ui-chat/lib/client.js') + '?host=chat');
+const chat = loaded;
+
+const form = {
+  getSnapshot: () => ({ status: 'ready', writable: true, value: undefined, revision: 0 }),
+  subscribe: () => () => {},
+  set: async () => true,
+  mutate: async () => true,
+};
+
+const events = [];
+let fallback;
+const views = [];
+const groups = [];
+const chatCtx = {
+  effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {}; },
+  on: () => () => {},
+  get: (name) => name === 'connection' ? { state: snapshotStore({}) } : undefined,
+  inject: () => () => {},
+  slots: {
+    inject: (_name, callback) => {
+      try {
+        const dispose = callback();
+        return typeof dispose === 'function' ? dispose : () => {};
+      } catch {
+        return () => {};
+      }
+    },
+    register: () => () => {},
+    registerFactory: () => () => {},
+  },
+  locale: { register: () => () => {}, bind: () => (key) => key, resolveText: text => text },
+  configForms: { get: () => form },
+  uiSession: { provide: () => {} },
+  uiConversation: {
+    events: {
+      register: (definition) => { events.push(definition); return () => {}; },
+      registerFallback: (definition) => { fallback = definition; return () => {}; },
+    },
+    views: { register: (definition) => { views.push(definition); return () => {}; } },
+    groups: { register: (definition) => { groups.push(definition); return () => {}; } },
+    interactions: {},
+    binding: () => ({}),
+  },
+  sessions: { retainInfo: () => snapshotStore({ retainedFacets: {} }), binding: () => undefined },
+  uiWorkspace: {},
+};
+chat.apply(chatCtx);
+
+let notifyDefinition;
+const notifyCtx = {
+  effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {}; },
+  on: () => () => {},
+  get: () => undefined,
+  slots: { inject: (_slot, callback) => callback(), register: () => () => {} },
+  locale: { register: () => () => {} },
+  configForms: { get: () => form, whileServed: (_namespaces, register) => register(new Set()) },
+  uiConversation: {
+    events: {
+      register: (definition) => { notifyDefinition = definition; return () => {}; },
+    },
+  },
+};
+const synced = Object.fromEntries(
+  ['collapsible', 'summaryOnly', 'summaryRender', 'bodyExpandedByDefault', 'showTime']
+    .map(field => [field, { get: () => undefined }]),
+);
+await import(pathToFileURL(join(root, 'lib', 'client.js')).href + '?assembler=' + Date.now());
+loaded.apply(notifyCtx, synced);
+assert.equal(notifyDefinition?.kind, 'notify-user');
+
+function normalize(definition) {
+  if (typeof definition.match === 'function') return definition;
+  const table = definition.match;
+  return { ...definition, match: event => table[event.type]?.call(definition, event) ?? null };
+}
+
+const entry = (event) => ({ type: 'event', event });
+const resultMessage = (callId) => ({
+  role: 'tool',
+  content: [{ type: 'text', text: 'ok' }],
+  source: { callId },
+  isError: false,
+});
+
+const entries = [
+  entry({ type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } }),
+  entry({ type: 'step/start', seq: 2, time: 1000, data: { turn: 1, step: 1 } }),
+  entry({ type: 'tool/call', seq: 3, time: 1100, data: { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' } }),
+  entry({ type: 'tool/result', seq: 4, time: 1200, surfaceOp: 'append', data: { turn: 1, step: 1, message: resultMessage('c1') } }),
+  entry({
+    type: 'tool/call', seq: 5, time: 1300,
+    data: { turn: 1, step: 1, callId: 'n1', name: 'notify_user', arguments: JSON.stringify({ title: '阶段一', message: '已完成 A' }) },
+  }),
+  entry({
+    type: 'tool/result', seq: 6, time: 1400, surfaceOp: 'append',
+    data: {
+      turn: 1, step: 1, message: resultMessage('n1'),
+      meta: { title: '阶段一', message: '已完成 A' },
+    },
+  }),
+  entry({ type: 'tool/call', seq: 7, time: 1500, data: { turn: 1, step: 1, callId: 'c2', name: 'read', arguments: '{}' } }),
+  entry({ type: 'tool/result', seq: 8, time: 1600, surfaceOp: 'append', data: { turn: 1, step: 1, message: resultMessage('c2') } }),
+];
+
+const assembler = new conversation.ConversationNodeAssembler(
+  { entries: () => [...events.map(normalize), notifyDefinition], fallbackEntry: () => fallback },
+  { entries: () => views },
+  { entries: () => groups, forTarget: target => groups.find(group => group.target === target) },
+);
+assembler.replaceWindow(entries, false);
+assembler.activateTarget('chat');
+assembler.flush();
+
+const snapshot = assembler.snapshot('chat');
+const nodes = snapshot.nodes.values();
+const notifyNodes = nodes.filter(node => node.kind === 'notify-user');
+const toolNodes = nodes.filter(node => node.kind === 'tool-call');
+const grouped = assembler.grouped('chat');
+
+let passed = 0;
+let total = 0;
+function test(label, fn) {
+  total += 1;
+  fn();
+  passed += 1;
+  console.log('  ok   ' + label);
+}
+
+test('宿主 assembler 用本插件定义投影出 notify-user 节点', () => {
+  assert.equal(notifyNodes.length, 1);
+  assert.equal(notifyNodes[0].anchorSeq, 5);
+  assert.equal(notifyNodes[0].data.title, '阶段一');
+  assert.equal(notifyNodes[0].data.message, '已完成 A');
+  assert.equal(notifyNodes[0].data.settled, true);
+});
+
+test('独占认领：宿主自己的工具定义没有为 notify_user 建出多余的工具节点', () => {
+  assert.equal(toolNodes.length, 2);
+  assert.equal(nodes.filter(node => node.kind === 'tool-call').length, 2);
+});
+
+test('宿主 chat 分组把 notify-user 放在 process 组外，不会落进 data-step-process-body', () => {
+  const notifyKey = notifyNodes[0].key;
+  const entriesNow = grouped.entries;
+  const index = entriesNow.findIndex(item => item.kind === 'node' && item.key === notifyKey);
+  assert.ok(index >= 0, '汇报名节点应是顶层渲染项，而不是某个 process 组成员');
+  const groupSnapshots = entriesNow
+    .filter(item => item.kind === 'group')
+    .map(item => grouped.groupSource(item.key).getSnapshot());
+  assert.equal(groupSnapshots.length, 2, '两次汇报之间的两组工具调用各自成组');
+  for (const groupSnapshot of groupSnapshots) {
+    assert.equal(groupSnapshot.members.some(member => member.key === notifyKey), false,
+      'notify-user 不能是 process 组成员（渲染时不能进入 [data-step-process-body]）');
+    const memberKinds = groupSnapshot.members.map(member => nodes.find(node => node.key === member.key)?.kind);
+    assert.deepEqual(memberKinds, ['tool-call']);
+  }
+  assert.equal(entriesNow[index - 1]?.kind, 'group');
+  assert.equal(entriesNow[index + 1]?.kind, 'group');
+});
+
+console.log('\nhost-assembler: ' + passed + '/' + total + ' passed');

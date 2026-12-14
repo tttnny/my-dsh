@@ -4,25 +4,38 @@ import { Button, CodeBlock, Input, Menu, Modal, SegmentedTabs, Switch, writeClip
 import controlsCss from '../../../../../tools/ui/config-controls.css';
 import { TAKEOVER_MODES } from '../../contract.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
-import { NS } from '../locales.ts';
+import { en, NS } from '../locales.ts';
 import { LogPanel, LOG_PANEL_CSS } from './LogPanel.tsx';
-import { FixedModelPicker, RulesList, RULES_LIST_CSS, fixedModelProblem, ruleModelProblem } from './RulesList.tsx';
-import { BUNDLE_CONFIG_KEY, BUNDLE_CONFIG_SLOT, setupPluginPage } from './plugin-page.ts';
+import { FixedModelPicker, RulesList, RULES_LIST_CSS } from './RulesList.tsx';
 import {
-  createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson,
+  createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson, fixedModelProblem,
   parseJudgeJson, parseRowsJson, planRowsImport, SETTINGS_NAMESPACE,
+  ruleModelProblem,
   type CredentialsRemoteLike, type JudgeConfigDraft, type ModelsRemoteLike, type PageState, type Section, type TypeRowDraft,
 } from './store.ts';
 
 const CARD_CSS = `
 .dsh-judge-card { display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; width: 100%; color: var(--dsw-alias-label-primary); container-type: inline-size; }
 .dsh-judge-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.dsh-judge-session-toggle { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; padding: 0 8px; border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); }
-.dsh-judge-session-toggle .dsh-judge-session-switch { position: static; }
-.dsh-judge-session-switch::after { content: ''; position: absolute; inset: 0; border-radius: var(--dsw-radius-md); }
-.dsh-judge-session-toggle:has(.dsh-judge-session-switch:focus-visible) { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-judge-summary { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); text-align: start; cursor: pointer; }
+.dsh-judge-summary:disabled { opacity: 0.5; cursor: default; }
+.dsh-judge-summary:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-judge-summary-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dsh-judge-summary-state, .dsh-judge-summary-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
+.dsh-judge-summary-chevron { width: 12px; height: 12px; }
+.dsh-judge-pane { display: flex; flex-direction: column; min-width: 0; }
+.dsh-judge-pane-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; padding: 0 8px; border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); }
+.dsh-judge-pane-label { min-width: 0; overflow-wrap: anywhere; }
+.dsh-judge-pane-row .dsh-judge-pane-toggle { position: static; flex: none; }
+.dsh-judge-pane-toggle::after { content: ''; position: absolute; inset: 0; border-radius: var(--dsw-radius-md); }
+.dsh-judge-pane-row:has(.dsh-judge-pane-toggle:focus-visible) { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-judge-pane-summary, .dsh-judge-pane-desc { margin: 0; padding: 4px 8px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
+.dsh-judge-pane-action { display: flex; padding: 4px 0 0; }
+.dsh-judge-pane-config { display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; width: 100%; height: 34px; padding: 6px 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; font: var(--dsw-font-xs-13); text-align: start; }
+.dsh-judge-pane-config:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) { .dsh-judge-pane-config:hover { background: var(--dsw-alias-interactive-bg-hover); } }
 @media (hover: hover) {
-  .dsh-judge-session-toggle:has(.dsh-judge-session-switch:not(:disabled)):hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .dsh-judge-summary:not(:disabled):hover, .dsh-judge-pane-row:has(.dsh-judge-pane-toggle:not(:disabled)):hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .dsh-judge-section { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 16px 18px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }
 .dsh-judge-head, .dsh-judge-actions, .dsh-judge-feedback, .dsh-judge-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
@@ -33,6 +46,8 @@ const CARD_CSS = `
 .dsh-judge-status strong { font: var(--dsw-font-xs-strong-13); }
 .dsh-judge-status[data-ready='true'] strong, .dsh-judge-note-ok { color: var(--dsw-alias-state-success-primary); }
 .dsh-judge-note-bad { color: var(--dsw-alias-state-error-primary); }
+.dsh-judge-checklist { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.dsh-judge-checklist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .dsh-judge-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .dsh-judge-field-group { display: grid; align-content: start; min-width: 0; gap: 5px; font: var(--dsw-font-xs-13); }
 .dsh-judge-field-label { font: var(--dsw-font-xs-strong-13); }
@@ -180,9 +195,18 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
 
   useEffect(() => () => { void dispatchCardStore.flush(); }, []);
   useEffect(() => { void dispatchCardStore.loadModels(); }, []);
-  useEffect(() => { if (tab === 'log') void dispatchCardStore.refreshLog(); }, [tab]);
+  useEffect(() => {
+    if (tab !== 'log') return;
+    void dispatchCardStore.refreshLog();
+    const onFocus = () => { void dispatchCardStore.refreshLog({ silent: true }); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [tab]);
 
-  const reasonText = (reason?: string) => t(`reason.${reason ?? 'other'}` as never) || t('reason.unknown');
+  const reasonText = (reason?: string) => {
+    const key = `reason.${reason ?? 'other'}`;
+    return Object.hasOwn(en, key) ? t(key as never) : t('reason.unknown');
+  };
   const origin = judgeOrigin(state.endpointUrl);
   const savedOrigin = judgeOrigin(state.committed.endpointUrl);
   const keyConfigured = origin === savedOrigin && state.key.configured;
@@ -195,17 +219,26 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const fixedProblem = fixedModelProblem(state, fixedRoute);
   const fixedRouteText = [fixedRoute.provider, fixedRoute.model,
     fixedRoute.useDefaultEffort ? t('rows.effortDefault') : fixedRoute.effort].filter(Boolean).join(' · ');
-  const issues = [];
-  if (!state.available) issues.push(t('ready.loading'));
+  const issues: { text: string; target?: string }[] = [];
+  if (!state.available && state.configError !== undefined) {
+    issues.push({ text: t('ready.configError').replace('{error}', state.configError === '' ? t('ready.configErrorUnknown') : state.configError) });
+  } else if (!state.available) issues.push({ text: t('ready.loading') });
   else if (fixedMode) {
-    if (!fixedChosen) issues.push(t('ready.fixedModel'));
-    else if (fixedProblem === 'model-unavailable') issues.push(t('rows.hintModelUnavailable'));
-    else if (fixedProblem === 'effort-not-supported') issues.push(t('rows.hintEffortUnavailable'));
+    if (!fixedChosen) issues.push({ text: t('ready.fixedModel'), target: 'judge-fixed-model' });
+    else if (fixedProblem === 'model-unavailable') issues.push({ text: t('rows.hintModelUnavailable'), target: 'judge-fixed-model' });
+    else if (fixedProblem === 'effort-not-supported') issues.push({ text: t('rows.hintEffortUnavailable'), target: 'judge-fixed-model' });
   } else {
-    if (!savedOrigin) issues.push(t('ready.address'));
-    if (!state.committed.judgeModel.trim()) issues.push(t('ready.model'));
-    if (state.catalogStatus === 'ready' && usableCount === 0) issues.push(t('ready.rules'));
+    if (!savedOrigin) issues.push({ text: t('ready.address'), target: 'judge-service-address' });
+    if (!state.committed.judgeModel.trim()) issues.push({ text: t('ready.model'), target: 'judge-service-model' });
+    if (state.catalogStatus === 'ready' && usableCount === 0) issues.push({ text: t('ready.rules'), target: 'judge-rules-title' });
   }
+  const focusSetupTarget = (targetId?: string) => {
+    if (targetId === undefined) return;
+    const target = document.getElementById(targetId);
+    if (target === null) return;
+    target.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    target.focus({ preventScroll: true });
+  };
   const setupReady = issues.length === 0 && state.catalogStatus === 'ready';
   const count = t('ready.count').replace('{used}', String(usableCount)).replace('{total}', String(state.committed.rows.length));
   const probeStale = probe !== null && (connectionDirty(state) || probe.revision !== state.connectionRevision);
@@ -318,7 +351,19 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           {state.available && state.catalogStatus === 'ready'
             && <span className="dsh-judge-desc">{fixedMode ? fixedRouteText || t('fixedModel.none') : count}</span>}
         </div>
-        {issues.map(issue => <p key={issue} className="dsh-judge-desc">{issue}</p>)}
+        {issues.length > 0 && (
+          <ul className="dsh-judge-checklist">
+            {issues.map(issue => (
+              <li key={issue.text}>
+                <span className="dsh-judge-desc">{issue.text}</span>
+                {issue.target !== undefined && (
+                  <Button size="sm" variant="ghost" aria-label={`${t('ready.go')} · ${issue.text}`}
+                    onClick={() => focusSetupTarget(issue.target)}>{t('ready.go')}</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
         {state.available && !state.writable && <p className="dsh-judge-desc">{t('ready.readOnly')}</p>}
       </section>
 
@@ -352,7 +397,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         </div>
         {saveFeedback(state, 'takeoverMode', t, false)}
         {fixedMode && (
-          <div className="dsh-judge-field-group">
+          <div className="dsh-judge-field-group" id="judge-fixed-model" tabIndex={-1}>
             <div className="dsh-judge-field-label">{t('fixedModel.title')}</div>
             <p className="dsh-judge-desc">{t('fixedModel.desc')}</p>
             {state.catalogStatus !== 'ready' ? (
@@ -388,7 +433,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
                 disabled={state.key.unavailable || !state.writable || !origin}
                 onChange={event => dispatchCardStore.key(event.target.value)} onBlur={commitJudge}
                 onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitJudge(); } }} />
-              <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
+              <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : state.key.originChanged && !keyConfigured ? 'judge.keyOriginChanged' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
             </label>
           </div>
           {state.key.failed && <div className="dsh-judge-feedback">
@@ -414,9 +459,13 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
 
       {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-rules-title">
         <div className="dsh-judge-head">
-          <h3 className="dsh-judge-title" id="judge-rules-title">{t('rows.title')}</h3>
+          <h3 className="dsh-judge-title" id="judge-rules-title" tabIndex={-1}>{t('rows.title')}</h3>
           <div className="dsh-judge-actions">
             <Button size="sm" variant="outline" disabled={!state.writable} onClick={() => dispatchCardStore.addRow()}>{t('rows.add')}</Button>
+            <Button size="sm" variant="outline" disabled={!state.writable || state.rows.length === 0}
+              onClick={() => dispatchCardStore.setAllRowsEnabled(true)}>{t('rows.enableAll')}</Button>
+            <Button size="sm" variant="outline" disabled={!state.writable || state.rows.length === 0}
+              onClick={() => dispatchCardStore.setAllRowsEnabled(false)}>{t('rows.disableAll')}</Button>
             {transfer('rows')}
           </div>
         </div>
@@ -547,8 +596,23 @@ interface ClientContextLike {
   remote?: { models?: ModelsRemoteLike; credentials?: CredentialsRemoteLike };
 }
 
-export function setupSettingsUi(ctx: ClientContextLike): void {
-  if (typeof window === 'undefined') return;
+const BUNDLE_CONFIG_SLOT = 'plugins.bundle.config';
+const BUNDLE_CONFIG_KEY = PLUGIN_NAME;
+
+interface PluginPageSlots {
+  inject(name: string, callback: () => unknown): () => void;
+}
+
+function setupPluginPage(
+  slots: PluginPageSlots | null | undefined,
+  register: () => () => void,
+): () => void {
+  if (!slots || typeof slots.inject !== 'function') return () => {};
+  return slots.inject(BUNDLE_CONFIG_SLOT, register);
+}
+
+export function setupSettingsUi(ctx: ClientContextLike): () => void {
+  if (typeof window === 'undefined') return () => {};
   const t = ctx.locale?.bind?.(NS) ?? ((key: string) => key);
   try {
     dispatchCardStore.attach({
@@ -562,11 +626,20 @@ export function setupSettingsUi(ctx: ClientContextLike): void {
     console.warn('[dsh-subagent-judge-dispatch] 配置表单绑定失败：', error);
   }
 
-  ctx.effect(
-    () => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () =>
+  let disposePage: () => void = () => {};
+  try {
+    disposePage = ctx.configForms.whileServed([SETTINGS_NAMESPACE], () =>
       setupPluginPage(ctx.slots, () => (ctx.slots as NonNullable<ClientContextLike['slots']>).register({
         name: BUNDLE_CONFIG_SLOT, key: BUNDLE_CONFIG_KEY, locale: NS,
-      }, JudgeDispatchPanel))),
-    'dsh-subagent-judge-dispatch: plugins page config',
-  );
+      }, JudgeDispatchPanel)));
+  } catch (error) {
+    console.warn('[dsh-subagent-judge-dispatch] 插件页配置注册失败：', error);
+  }
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    disposePage();
+    dispatchCardStore.detach();
+  };
 }

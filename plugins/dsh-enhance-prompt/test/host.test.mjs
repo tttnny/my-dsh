@@ -108,9 +108,16 @@ function sseEvents(response) {
 function streamCall(chunks, capture) {
   return async (config, signal, configure) => {
     const controls = configure === undefined ? {} : configure({}, { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } })
+    let streamed = false
     return {
       config: { ...config, ...controls },
       async *stream(request) {
+        if (streamed) {
+          const error = new Error('prepared call already streamed')
+          error.code = 'INVALID_PREPARED_CALL'
+          throw error
+        }
+        streamed = true
         if (capture !== undefined) capture.request = request
         for (const chunk of chunks) yield chunk
       },
@@ -122,9 +129,16 @@ function scriptedStreamCall(turns, capturedRequests) {
   let index = 0
   return async (config, signal, configure) => {
     const controls = configure === undefined ? {} : configure({}, { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } })
+    let streamed = false
     return {
       config: { ...config, ...controls },
       async *stream(request) {
+        if (streamed) {
+          const error = new Error('prepared call already streamed')
+          error.code = 'INVALID_PREPARED_CALL'
+          throw error
+        }
+        streamed = true
         capturedRequests.push({
           system: request.system,
           messages: structuredClone(request.messages),
@@ -209,7 +223,8 @@ test('minimal repair agent retries once with append-only prefix cache when turn 
 
   const response = await call(handler, { text: '@/Users/tny/demo/ 弹窗不要透明，要能拖动', sessionId: 's1' })
   assert.equal(response.status, 200)
-  assert.equal(prepareCalls.length, 1)
+  assert.equal(prepareCalls.length, 2, 'the repair attempt must prepare a fresh call handle')
+  assert.deepEqual(prepareCalls[1][0], prepareCalls[0][0])
   assert.equal(requests.length, 2)
   assert.equal(requests[1].system, requests[0].system)
   assert.deepEqual(requests[1].messages[0], requests[0].messages[0])
@@ -222,6 +237,33 @@ test('minimal repair agent retries once with append-only prefix cache when turn 
     sseEvents(response).at(-1).text,
     '@/Users/tny/demo/ 调整弹窗样式与交互：\n1. 背景设为不透明。\n2. 支持拖动。',
   )
+  assert.deepEqual(
+    sseEvents(response).map((event) => event.type),
+    ['delta', 'reset', 'delta', 'done'],
+  )
+})
+
+test('a failed prepare for the repair attempt reports an SSE error instead of reusing the call', async () => {
+  let calls = 0
+  const { handler } = harness({
+    config: { provider: 'config-p', model: 'config-m' },
+    prepareCall: async (config) => {
+      calls += 1
+      if (calls > 1) throw new Error('provider temporarily unavailable')
+      return {
+        config,
+        async *stream() {
+          yield { type: 'text-delta', text: 'missing wrapper tags' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        },
+      }
+    },
+  })
+  const response = await call(handler, { text: '帮我改写这段草稿', sessionId: 's1' })
+  assert.equal(response.status, 200)
+  assert.equal(calls, 2)
+  assert.deepEqual(sseEvents(response).at(-1), { type: 'error', code: 'server' })
+  assert.equal(sseEvents(response).some((event) => event.type === 'done'), false)
 })
 
 test('local repair fixes punctuation or backticks around tokens without triggering a second turn', async () => {

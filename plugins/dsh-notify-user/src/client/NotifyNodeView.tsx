@@ -11,5 +11,5 @@ type NotifyNodeViewProps = PropsRuntime<'conversation.chat.node', 'notify-user'>
 
 export function NotifyNodeView(props: NotifyNodeViewProps): ReactElement {
   const { node, openFile, t } = props;
-  return <NotifyCard data={node.data} config={props} openFile={openFile} t={t} seat="node" />;
+  return <NotifyCard data={node.data} config={props} openFile={openFile} t={t} />;
 }

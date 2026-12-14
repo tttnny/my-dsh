@@ -48,10 +48,12 @@ export interface KeyState {
   writing: boolean;
   failed: boolean;
   error: string;
+  originChanged: boolean;
 }
 
 export interface PageState {
   available: boolean;
+  configError?: string;
   writable: boolean;
   enabled: boolean;
   takeoverMode: TakeoverMode;
@@ -92,7 +94,8 @@ export type SettingsPathOpLike =
 
 export interface ConfigFormLike {
   getSnapshot(): {
-    status: 'loading' | 'ready' | 'unavailable';
+    status: 'loading' | 'ready' | 'unavailable' | 'error';
+    error?: string;
     value?: Record<string, unknown>;
     writable: boolean;
   };
@@ -271,11 +274,45 @@ export function buildModelOptions(groups: readonly ModelProviderGroup[]): ModelO
   return [...byRoute.values()];
 }
 
-export type RowHintKey = 'rows.incomplete' | 'rows.hintNoDescription' | 'rows.hintDuplicateDescription';
+type ModelCatalogState = Pick<PageState, 'models' | 'catalogStatus'>;
+
+type ModelSelectionDraft = Pick<TypeRowDraft, 'provider' | 'model' | 'effort' | 'useDefaultEffort'>;
+
+export type RuleModelProblem = 'model-unavailable' | 'effort-not-supported';
+
+export function readModelSelection(state: ModelCatalogState, selection: ModelSelectionDraft) {
+  const provider = selection.provider.trim();
+  const model = selection.model.trim();
+  const effort = selection.effort.trim();
+  const modelChosen = provider !== '' && model !== '';
+  const effortChosen = selection.useDefaultEffort === true || effort !== '';
+  const option = state.models.find((item) => item.provider === provider && item.model === model);
+  const efforts = option?.efforts;
+  let problem: RuleModelProblem | undefined;
+  if (modelChosen && state.catalogStatus === 'ready' && option === undefined) {
+    problem = 'model-unavailable';
+  } else if (selection.useDefaultEffort !== true && effort !== '' && efforts !== undefined && !efforts.includes(effort)) {
+    problem = 'effort-not-supported';
+  }
+  return { provider, model, effort, modelChosen, effortChosen, option, efforts, problem };
+}
+
+export function ruleModelProblem(state: ModelCatalogState, row: TypeRowDraft): RuleModelProblem | undefined {
+  return readModelSelection(state, row).problem;
+}
+
+export function fixedModelProblem(state: ModelCatalogState, route: FixedRouteDraft): RuleModelProblem | undefined {
+  return readModelSelection(state, route).problem;
+}
+
+export type RowHintKey = 'rows.incomplete' | 'rows.hintNoDescription' | 'rows.hintDuplicateDescription'
+  | 'rows.hintNoModel' | 'rows.hintNoEffort' | 'rows.hintModelUnavailable' | 'rows.hintEffortUnavailable';
 
 export type RowHintKeyTranslator = (key: RowHintKey) => string;
 
-export function rowHints(rows: readonly TypeRowDraft[], index: number, t: RowHintKeyTranslator): string[] {
+export function rowHints(
+  rows: readonly TypeRowDraft[], index: number, t: RowHintKeyTranslator, catalog?: ModelCatalogState,
+): string[] {
   const row = rows[index];
   if (row === undefined) return [];
   const hints: string[] = [];
@@ -285,6 +322,13 @@ export function rowHints(rows: readonly TypeRowDraft[], index: number, t: RowHin
     hints.push(t('rows.hintNoDescription'));
   } else if (rows.some((other, at) => at !== index && other.description.trim() === description)) {
     hints.push(t('rows.hintDuplicateDescription'));
+  }
+  if (row.provider.trim() === '' || row.model.trim() === '') hints.push(t('rows.hintNoModel'));
+  if (row.useDefaultEffort !== true && row.effort.trim() === '') hints.push(t('rows.hintNoEffort'));
+  if (catalog !== undefined) {
+    const problem = readModelSelection(catalog, row).problem;
+    if (problem === 'model-unavailable') hints.push(t('rows.hintModelUnavailable'));
+    if (problem === 'effort-not-supported') hints.push(t('rows.hintEffortUnavailable'));
   }
   return hints;
 }
@@ -390,12 +434,12 @@ export function parseJudgeJson(text: string): JudgeImport {
 function emptyKey(): KeyState {
   return {
     text: '', configured: false, unavailable: false,
-    writing: false, failed: false, error: '',
+    writing: false, failed: false, error: '', originChanged: false,
   };
 }
 
-export class DispatchCardStore {
-  private state: PageState = {
+function initialState(): PageState {
+  return {
     available: false,
     writable: false,
     enabled: DEFAULT_ENABLED,
@@ -428,17 +472,23 @@ export class DispatchCardStore {
     logFailed: false,
     logLoading: false,
   };
+}
+
+export class DispatchCardStore {
+  private state: PageState = initialState();
 
   private listeners = new Set<() => void>();
   private queue: Promise<void> = Promise.resolve();
   private pendingOps: readonly SettingsPathOpLike[] = [];
   private form: ConfigFormLike | null = null;
+  private generation = 0;
   private modelLoadRevision = 0;
   private logLoadRevision = 0;
+  private logRefreshing = false;
   private models: ModelsRemoteLike | null = null;
   private remote: DispatchRemoteLike | null = null;
   private credentials: CredentialsRemoteLike | null = null;
-  private keyEndpoint = '';
+  private keyInputOrigin: string | undefined = undefined;
   private keyStatusRevision = 0;
   private offForm: (() => void) | null = null;
   private translate: (key: string) => string = (key) => key;
@@ -451,25 +501,46 @@ export class DispatchCardStore {
     t: (key: string) => string;
   }): void {
     this.offForm?.();
+    this.offForm = null;
+    this.generation++;
     this.form = options.form;
     this.models = options.models;
     this.modelLoadRevision++;
     this.remote = options.remote;
     this.logLoadRevision++;
+    this.logRefreshing = false;
     this.credentials = options.credentials;
     this.translate = options.t;
-    this.state = {
-      ...this.state,
-      models: [],
-      catalogStatus: 'loading',
-      logLoading: false,
-      key: { ...this.state.key, unavailable: options.credentials === null },
-    };
+    this.keyInputOrigin = undefined;
+    this.pendingOps = [];
+    this.queue = Promise.resolve();
+    this.state = initialState();
+    this.state = { ...this.state, key: { ...this.state.key, unavailable: options.credentials === null } };
     if (this.form !== null) {
       this.offForm = this.form.subscribe(() => this.deriveCommitted());
       this.deriveCommitted();
     }
     void this.refreshKeyStatus();
+  }
+
+  detach(): void {
+    this.generation++;
+    this.offForm?.();
+    this.offForm = null;
+    this.form = null;
+    this.models = null;
+    this.remote = null;
+    this.credentials = null;
+    this.translate = (key) => key;
+    this.modelLoadRevision++;
+    this.logLoadRevision++;
+    this.logRefreshing = false;
+    this.keyStatusRevision++;
+    this.keyInputOrigin = undefined;
+    this.pendingOps = [];
+    this.queue = Promise.resolve();
+    this.listeners.clear();
+    this.state = initialState();
   }
 
   getState(): PageState {
@@ -523,7 +594,14 @@ export class DispatchCardStore {
   private deriveCommitted(notify = true): void {
     const snapshot = this.form?.getSnapshot();
     const value = snapshot?.value;
-    if (value === undefined) return;
+    if (value === undefined) {
+      const configError = snapshot?.status === 'error' ? snapshot.error ?? '' : undefined;
+      if (this.state.configError !== configError) {
+        this.state = { ...this.state, available: false, writable: snapshot?.writable ?? false, configError };
+        if (notify) this.notify();
+      }
+      return;
+    }
     const rows = Array.isArray(value.rows) ? (value.rows as unknown[]).map(readRow) : [];
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
@@ -548,9 +626,12 @@ export class DispatchCardStore {
       return !equal(current, this.state.committed[key]) ||
         (pending?.op === 'set' && !equal(current, pending.value));
     };
+    const nextEndpoint = staged('endpointUrl') ? this.state.endpointUrl : committed.endpointUrl;
+    const syncedKey = this.keyAfterEndpointChange(nextEndpoint);
     this.state = {
       ...this.state,
       available: snapshot?.status === 'ready',
+      configError: undefined,
       writable: snapshot?.writable ?? false,
       committed,
       connectionRevision: this.state.connectionRevision + Number(endpointChanged),
@@ -562,7 +643,7 @@ export class DispatchCardStore {
       judgeModel: staged('judgeModel') ? this.state.judgeModel : committed.judgeModel,
       fixedRoute: staged('fixedRoute') ? this.state.fixedRoute : committed.fixedRoute,
       rows: staged('rows') ? this.state.rows : committed.rows,
-      key: keyOriginChanged ? { ...this.state.key, configured: false } : this.state.key,
+      key: keyOriginChanged ? { ...syncedKey, configured: false } : syncedKey,
     };
     if (notify) this.notify();
     if (keyOriginChanged) void this.refreshKeyStatus();
@@ -573,8 +654,24 @@ export class DispatchCardStore {
     this.notify();
   }
 
+  private keyAfterEndpointChange(nextEndpoint: string): KeyState {
+    if (judgeOrigin(nextEndpoint) === judgeOrigin(this.state.endpointUrl)) return this.state.key;
+    const cleared = this.state.key.text !== '';
+    if (!cleared && !this.state.key.originChanged) return this.state.key;
+    return {
+      ...this.state.key,
+      text: '', failed: false, error: '',
+      originChanged: this.state.key.originChanged || cleared,
+    };
+  }
+
   field(key: 'endpointUrl' | 'judgeModel', value: string): void {
-    this.stage(key === 'endpointUrl' ? { endpointUrl: value } : { judgeModel: value });
+    if (key === 'judgeModel') {
+      this.stage({ judgeModel: value });
+      return;
+    }
+    const keyState = this.keyAfterEndpointChange(value);
+    this.stage({ endpointUrl: value, key: keyState });
   }
 
   toggle(key: 'enabled' | 'logEnabled' | 'logDetails', value: boolean): void {
@@ -588,8 +685,8 @@ export class DispatchCardStore {
   }
 
   key(text: string): void {
-    this.keyEndpoint = this.state.endpointUrl;
-    this.stage({ key: { ...this.state.key, text, failed: false, error: '' } });
+    this.keyInputOrigin = judgeOrigin(this.state.endpointUrl);
+    this.stage({ key: { ...this.state.key, text, failed: false, error: '', originChanged: false } });
   }
 
   describeRow(index: number, description: string): void {
@@ -649,9 +746,11 @@ export class DispatchCardStore {
   }
 
   replaceJudgeConfig(draft: JudgeConfigDraft): void {
+    const nextKey = this.keyAfterEndpointChange(draft.endpointUrl);
     this.stage({
       endpointUrl: draft.endpointUrl,
       judgeModel: draft.judgeModel,
+      key: nextKey,
     });
     void this.commit('judge');
   }
@@ -675,8 +774,29 @@ export class DispatchCardStore {
     void this.commit('rows');
   }
 
+  duplicateRow(index: number): void {
+    const source = this.state.rows[index];
+    if (source === undefined) return;
+    const { stableId: _stableId, ...copy } = source;
+    const rows = [...this.state.rows];
+    rows.splice(index + 1, 0, { ...copy });
+    this.stage({ rows });
+    void this.commit('rows');
+  }
+
+  setAllRowsEnabled(enabled: boolean): void {
+    if (this.state.rows.length === 0 || this.state.rows.every((row) => row.enabled === enabled)) return;
+    this.stage({ rows: this.state.rows.map((row) => ({ ...row, enabled })) });
+    void this.commit('rows');
+  }
+
   commit(section: Section): Promise<void> {
-    this.queue = this.queue.then(() => this.write(section)).catch(() => {
+    const generation = this.generation;
+    this.queue = this.queue.then(() => {
+      if (generation !== this.generation) return;
+      return this.write(section);
+    }).catch(() => {
+      if (generation !== this.generation) return;
       this.pendingOps = [];
       this.state = { ...this.state, writing: '', writeErrors: {
         ...this.state.writeErrors, [section]: this.translate('write.invalid'),
@@ -693,6 +813,7 @@ export class DispatchCardStore {
   }
 
   private async write(section: Section): Promise<void> {
+    const generation = this.generation;
     const form = this.form;
     if (form === null || !this.state.writable) return;
 
@@ -721,9 +842,18 @@ export class DispatchCardStore {
       ops.push({ op: 'set', path: [section], value: this.state[section] });
     }
 
-    const rawKey = section === 'judge' ? this.state.key.text : '';
+    let rawKey = section === 'judge' ? this.state.key.text : '';
+    if (rawKey.trim() !== '' && this.keyInputOrigin !== undefined
+      && judgeOrigin(this.state.endpointUrl) !== this.keyInputOrigin) {
+      rawKey = '';
+      this.state = {
+        ...this.state,
+        key: { ...this.state.key, text: '', failed: false, error: '', originChanged: true },
+      };
+      this.notify();
+    }
     const typedKey = rawKey.trim();
-    const keyEndpoint = this.keyEndpoint;
+    const keyEndpoint = this.state.endpointUrl;
     if (ops.length === 0 && typedKey === '') {
       if (this.state.writeErrors[section] !== undefined) {
         const errors = { ...this.state.writeErrors };
@@ -741,7 +871,8 @@ export class DispatchCardStore {
     let failure = '';
     let keyFailed = false;
     if (typedKey !== '') {
-      const result = await this.writeKey(keyEndpoint, rawKey);
+      const result = await this.writeKey(keyEndpoint, rawKey, generation);
+      if (generation !== this.generation) return;
       if (!result.ok) {
         failure = result.error;
         keyFailed = true;
@@ -750,8 +881,10 @@ export class DispatchCardStore {
     if (failure === '' && ops.length > 0) {
       try {
         const landed = await form.mutate(ops);
+        if (generation !== this.generation) return;
         if (!landed) failure = this.translate('write.refused');
       } catch (error) {
+        if (generation !== this.generation) return;
         failure = error instanceof Error && error.message !== '' ? error.message : this.translate('write.invalid');
       }
     }
@@ -764,55 +897,75 @@ export class DispatchCardStore {
     this.notify();
   }
 
-  private async writeKey(endpoint: string, rawKey: string): Promise<{ ok: boolean; error: string }> {
+  private async writeKey(endpoint: string, rawKey: string, generation: number): Promise<{ ok: boolean; error: string }> {
+    if (generation !== this.generation) return { ok: false, error: '' };
     const credentials = this.credentials;
     this.state = { ...this.state, key: { ...this.state.key, writing: true } };
     this.notify();
     try {
       if (credentials === null) throw new Error(this.translate('key.unavailable'));
       const ref = await judgeKeyRef(endpoint);
+      if (generation !== this.generation) return { ok: false, error: '' };
       if (ref === undefined) throw new Error(this.translate('key.endpointRequired'));
       const response = await credentials.set(ref, rawKey.trim());
+      if (generation !== this.generation) return { ok: false, error: '' };
       if (!response.ok) {
         const error = response.error.message || this.translate('key.writeFailed');
         this.state = { ...this.state, key: { ...this.state.key, writing: false, failed: true, error } };
         return { ok: false, error };
       }
+      const sameKey = this.state.key.text === rawKey && judgeOrigin(this.state.endpointUrl) === judgeOrigin(endpoint);
       this.state = {
         ...this.state,
         connectionRevision: this.state.connectionRevision + 1,
         key: {
           ...this.state.key, writing: false, failed: false, error: '',
-          text: this.state.key.text === rawKey && this.keyEndpoint === endpoint ? '' : this.state.key.text,
+          originChanged: sameKey ? false : this.state.key.originChanged,
+          text: sameKey ? '' : this.state.key.text,
         },
       };
+      if (sameKey) this.keyInputOrigin = undefined;
       await this.refreshKeyStatus();
+      if (generation !== this.generation) return { ok: false, error: '' };
       return { ok: true, error: '' };
     } catch (error) {
+      if (generation !== this.generation) return { ok: false, error: '' };
       const message = error instanceof Error && error.message !== '' ? error.message : this.translate('key.writeFailed');
       this.state = { ...this.state, key: { ...this.state.key, writing: false, failed: true, error: message } };
       return { ok: false, error: message };
     }
   }
 
-  async refreshLog(): Promise<void> {
-    if (this.state.logLoading) return;
+  async refreshLog(options: { silent?: boolean } = {}): Promise<void> {
+    const silent = options.silent === true;
+    if (this.logRefreshing) return;
     const remote = this.remote;
     if (remote === null) {
       this.state = { ...this.state, logLoaded: true, logFailed: true };
       this.notify();
       return;
     }
+    this.logRefreshing = true;
     const revision = ++this.logLoadRevision;
-    this.state = { ...this.state, logLoading: true };
-    this.notify();
+    if (!silent) {
+      this.state = { ...this.state, logLoading: true };
+      this.notify();
+    }
     try {
       const { entries, recovered } = await remote.log();
       if (revision !== this.logLoadRevision) return;
-      this.state = { ...this.state, log: entries, logRecovered: recovered, logLoaded: true, logFailed: false, logLoading: false };
+      this.state = {
+        ...this.state, log: entries, logRecovered: recovered, logLoaded: true, logFailed: false,
+        ...(silent ? {} : { logLoading: false }),
+      };
     } catch {
       if (revision !== this.logLoadRevision) return;
-      this.state = { ...this.state, logLoaded: true, logFailed: true, logLoading: false };
+      this.state = {
+        ...this.state, logLoaded: true, logFailed: true,
+        ...(silent ? {} : { logLoading: false }),
+      };
+    } finally {
+      if (revision === this.logLoadRevision) this.logRefreshing = false;
     }
     this.notify();
   }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Claude Fonts",
-    "description": "Replies use serif type, controls use sans serif, and code uses monospace. Includes Anthropic fonts and Noto for Chinese. Disable to restore DSH fonts.",
+    "description": "Replies use serif type, controls use sans serif, and code uses monospace. Toggle each role and the first-screen preload on the plugin page. Includes Anthropic fonts and Noto for Chinese. Disable to restore DSH fonts.",
     "detail": "docs/DETAIL.md"
   }
 }

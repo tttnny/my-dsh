@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { IconCheckOutlineRegular, IconChevronRightOutlineRegular, MenuGroup, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelDirectoryState, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { effortFor, readEfforts } from './effort-memory.ts'
 import { isFavorite, readFavorites, storageOf } from './favorites.ts'
+import { readRecent } from './recent.ts'
 import type { PickerStore } from './picker-state.ts'
-import { planModelCommit, sameModel, selectionOf } from './selection.ts'
-import type { CatalogModel } from './rows.ts'
+import { flattenGroups, modelKey, type CatalogModel } from './rows.ts'
+import { commitSelection, sameModel, selectionOf } from './selection.ts'
+import { LoadNotices } from './StatusNotices.tsx'
 import css from './ModelOptions.module.css'
 
 export const QUICK_MODELS_PANE = 'lynn-quick-models'
@@ -46,15 +47,16 @@ function confirmOnTab(event: KeyboardEvent<HTMLButtonElement>): void {
 
 type QuickModelsProps = PropsRuntime<'conversation.input.model.pane'>
   & PropsLocale<'modelSubmenu'>
-  & Pick<ModelSelectInjected, 'directory' | 'resolveText' | 'select'>
+  & Pick<ModelSelectInjected, 'directory' | 'resolveText' | 'select' | 'load'>
   & {
     readonly sessionId: string
     readonly picker: PickerStore
   }
 
-export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure, directory, resolveText, select, t }: QuickModelsProps) {
+export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure, directory, resolveText, select, load, t }: QuickModelsProps) {
   const state = useSyncExternalStore<ModelDirectoryState>((listener) => directory.subscribe(listener), () => directory.getSnapshot())
   const [favorites] = useState(() => readFavorites(storageOf()))
+  const [recent] = useState(() => readRecent(storageOf()))
   const open = useRef(false)
   useLayoutEffect(() => {
     open.current = true
@@ -68,55 +70,72 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
       (live !== null && sameModel(live, group.id, model.id)) || isFavorite(favorites, group.id, model.id))
     return models.length === 0 ? [] : [{ ...group, models }]
   })
+  const catalog = useMemo(() => new Map(flattenGroups(state.groups).map((row) => [
+    modelKey(row.provider, row.model), row,
+  ])), [state.groups])
+  const recentRows = recent.flatMap((entry) => {
+    if (live !== null && sameModel(live, entry.provider, entry.model)) return []
+    if (isFavorite(favorites, entry.provider, entry.model)) return []
+    const row = catalog.get(modelKey(entry.provider, entry.model))
+    return row === undefined ? [] : [row]
+  })
 
   const choose = async (provider: string, model: CatalogModel): Promise<void> => {
     if (busy || directory.getSnapshot().pending !== null) return
-    const remembered = effortFor(readEfforts(storageOf()), provider, model.id)
-    const selection = planModelCommit(live, provider, model.id, () => model.reasoning, remembered)
-    if (selection === null) {
-      dismiss()
-      return
-    }
-    const result = await select(selection)
-    if (result === undefined) return
-    if (result.ok) {
-      if (open.current) dismiss()
-      return
-    }
-    reportFailure(result.error.code === 'session/writer-held'
-      ? t('error.sessionInUse')
-      : t('error.action', { message: `${result.error.code}: ${result.error.message}` }))
+    await commitSelection({
+      live,
+      provider,
+      model: model.id,
+      reasoningOf: () => model.reasoning,
+      locked,
+      isPending: () => directory.getSnapshot().pending !== null,
+      active: () => open.current,
+      select,
+      close: dismiss,
+      reportFailure,
+      t,
+    })
   }
 
+  const renderModel = (provider: string, model: CatalogModel, selected: boolean) => {
+    const pending = state.pending !== null && sameModel(state.pending, provider, model.id)
+    return <button
+      key={`${provider}/${model.id}`}
+      type="button"
+      role="menuitemradio"
+      aria-checked={selected}
+      aria-disabled={busy}
+      autoFocus={selected}
+      className={css.quickOption}
+      title={model.name}
+      onClick={() => { void choose(provider, model) }}
+      onKeyDown={confirmOnTab}
+    >
+      <span className={css.quickCopy}>
+        <span className={css.quickName}>{model.name}</span>
+        {model.badge !== undefined && <Tag className={css.quickBadge} tone={model.badge.tone}>{resolveText(model.badge.text)}</Tag>}
+      </span>
+      <span className={css.quickCheck} aria-hidden="true">
+        {pending ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
+      </span>
+    </button>
+  }
+
+  const loading = state.status === 'loading'
+  const failed = state.status === 'error' && state.error !== null
+  const showEmpty = groups.length === 0 && recentRows.length === 0
+    && !loading && !failed && state.failures.length === 0
+
   return <div role="menu" aria-label={t('picker.quick')} aria-busy={busy}>
-    {groups.length === 0 && <div className={css.notice} role="status">
-      {t(state.status === 'loading' ? 'status.loading' : 'status.empty')}
-    </div>}
+    <LoadNotices state={state} failures={state.failures} onReload={load} t={t} />
+    {showEmpty && <div className={css.notice}>{t('status.empty')}</div>}
+    {recentRows.length > 0 && <MenuGroup label={t('picker.recent')}>
+      {recentRows.map((row) => renderModel(row.provider, row.entry, false))}
+    </MenuGroup>}
     {groups.map((group) => <MenuGroup key={group.id} label={group.name}>
-      {group.models.map((model) => {
-        const selected = live !== null && sameModel(live, group.id, model.id)
-        const pending = state.pending !== null && sameModel(state.pending, group.id, model.id)
-        return <button
-          key={model.id}
-          type="button"
-          role="menuitemradio"
-          aria-checked={selected}
-          aria-disabled={busy}
-          autoFocus={selected}
-          className={css.quickOption}
-          title={model.name}
-          onClick={() => { void choose(group.id, model) }}
-          onKeyDown={confirmOnTab}
-        >
-          <span className={css.quickCopy}>
-            <span className={css.quickName}>{model.name}</span>
-            {model.badge !== undefined && <Tag className={css.quickBadge} tone={model.badge.tone}>{resolveText(model.badge.text)}</Tag>}
-          </span>
-          <span className={css.quickCheck} aria-hidden="true">
-            {pending ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
-          </span>
-        </button>
-      })}
+      {group.models.map((model) => renderModel(
+        group.id, model, live !== null && sameModel(live, group.id, model.id),
+      ))}
     </MenuGroup>)}
     <div className={css.quickFooter}>
       <button

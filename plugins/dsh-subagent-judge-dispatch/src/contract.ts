@@ -4,6 +4,7 @@ import type { DispatchLogReason, LogEntry, ProbeOutcome } from './server/types.t
 export const TAKEOVER_MODES = ['force', 'when-unspecified', 'fixed'] as const;
 export type TakeoverMode = typeof TAKEOVER_MODES[number];
 export const DEFAULT_TAKEOVER_MODE: TakeoverMode = 'force';
+export const BUNDLE_NAME = '@lynn123411/dsh-subagent-judge-dispatch';
 
 const BASE_PATH = '/api/dsh-subagent-judge-dispatch';
 export const LOG_ROUTE_PATH = `${BASE_PATH}/log`;

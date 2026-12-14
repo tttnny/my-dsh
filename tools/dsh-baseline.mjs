@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { currentKernel, kernelBaselines, listPackages, repoRoot, writeJson } from './lib/repo.mjs';
+import { SOURCE_PATCHED_DEV_DEPENDENCIES, currentKernel, kernelBaselines, listPackages, repoRoot, writeJson } from './lib/repo.mjs';
 
 function parseArgs(argv) {
   const out = {};
@@ -68,7 +68,8 @@ function plan(entry) {
   for (const field of ['dependencies', 'peerDependencies', 'devDependencies']) {
     for (const [name, range] of Object.entries(entry.pkg[field] ?? {})) {
       if (name.startsWith('@deepseek-ai/dsh-') && range !== dshRange) {
-        changes.push({ path: `${field}.${name}`, from: range, to: dshRange });
+        const exactPinned = field === 'devDependencies' && range === target.dsh && SOURCE_PATCHED_DEV_DEPENDENCIES.has(name);
+        if (!exactPinned) changes.push({ path: `${field}.${name}`, from: range, to: dshRange });
       }
       if (name === '@deepseek-ai/cordis' && target.cordis !== undefined && range !== target.cordis) {
         changes.push({ path: `${field}.${name}`, from: range, to: target.cordis });

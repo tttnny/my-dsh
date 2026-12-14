@@ -61,3 +61,66 @@
 .dsh-notify-config-error {
   color: var(--dsw-alias-state-error-primary);
 }
+
+.dsh-notify-config-subhead {
+  margin: 2px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-notify-config-overrides {
+  padding: 4px 0 10px;
+}
+
+.dsh-notify-config-override-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-notify-config-override {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 28px;
+  padding: 2px 0;
+}
+
+.dsh-notify-config-override-title {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dsh-notify-config-override-value {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-notify-config-reset,
+.dsh-notify-config-override-reset {
+  position: relative;
+  flex: none;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-notify-config-preview {
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+}
+
+.dsh-notify-config-preview-label {
+  margin-bottom: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}

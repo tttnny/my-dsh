@@ -1,5 +1,5 @@
 html[data-native-plus='on'] body {
-  --np-heading-color: var(--dsw-alias-link);
+  --np-heading-color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
   --np-panel-fill: #f4f4f4;
 
   --np-hairline: color-mix(in srgb, var(--dsw-alias-link) 22%, transparent);
@@ -14,10 +14,12 @@ html[data-native-plus='on'] body {
     0 2px 6px color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
   --np-code-block: var(--dsw-alias-markdown-code-block);
   --np-code-banner: var(--dsw-alias-markdown-code-block-banner);
-  --np-list-marker: var(--dsw-alias-link);
+  --np-list-marker: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
 }
 
 html[data-native-plus='on'] body[data-ds-dark-theme] {
+  --np-heading-color: var(--dsw-alias-link);
+  --np-list-marker: var(--dsw-alias-link);
   --np-panel-fill: var(--dsw-static-neutral-850);
   --np-inline-code-glow:
     0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 60%, transparent),

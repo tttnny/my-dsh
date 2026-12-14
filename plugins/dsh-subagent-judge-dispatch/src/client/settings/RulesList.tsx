@@ -3,8 +3,8 @@ import { Button, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-cl
 import type { JudgeDispatchLocaleKey } from '../locales.ts';
 import { numberTypeRows } from '../../server/judge-prompt.ts';
 import {
-  dispatchCardStore, routeKey, rowHints, splitRouteKey,
-  type FixedRouteDraft, type ModelOption, type PageState, type TypeRowDraft,
+  dispatchCardStore, readModelSelection, routeKey, rowHints, splitRouteKey,
+  type ModelOption, type PageState, type TypeRowDraft,
 } from './store.ts';
 
 export const RULES_LIST_CSS = `
@@ -65,7 +65,6 @@ export const RULES_LIST_CSS = `
 
 type Translate = (key: JudgeDispatchLocaleKey) => string;
 type Direction = 'up' | 'down';
-type RuleModelProblem = 'model-unavailable' | 'effort-not-supported';
 const CLEAR_MODEL_SEARCH = 'clear-model-search';
 
 function providerLabel(option: ModelOption, models: readonly ModelOption[]): string {
@@ -98,31 +97,6 @@ function modelMenuItems(models: readonly ModelOption[], query: string): MenuEntr
 }
 
 type ModelSelectionDraft = Pick<TypeRowDraft, 'provider' | 'model' | 'effort' | 'useDefaultEffort'>;
-
-function readModelSelection(state: PageState, selection: ModelSelectionDraft) {
-  const provider = selection.provider.trim();
-  const model = selection.model.trim();
-  const effort = selection.effort.trim();
-  const modelChosen = provider !== '' && model !== '';
-  const effortChosen = selection.useDefaultEffort === true || effort !== '';
-  const option = state.models.find((item) => item.provider === provider && item.model === model);
-  const efforts = option?.efforts;
-  let problem: RuleModelProblem | undefined;
-  if (modelChosen && state.catalogStatus === 'ready' && option === undefined) {
-    problem = 'model-unavailable';
-  } else if (selection.useDefaultEffort !== true && effort !== '' && efforts !== undefined && !efforts.includes(effort)) {
-    problem = 'effort-not-supported';
-  }
-  return { provider, model, effort, modelChosen, effortChosen, option, efforts, problem };
-}
-
-export function ruleModelProblem(state: PageState, row: TypeRowDraft): RuleModelProblem | undefined {
-  return readModelSelection(state, row).problem;
-}
-
-export function fixedModelProblem(state: PageState, route: FixedRouteDraft): RuleModelProblem | undefined {
-  return readModelSelection(state, route).problem;
-}
 
 function commitRows(): void {
   void dispatchCardStore.commit('rows');
@@ -273,12 +247,7 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
   const editorId = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
   const description = draft.description.trim();
-  const { modelChosen, effortChosen, problem } = readModelSelection(state, draft);
-  const hints = rowHints(state.rows, index, (key) => key === 'rows.hintDuplicateDescription' ? t(key) : '').filter(Boolean);
-  if (!modelChosen) hints.push(t('rows.hintNoModel'));
-  if (!effortChosen) hints.push(t('rows.hintNoEffort'));
-  if (problem === 'model-unavailable') hints.push(t('rows.hintModelUnavailable'));
-  if (problem === 'effort-not-supported') hints.push(t('rows.hintEffortUnavailable'));
+  const hints = rowHints(state.rows, index, t, state);
 
   useLayoutEffect(() => {
     if (editingDescription) editor.current?.focus();
@@ -303,6 +272,12 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
           )}
         </div>
         <div className="dsh-judge-rule-actions">
+          <Button
+            size="sm"
+            disabled={!state.writable}
+            aria-label={`${t('rows.duplicate')} ${position}`}
+            onClick={() => dispatchCardStore.duplicateRow(index)}
+          >{t('rows.duplicate')}</Button>
           <Button
             size="sm"
             className="my-dsh-fold"

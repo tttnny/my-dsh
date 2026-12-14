@@ -9,8 +9,8 @@ import {
 import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { OpenFileOptions } from '@deepseek-ai/dsh-client-ui-chat/client';
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
-import { NOTIFY_TOOL_NAME } from '../shared/config.js';
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types';
+import { NOTIFY_TOOL_NAME, normalizeSummaryRender, type SummaryRender } from '../shared/config.js';
 import type { PluginConfig } from '../config.js';
 import { DEFAULT_CLIENT_CONFIG } from './config.js';
 import { NS } from './locales.js';
@@ -21,31 +21,37 @@ export type CardHooks = Pick<SyncedConfig<PluginConfig>,
   'collapsible' | 'summaryOnly' | 'summaryRender' | 'bodyExpandedByDefault' | 'showTime'>;
 export type CardConfigProps = InjectFace<{ hooks: CardHooks }>;
 
-type NotifyCardProps = {
-  readonly config: CardConfigProps;
+export interface NotifyCardPresentation {
+  readonly collapsible: boolean;
+  readonly summaryOnly: boolean;
+  readonly summaryRender: SummaryRender;
+  readonly bodyExpandedByDefault: boolean;
+  readonly showTime: boolean;
+}
+
+type NotifyCardViewProps = {
   readonly data: NotifyCardData;
   readonly openFile: (path: string, options?: OpenFileOptions) => void;
   readonly t: PropsLocale<typeof NS>['t'];
-  readonly seat: 'node' | 'row';
+  readonly presentation: NotifyCardPresentation;
 };
 
-function markdownLabels(t: NotifyCardProps['t']): MarkdownLabels {
+type NotifyCardProps = Omit<NotifyCardViewProps, 'presentation'> & {
+  readonly config: CardConfigProps;
+};
+
+function markdownLabels(t: NotifyCardViewProps['t']): MarkdownLabels {
   return {
     code: { copyLabel: t('markdown.copy'), copiedLabel: t('markdown.copied') },
     footnotes: t('markdown.footnotes'),
   };
 }
 
-export function NotifyCard({
-  data, openFile, t, seat,
-  config: { useCollapsible, useSummaryOnly, useSummaryRender, useBodyExpandedByDefault, useShowTime },
-}: NotifyCardProps): ReactElement {
-  const collapsibleByConfig = useCollapsible(value => value ?? DEFAULT_CLIENT_CONFIG.collapsible);
-  const summaryOnly = useSummaryOnly(value => value ?? DEFAULT_CLIENT_CONFIG.summaryOnly);
-  const summaryRender = useSummaryRender(value => value ?? DEFAULT_CLIENT_CONFIG.summaryRender);
-  const bodyExpandedByDefault = useBodyExpandedByDefault(value => value ?? DEFAULT_CLIENT_CONFIG.bodyExpandedByDefault);
-  const showTime = useShowTime(value => value ?? DEFAULT_CLIENT_CONFIG.showTime);
+export function NotifyCardView({ data, openFile, t, presentation }: NotifyCardViewProps): ReactElement {
+  const { collapsible: collapsibleByConfig, summaryOnly, summaryRender, bodyExpandedByDefault, showTime } = presentation;
   const [open, setOpen] = useState<boolean | null>(null);
+  const settled = data.settled;
+  const stateLabel = <span className="dsh-notify-sr-only" role="status">{t(settled ? 'row.settled' : 'row.preparing')}</span>;
 
   if (data.failure !== undefined) {
     return (
@@ -58,7 +64,7 @@ export function NotifyCard({
 
   const title = titleOf({ title: data.title, message: data.message }, t('row.fallbackTitle'));
   const time = showTime ? formatClock(data.time) : null;
-  const titleNode = data.settled ? title : <TextShimmer active>{title}</TextShimmer>;
+  const titleNode = settled ? title : <TextShimmer active>{title}</TextShimmer>;
 
   if (summaryOnly && summaryRender === 'prose') {
     return (
@@ -66,8 +72,10 @@ export function NotifyCard({
         className="dsh-notify-prose"
         data-tone="prose"
         data-tool={NOTIFY_TOOL_NAME}
-        data-state={data.settled ? 'settled' : 'running'}
+        data-state={settled ? 'settled' : 'running'}
+        aria-busy={settled ? undefined : true}
       >
+        {stateLabel}
         <MarkdownDelegateProvider openFile={openFile}>
           <MarkdownText text={title} labels={markdownLabels(t)} />
         </MarkdownDelegateProvider>
@@ -75,7 +83,6 @@ export function NotifyCard({
     );
   }
 
-  const showDot = !(summaryOnly && summaryRender === 'blue');
   const hasBody = !summaryOnly && data.message.trim().length > 0;
   const collapsible = collapsibleByConfig && hasBody;
   const expanded = collapsible ? open ?? bodyExpandedByDefault : true;
@@ -83,12 +90,13 @@ export function NotifyCard({
   return (
     <div
       className="dsh-notify-card"
-      data-seat={seat}
       data-tool={NOTIFY_TOOL_NAME}
-      data-state={data.settled ? 'settled' : 'running'}
+      data-state={settled ? 'settled' : 'running'}
       data-tone={summaryOnly ? summaryRender : undefined}
       data-collapsible={collapsible || undefined}
+      aria-busy={settled ? undefined : true}
     >
+      {stateLabel}
       <div className="dsh-notify-head">
         {collapsible ? (
           <button
@@ -105,11 +113,9 @@ export function NotifyCard({
           </button>
         ) : (
           <>
-            {showDot ? (
-              <span className="dsh-notify-dot" aria-hidden="true">
-                <span className="dsh-notify-dot-idle" />
-              </span>
-            ) : null}
+            <span className="dsh-notify-dot" aria-hidden="true">
+              <span className="dsh-notify-dot-idle" />
+            </span>
             <span className="dsh-notify-title">{titleNode}</span>
           </>
         )}
@@ -123,5 +129,26 @@ export function NotifyCard({
         </div>
       ) : null}
     </div>
+  );
+}
+
+export function NotifyCard({
+  data, openFile, t,
+  config: { useCollapsible, useSummaryOnly, useSummaryRender, useBodyExpandedByDefault, useShowTime },
+}: NotifyCardProps): ReactElement {
+  const collapsible = useCollapsible(value => value ?? DEFAULT_CLIENT_CONFIG.collapsible);
+  const summaryOnly = useSummaryOnly(value => value ?? DEFAULT_CLIENT_CONFIG.summaryOnly);
+  const summaryRender = normalizeSummaryRender(
+    useSummaryRender(value => value ?? DEFAULT_CLIENT_CONFIG.summaryRender),
+  );
+  const bodyExpandedByDefault = useBodyExpandedByDefault(value => value ?? DEFAULT_CLIENT_CONFIG.bodyExpandedByDefault);
+  const showTime = useShowTime(value => value ?? DEFAULT_CLIENT_CONFIG.showTime);
+  return (
+    <NotifyCardView
+      data={data}
+      openFile={openFile}
+      t={t}
+      presentation={{ collapsible, summaryOnly, summaryRender, bodyExpandedByDefault, showTime }}
+    />
   );
 }

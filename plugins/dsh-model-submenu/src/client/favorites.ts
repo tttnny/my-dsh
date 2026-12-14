@@ -39,11 +39,25 @@ export function toggleFavorite(
   const next = isFavorite(current, provider, model)
     ? current.filter((row) => row.provider !== provider || row.model !== model)
     : [...current, { provider, model }]
+  writeFavorites(storage, next)
+  return next
+}
+
+export function writeFavorites(
+  storage: FavoritesStorage | undefined,
+  favorites: readonly FavoriteModel[],
+): void {
   try {
-    storage?.setItem(FAVORITES_KEY, JSON.stringify(next))
+    storage?.setItem(FAVORITES_KEY, JSON.stringify(favorites))
   } catch {
   }
-  return next
+}
+
+export function keepKnownFavorites(
+  favorites: readonly FavoriteModel[],
+  isKnown: (provider: string, model: string) => boolean,
+): FavoriteModel[] {
+  return favorites.filter((row) => isKnown(row.provider, row.model))
 }
 
 export function isFavorite(

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   FEATURE_ATTRIBUTES, INLINE_STROKE_ATTRIBUTE, INLINE_TINT_ATTRIBUTE, PROJECTED_ATTRIBUTES, ROOT_ATTRIBUTE,
 } from '../src/client/settings.ts';
+import { flattenRules } from './css-rules.mjs';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -41,35 +42,9 @@ function strip(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-function withoutKeyframes(css) {
-  let out = css;
-  for (;;) {
-    const start = out.indexOf('@keyframes');
-    if (start === -1) return out;
-    const open = out.indexOf('{', start);
-    if (open === -1) return out;
-    let depth = 0;
-    let end = -1;
-    for (let i = open; i < out.length; i += 1) {
-      if (out[i] === '{') depth += 1;
-      else if (out[i] === '}') {
-        depth -= 1;
-        if (depth === 0) {
-          end = i + 1;
-          break;
-        }
-      }
-    }
-    if (end === -1) return out;
-    out = out.slice(0, start) + out.slice(end);
-  }
-}
-
 function ungatedRules(css) {
   const offenders = [];
-  for (const rule of withoutKeyframes(strip(css)).matchAll(/([^{}]+)\{[^{}]*\}/g)) {
-    const selector = rule[1].trim();
-    if (selector === '' || selector.startsWith('@')) continue;
+  for (const { selector } of flattenRules(css)) {
     const live = "html[data-native-plus='on']";
     const preview = /^:is\((html\[data-native-plus='on'\](\[data-np-[a-z-]+\]) \[data-chat-flow-kind='assistant-step'\]:not\(\[data-chat-group-part='reasoning'\]\)), \.dsh-np-preview\[data-native-plus='on'\]\2\)/;
     if (!selector.startsWith(live) && !preview.test(selector)) offenders.push(selector);
@@ -99,13 +74,15 @@ test('每一层都挂在根属性下面（关掉就整段不匹配）', () => {
 test('规则遍历器抓得住漏挂根属性的规则，也认得关键帧（否则上一条是空转）', () => {
   assert.deepEqual(ungatedRules("[data-y] { color: red; }"), ['[data-y]']);
   assert.deepEqual(ungatedRules('@keyframes k { 0%, 100% { opacity: 0.4; } }'), []);
+  assert.deepEqual(ungatedRules("html[data-native-plus='on'] { & [data-y] { color: red; } }"), []);
+  assert.deepEqual(ungatedRules("[data-y] { & div { color: red; } }"), ['[data-y] div']);
+  assert.deepEqual(ungatedRules("[data-y] { color: blue; & div { color: red; } }"), ['[data-y]', '[data-y] div']);
+  assert.deepEqual(ungatedRules("html[data-native-plus='on'] { @media (forced-colors: active) { & [data-y] { border: 1px solid CanvasText; } } }"), []);
 });
 
 function proseScopeOffenders(css) {
   const offenders = [];
-  for (const rule of withoutKeyframes(strip(css)).matchAll(/([^{}]+)\{[^{}]*\}/g)) {
-    const selector = rule[1].trim();
-    if (selector === '' || selector.startsWith('@')) continue;
+  for (const { selector } of flattenRules(css)) {
     if (!selector.includes("data-chat-flow-kind='assistant-step'")) continue;
     if (!selector.includes(":not([data-chat-group-part='reasoning'])") || !/\[data-np-[a-z-]+\]/.test(selector)) {
       offenders.push(selector.slice(0, 80));
@@ -188,10 +165,11 @@ test('单行重排只在实测会话列容器够宽时应用', () => {
 });
 
 test('表格撑满卡片外框，宿主宽表格收回列宽并保住卡内横向滚动', () => {
-  const css = sheets['markdown.css'];
-  assert.match(css, /:where\(table\) \{[^}]*width:\s*100%;[^}]*max-width:\s*none;/, '表格规则没有把表格撑满外框：宿主四列以上表格用自然宽度，卡片底色会空出一截');
-  assert.match(css, /:where\(\.md-table-wide > table\) \{[^}]*min-width:\s*max-content;/, '宽表格没有 min-width: max-content：撑满会把超宽表格压扁，横向滚动失效');
-  assert.match(css, /:where\(\.md-table-wide\) \{[^}]*width:\s*100%;[^}]*max-width:\s*100%;/, '宽表格外层没有收回列宽：宿主会把外层拉出正文列，卡片溢出页面版心');
+  const rules = flattenRules(sheets['markdown.css']);
+  const bodyOf = (suffix) => rules.filter((rule) => rule.selector.endsWith(suffix)).map((rule) => rule.body).join('\n');
+  assert.match(bodyOf(':where(table)'), /width:\s*100%;[\s\S]*max-width:\s*none;/, '表格规则没有把表格撑满外框：宿主四列以上表格用自然宽度，卡片底色会空出一截');
+  assert.match(bodyOf(':where(.md-table-wide > table)'), /min-width:\s*max-content;/, '宽表格没有 min-width: max-content：撑满会把超宽表格压扁，横向滚动失效');
+  assert.match(bodyOf(':where(.md-table-wide)'), /width:\s*100%;[\s\S]*max-width:\s*100%;/, '宽表格外层没有收回列宽：宿主会把外层拉出正文列，卡片溢出页面版心');
 });
 
 test('文档里写死的数字与实际一致', () => {

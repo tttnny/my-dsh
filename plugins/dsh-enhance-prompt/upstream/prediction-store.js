@@ -1,11 +1,16 @@
 const TABLE = 'turns'
 export const PREDICTION_STORE_UNIT = 'enhance_prompt_predictions'
 export const PREDICTION_STORE_VERSION = 1
+export const PREDICTION_RETENTION_TURNS = 20
 
 const STATUSES = new Set(['pending', 'ready', 'error', 'none'])
 
 function recordKey(sessionId, turn) {
   return `${sessionId}_${turn}`
+}
+
+function turnKey(sessionId, turn) {
+  return `${sessionId}\u0000${turn}`
 }
 
 function normalizeRecord(value) {
@@ -29,13 +34,19 @@ function normalizeRecord(value) {
 
 function normalizeRecords(tables) {
   const entries = new Map()
+  const byTurn = new Map()
+  const latest = new Map()
   const rows = tables?.[TABLE]
-  if (rows === null || typeof rows !== 'object' || Array.isArray(rows)) return entries
+  if (rows === null || typeof rows !== 'object' || Array.isArray(rows)) return { entries, byTurn, latest }
   for (const [key, value] of Object.entries(rows)) {
     const record = normalizeRecord(value)
-    if (record !== null) entries.set(key, record)
+    if (record === null) continue
+    entries.set(key, record)
+    byTurn.set(turnKey(record.sessionId, record.turn), key)
+    const current = latest.get(record.sessionId)
+    if (current === undefined || record.turn >= current.turn) latest.set(record.sessionId, record)
   }
-  return entries
+  return { entries, byTurn, latest }
 }
 
 export function createMemoryPredictionStore(initial) {
@@ -43,7 +54,7 @@ export function createMemoryPredictionStore(initial) {
 }
 
 export function createPredictionStore(unit, initial) {
-  const entries = normalizeRecords(initial)
+  const { entries, byTurn, latest: latestBySession } = normalizeRecords(initial)
   let chain = Promise.resolve()
   let closed = false
 
@@ -53,23 +64,70 @@ export function createPredictionStore(unit, initial) {
     return run
   }
 
+  const remember = (key, record) => {
+    entries.set(key, record)
+    byTurn.set(turnKey(record.sessionId, record.turn), key)
+    const current = latestBySession.get(record.sessionId)
+    if (current === undefined || record.turn >= current.turn) latestBySession.set(record.sessionId, record)
+  }
+
+  const deleteEntry = (key) => {
+    const record = entries.get(key)
+    if (record === undefined) return Promise.resolve()
+    entries.delete(key)
+    if (byTurn.get(turnKey(record.sessionId, record.turn)) === key) {
+      byTurn.delete(turnKey(record.sessionId, record.turn))
+    }
+    if (latestBySession.get(record.sessionId) === record) {
+      let next
+      for (const candidate of entries.values()) {
+        if (candidate.sessionId !== record.sessionId) continue
+        if (next === undefined || candidate.turn >= next.turn) next = candidate
+      }
+      if (next === undefined) latestBySession.delete(record.sessionId)
+      else latestBySession.set(record.sessionId, next)
+    }
+    if (unit === undefined) return Promise.resolve()
+    if (typeof unit.deleteRecords === 'function') return enqueue(() => unit.deleteRecords(TABLE, [key]))
+    if (typeof unit.deleteRecord === 'function') return enqueue(() => unit.deleteRecord(TABLE, key))
+    return Promise.resolve()
+  }
+
+  const pruneSession = (sessionId) => {
+    const candidates = []
+    for (const [key, record] of entries) {
+      if (record.sessionId === sessionId) candidates.push({ key, record })
+    }
+    if (candidates.length <= PREDICTION_RETENTION_TURNS) return Promise.resolve()
+    candidates.sort((left, right) => right.record.turn - left.record.turn)
+    const removals = []
+    for (const candidate of candidates.slice(PREDICTION_RETENTION_TURNS)) {
+      // A pending record is the idempotency guard for an in-flight turn; never drop it.
+      if (candidate.record.status === 'pending') continue
+      removals.push(deleteEntry(candidate.key).catch(() => {}))
+    }
+    return Promise.all(removals)
+  }
+
+  const pruneAll = async () => {
+    const sessions = new Set()
+    for (const record of entries.values()) sessions.add(record.sessionId)
+    for (const sessionId of sessions) await pruneSession(sessionId)
+  }
+
   const store = {
     latest(sessionId) {
-      let latest
-      for (const record of entries.values()) {
-        if (record.sessionId !== sessionId) continue
-        if (latest === undefined || record.turn > latest.turn) latest = record
-      }
-      return latest
+      return latestBySession.get(sessionId)
     },
 
     get(sessionId, turn) {
-      return entries.get(recordKey(sessionId, turn))
+      const key = byTurn.get(turnKey(sessionId, turn)) ?? recordKey(sessionId, turn)
+      return entries.get(key)
     },
 
     async begin(sessionId, turn) {
-      const key = recordKey(sessionId, turn)
-      if (entries.has(key)) return false
+      if (byTurn.has(turnKey(sessionId, turn))) return false
+      const key = entries.has(recordKey(sessionId, turn)) ? `${recordKey(sessionId, turn)}_${Date.now()}` : recordKey(sessionId, turn)
       const record = {
         sessionId,
         turn,
@@ -78,13 +136,13 @@ export function createPredictionStore(unit, initial) {
         reason: undefined,
         updatedAt: Date.now(),
       }
-      entries.set(key, record)
+      remember(key, record)
       if (unit !== undefined) await enqueue(() => unit.putRecord(TABLE, key, record))
       return true
     },
 
     async finish(sessionId, turn, patch) {
-      const key = recordKey(sessionId, turn)
+      const key = byTurn.get(turnKey(sessionId, turn)) ?? recordKey(sessionId, turn)
       const previous = entries.get(key) ?? { sessionId, turn, status: 'pending', items: [], updatedAt: 0 }
       const record = {
         ...previous,
@@ -94,8 +152,9 @@ export function createPredictionStore(unit, initial) {
         items: patch.status === 'ready' ? patch.items : [],
         updatedAt: Date.now(),
       }
-      entries.set(key, record)
+      remember(key, record)
       if (unit !== undefined) await enqueue(() => unit.putRecord(TABLE, key, record))
+      await pruneSession(sessionId)
       return record
     },
 
@@ -103,9 +162,10 @@ export function createPredictionStore(unit, initial) {
       for (const [key, record] of entries) {
         if (record.status !== 'pending') continue
         const next = { ...record, status: 'error', reason: 'interrupted', updatedAt: Date.now() }
-        entries.set(key, next)
+        remember(key, next)
         if (unit !== undefined) await enqueue(() => unit.putRecord(TABLE, key, next))
       }
+      await pruneAll()
     },
 
     async close() {
@@ -158,6 +218,7 @@ export const __testing = {
   TABLE,
   PREDICTION_STORE_UNIT,
   PREDICTION_STORE_VERSION,
+  PREDICTION_RETENTION_TURNS,
   createMemoryPredictionStore,
   createPredictionStore,
   normalizeRecord,

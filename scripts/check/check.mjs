@@ -3,7 +3,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
-import { hasDependencies, listPackages, repoRoot } from '../../tools/lib/repo.mjs';
+import { hasDependencies, installedKernels, listPackages, repoRoot } from '../../tools/lib/repo.mjs';
 import { affectedPackages, existsCommit, githubCheck, selectPackages } from './check-scope.mjs';
 import { checkComments, commentError, commentParserPackage } from './comments.mjs';
 import { checkCommitMessage, checkStaged } from './hooks.mjs';
@@ -150,6 +150,11 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     results.push({ name, command: ['node', ...options, path, ...args].join(' '), ...result });
   }
 
+  function runTool(name, file, args = []) {
+    const result = run([process.execPath, file, ...args], root, !json);
+    results.push({ name, command: ['node', file, ...args].join(' '), ...result });
+  }
+
   try {
     if (!json && scoped) console.log(`check: 包级范围 ${selected.map(({ rel }) => rel).join('、') || '无'}`);
     if (!json) {
@@ -180,6 +185,12 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     runCheck('（仓库台账不变量回归）', 'test-ledger-invariants.mjs', ['--test']);
     runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);
     runCheck('（会话改动回顾）', 'test-session-changes.mjs', ['--test']);
+    if (installedKernels().length === 0) {
+      if (!json) console.log('check: 本机没有已安装的 DSH 内核，跳过内核基线检查');
+    } else if (selected.length > 0) {
+      const scope = scoped ? ['--only', selected.map(({ rel }) => rel).join(',')] : [];
+      runTool('（DSH 内核基线）', 'tools/dsh-baseline.mjs', ['--check', ...scope]);
+    }
 
     const queue = selected.entries();
     const checked = new Array(selected.length);

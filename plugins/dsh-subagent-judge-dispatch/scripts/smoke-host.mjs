@@ -79,19 +79,24 @@ function makeConfig(overrides = {}) {
 
 const RETURN_GUIDANCE = 'Your final answer is delivered automatically if your parent is still online. Include the result.';
 
-function delegationMessage(taskText, guidance = RETURN_GUIDANCE, senderSessionId = 'session-main') {
+function delegationMessage(
+  taskText, guidance = RETURN_GUIDANCE, senderSessionId = 'session-main',
+  attribution = 'Agent lead sent a message: ', includeGuidance = true,
+) {
   return {
     source: { kind: 'agent-message', form: 'relay', senderSessionId },
     content: [
-      { type: 'text', text: 'Agent lead sent a message: ' },
+      { type: 'text', text: attribution },
       { type: 'text', text: taskText },
-      { type: 'text', text: guidance },
+      ...includeGuidance ? [{ type: 'text', text: guidance }] : [],
     ],
   };
 }
 
-function delegatedMessages(taskText, { committed = false, guidance = RETURN_GUIDANCE } = {}) {
-  const message = delegationMessage(taskText, guidance);
+function delegatedMessages(taskText, {
+  committed = false, guidance = RETURN_GUIDANCE, attribution = 'Agent lead sent a message: ', includeGuidance = true,
+} = {}) {
+  const message = delegationMessage(taskText, guidance, 'session-main', attribution, includeGuidance);
   const notice = {
     type: 'user/message',
     data: {
@@ -271,16 +276,10 @@ function mount(configOverrides = {}, options = {}) {
   return { ctx, handlers, routes, config };
 }
 
-function testCredentials(values = new Map([[plugin.JUDGE_API_KEY_REF, 'test-key']]), records = new Map()) {
+function testCredentials(values = new Map()) {
   return {
     resolve: async (ref) => values.has(ref) ? { value: values.get(ref) } : undefined,
     describe: async (ref) => ({ configured: values.has(ref), writable: true }),
-    readRecord: async (key) => records.get(key),
-    modifyRecord: async (key, mutate) => {
-      const value = await mutate(records.get(key));
-      if (value !== undefined) records.set(key, value);
-      return records.get(key);
-    },
   };
 }
 
@@ -424,9 +423,9 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['credentials', 'sessions']);
 });
 
-await test('旧密钥只迁移给原服务，同站点更新密钥立即生效，换地址时不传旧密钥', async () => {
-  assert.equal(plugin.JUDGE_API_KEY_REF, 'SUBAGENT_JUDGE_API_KEY');
-  const keys = new Map([[plugin.JUDGE_API_KEY_REF, 'old-key']]);
+await test('旧环境变量密钥不再自动迁移，按站点保存的密钥立即生效', async () => {
+  assert.equal(plugin.JUDGE_API_KEY_REF, undefined, '不再导出旧密钥引用');
+  const keys = new Map([['SUBAGENT_JUDGE_API_KEY', 'old-key']]);
   const credentials = testCredentials(keys);
   const { handlers, config } = mount({}, { credentials });
   const headers = [];
@@ -442,7 +441,8 @@ await test('旧密钥只迁移给原服务，同站点更新密钥立即生效�
   await judgeOnce(handlers, childAgent('key-new-origin'), fetchStub);
   const restarted = mount({ endpointUrl: 'https://another-judge.invalid' }, { credentials });
   await judgeOnce(restarted.handlers, childAgent('key-restart'), fetchStub);
-  assert.deepEqual(headers, ['Bearer old-key', 'Bearer new-key', undefined, undefined]);
+  assert.deepEqual(headers, [undefined, 'Bearer new-key', undefined, undefined],
+    '旧环境变量里的 key 不再发给任何站点，只有按 origin 哈希保存的 key 会被使用');
 });
 
 await test('判断成功时三项一起写到这次调用上', async () => {
@@ -1051,6 +1051,51 @@ await test('已恢复的初始任务必须来自直接父会话，且父日志�
   ] } });
   await assertNotJudged(wrongCatalog.handlers, agent);
   assert.equal((await judgeOnce(mount().handlers, agent, answer('2')))?.model, 'kimi-k3');
+});
+
+await test('宿主模板契约：发件说明与回报指引的文案变化或缺失，恢复仍按结构认出原任务', async () => {
+  const variants = [
+    { attribution: '子代理收到 lead 发来的消息：', guidance: '完成后把结果和相关证据交回父代理。' },
+    { attribution: 'Another localized attribution: ', guidance: 'Different return guidance.' },
+    { attribution: 'Agent lead sent a message: ', includeGuidance: false },
+    { attribution: 'Localized attribution: ', guidance: '' },
+  ];
+  for (const [index, options] of variants.entries()) {
+    const mounted = mount();
+    const agent = childAgent(`child-template-${index}`, '跑一下测试', '把测试跑一遍', options);
+    let body;
+    const selected = await judgeOnce(mounted.handlers, agent, async (_url, init) => {
+      body = JSON.parse(init.body);
+      return answer('2')();
+    });
+    assert.equal(selected?.model, 'kimi-k3', '模板换文案后恢复仍应识别出任务并判断');
+    assert.equal(body.state.message, 'Delegation label: 跑一下测试\n\n把测试跑一遍', '任务正文不应混入发件说明或回报指引');
+  }
+});
+
+await test('宿主模板契约：只剩任务正文的旧消息仍能匹配，任务不吻合则拒绝', async () => {
+  const agent = childAgent('child-template-legacy', '跑一下测试', '把测试跑一遍', { committed: true });
+  const [descriptor] = agent.session.snapshotEvents();
+  const original = agent.testDelegation;
+  agent.session.snapshotEvents = () => [descriptor, {
+    type: 'user/message',
+    data: {
+      source: { kind: 'agent-message', form: 'relay', senderSessionId: 'session-main' },
+      content: [{ type: 'text', text: original.prompt }],
+    },
+  }];
+  assert.equal((await judgeOnce(mount().handlers, agent, answer('2')))?.model, 'kimi-k3');
+
+  const mismatch = childAgent('child-template-mismatch', '跑一下测试', '把测试跑一遍', { committed: true });
+  const [mismatchDescriptor] = mismatch.session.snapshotEvents();
+  mismatch.session.snapshotEvents = () => [mismatchDescriptor, {
+    type: 'user/message',
+    data: {
+      source: { kind: 'agent-message', form: 'relay', senderSessionId: 'session-main' },
+      content: [{ type: 'text', text: '另一段不吻合的正文' }],
+    },
+  }];
+  await assertNotJudged(mount().handlers, mismatch);
 });
 
 await test('新派工的规则可改写父代理指定的路线，判不成或恢复时保留初始选择', async () => {

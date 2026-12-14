@@ -1,4 +1,5 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots';
 import type {} from '@deepseek-ai/dsh-client-locale/client';
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
@@ -7,6 +8,7 @@ import { bindProjection, BUNDLE_NAME, BUNDLE_CONFIG_SLOT, SETTINGS_NAMESPACE, ty
 import { CARD_CSS } from './card-css.ts';
 import { NativePlusCard, type NativePlusCardInjected } from './card.tsx';
 import { NS, en, zh } from './locales.ts';
+import type { TranslationPanelHandle } from './translation-panel.tsx';
 import tokens from './styles/tokens.css?inline';
 import markdown from './styles/markdown.css?inline';
 import header from './styles/header.css?inline';
@@ -25,6 +27,8 @@ export { SWITCHES, defaultConfig, normalizeConfig } from './schema.ts';
 export const name = '@lynn123411/dsh-native-plus';
 
 export const inject = ['configForms', 'slots', 'locale'];
+
+export const OFFICIAL_TRANSLATION_BUNDLE = '@deepseek-ai/dsh-experimental-cot-translation-bundle';
 
 const SHEETS: readonly (readonly [string, string])[] = [
   ['tokens.css', tokens],
@@ -47,6 +51,7 @@ function injectStyles(): () => void {
 }
 
 interface ClientServices {
+  get(name: string): unknown;
   configForms: {
     get(namespace: string): ConfigForm;
     whileServed(namespaces: readonly string[], register: (served: ReadonlySet<string>) => () => void): () => void;
@@ -60,8 +65,16 @@ interface ClientServices {
   };
 }
 
-export function apply(ctx: ClientContext, TranslationPanel: NativePlusCardInjected['TranslationPanel']): void {
+export function apply(
+  ctx: ClientContext,
+  TranslationPanel: NativePlusCardInjected['TranslationPanel'],
+  translationPanel?: HostObservable<TranslationPanelHandle | undefined>,
+): void {
   const services = ctx as unknown as ClientServices;
+  const panelSource: HostObservable<TranslationPanelHandle | undefined> = translationPanel ?? {
+    getSnapshot: () => undefined,
+    subscribe: () => () => {},
+  };
 
   ctx.effect(injectStyles, 'dsh-native-plus: stylesheets');
 
@@ -84,7 +97,17 @@ export function apply(ctx: ClientContext, TranslationPanel: NativePlusCardInject
         locale: NS,
         inject: (): NativePlusCardInjected => {
           const form = services.configForms.get(SETTINGS_NAMESPACE);
-          return { TranslationPanel, hooks: { configuration: form }, setField: (field, value) => form.set(field, value) };
+          const navigation = services.get('pluginNavigation') as
+            { openBundle?: (packageName: string) => void } | undefined;
+          const openOfficial = navigation !== undefined && typeof navigation.openBundle === 'function'
+            ? () => { navigation.openBundle?.(OFFICIAL_TRANSLATION_BUNDLE); }
+            : undefined;
+          return {
+            TranslationPanel,
+            openOfficial,
+            hooks: { configuration: form, translationPanel: panelSource },
+            setField: (field, value) => form.set(field, value),
+          };
         },
       }, NativePlusCard),
     )),

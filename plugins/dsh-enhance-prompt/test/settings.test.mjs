@@ -124,13 +124,18 @@ test('the owner reads the combined settings', async () => {
   })
   const response = await call(routes, SETTINGS, undefined, { method: 'GET' })
   assert.equal(response.status, 200)
-  const settings = json(response)
-  assert.equal(settings.enhance.provider, 'mock')
-  assert.equal(settings.enhance.minTextLength, 2)
-  assert.equal(settings.predict.enabled, false)
-  assert.equal(settings.predict.maxSuggestions, 4)
-  assert.equal(Object.hasOwn(settings.predict, 'delaySeconds'), false)
-  assert.equal(Object.hasOwn(settings.predict, 'nextEnabled'), false)
+  const payload = json(response)
+  assert.equal(payload.values.enhance.provider, 'mock')
+  assert.equal(payload.values.enhance.minTextLength, 2)
+  assert.equal(payload.values.predict.enabled, false)
+  assert.equal(payload.values.predict.maxSuggestions, 4)
+  assert.equal(Object.hasOwn(payload.values.predict, 'delaySeconds'), false)
+  assert.equal(Object.hasOwn(payload.values.predict, 'nextEnabled'), false)
+  assert.equal(payload.defaults.enhance.timeoutMs, 20000)
+  assert.equal(payload.defaults.predict.maxSuggestions, 3)
+  assert.deepEqual(payload.ranges.enhance.timeoutMs, [500, 120_000])
+  assert.deepEqual(payload.ranges.predict.maxSuggestions, [1, 5])
+  assert.equal(payload.efforts.includes('xhigh'), true)
 })
 
 test('settings writes merge into the patch config and take effect at once', async () => {
@@ -141,10 +146,11 @@ test('settings writes merge into the patch config and take effect at once', asyn
   })
   assert.equal(response.status, 200)
   const saved = json(response)
-  assert.equal(saved.enhance.provider, 'mock')
-  assert.equal(saved.enhance.timeoutMs, 5000)
-  assert.equal(saved.predict.enabled, false)
-  assert.equal(saved.predict.maxSuggestions, 2)
+  assert.equal(saved.values.enhance.provider, 'mock')
+  assert.equal(saved.values.enhance.timeoutMs, 5000)
+  assert.equal(saved.values.predict.enabled, false)
+  assert.equal(saved.values.predict.maxSuggestions, 2)
+  assert.equal(saved.defaults.enhance.timeoutMs, 20000)
   assert.equal(current().enhance.provider, 'mock')
   assert.equal(current().predict.enabled, false)
 
@@ -173,6 +179,35 @@ test('settings refuse invalid values with a field path', async () => {
   const unknown = await call(routes, SETTINGS, { predict: { mystery: true } })
   assert.equal(unknown.status, 400)
   assert.deepEqual(json(unknown), { reason: 'invalid-field', field: 'predict.mystery' })
+})
+
+test('settings accept the xhigh reasoning effort through the shared whitelist', async () => {
+  const { routes } = mount({})
+  const response = await call(routes, SETTINGS, {
+    enhance: { reasoningEffort: 'xhigh' },
+    predict: { reasoningEffort: 'xhigh' },
+  })
+  assert.equal(response.status, 200)
+  const saved = json(response)
+  assert.equal(saved.values.enhance.reasoningEffort, 'xhigh')
+  assert.equal(saved.values.predict.reasoningEffort, 'xhigh')
+})
+
+test('a profile with the removed nextEnabled key keeps its disabled state and loses the key on save', async () => {
+  const { routes, current } = mount({ config: { predict: { nextEnabled: false } } })
+  const read = await call(routes, SETTINGS, undefined, { method: 'GET' })
+  assert.equal(read.status, 200)
+  assert.equal(json(read).values.predict.enabled, false)
+
+  const write = await call(routes, SETTINGS, { enhance: { timeoutMs: 5000 } })
+  assert.equal(write.status, 200)
+  assert.equal(json(write).values.predict.enabled, false)
+  assert.equal(Object.hasOwn(current().predict, 'nextEnabled'), false)
+  assert.equal(current().predict.enabled, false)
+
+  const explicit = mount({ config: { predict: { enabled: true, nextEnabled: false } } })
+  const explicitRead = await call(explicit.routes, SETTINGS, undefined, { method: 'GET' })
+  assert.equal(json(explicitRead).values.predict.enabled, false)
 })
 
 test('settings validate a changed model pair against the catalog', async () => {

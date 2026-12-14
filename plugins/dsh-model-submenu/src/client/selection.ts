@@ -1,6 +1,9 @@
 
 import type { ModelReasoning } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { effortFor, readEfforts, rememberEffort } from './effort-memory.ts'
+import { storageOf } from './favorites.ts'
+import { rememberRecent } from './recent.ts'
 
 export interface Selection {
   readonly provider: string
@@ -48,4 +51,57 @@ export function selectionOf(state: ModelDirectoryState): Selection | null {
 
 export function sameModel(live: Selection, provider: string, model: string): boolean {
   return live.provider === provider && live.model === model
+}
+
+export type SelectionTranslate = (
+  key: 'error.sessionInUse' | 'error.action',
+  values?: { readonly message: string },
+) => string
+
+export interface CommitSelectionOptions {
+  readonly live: Selection | null
+  readonly provider: string
+  readonly model: string
+  readonly reasoningOf: (provider: string, model: string) => ModelReasoning | undefined
+  readonly locked?: boolean
+  readonly isPending: () => boolean
+  readonly active: () => boolean
+  readonly select: (selection: Selection) => Promise<CommitResult | undefined>
+  readonly close: () => void
+  readonly reportFailure: (message: string) => void
+  readonly t: SelectionTranslate
+  readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined
+}
+
+export type CommitResult = { readonly ok: true }
+  | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
+
+export type CommitOutcome = 'skipped' | 'closed' | 'switched' | 'failed' | 'unavailable'
+
+
+export async function commitSelection(options: CommitSelectionOptions): Promise<CommitOutcome> {
+  if (options.locked === true || options.isPending()) return 'skipped'
+  const storage = options.storage === undefined ? storageOf() : options.storage
+  const remembered = effortFor(readEfforts(storage), options.provider, options.model)
+  const selection = planModelCommit(
+    options.live, options.provider, options.model, options.reasoningOf, remembered,
+  )
+  if (selection === null) {
+    if (options.active()) options.close()
+    return 'closed'
+  }
+  const result = await options.select(selection)
+  if (result === undefined) return 'unavailable'
+  if (!result.ok) {
+    if (options.active()) {
+      options.reportFailure(result.error.code === 'session/writer-held'
+        ? options.t('error.sessionInUse')
+        : options.t('error.action', { message: `${result.error.code}: ${result.error.message}` }))
+    }
+    return 'failed'
+  }
+  rememberEffort(storage, selection.provider, selection.model, selection.reasoningEffort)
+  rememberRecent(storage, selection.provider, selection.model)
+  if (options.active()) options.close()
+  return 'switched'
 }

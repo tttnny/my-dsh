@@ -5,8 +5,9 @@ import {
   PREDICT_RANGES,
   REASONING_EFFORT_SET,
   isRecord,
-  publicSettings,
+  migrateLegacyConfig,
   resolveOptions,
+  settingsPayload,
 } from './config.js'
 import {
   isJsonRequest,
@@ -42,7 +43,7 @@ async function serveSettings(ctx, requestCtx, state, request, response) {
     return
   }
   if (request.method === 'GET') {
-    respondJson(response, 200, publicSettings(state.options))
+    respondJson(response, 200, settingsPayload(state.options))
     return
   }
   if (request.method !== 'POST') {
@@ -132,7 +133,7 @@ async function serveSettings(ctx, requestCtx, state, request, response) {
   let written
   try {
     await editor.edit(entry, (current) => {
-      const base = isRecord(current) ? current : {}
+      const base = migrateLegacyConfig(isRecord(current) ? current : {})
       const next = { ...base }
       if (enhanceChanges !== undefined) {
         next.enhance = { ...(isRecord(base.enhance) ? base.enhance : {}), ...enhanceChanges }
@@ -149,7 +150,7 @@ async function serveSettings(ctx, requestCtx, state, request, response) {
   }
 
   state.options = resolveOptions(written ?? { enhance: nextEnhance, predict: nextPredict })
-  respondJson(response, 200, publicSettings(state.options))
+  respondJson(response, 200, settingsPayload(state.options))
 }
 
 function validateFields(changes, fields, ranges, section) {

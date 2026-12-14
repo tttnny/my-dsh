@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 
+import { REASONING_FALLBACKS } from './config.js'
 import {
   closeStream,
   isJsonRequest,
@@ -122,32 +123,40 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
   let opened = false
 
   try {
-    let call
-    try {
-      call = await ctx.llm.prepareCall(
-        { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens },
-        deadline.signal,
-        (controls, model) => {
-          const effort = selectEffort(model, options.reasoningEffort)
-          return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
-        },
-      )
-    } catch (error) {
-      if (response.destroyed) return
-      const code = errorCode(error, deadline, controller)
-      respondJson(response, statusOf(code), { reason: code })
-      return
-    }
-
-    if (response.destroyed) return
-    openStream(response)
-    opened = true
-
     const userMessage = buildUserPrompt(text)
     const messages = [{ role: 'user', content: [{ type: 'text', text: userMessage }] }]
     let bestText = ''
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
+      // A prepared call can only be streamed once. Prepare a fresh handle per attempt;
+      // the append-only message prefix stays identical, so the repair still hits Prefix Cache.
+      let call
+      try {
+        call = await ctx.llm.prepareCall(
+          { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens },
+          deadline.signal,
+          (controls, model) => {
+            const effort = selectEffort(model, options.reasoningEffort)
+            return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
+          },
+        )
+      } catch (error) {
+        if (response.destroyed) return
+        const code = errorCode(error, deadline, controller)
+        if (opened) sendEvent(response, { type: 'error', code })
+        else respondJson(response, statusOf(code), { reason: code })
+        return
+      }
+
+      if (response.destroyed) return
+      if (!opened) {
+        openStream(response)
+        opened = true
+      } else {
+        // The Client accumulated the rejected attempt's deltas; clear them before retrying.
+        sendEvent(response, { type: 'reset' })
+      }
+
       const streamFilter = createRewrittenPromptStreamFilter()
       let answer = ''
       let finish
@@ -415,7 +424,7 @@ export function selectEffort(model, requested) {
     .filter((id) => id !== '')
   if (ids.length === 0) return undefined
   if (ids.includes(requested)) return requested
-  for (const fallback of ['off', 'minimal', 'low', 'medium', 'high', 'max']) {
+  for (const fallback of REASONING_FALLBACKS) {
     if (ids.includes(fallback)) return fallback
   }
   return ids[0]

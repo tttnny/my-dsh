@@ -1,8 +1,6 @@
 import type { ConfigForm as HostConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import {
-  CARD_PLACEMENTS,
   DEFAULT_BODY_EXPANDED_BY_DEFAULT,
-  DEFAULT_CARD_PLACEMENT,
   DEFAULT_COLLAPSIBLE,
   DEFAULT_ENABLED,
   DEFAULT_NUDGE_AFTER,
@@ -11,18 +9,17 @@ import {
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
   NUDGE_THRESHOLD_FIELDS,
+  SETTINGS_NAMESPACE,
   SUMMARY_RENDERS,
+  normalizeSummaryRender,
   resolveNudgeThreshold,
-  type CardPlacement,
   type NudgeMode,
   type SessionOverrides,
   type SummaryRender,
 } from '../shared/config.js';
 
 export {
-  CARD_PLACEMENTS,
   DEFAULT_BODY_EXPANDED_BY_DEFAULT,
-  DEFAULT_CARD_PLACEMENT,
   DEFAULT_COLLAPSIBLE,
   DEFAULT_ENABLED,
   DEFAULT_NUDGE_AFTER,
@@ -35,9 +32,10 @@ export {
   SETTINGS_NAMESPACE,
   SUMMARY_RENDERS,
   enabledFor,
+  normalizeSummaryRender,
 } from '../shared/config.js';
 
-export type { CardPlacement, NudgeMode, SessionOverrides, SummaryRender } from '../shared/config.js';
+export type { NudgeMode, SessionOverrides, SummaryRender } from '../shared/config.js';
 
 export const BUNDLE_NAME = '@lynn123411/dsh-notify-user';
 
@@ -45,13 +43,22 @@ export const BUNDLE_CONFIG_SLOT = 'plugins.bundle.config';
 
 export const MODEL_OPTIONS_SLOT = 'conversation.input.model.options';
 
+export const MODEL_PANE_SLOT = 'conversation.input.model.pane';
+
+export const MODEL_PANE_KEY = 'notify-user';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export type ConfigForm = Pick<HostConfigForm<unknown>, 'getSnapshot' | 'subscribe' | 'set' | 'mutate'>;
 
-export type ConfigSnapshot = ReturnType<ConfigForm['getSnapshot']>;
+type HostConfigSnapshot = ReturnType<ConfigForm['getSnapshot']>;
+
+export type ConfigSnapshot = Omit<HostConfigSnapshot, 'status' | 'error'> & {
+  status: HostConfigSnapshot['status'] | 'error';
+  error?: string;
+};
 
 const writeQueues = new WeakMap<ConfigForm, Promise<void>>();
 
@@ -105,7 +112,6 @@ export interface ClientConfig {
   summaryRender: SummaryRender;
   bodyExpandedByDefault: boolean;
   showTime: boolean;
-  cardPlacement: CardPlacement;
   defaultEnabled: boolean;
   sessionOverrides: SessionOverrides;
 }
@@ -118,7 +124,6 @@ export const DEFAULT_CLIENT_CONFIG: ClientConfig = {
   summaryRender: DEFAULT_SUMMARY_RENDER,
   bodyExpandedByDefault: DEFAULT_BODY_EXPANDED_BY_DEFAULT,
   showTime: DEFAULT_SHOW_TIME,
-  cardPlacement: DEFAULT_CARD_PLACEMENT,
   defaultEnabled: DEFAULT_ENABLED,
   sessionOverrides: {},
 };
@@ -140,8 +145,8 @@ export function readConfig(snapshot: ConfigSnapshot): ClientConfig | undefined {
 function decodeConfig(section: unknown): ClientConfig {
   const value = isRecord(section) ? section : {};
   const nudgeAfter = {
-    ptc: resolveNudgeThreshold('ptc', value[NUDGE_THRESHOLD_FIELDS.ptc], value['nudgeAfter']),
-    native: resolveNudgeThreshold('native', value[NUDGE_THRESHOLD_FIELDS.native], value['nudgeAfter']),
+    ptc: resolveNudgeThreshold('ptc', value[NUDGE_THRESHOLD_FIELDS.ptc]),
+    native: resolveNudgeThreshold('native', value[NUDGE_THRESHOLD_FIELDS.native]),
   };
   const rawResetOnProse = value['resetOnProse'];
   const resetOnProse = typeof rawResetOnProse === 'boolean' ? rawResetOnProse : DEFAULT_CLIENT_CONFIG.resetOnProse;
@@ -149,16 +154,13 @@ function decodeConfig(section: unknown): ClientConfig {
   const collapsible = typeof rawCollapsible === 'boolean' ? rawCollapsible : DEFAULT_CLIENT_CONFIG.collapsible;
   const rawSummaryOnly = value['summaryOnly'];
   const summaryOnly = typeof rawSummaryOnly === 'boolean' ? rawSummaryOnly : DEFAULT_CLIENT_CONFIG.summaryOnly;
-  const rawSummaryRender = value['summaryRender'];
-  const summaryRender = SUMMARY_RENDERS.find(render => render === rawSummaryRender) ?? DEFAULT_CLIENT_CONFIG.summaryRender;
+  const summaryRender = normalizeSummaryRender(value['summaryRender']);
   const rawBodyExpanded = value['bodyExpandedByDefault'];
   const bodyExpandedByDefault = typeof rawBodyExpanded === 'boolean' ? rawBodyExpanded : DEFAULT_CLIENT_CONFIG.bodyExpandedByDefault;
   const rawShowTime = value['showTime'];
   const showTime = typeof rawShowTime === 'boolean' ? rawShowTime : DEFAULT_CLIENT_CONFIG.showTime;
-  const rawPlacement = value['cardPlacement'];
-  const cardPlacement = CARD_PLACEMENTS.find(placement => placement === rawPlacement) ?? DEFAULT_CLIENT_CONFIG.cardPlacement;
   const rawDefaultEnabled = value['defaultEnabled'];
   const defaultEnabled = typeof rawDefaultEnabled === 'boolean' ? rawDefaultEnabled : DEFAULT_CLIENT_CONFIG.defaultEnabled;
   const sessionOverrides = readOverrides(value['sessionOverrides']);
-  return { nudgeAfter, resetOnProse, collapsible, summaryOnly, summaryRender, bodyExpandedByDefault, showTime, cardPlacement, defaultEnabled, sessionOverrides };
+  return { nudgeAfter, resetOnProse, collapsible, summaryOnly, summaryRender, bodyExpandedByDefault, showTime, defaultEnabled, sessionOverrides };
 }

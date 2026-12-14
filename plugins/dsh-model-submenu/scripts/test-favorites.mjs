@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url'
 import {
   FAVORITES_KEY,
   isFavorite,
+  keepKnownFavorites,
   orderWithFavorites,
   readFavorites,
   toggleFavorite,
+  writeFavorites,
 } from '../src/client/favorites.ts'
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'))
@@ -121,6 +123,27 @@ await test('favorites float to the front across providers, each list in catalog 
 await test('an empty favorite table leaves the catalog untouched', () => {
   const catalog = [{ provider: 'm', model: 'b' }, { provider: 'm', model: 'a' }]
   assert.deepEqual(orderWithFavorites(catalog, () => false), catalog)
+})
+
+await test('stale favorites are filtered against the loaded catalog, keeping order', () => {
+  const favorites = [
+    { provider: 'magpie', model: 'a' },
+    { provider: 'offline', model: 'missing' },
+    { provider: 'a6api', model: 'kimi' },
+  ]
+  assert.deepEqual(
+    keepKnownFavorites(favorites, (provider, model) =>
+      (provider === 'magpie' && model === 'a') || (provider === 'a6api' && model === 'kimi')),
+    [{ provider: 'magpie', model: 'a' }, { provider: 'a6api', model: 'kimi' }],
+  )
+})
+
+await test('writing a filtered table persists exactly that table', () => {
+  const storage = fakeStorage()
+  writeFavorites(storage, [{ provider: 'magpie', model: 'a' }])
+  assert.deepEqual(JSON.parse(storage.read()), [{ provider: 'magpie', model: 'a' }])
+  const hostile = { getItem: () => null, setItem: () => { throw new Error('blocked') } }
+  assert.doesNotThrow(() => writeFavorites(hostile, []))
 })
 
 console.log(passed === total ? `\nfavorites: PASS (${passed}/${total})` : `\nfavorites: FAIL (${total - passed} of ${total})`)

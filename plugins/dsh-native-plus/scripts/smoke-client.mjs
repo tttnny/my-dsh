@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { JSDOM } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -16,7 +16,11 @@ const check = (label, ok, detail) => {
   }
 };
 
-const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' });
+const virtualConsole = new VirtualConsole();
+virtualConsole.on('jsdomError', (error) => {
+  if (!String(error?.message).includes('Could not parse CSS stylesheet')) console.error(error);
+});
+const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/', virtualConsole });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.HTMLElement = dom.window.HTMLElement;
@@ -33,6 +37,8 @@ const snapshotStore = (initial) => {
     set(next) { value = next; for (const fn of listeners) fn(); },
   };
 };
+const EMPTY_PANEL_SOURCE = { getSnapshot: () => undefined, subscribe: () => () => {} };
+const hookFor = (source) => (select) => select(useSyncExternalStore(source.subscribe, source.getSnapshot));
 const primitivesStub = {
   SettingsForm: ({ children }) => children,
   SettingsValueField: ({ label }) => createElement('label', null, label),
@@ -85,6 +91,7 @@ function fakeForm(initial) {
       const response = this.responses.shift();
       if (response instanceof Error) throw response;
       if (response === false) return false;
+      if (response !== undefined && typeof response.then === 'function' && await response === false) return false;
       snapshot = { ...snapshot, value: { ...snapshot.value, [field]: value }, revision: snapshot.revision + 1 };
       for (const listener of listeners) listener();
       return true;
@@ -105,6 +112,10 @@ function fakeForm(initial) {
       snapshot = { ...snapshot, value: { ...snapshot.value, ...next }, revision: snapshot.revision + 1 };
       for (const listener of listeners) listener();
     },
+    setWritable(writable) {
+      snapshot = { ...snapshot, writable, revision: snapshot.revision + 1 };
+      for (const listener of listeners) listener();
+    },
   };
 }
 
@@ -115,9 +126,11 @@ const slotRegistrations = [];
 const injectCalls = [];
 const paletteLayers = [];
 const errors = [];
+let pluginNavigation;
 
 function services() {
   return {
+    get pluginNavigation() { return pluginNavigation; },
     configForms: {
       get: () => form,
       whileServed: (names, register) => names.some(name => served.has(name)) ? register(served) : () => {},
@@ -268,14 +281,19 @@ const zhKeys = Object.keys(dictionary?.zh ?? {}).sort();
 const enKeys = Object.keys(dictionary?.en ?? {}).sort();
 check('zh/en 键集一致且非空', zhKeys.length > 0 && JSON.stringify(zhKeys) === JSON.stringify(enKeys));
 check('每条文案都非空', enKeys.every((key) => typeof dictionary.en[key] === 'string' && dictionary.en[key].length > 0));
+const translate = (key, params) => {
+  const template = dictionary.en[key] ?? key;
+  return params ? template.replace(/\{(\w+)\}/g, (match, name) => name in params ? String(params[name]) : match) : template;
+};
 
 const cardHost = document.body.appendChild(document.createElement('div'));
 const cardRoot = createRoot(cardHost);
-const { hooks: { configuration }, setField } = slotRegistrations[0].inject();
+const { hooks: { configuration, translationPanel }, setField } = slotRegistrations[0].inject();
 await act(async () => {
   cardRoot.render(createElement(exported.NativePlusCard, {
-    t: (key) => dictionary.en[key],
-    useConfiguration: (select) => select(useSyncExternalStore(configuration.subscribe, configuration.getSnapshot)),
+    t: translate,
+    useConfiguration: hookFor(configuration),
+    useTranslationPanel: hookFor(translationPanel),
     setField,
   }));
 });
@@ -350,8 +368,69 @@ await act(async () => inline.click());
 check('关闭行内代码后收起子项', !cardHost.contains(tint) && !cardHost.querySelector('.dsh-np-subrows'));
 await act(async () => inline.click());
 check('重新展开后保留子项设置', cardHost.querySelector('.dsh-np-subrows [role="switch"]')?.getAttribute('aria-checked') === 'false');
+const resetButton = () => [...cardHost.querySelectorAll('button')]
+  .find((button) => button.textContent === dictionary.en['action.resetDefaults']);
+await act(async () => form.setWritable(false));
+const readonlyNotice = cardHost.querySelector('.dsh-np-readonly');
+check('配置只读时在卡片顶部说明原因，开关与恢复默认均禁用',
+  readonlyNotice?.getAttribute('role') === 'status' && readonlyNotice.textContent === dictionary.en['state.readOnly']
+  && [...cardHost.querySelectorAll('[role="switch"]')].every((control) => control.disabled)
+  && resetButton()?.disabled === true);
+await act(async () => form.setWritable(true));
+check('可写后只读说明消失、恢复默认可用', cardHost.querySelector('.dsh-np-readonly') === null && resetButton()?.disabled === false);
+const beforeReset = form.writes.length;
+await act(async () => resetButton().click());
+check('恢复默认设置只写回与默认值不同的字段',
+  JSON.stringify(form.writes.slice(beforeReset)) === JSON.stringify([
+    ['set', 'headingList', false], ['set', 'inlineCodeTint', true], ['set', 'thirdPartyTranslation', true],
+  ])
+  && form.getSnapshot().value.headingList === false && form.getSnapshot().value.inlineCodeTint === true
+  && cardHost.querySelector('[role="alert"]') === null);
 await act(async () => cardRoot.unmount());
 cardHost.remove();
+
+const resetHost = document.body.appendChild(document.createElement('div'));
+const resetRoot = createRoot(resetHost);
+const resetForm = fakeForm({ headerTabs: false, headingList: true, thirdPartyTranslation: false, inlineCodeStroke: true });
+await act(async () => resetRoot.render(createElement(exported.NativePlusCard, {
+  t: translate,
+  useConfiguration: hookFor(resetForm),
+  useTranslationPanel: hookFor(EMPTY_PANEL_SOURCE),
+  setField: (field, value) => resetForm.set(field, value),
+})));
+const resetButtonIn = (host) => [...host.querySelectorAll('button')]
+  .find((button) => button.textContent === dictionary.en['action.resetDefaults']);
+resetForm.responses.push(false);
+await act(async () => resetButtonIn(resetHost).click());
+check('恢复默认逐字段写回，失败项留在所属分组',
+  JSON.stringify(resetForm.writes) === JSON.stringify([
+    ['set', 'headerTabs', true], ['set', 'headingList', false],
+    ['set', 'inlineCodeStroke', false], ['set', 'thirdPartyTranslation', true],
+  ])
+  && resetForm.getSnapshot().value.headerTabs === false
+  && resetForm.getSnapshot().value.headingList === false
+  && resetHost.querySelector('[role="alert"]')?.textContent === dictionary.en['state.saveFailed']
+  && resetHost.querySelector('[role="alert"]')?.closest('.dsh-np-card') === resetHost.querySelectorAll('.dsh-np-card')[1]);
+await act(async () => [...resetHost.querySelectorAll('button')]
+  .find((button) => button.textContent === dictionary.en['action.retry']).click());
+check('重试后恢复默认设置全部生效并清除错误',
+  JSON.stringify(exported.normalizeConfig(resetForm.getSnapshot().value)) === JSON.stringify(exported.defaultConfig())
+  && resetHost.querySelector('[role="alert"]') === null);
+await act(async () => resetForm.setWritable(false));
+check('不可写时恢复默认设置禁用并显示只读说明',
+  resetButtonIn(resetHost).disabled === true
+  && resetHost.querySelector('.dsh-np-readonly')?.textContent === dictionary.en['state.readOnly']);
+await act(async () => resetForm.setWritable(true));
+await act(async () => resetForm.push({ headingList: true }));
+const resetGate = Promise.withResolvers();
+resetForm.responses.push(resetGate.promise);
+await act(async () => { resetButtonIn(resetHost).click(); await Promise.resolve(); });
+check('保存中禁用恢复默认设置', resetButtonIn(resetHost).disabled === true);
+await act(async () => { resetGate.resolve(true); await Promise.resolve(); await Promise.resolve(); });
+check('保存完成后恢复默认设置重新可用',
+  resetButtonIn(resetHost).disabled === false && resetForm.getSnapshot().value.headingList === false);
+await act(async () => resetRoot.unmount());
+resetHost.remove();
 
 const beforeUnload = ['data-native-plus']
   .filter((name) => rootElement.getAttribute(name) !== null);
@@ -431,8 +510,36 @@ restarted.inject = (_, setup) => { mounting = setup(translationCtx); return { di
 exported.apply(restarted);
 await mounting;
 const probeRoot = createRoot(cardHost);
-const { TranslationPanel } = slotRegistrations.at(-1).inject();
-await act(async () => probeRoot.render(createElement(TranslationPanel, { t: key => dictionary.en[key] })));
+const unavailableHost = document.body.appendChild(document.createElement('div'));
+const unavailableRoot = createRoot(unavailableHost);
+const faceWithoutNavigation = slotRegistrations.at(-1).inject();
+check('导航服务缺失时不提供打开官方翻译插件页的入口', faceWithoutNavigation.openOfficial === undefined);
+await act(async () => unavailableRoot.render(createElement(faceWithoutNavigation.TranslationPanel, { t: translate })));
+check('官方翻译不可用时显示说明且无入口',
+  unavailableHost.textContent.includes(dictionary.en['translation.unavailable'])
+  && !unavailableHost.textContent.includes(dictionary.en['translation.openOfficial']));
+const openedBundles = [];
+pluginNavigation = { openBundle: (name) => openedBundles.push(name) };
+const faceWithNavigation = slotRegistrations.at(-1).inject();
+await act(async () => unavailableRoot.render(createElement(faceWithNavigation.TranslationPanel, {
+  t: translate, openOfficial: faceWithNavigation.openOfficial,
+})));
+const officialButton = [...unavailableHost.querySelectorAll('button')]
+  .find((button) => button.textContent === dictionary.en['translation.openOfficial']);
+check('官方翻译不可用时提供打开官方翻译插件页的入口', officialButton !== undefined);
+await act(async () => officialButton.click());
+check('入口经 pluginNavigation.openBundle 打开官方组合包',
+  JSON.stringify(openedBundles) === JSON.stringify(['@deepseek-ai/dsh-experimental-cot-translation-bundle']));
+await act(async () => unavailableRoot.unmount());
+unavailableHost.remove();
+pluginNavigation = undefined;
+
+const face = slotRegistrations.at(-1).inject();
+const TranslationPanel = face.TranslationPanel;
+const panelSource = face.hooks.translationPanel;
+const panel = panelSource.getSnapshot();
+check('官方翻译挂载后经注入 hook 提供面板实例', panel !== undefined);
+await act(async () => probeRoot.render(createElement(TranslationPanel, { t: translate, panel })));
 check('未选择 OpenAI Chat 也可在增强页配置和测试', cardHost.querySelectorAll('label').length === 3 && !cardHost.textContent.includes('targetLanguage') && !cardHost.querySelector('select'));
 const testButton = [...cardHost.querySelectorAll('button')].find(button => button.textContent === dictionary.en['translation.test']);
 await act(async () => { testButton.click(); testButton.click(); });
@@ -440,24 +547,34 @@ check('测试中防止重复请求，且不携带会话', testButton.disabled &&
 await act(async () => probes[0].resolve({ ok: true, value: '你好' }));
 check('成功后可以重新测试', !testButton.disabled && cardHost.textContent.includes(dictionary.en['translation.success']));
 await act(async () => testButton.click());
-await act(async () => probes[1].resolve({ ok: false }));
-check('失败时替换成功提示', cardHost.textContent.includes(dictionary.en['translation.failed']) && !cardHost.textContent.includes(dictionary.en['translation.success']));
+await act(async () => probes[1].resolve({
+  ok: false, error: { code: 'cotTranslation/failed', message: 'Translation failed', details: { reason: 'http', status: 401 } },
+}));
+check('失败时替换成功提示并显示失败阶段', cardHost.textContent.includes('Test failed: the service returned HTTP 401.')
+  && !cardHost.textContent.includes(dictionary.en['translation.success']));
 await act(async () => testButton.click());
 await act(async () => probes[2].resolve({ ok: true, value: 'ok' }));
 check('兼容宿主成功标记', cardHost.textContent.includes(dictionary.en['translation.success']));
 await act(async () => testButton.click());
 await act(async () => probes[3].resolve({ ok: true, value: '  ' }));
-check('空译文不算成功', cardHost.textContent.includes(dictionary.en['translation.failed']));
+check('空译文不算成功', cardHost.textContent.includes(dictionary.en['translation.failedIncomplete']));
+await act(async () => testButton.click());
+await act(async () => probes[4].resolve({ ok: false }));
+check('没有结构化原因时回退通用失败提示', [...cardHost.querySelectorAll('[role="status"]')]
+  .some((element) => element.textContent === dictionary.en['translation.failed']));
 await act(async () => testButton.click());
 await act(async () => probeRoot.render(createElement(selector.component, {
   ...selector, t: key => key, edit: (field, value) => local.set(field, value), useTranslationForm: () => selector.hooks.translationForm.getSnapshot(), useAvailableProviders: () => ['google'],
 })));
-check('退出增强配置页取消测试', probes[4].signal.aborted);
+check('退出增强配置页取消测试', probes[5].signal.aborted);
 const select = cardHost.querySelector('select');
 check('下拉框只列出实际翻译服务', JSON.stringify(Array.from(select.options, option => option.value)) === JSON.stringify(['google', 'openai-chat']));
 check('官方页保留下拉框和原生目标语言控件', select?.value === 'google' && cardHost.textContent.includes('targetLanguage') && !cardHost.textContent.includes('API Base URL'));
 await act(async () => { select.value = 'openai-chat'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
 check('选择服务仅编辑供应商且不改动目标语言', local.getSnapshot().value.provider === 'openai-chat' && official.writes.length === 0);
+check('面板来自当前插件实例而非模块级单例', panelSource.getSnapshot() === panel);
+form.push({ thirdPartyTranslation: false });
+check('关闭第三方翻译后注入的面板清空', panelSource.getSnapshot() === undefined);
 await act(async () => probeRoot.unmount());
 for (const dispose of [...ctx.effects, ...restarted.effects]) if (typeof dispose === 'function') await dispose();
 

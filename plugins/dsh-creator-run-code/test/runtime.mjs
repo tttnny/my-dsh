@@ -12,6 +12,7 @@ const { default: SystemPrompt } = await load('dsh-system-prompt');
 const ptc = await load('dsh-tool-registry-ptc');
 const ctx = new Context();
 const image = { type: 'image', attachment: { attachmentId: 'sha256:' + 'a'.repeat(64), mediaType: 'image/png', width: 1, height: 1, bytes: 1 } };
+const cuaDescription = 'Run a TypeScript program with the desktop cua global.';
 try {
   await ctx.plugin((await load('dsh-session-data-persisted')).default);
   await ctx.plugin((await load('dsh-session-projection')).default);
@@ -36,7 +37,7 @@ try {
   ctx.provide('workingDirectory', { get: () => process.cwd(), ensure: () => process.cwd() });
   for (const name of ['cua_run_code', 'workflow']) {
     ctx.tools.register(defineTool({
-      name, description: name, parameters: {},
+      name, description: name === 'cua_run_code' ? cuaDescription : 'Run a workflow.', parameters: {},
       output: { schema: { type: 'string' }, render: () => name === 'cua_run_code' ? [image] : [{ type: 'text', text: 'ok' }] },
       execute: async (_, exec) => {
         if (name === 'workflow') {
@@ -53,11 +54,13 @@ try {
   const { ToolStep } = await load('dsh-tools/pipeline');
   const toolStep = ToolStep.capture(ctx.tools, agent);
   const prompt = await ctx.systemPrompt.assemble({ scope: agent, toolStep });
+  assert.equal(prompt.sections.filter(s => s.name === 'creator-run-code:cua').length, 0);
   const sdk = prompt.sections.filter(s => s.name === 'tools:sdk');
   assert.equal(sdk.length, 1);
   assert.ok(sdk[0].text.includes('ask_user_question:'));
+  assert.ok(sdk[0].text.includes(cuaDescription), 'tools:sdk carries nested tool descriptions');
   assert.equal(prompt.sections.filter(s => s.name === 'tools:ptc-only').length, 1);
-  assert.ok(prompt.sections.some(s => s.name === 'creator-run-code:cua'));
+
   const code = [
     'await tools.cua_run_code({});',
     'const answer = await tools.ask_user_question({ questions: [{ id: "test", question: "Test?" }] });',

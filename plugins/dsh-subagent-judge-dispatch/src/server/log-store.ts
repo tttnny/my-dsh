@@ -10,6 +10,7 @@ export const LOG_PAGE_LIMIT = 10;
 export const LOG_FILE_MAX_BYTES = 512 * 1024;
 export const LOG_TASK_MAX_BYTES = 4096;
 export const LOG_DESCRIPTION_MAX_BYTES = 1024;
+export const LOG_WRITE_BATCH_MS = 10;
 
 const REASONS: readonly DispatchLogReason[] = [
   'unreachable', 'timeout', 'no-match', 'unmatched', 'incomplete', 'unavailable-route',
@@ -145,6 +146,7 @@ export class LogStore {
   private pending: PendingEntry[] = [];
   private loading?: Promise<void>;
   private writing: Promise<void> = Promise.resolve();
+  private flushScheduled = false;
 
   private readonly filePath: string;
   private readonly backupPrefix: string;
@@ -177,7 +179,18 @@ export class LogStore {
       sanitized.typeDescription = limitText(sanitized.typeDescription, LOG_DESCRIPTION_MAX_BYTES);
     }
     this.pending.unshift({ ...sanitized, id: randomUUID() });
-    this.writing = this.writing.then(() => this.write()).catch(() => {
+    this.scheduleWrite();
+  }
+
+  private scheduleWrite(): void {
+    if (this.flushScheduled) return;
+    this.flushScheduled = true;
+    this.writing = this.writing.then(async () => {
+      await new Promise<void>((resolve) => { setTimeout(resolve, LOG_WRITE_BATCH_MS); });
+      this.flushScheduled = false;
+      await this.write();
+    }).catch(() => {
+      this.flushScheduled = false;
       this.pending = newest(this.pending);
       console.warn('[dsh-subagent-judge-dispatch] 判断日志写不进磁盘');
     });
@@ -210,7 +223,11 @@ export class LogStore {
 
   async flush(): Promise<void> {
     await this.loading;
-    await this.writing;
+    let current: Promise<void>;
+    do {
+      current = this.writing;
+      await current;
+    } while (current !== this.writing);
   }
 
   private async readDisk(): Promise<LogEntry[] | Buffer> {

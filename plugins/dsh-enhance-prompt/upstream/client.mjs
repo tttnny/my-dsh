@@ -3,6 +3,12 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    let HoverCard
+    try {
+      HoverCard = require('@deepseek-ai/dsh-client-ui-primitives')?.HoverCard
+    } catch {
+      HoverCard = undefined
+    }
 
     const CONFIG_CSS = [
       '.dep-config{--dep-delta:var(--dsh-content-font-delta,0px);container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0;color:var(--dsw-alias-label-primary);font-size:calc(13px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));overflow-wrap:anywhere}',
@@ -72,28 +78,7 @@ window.__ModuleLoader__.load({
     const PREDICTION_POLL_MS = 500
     const PREDICTION_POLL_LIMIT = 300
     const MAX_ENHANCE_CHARS = 20_000
-    const STREAM_MIN_CHARS = 3
     const ERROR_VISIBLE_MS = 6_000
-
-    const DEFAULT_SETTINGS = {
-      enhance: {
-        provider: '',
-        model: '',
-        timeoutMs: 20_000,
-        maxOutputTokens: 1_000,
-        minTextLength: 1,
-        reasoningEffort: 'off',
-      },
-      predict: {
-        enabled: true,
-        provider: '',
-        model: '',
-        maxOutputTokens: 220,
-        timeoutMs: 20_000,
-        maxSuggestions: 3,
-        reasoningEffort: '',
-      },
-    }
 
     const DICTIONARIES = {
       en: {
@@ -103,6 +88,11 @@ window.__ModuleLoader__.load({
         result: 'Enhanced prompt',
         closeResult: 'Close',
         copyResult: 'Copy enhanced prompt',
+        stopResult: 'Stop',
+        replaceResult: 'Replace draft',
+        replaceBlocked: 'The draft contains @ references or attachments. Copy the result instead of replacing.',
+        hoverIdle: 'Rewrite the current draft with a clearer, more complete prompt.',
+        hoverSettings: 'Change the model and reasoning effort in Plugins → Enhance prompt & composer prediction.',
         copiedResult: 'Enhanced prompt copied',
         copyError: 'Could not copy. Select the text to copy it manually.',
         blocked: 'Wait for the current message to finish',
@@ -169,6 +159,7 @@ window.__ModuleLoader__.load({
         'config.effort.low': 'Low',
         'config.effort.medium': 'Medium',
         'config.effort.high': 'High',
+        'config.effort.xhigh': 'Extra high',
         'config.effort.max': 'Max',
       },
       zh: {
@@ -178,6 +169,11 @@ window.__ModuleLoader__.load({
         result: '增强结果',
         closeResult: '关闭',
         copyResult: '复制增强结果',
+        stopResult: '停止',
+        replaceResult: '替换草稿',
+        replaceBlocked: '草稿包含 @ 引用或附件，无法直接替换；可以复制结果后手动粘贴。',
+        hoverIdle: '把当前草稿改写成更清晰、更完整的提示词。',
+        hoverSettings: '模型和思考档位可在 插件 → 增强提示词与输入预测 中修改。',
         copiedResult: '已复制增强结果',
         copyError: '无法复制，请选择文字后手动复制。',
         blocked: '请等待当前消息发送完成',
@@ -244,6 +240,7 @@ window.__ModuleLoader__.load({
         'config.effort.low': '低',
         'config.effort.medium': '中',
         'config.effort.high': '高',
+        'config.effort.xhigh': '超高',
         'config.effort.max': '最高',
       },
     }
@@ -440,19 +437,6 @@ window.__ModuleLoader__.load({
       return editor === null ? null : { card, editor }
     }
 
-    function streamingCandidate(stream) {
-      if (stream.trim().length < STREAM_MIN_CHARS) return ''
-      for (const raw of stream.split(/\r?\n/u)) {
-        let line = raw.trim()
-        if (line === '') continue
-        if (/^none$/iu.test(line)) return ''
-        line = cleanLine(line)
-        if (line === '') continue
-        return line.length > 240 ? line.slice(0, 240) : line
-      }
-      return ''
-    }
-
     function predictionSuffix(candidate, draft) {
       if (candidate === '' || (draft !== '' && !candidate.startsWith(draft))) return ''
       return candidate.slice(draft.length)
@@ -469,6 +453,18 @@ window.__ModuleLoader__.load({
       if (status === 'error') return { status, turn, items: [] }
       if (status === 'pending' || status === 'waiting') return { status: 'pending', turn, items: [] }
       return { status: 'idle', turn, items: [] }
+    }
+
+    // Decide what to do after one persisted prediction poll. Pending polls are bounded;
+    // hitting the bound becomes a visible error instead of a forever-spinning state, and
+    // a hidden tab schedules nothing (visibilitychange restarts the effect when visible).
+    function predictionPollStep(fetched, polls, hidden) {
+      if (fetched.status !== 'pending') return { snapshot: fetched, schedule: false, polls }
+      if (polls >= PREDICTION_POLL_LIMIT) {
+        return { snapshot: { status: 'error', turn: fetched.turn, items: [] }, schedule: false, polls }
+      }
+      if (hidden) return { snapshot: fetched, schedule: false, polls }
+      return { snapshot: fetched, schedule: true, polls: polls + 1 }
     }
 
     // The persisted snapshot is the only source of truth. UI actions never rewrite it;
@@ -609,71 +605,6 @@ window.__ModuleLoader__.load({
         && sameStyleMap(left.block, right.block)
     }
 
-    function cleanLine(line) {
-      return line
-        .replace(/^(?:[-*•]|\d+[.)])\s+/u, '')
-        .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/gu, '')
-        .replace(/\s+/gu, ' ')
-        .trim()
-    }
-
-    function parseSseText(text) {
-      const events = []
-      for (const frame of text.split('\n\n')) {
-        for (const line of frame.split('\n')) {
-          if (!line.startsWith('data:')) continue
-          const payload = line.slice(5).trim()
-          if (payload === '') continue
-          try {
-            events.push(JSON.parse(payload))
-          } catch {
-          }
-        }
-      }
-      return events
-    }
-
-    async function consumeStream(body, signal, onEvent) {
-      const reader = body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let terminal = false
-      try {
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          if (signal.aborted) break
-          buffer += decoder.decode(value, { stream: true })
-          let boundary = buffer.indexOf('\n\n')
-          while (boundary >= 0) {
-            const frame = buffer.slice(0, boundary)
-            buffer = buffer.slice(boundary + 2)
-            for (const line of frame.split('\n')) {
-              if (!line.startsWith('data:')) continue
-              const payload = line.slice(5).trim()
-              if (payload === '') continue
-              try {
-                const event = JSON.parse(payload)
-                if (event.type === 'done' || event.type === 'error') terminal = true
-                onEvent(event)
-              } catch {
-              }
-            }
-            boundary = buffer.indexOf('\n\n')
-          }
-        }
-        return terminal
-      } finally {
-        if (signal.aborted) {
-          try {
-            await reader.cancel()
-          } catch {
-          }
-        }
-        reader.releaseLock()
-      }
-    }
-
     const ENHANCE_CSS = [
       '.dse-root{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}',
       '.dse-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .12s,color .12s}',
@@ -694,9 +625,14 @@ window.__ModuleLoader__.load({
       '.dse-resultText{margin:8px 0 12px;max-height:min(280px,35vh);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px;line-height:24px}',
       '.dse-resultActions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}',
       '.dse-resultActions button{min-height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:transparent;color:inherit;font:inherit;cursor:pointer}',
-      '.dse-resultActions button:hover{background:var(--dsw-alias-interactive-bg-hover)}',
-      '.dse-resultActions button:last-child{border-color:transparent;color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-interactive-bg-hover)}',
+      '.dse-resultActions button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.dse-resultActions button:disabled{opacity:.5;cursor:default}',
+      '.dse-resultActions button[data-primary="true"]{border-color:transparent;color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-interactive-bg-hover)}',
       '.dse-copyStatus:not(:empty){margin-top:8px;font-size:12px;line-height:18px}',
+      '.dse-resultHint{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
+      '.dse-hover{display:grid;gap:4px;max-width:260px;font-size:12px;line-height:18px}',
+      '.dse-hoverTitle{font-size:13px;font-weight:500}',
+      '.dse-hoverText{color:var(--dsw-alias-label-secondary)}',
     ].join('')
 
     const iconProps = {
@@ -759,11 +695,16 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function enhanceParseSseText(raw, onDelta) {
+    function enhanceParseSseText(raw, onDelta, onReset) {
       let carried = ''
       for (const frame of raw.split(/\r?\n\r?\n/)) {
         const event = enhanceParseFrame(frame)
         if (event === undefined) continue
+        if (event.type === 'reset') {
+          carried = ''
+          onReset?.()
+          continue
+        }
         if (event.type === 'delta' && typeof event.text === 'string') {
           carried += event.text
           onDelta?.(event.text)
@@ -780,13 +721,18 @@ window.__ModuleLoader__.load({
       return { error: 'default' }
     }
 
-    async function consumeEnhanceSse(body, signal, onDelta) {
+    async function consumeEnhanceSse(body, signal, onDelta, onReset) {
       const reader = body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
       let carried = ''
 
       const apply = (event) => {
+        if (event.type === 'reset') {
+          carried = ''
+          onReset?.()
+          return undefined
+        }
         if (event.type === 'delta' && typeof event.text === 'string') {
           carried += event.text
           onDelta?.(event.text)
@@ -837,7 +783,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    async function fetchEnhanceEvents({ text, sessionId, signal, onDelta }) {
+    async function fetchEnhanceEvents({ text, sessionId, signal, onDelta, onReset }) {
       let response
       try {
         response = await fetch(ENHANCE_ENDPOINT, {
@@ -872,14 +818,17 @@ window.__ModuleLoader__.load({
       if (response.body === null) {
         const raw = await response.text().catch(() => '')
         if (signal.aborted) return { error: 'cancelled' }
-        return enhanceParseSseText(raw, onDelta)
+        return enhanceParseSseText(raw, onDelta, onReset)
       }
 
-      return consumeEnhanceSse(response.body, signal, onDelta)
+      return consumeEnhanceSse(response.body, signal, onDelta, onReset)
     }
 
     function EnhanceResult(props) {
-      const { id, t, text, copyStatus, onClose, onCopy, anchorRef, focusResult } = props
+      const {
+        id, t, text, streaming, replaceBlocked, copyStatus,
+        onClose, onCopy, onReplace, onStop, anchorRef, focusResult,
+      } = props
       const panelRef = React.useRef(null)
       const textRef = React.useRef(null)
       const positionRef = React.useRef({ x: 0, y: 0 })
@@ -938,27 +887,58 @@ window.__ModuleLoader__.load({
         delete event.currentTarget.dataset.dragging
       }
 
-      return h('section', { ref: panelRef, id, className: 'dse-result', 'aria-label': t('result') },
+      const shownText = streaming && text === '' ? t('enhancing') : text
+      const actions = streaming
+        ? [
+            h('button', { key: 'close', type: 'button', onClick: onClose }, t('closeResult')),
+            h('button', { key: 'stop', type: 'button', onClick: onStop }, t('stopResult')),
+          ]
+        : [
+            h('button', { key: 'close', type: 'button', onClick: onClose }, t('closeResult')),
+            h('button', { key: 'copy', type: 'button', onClick: onCopy }, t('copyResult')),
+            h('button', {
+              key: 'replace',
+              type: 'button',
+              'data-primary': 'true',
+              disabled: replaceBlocked === true,
+              title: replaceBlocked === true ? t('replaceBlocked') : undefined,
+              onClick: onReplace,
+            }, t('replaceResult')),
+          ]
+
+      return h('section', {
+        ref: panelRef,
+        id,
+        className: 'dse-result',
+        'aria-label': t('result'),
+        'data-state': streaming ? 'streaming' : 'ready',
+      },
         h('h3', {
           className: 'dse-resultHandle',
           onPointerDown: startDrag,
           onPointerMove: moveDrag,
           onLostPointerCapture: stopDrag,
         }, t('result')),
-        h('div', { ref: textRef, className: 'dse-resultText', tabIndex: 0 }, text),
-        h('div', { className: 'dse-resultActions' },
-          h('button', { type: 'button', onClick: onClose }, t('closeResult')),
-          h('button', { type: 'button', onClick: onCopy }, t('copyResult'))),
+        h('div', { ref: textRef, className: 'dse-resultText', tabIndex: 0 }, shownText),
+        h('div', { className: 'dse-resultActions' }, ...actions),
+        replaceBlocked === true && streaming !== true
+          ? h('div', { className: 'dse-resultHint' }, t('replaceBlocked'))
+          : null,
         h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus)))
     }
 
     function EnhanceButton(props) {
-      const { sessionId, useInput, useDocumentPortal, t } = props
+      const { sessionId, useInput, useDocumentPortal, inputActions, t } = props
       const DocumentPortal = useDocumentPortal()
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const draftEmpty = draft.trim().length === 0
       const draftRev = useInput((state) => state?.draftRev)
       const phase = useInput((state) => (state === undefined ? 'plain' : state.phase))
+      const hasDraftRefs = useInput((state) => {
+        if (state === undefined || state === null) return false
+        return (Array.isArray(state.occurrences) && state.occurrences.length > 0)
+          || (Array.isArray(state.attachmentIds) && state.attachmentIds.length > 0)
+      })
       const [busy, setBusy] = React.useState(false)
       const [preview, setPreview] = React.useState(null)
       const [copyStatus, setCopyStatus] = React.useState(null)
@@ -971,7 +951,7 @@ window.__ModuleLoader__.load({
       const sequenceRef = React.useRef(0)
       const errorSequenceRef = React.useRef(0)
       const latestRef = React.useRef(null)
-      latestRef.current = { sessionId, draft, draftRev, phase, preview }
+      latestRef.current = { sessionId, draft, draftRev, phase, preview, hasDraftRefs }
 
       const raiseError = React.useCallback((key) => {
         errorSequenceRef.current += 1
@@ -1037,7 +1017,7 @@ window.__ModuleLoader__.load({
         const sourceDraft = current.draft
         const sourceRev = current.draftRev
         setBusy(true)
-        setPreview(null)
+        setPreview({ sessionId: targetSession, text: '', streaming: true, focusResult })
         setCopyStatus(null)
         setError(null)
 
@@ -1045,41 +1025,102 @@ window.__ModuleLoader__.load({
           text: sourceDraft,
           sessionId: targetSession,
           signal: controller.signal,
-          onDelta: () => {},
+          onDelta: (text) => {
+            if (!mountedRef.current || controller.signal.aborted) return
+            if (sequenceRef.current !== sequence) return
+            if (latestRef.current.sessionId !== targetSession) return
+            setPreview((previous) => previous !== null && previous.sessionId === targetSession
+              ? { ...previous, text: previous.text + text }
+              : previous)
+          },
+          onReset: () => {
+            if (!mountedRef.current || controller.signal.aborted) return
+            if (sequenceRef.current !== sequence) return
+            if (latestRef.current.sessionId !== targetSession) return
+            setPreview((previous) => previous !== null && previous.sessionId === targetSession
+              ? { ...previous, text: '', streaming: true }
+              : previous)
+          },
         }).then((result) => {
           if (!mountedRef.current || controller.signal.aborted) return
           if (sequenceRef.current !== sequence) return
           if (latestRef.current.sessionId !== targetSession) return
           busyRef.current = false
+          if (abortRef.current === controller) abortRef.current = null
           setBusy(false)
 
           if (result.error !== undefined) {
+            setPreview(null)
+            setCopyStatus(null)
             raiseError(enhanceMessageKey(result.error))
             return
           }
 
           const latest = latestRef.current
-          if (latest.phase !== 'plain') return
+          if (latest.phase !== 'plain') {
+            setPreview(null)
+            return
+          }
           if (latest.draft !== sourceDraft || latest.draftRev !== sourceRev) {
+            setPreview(null)
+            setCopyStatus(null)
             raiseError('error.draftChanged')
             return
           }
 
-          setPreview({ sessionId: targetSession, text: result.text, focusResult })
+          setPreview({ sessionId: targetSession, text: result.text, streaming: false, focusResult })
           setError(null)
         }).catch(() => {
           if (!mountedRef.current || controller.signal.aborted) return
           if (sequenceRef.current !== sequence) return
           busyRef.current = false
+          if (abortRef.current === controller) abortRef.current = null
           setBusy(false)
+          setPreview(null)
           raiseError('error.default')
         })
       }, [raiseError])
 
+      const stop = () => {
+        const controller = abortRef.current
+        if (!busyRef.current) return
+        sequenceRef.current += 1
+        busyRef.current = false
+        abortRef.current = null
+        controller?.abort()
+        setBusy(false)
+        setPreview(null)
+        setCopyStatus(null)
+        raiseError('error.cancelled')
+      }
       const closePreview = () => {
+        if (busyRef.current) {
+          stop()
+          return
+        }
         setPreview(null)
         setCopyStatus(null)
         buttonRef.current?.focus()
+      }
+      const replaceDraft = () => {
+        if (preview === null || preview.streaming === true || preview.sessionId !== sessionId) return
+        if (latestRef.current.hasDraftRefs) return
+        if (typeof inputActions?.setDraft !== 'function') return
+        try {
+          inputActions.setDraft(preview.text)
+        } catch {
+          return
+        }
+        setPreview(null)
+        setCopyStatus(null)
+        try {
+          const found = composerElementsNear(buttonRef.current)
+          const editor = found?.editor ?? (typeof document === 'undefined'
+            ? null
+            : document.querySelector('[data-composer-card] [contenteditable="true"], [data-composer-card] [role="textbox"]'))
+          editor?.focus()
+        } catch {
+        }
       }
       const copyPreview = async () => {
         let status = 'copiedResult'
@@ -1094,8 +1135,32 @@ window.__ModuleLoader__.load({
       const state = buttonState({ busy, phase, draft })
       const label = t(state.label)
       const showingPreview = !draftEmpty && preview !== null && preview.sessionId === sessionId && phase === 'plain'
+      const hoverContent = h('div', { className: 'dse-hover' },
+        h('div', { className: 'dse-hoverTitle' }, t('label')),
+        h('div', { className: 'dse-hoverText' }, t(state.mode === 'idle' ? 'hoverIdle' : state.label)),
+        h('div', { className: 'dse-hoverText' }, t('hoverSettings')))
 
       if (state.mode === 'empty') return null
+
+      const button = h('button', {
+        ref: buttonRef,
+        type: 'button',
+        className: 'dse-button',
+        title: label,
+        'aria-label': label,
+        'aria-busy': busy ? 'true' : undefined,
+        'aria-expanded': showingPreview,
+        'aria-controls': showingPreview ? previewId : undefined,
+        disabled: state.disabled,
+        'data-state': state.mode,
+        onClick: showingPreview ? closePreview : start,
+      }, busy ? h(SpinnerIcon) : h(StarIcon))
+      const anchor = HoverCard === undefined ? button : h(HoverCard, {
+        anchor: button,
+        content: hoverContent,
+        disabled: busy,
+        surface: 'theme',
+      })
 
       return h('span', {
         className: 'dse-root',
@@ -1112,35 +1177,27 @@ window.__ModuleLoader__.load({
         role: 'alert',
         onClick: () => setError(null),
       }, t(error.key)),
-      h('button', {
-        ref: buttonRef,
-        type: 'button',
-        className: 'dse-button',
-        title: label,
-        'aria-label': label,
-        'aria-busy': busy ? 'true' : undefined,
-        'aria-expanded': showingPreview,
-        'aria-controls': showingPreview ? previewId : undefined,
-        disabled: state.disabled,
-        'data-state': state.mode,
-        onClick: showingPreview ? closePreview : start,
-      }, busy ? h(SpinnerIcon) : h(StarIcon)),
+      anchor,
       showingPreview ? h(DocumentPortal, null, h(EnhanceResult, {
         id: previewId,
         anchorRef: buttonRef,
         focusResult: preview.focusResult,
         t,
         text: preview.text,
+        streaming: preview.streaming === true,
+        replaceBlocked: hasDraftRefs,
         copyStatus,
         onClose: closePreview,
         onCopy: copyPreview,
+        onReplace: replaceDraft,
+        onStop: stop,
       })) : null)
     }
 
     function ComposerPrediction(props) {
       const { sessionId, useInput, useSessionStatus, inputActions, t } = props
       const settings = useSettings()
-      const prediction = settings?.predict
+      const prediction = settings?.values?.predict
       const predictionsEnabled = prediction?.enabled === true
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const running = useSessionStatus((state) => (state === undefined ? false : state.get(sessionId)?.running === true))
@@ -1178,6 +1235,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (sessionId === undefined || sessionId === null || !predictionsEnabled || running) return undefined
+        if (typeof document !== 'undefined' && document.hidden === true) return undefined
         const controller = new AbortController()
         let cancelled = false
         let timer = null
@@ -1201,10 +1259,15 @@ window.__ModuleLoader__.load({
             setSnapshot((previous) => applySnapshot(previous, { status: 'error', turn: previous.turn, items: [] }))
             return
           }
-          setSnapshot((previous) => applySnapshot(previous, fetched))
-          if (fetched.status === 'pending' && polls < PREDICTION_POLL_LIMIT) {
-            polls += 1
-            timer = setTimeout(() => { void tick() }, PREDICTION_POLL_MS)
+          const hidden = typeof document !== 'undefined' && document.hidden === true
+          const step = predictionPollStep(fetched, polls, hidden)
+          polls = step.polls
+          setSnapshot((previous) => applySnapshot(previous, step.snapshot))
+          if (step.schedule) {
+            timer = setTimeout(() => {
+              if (typeof document !== 'undefined' && document.hidden === true) return
+              void tick()
+            }, PREDICTION_POLL_MS)
           }
         }
 
@@ -1219,7 +1282,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (typeof document === 'undefined') return undefined
         const onVisibility = () => {
-          if (document.hidden || !predictionsEnabled || running) return
+          if (!predictionsEnabled || running) return
           if (sessionId === undefined || sessionId === null) return
           setRevision((value) => value + 1)
         }
@@ -1393,7 +1456,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    const EFFORT_VALUES = ['', 'off', 'minimal', 'low', 'medium', 'high', 'max']
     const EFFORT_LABELS = {
       '': 'config.effort.modelDefault',
       off: 'config.effort.off',
@@ -1401,41 +1463,34 @@ window.__ModuleLoader__.load({
       low: 'config.effort.low',
       medium: 'config.effort.medium',
       high: 'config.effort.high',
+      xhigh: 'config.effort.xhigh',
       max: 'config.effort.max',
     }
     const PREDICT_EFFORT_LABELS = { ...EFFORT_LABELS, '': 'config.effort.follow' }
-    const ENHANCE_NUMBERS = {
-      timeoutMs: [500, 120_000],
-      maxOutputTokens: [64, 4_096],
-      minTextLength: [1, 10_000],
-    }
-    const PREDICT_NUMBERS = {
-      maxOutputTokens: [16, 4_096],
-      timeoutMs: [1_000, 120_000],
-      maxSuggestions: [1, 5],
-    }
 
+    // Values arrive resolved from GET /settings; this layer only turns numbers into input strings.
     function formFromSettings(value) {
-      const source = value ?? DEFAULT_SETTINGS
-      const enhance = source.enhance ?? DEFAULT_SETTINGS.enhance
-      const predict = source.predict ?? DEFAULT_SETTINGS.predict
+      const source = value ?? {}
+      const enhance = source.enhance ?? {}
+      const predict = source.predict ?? {}
+      const text = (input) => (input === undefined || input === null ? '' : String(input))
       return {
         enhance: {
           provider: enhance.provider ?? '',
           model: enhance.model ?? '',
-          timeoutMs: String(enhance.timeoutMs ?? DEFAULT_SETTINGS.enhance.timeoutMs),
-          maxOutputTokens: String(enhance.maxOutputTokens ?? DEFAULT_SETTINGS.enhance.maxOutputTokens),
-          minTextLength: String(enhance.minTextLength ?? DEFAULT_SETTINGS.enhance.minTextLength),
-          reasoningEffort: enhance.reasoningEffort ?? DEFAULT_SETTINGS.enhance.reasoningEffort,
+          timeoutMs: text(enhance.timeoutMs),
+          maxOutputTokens: text(enhance.maxOutputTokens),
+          minTextLength: text(enhance.minTextLength),
+          reasoningEffort: enhance.reasoningEffort ?? '',
         },
         predict: {
           enabled: predict.enabled === true,
           provider: predict.provider ?? '',
           model: predict.model ?? '',
-          maxOutputTokens: String(predict.maxOutputTokens ?? DEFAULT_SETTINGS.predict.maxOutputTokens),
-          timeoutMs: String(predict.timeoutMs ?? DEFAULT_SETTINGS.predict.timeoutMs),
-          maxSuggestions: String(predict.maxSuggestions ?? DEFAULT_SETTINGS.predict.maxSuggestions),
-          reasoningEffort: predict.reasoningEffort ?? DEFAULT_SETTINGS.predict.reasoningEffort,
+          maxOutputTokens: text(predict.maxOutputTokens),
+          timeoutMs: text(predict.timeoutMs),
+          maxSuggestions: text(predict.maxSuggestions),
+          reasoningEffort: predict.reasoningEffort ?? '',
         },
       }
     }
@@ -1475,10 +1530,12 @@ window.__ModuleLoader__.load({
       return errors
     }
 
-    function validateForm(form) {
+    function validateForm(form, settings) {
+      const ranges = settings?.ranges ?? {}
+      const efforts = Array.isArray(settings?.efforts) ? settings.efforts : []
       const errors = {
-        ...numberErrors('enhance', form, ENHANCE_NUMBERS),
-        ...numberErrors('predict', form, PREDICT_NUMBERS),
+        ...numberErrors('enhance', form, ranges.enhance ?? {}),
+        ...numberErrors('predict', form, ranges.predict ?? {}),
       }
       for (const section of ['enhance', 'predict']) {
         const provider = form[section].provider
@@ -1487,7 +1544,7 @@ window.__ModuleLoader__.load({
           errors[`${section}.provider`] = true
           errors[`${section}.model`] = true
         }
-        if (!EFFORT_VALUES.includes(form[section].reasoningEffort)) {
+        if (!efforts.includes(form[section].reasoningEffort)) {
           errors[`${section}.reasoningEffort`] = true
         }
       }
@@ -1562,7 +1619,7 @@ window.__ModuleLoader__.load({
         disabled,
         'aria-invalid': invalid ? 'true' : undefined,
         onChange: (event) => onChange(event.target.value),
-      }, options.map((option) => h('option', { key: option, value: option }, t(labels[option]))))
+      }, options.map((option) => h('option', { key: option, value: option }, t(labels[option] ?? option))))
     }
 
     function saveErrorKey(error) {
@@ -1600,7 +1657,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (form === null || saved === null) return
-        dirtyRef.current = !sameSettings(payloadFromForm(form), payloadFromForm(formFromSettings(saved)))
+        dirtyRef.current = !sameSettings(payloadFromForm(form), payloadFromForm(formFromSettings(saved.values)))
       }, [form, saved])
 
       React.useEffect(() => {
@@ -1620,7 +1677,7 @@ window.__ModuleLoader__.load({
             if (cancelled) return
             publishSettings(value)
             setSaved(value)
-            setForm(formFromSettings(value))
+            setForm(formFromSettings(value.values))
             setErrors({})
             setFailure(null)
             setPhase('ready')
@@ -1664,7 +1721,7 @@ window.__ModuleLoader__.load({
       }
 
       const payload = payloadFromForm(form)
-      const dirty = !sameSettings(payload, payloadFromForm(formFromSettings(saved)))
+      const dirty = !sameSettings(payload, payloadFromForm(formFromSettings(saved.values)))
       const modelsFailed = catalog === false
 
       const update = (section, field, value) => {
@@ -1686,7 +1743,7 @@ window.__ModuleLoader__.load({
       }
 
       const save = () => {
-        const checked = validateForm(form)
+        const checked = validateForm(form, saved)
         setErrors(checked.errors)
         if (!checked.valid) {
           setNotice('invalid')
@@ -1704,7 +1761,7 @@ window.__ModuleLoader__.load({
           (value) => {
             publishSettings(value)
             setSaved(value)
-            setForm(formFromSettings(value))
+            setForm(formFromSettings(value.values))
             setErrors({})
             setFailure(null)
             setNotice('saved')
@@ -1717,7 +1774,7 @@ window.__ModuleLoader__.load({
       }
 
       const reset = () => {
-        setForm(formFromSettings(DEFAULT_SETTINGS))
+        setForm(formFromSettings(saved.defaults))
         setFailure(null)
         setErrors({})
         setNotice(null)
@@ -1740,7 +1797,7 @@ window.__ModuleLoader__.load({
         const invalid = errors[`${section}.provider`] || errors[`${section}.model`]
         return h(Field, { id, label: t(`config.${section}.model`), invalid },
           h(ModelSelect, {
-            id, value: form[section], saved: saved[section], catalog, disabled: saving, invalid, t,
+            id, value: form[section], saved: saved.values[section], catalog, disabled: saving, invalid, t,
             onChange: (route) => {
               update(section, 'provider', route.provider)
               update(section, 'model', route.model)
@@ -1750,6 +1807,8 @@ window.__ModuleLoader__.load({
 
       const predict = form.predict
       const enhance = form.enhance
+      const ranges = saved.ranges
+      const efforts = saved.efforts
 
       return h('div', { className: 'dep-config', ref: panel },
         catalog === null ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsLoading')) : null,
@@ -1779,8 +1838,8 @@ window.__ModuleLoader__.load({
                 id: 'dep-predict-output',
                 value: predict.maxOutputTokens,
                 unit: t('config.unit.tokens'),
-                min: 16,
-                max: 4096,
+                min: ranges.predict.maxOutputTokens[0],
+                max: ranges.predict.maxOutputTokens[1],
                 disabled: saving,
                 invalid: errors['predict.maxOutputTokens'],
                 onChange: (value) => update('predict', 'maxOutputTokens', value),
@@ -1795,8 +1854,8 @@ window.__ModuleLoader__.load({
                 id: 'dep-predict-timeout',
                 value: predict.timeoutMs,
                 unit: t('config.unit.ms'),
-                min: 1000,
-                max: 120000,
+                min: ranges.predict.timeoutMs[0],
+                max: ranges.predict.timeoutMs[1],
                 disabled: saving,
                 invalid: errors['predict.timeoutMs'],
                 onChange: (value) => update('predict', 'timeoutMs', value),
@@ -1811,8 +1870,8 @@ window.__ModuleLoader__.load({
                 id: 'dep-predict-candidates',
                 value: predict.maxSuggestions,
                 unit: t('config.unit.items'),
-                min: 1,
-                max: 5,
+                min: ranges.predict.maxSuggestions[0],
+                max: ranges.predict.maxSuggestions[1],
                 disabled: saving,
                 invalid: errors['predict.maxSuggestions'],
                 onChange: (value) => update('predict', 'maxSuggestions', value),
@@ -1826,7 +1885,7 @@ window.__ModuleLoader__.load({
               }, h(EffortSelect, {
                 id: 'dep-predict-effort',
                 value: predict.reasoningEffort,
-                options: EFFORT_VALUES,
+                options: efforts,
                 labels: PREDICT_EFFORT_LABELS,
                 disabled: saving,
                 invalid: errors['predict.reasoningEffort'],
@@ -1847,7 +1906,7 @@ window.__ModuleLoader__.load({
             }, h(EffortSelect, {
               id: 'dep-enhance-effort',
               value: enhance.reasoningEffort,
-              options: EFFORT_VALUES,
+              options: efforts,
               disabled: saving,
               invalid: errors['enhance.reasoningEffort'],
               onChange: (value) => update('enhance', 'reasoningEffort', value),
@@ -1866,8 +1925,8 @@ window.__ModuleLoader__.load({
                 id: 'dep-enhance-timeout',
                 value: enhance.timeoutMs,
                 unit: t('config.unit.ms'),
-                min: 500,
-                max: 120000,
+                min: ranges.enhance.timeoutMs[0],
+                max: ranges.enhance.timeoutMs[1],
                 disabled: saving,
                 invalid: errors['enhance.timeoutMs'],
                 onChange: (value) => update('enhance', 'timeoutMs', value),
@@ -1882,8 +1941,8 @@ window.__ModuleLoader__.load({
                 id: 'dep-enhance-output',
                 value: enhance.maxOutputTokens,
                 unit: t('config.unit.tokens'),
-                min: 64,
-                max: 4096,
+                min: ranges.enhance.maxOutputTokens[0],
+                max: ranges.enhance.maxOutputTokens[1],
                 disabled: saving,
                 invalid: errors['enhance.maxOutputTokens'],
                 onChange: (value) => update('enhance', 'maxOutputTokens', value),
@@ -1898,8 +1957,8 @@ window.__ModuleLoader__.load({
                 id: 'dep-enhance-min',
                 value: enhance.minTextLength,
                 unit: t('config.unit.chars'),
-                min: 1,
-                max: 10000,
+                min: ranges.enhance.minTextLength[0],
+                max: ranges.enhance.minTextLength[1],
                 disabled: saving,
                 invalid: errors['enhance.minTextLength'],
                 onChange: (value) => update('enhance', 'minTextLength', value),
@@ -1921,14 +1980,11 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       __testing: {
-        parseSseText,
-        streamingCandidate,
         predictionSuffix,
         predictionSnapshot,
+        predictionPollStep,
         applySnapshot,
         deriveView,
-        cleanLine,
-        consumeStream,
         buttonState,
         enhanceMessageKey,
         enhanceParseFrame,

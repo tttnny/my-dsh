@@ -1,4 +1,5 @@
 import type { PinHint } from './pin-hint.tsx';
+import { DEFAULT_HOVER_CLOSE_DELAY_MS, DEFAULT_HOVER_OPEN_DELAY_MS, hoverDelay, type HoverDelays } from './defaults.ts';
 
 const TOGGLE = 'button[data-sidebar-toggle]';
 const OPENER = `${TOGGLE}, button[data-sidebar-opener]`;
@@ -9,8 +10,6 @@ const PREVIEW = 'data-sbp-preview';
 const COLUMN = 'data-sbp-column';
 const HOVER_OPENER = 'data-sbp-hover-opener';
 const POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [data-shortcut-modal]';
-const OPEN_DELAY = 80;
-const CLOSE_DELAY = 220;
 const DEFAULT_SIDEBAR_WIDTH = 280;
 export const AUTO_COLLAPSE_WIDTH = 1024;
 
@@ -26,9 +25,17 @@ type Preview = {
 export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, label: {
   getSnapshot(): string;
   subscribe(listener: () => void): () => void;
-}, hint: PinHint, onPin?: () => void, onPreviewWidth?: (width: number | null) => void, railAvailable?: () => boolean): () => void {
+}, hint: PinHint, onPin?: () => void, onPreviewWidth?: (width: number | null) => void, railAvailable?: () => boolean,
+  getDelays?: () => HoverDelays): () => void {
   if (doc.defaultView === null) return () => {};
   const view = doc.defaultView;
+  const delays = (): HoverDelays => {
+    const current = getDelays?.();
+    return {
+      open: hoverDelay(current?.open, DEFAULT_HOVER_OPEN_DELAY_MS),
+      close: hoverDelay(current?.close, DEFAULT_HOVER_CLOSE_DELAY_MS),
+    };
+  };
 
   let openTimer: number | undefined;
   let hoverOpener: HTMLElement | undefined;
@@ -135,7 +142,12 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     hint.setText(text);
   }
 
-  function leaveHover(trigger: HTMLElement): void {
+
+
+
+
+
+  function dismissHostTooltip(trigger: HTMLElement): void {
     const init: PointerEventInit = { bubbles: true, pointerType: 'mouse', relatedTarget: doc.body };
     const pointerEvent = typeof view.PointerEvent === 'function';
     const event = pointerEvent
@@ -158,11 +170,12 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     return { frame, column, mode, frameWidth, width } as const;
   }
 
-  function open(trigger: HTMLElement): void {
+  function open(trigger: HTMLElement, keyboard = false): boolean {
     cancelOpen();
-    if (!trigger.isConnected || !trigger.matches(':hover')) return;
+    const focused = keyboard && doc.activeElement === trigger;
+    if (!trigger.isConnected || (!focused && !trigger.matches(':hover'))) return false;
     const geometry = previewGeometry(trigger);
-    if (geometry === undefined) return;
+    if (geometry === undefined) return false;
     const { frame, column, mode, frameWidth, width } = geometry;
     const guard = doc.createElement('div');
     guard.dataset.sbpDragGuard = '';
@@ -174,7 +187,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     guard.style.pointerEvents = 'none';
     doc.body.append(guard);
     preview = { frame, column, guard, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode };
-    leaveHover(trigger);
+    dismissHostTooltip(trigger);
     if (mode === 'rail') {
       column.style.setProperty('--sbp-preview-width', `${width}px`);
       onPreviewWidth?.(width);
@@ -189,6 +202,15 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     frameSize.observe(frame);
     if (mode === 'drawer') column.inert = false;
     sync();
+    if (preview !== undefined && focused) {
+      const target = pin ?? column.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      if (target != null) target.focus({ preventScroll: true });
+      else {
+        column.tabIndex = -1;
+        column.focus({ preventScroll: true });
+      }
+    }
+    return preview !== undefined;
   }
 
   function isOverOpener(event: MouseEvent, rect: DOMRect): boolean {
@@ -205,7 +227,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
         hoverOpener = trigger;
         if (trigger != null && event.buttons === 0 && view.matchMedia('(any-hover: hover)').matches && previewGeometry(trigger)) {
           trigger.setAttribute(HOVER_OPENER, '');
-          openTimer = view.setTimeout(() => open(trigger), OPEN_DELAY);
+          openTimer = view.setTimeout(() => { open(trigger); }, delays().open);
         }
       }
       return;
@@ -215,7 +237,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
       view.clearTimeout(closeTimer);
       closeTimer = undefined;
     } else {
-      closeTimer ??= view.setTimeout(close, CLOSE_DELAY);
+      closeTimer ??= view.setTimeout(close, delays().close);
     }
   }
 
@@ -231,10 +253,21 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   function leaveWindow(event: PointerEvent): void {
     if (event.pointerType !== 'mouse' || event.relatedTarget !== null) return;
     cancelOpen();
-    if (preview !== undefined) closeTimer ??= view.setTimeout(close, CLOSE_DELAY);
+    if (preview !== undefined) closeTimer ??= view.setTimeout(close, delays().close);
   }
 
   function onKey(event: KeyboardEvent): void {
+    if (event.key === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && event.isComposing !== true && !event.defaultPrevented && preview === undefined) {
+      const active = doc.activeElement;
+      const trigger = active instanceof view.Element ? active.closest<HTMLElement>(OPENER) : null;
+      if (trigger == null || active !== trigger || !trigger.isConnected) return;
+      if (open(trigger, true)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (preview === undefined || event.key !== 'Escape') return;
     const popup = doc.activeElement?.closest(POPUP);
     if ((popup == null || popup.matches('[data-shortcut-modal="sidebar"]')) && !doc.querySelector('[aria-modal="true"]')) close();

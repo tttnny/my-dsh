@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { build } from 'esbuild';
 
 const require = createRequire(import.meta.url);
@@ -15,6 +16,22 @@ const translatorService = 'nativePlusTranslator';
 const translationGate = 'nativePlusTranslation';
 const root = (name) => dirname(require.resolve(`${name}/package.json`));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+export const PINNED_UPSTREAM_VERSION = '0.3.0-rc.2';
+
+export const UPSTREAM_SOURCE_HASHES = {
+  '@deepseek-ai/dsh-experimental-translator/src/index.ts': '195be853258f1a20f2b6cdfdb8bd9915cf4c8256b725fcda9125fb20b0b1a291',
+  '@deepseek-ai/dsh-experimental-translator/src/storage.ts': 'e734e58ebdc7d7a8673ad98336071c2069e9b33964fc71c090f23e43e836d9c1',
+  '@deepseek-ai/dsh-experimental-translator/src/deepseek.ts': '86b2a51cd31c60392be6c312c46ffbef32f364073f30403e4c0ef8943afa76ed',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/preferences.ts': '5422dc2f9dbada4c87f7c4d3d7ea4de36754bd009b34ca0fa88f34f108586145',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/locales.ts': '372868854e61a9ff0ce342450eef9d2f6b3f9b785655fd9817f868d57b0c1933',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/index.ts': '4bb291d8d1c8b72a2c5080f7f3114ccc660594d0252fa59f43df6815a24ad585',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/mount.ts': 'e2db0fb8e3aac85e00ba509be763f89d9cc30ab4ec1f0209c4390c17d3ad9428',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/TranslationBody.tsx': '8cbb0dec09859a88a6318597d3b28a2541b6359e954325d245d7af612ab6d550',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/TranslationSettings.tsx': 'bb84f4b0901a24ab0f39c203cece9fecd7708894ac013435f407560d60a3dd53',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/lib/typert.remote-client.js': 'd1e919b88d0d62f2aad4bfae7684d10c0384e7f3589a390e7fc18a523c304387',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/lib/typert.host.js': '93af90604d06043cc3ca6f9c411dd402a5d477b8db496712905e93540bca59f6',
+};
 
 const hostManifest = (name) => `${JSON.stringify({
   name,
@@ -105,7 +122,7 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
   }],
   [join(root(translator), 'src/deepseek.ts'), (source) => replace(
     replace(source, 'import { FiberState, type Context, type Fiber }', 'import type { Context, Fiber }'),
-    'FiberState.ACTIVE', '2 /* Cordis 4.2.0-alpha.4 FiberState.ACTIVE */', 2,
+    'FiberState.ACTIVE', '2 /* Cordis 4.2.0 FiberState.ACTIVE */', 2,
   )],
   [join(root(controller), 'src/preferences.ts'), (source) => replace(source, "'deepseek-official',", `'deepseek-official', '${provider}',`)],
   [join(root(controller), 'src/client/locales.ts'), (source) => {
@@ -115,7 +132,7 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
   }],
   [join(root(controller), 'src/index.ts'), (source) => {
     source = replace(source, "'cotTranslation'", `'${remoteNamespace}'`, 2);
-    source = replace(source, "import { TranslationError } from '@deepseek-ai/dsh-experimental-translator'", "import { openAITranslationConfig, openAITranslationRecipe } from 'native-plus:openai'\nimport { openAIEndpoint, OPENAI_BASE_URL_PATTERN } from 'native-plus:endpoint'");
+    source = replace(source, "import { TranslationError } from '@deepseek-ai/dsh-experimental-translator'", "import { openAITranslationConfig, openAITranslationRecipe, translationFailureOf } from 'native-plus:openai'\nimport { openAIEndpoint, OPENAI_BASE_URL_PATTERN } from 'native-plus:endpoint'");
     source = replace(source, "'translator', 'typert'", `'translator', 'cotTranslation', '${translatorService}', '${translationGate}', 'typert'`);
     source = replace(source, '  constructor(ctx: Context, private readonly config: Config) {', `  private readonly featureSignal: AbortSignal
 
@@ -174,17 +191,14 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     source = replace(source, 'const targetLanguage = this.config.targetLanguage.get()\n', 'const targetLanguage = preferences.targetLanguage\n');
     source = replace(source, 'return this.ctx.translator.resolve({ ...request, provider })', `return provider === '${provider}'
       ? this.ctx.${translatorService}.resolve({ ...request, provider }) : this.ctx.translator.resolve({ ...request, provider })`);
+    source = replace(source, "      throw new RemoteError('cotTranslation/failed', 'Translation failed', {})", "      throw new RemoteError('cotTranslation/failed', 'Translation failed', (translationFailureOf(_error) ?? {}) as never)");
     return optionalService(source, 'CotTranslationController', settings);
   }],
   [join(root(controller), 'src/client/mount.ts'), (source) => {
-    source = `import { translationScope } from 'native-plus:scope'\nimport { mountPanel } from 'native-plus:panel'\n${source}`;
+    source = `import { translationScope } from 'native-plus:scope'\n${source}`;
     source = replace(source, "const scope = ctx.configForms.get<CotTranslationPreferences>('cot-translation')",
       `const local = ctx.configForms.get('${hostEntry}')
   const scope = translationScope(local, ctx.configForms.get('cot-translation'))`);
-    source = replace(source, '  const form = new TranslationPreferencesForm(scope)',
-      `  ctx.effect(() => mountPanel(local, ctx.remote.credentials, ctx.locale.bind(NS),
-    signal => ctx.remote.cotTranslation.translate({ probe: true, text: 'Hello', provider: '${provider}', targetLanguage: 'zh-CN' }, signal)))
-  const form = new TranslationPreferencesForm(scope)`);
     return source.replace("['remote', 'slots'", "['remote', 'remote.credentials', 'slots'")
     .replace("name: 'conversation.chat.reasoning.body', locale:", "name: 'conversation.chat.reasoning.body', priority: -1, locale:")
     .replace("name: 'plugins.bundle.config', key:", "name: 'plugins.bundle.config', priority: -1, key:")
@@ -210,6 +224,47 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
   [require.resolve(`${controller}/typert`), patchRemote],
 ]);
 
+function sourceKey(file) {
+  for (const [name, directory] of [[translator, root(translator)], [controller, root(controller)]]) {
+    const path = relative(directory, file).split(sep).join('/');
+    if (!path.startsWith('..')) return `${name}/${path}`;
+  }
+  throw new Error(`Official translation source is outside the pinned packages: ${file}`);
+}
+
+export function readUpstreamFingerprint() {
+  const versions = {};
+  for (const name of [translator, controller]) {
+    versions[name] = JSON.parse(readFileSync(join(root(name), 'package.json'), 'utf8')).version;
+  }
+  const files = {};
+  for (const file of patches.keys()) files[sourceKey(file)] = readFileSync(file, 'utf8');
+  return { versions, files };
+}
+
+export function verifyUpstream(
+  { versions, files },
+  expectedVersion = PINNED_UPSTREAM_VERSION,
+  hashes = UPSTREAM_SOURCE_HASHES,
+) {
+  for (const name of [translator, controller]) {
+    const installed = versions[name];
+    if (installed !== expectedVersion) {
+      throw new Error(`Official translation upstream version changed for ${name}: expected ${expectedVersion}, found ${installed}. Pin the compatible versions, review the upstream diff, update the compatibility build, then retry.`);
+    }
+  }
+  for (const [key, content] of Object.entries(files)) {
+    const digest = createHash('sha256').update(content).digest('hex');
+    const expected = hashes[key];
+    if (expected !== digest) {
+      throw new Error(`Official translation source changed for ${key}: expected sha256 ${expected ?? '(unlisted file)'}, found ${digest}. Review the upstream diff, update the compatibility patches and UPSTREAM_SOURCE_HASHES, then retry.`);
+    }
+  }
+  for (const key of Object.keys(hashes)) {
+    if (!Object.hasOwn(files, key)) throw new Error(`Official translation source is missing from the compatibility patch set: ${key}`);
+  }
+}
+
 const compatibility = {
   name: 'dsh-translation-compatibility',
   setup(builder) {
@@ -225,6 +280,7 @@ const compatibility = {
 };
 
 export async function buildTranslation() {
+  verifyUpstream(readUpstreamFingerprint());
   const translateDir = 'lib/translator';
   const hostOptions = {
     bundle: true, format: 'esm', platform: 'node', target: 'node22', plugins: [compatibility],
@@ -236,8 +292,16 @@ export async function buildTranslation() {
   const browser = await build({
     stdin: {
       contents: `import { apply as mount, inject } from './index.ts';
-        export { inject };
-        export { TranslationPanel } from 'native-plus:panel';
+        import { NS } from './locales.ts';
+        import { createTranslationPanel, TranslationPanel } from 'native-plus:panel';
+        export { inject, TranslationPanel };
+        export function createPanel(ctx) {
+          const local = ctx.configForms.get('native-plus-cot-translation');
+          return createTranslationPanel(local, ctx.remote.credentials, ctx.locale.bind(NS),
+            signal => ctx.remote.nativePlusCotTranslation.translate({
+              probe: true, text: 'Hello', provider: 'openai-chat', targetLanguage: 'zh-CN',
+            }, signal));
+        }
         export async function apply(ctx) {
           const dispose = await mount(ctx);
           const style = document.createElement('style');

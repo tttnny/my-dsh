@@ -18,6 +18,7 @@ import {
   profiles,
   readJson,
   repoRoot,
+  SOURCE_PATCHED_DEV_DEPENDENCIES,
 } from '../../tools/lib/repo.mjs';
 
 function cnNumber(text) {
@@ -158,12 +159,12 @@ for (const entry of packages) {
     continue;
   }
   for (const decl of declaredRanges(entry.pkg, (name) => name.startsWith('@deepseek-ai/dsh-'))) {
-    if (decl.range !== engine) {
-      fail(
-        `${entry.rel}/package.json`,
-        `${decl.field}.${decl.name} = ${decl.range}，与 engines.dsh ${engine} 不同串（两边要同一个范围字符串）`,
-      );
-    }
+    if (decl.range === engine) continue;
+    if (decl.field === 'devDependencies' && decl.range === engine.slice(2) && SOURCE_PATCHED_DEV_DEPENDENCIES.has(decl.name)) continue;
+    fail(
+      `${entry.rel}/package.json`,
+      `${decl.field}.${decl.name} = ${decl.range}，与 engines.dsh ${engine} 不同串（两边要同一个范围字符串）`,
+    );
   }
 }
 
@@ -632,6 +633,23 @@ for (const entry of packages) {
           `${repoPath}:${index + 1}`,
           `写着内核版本 ${match[2]}，本包 engines.dsh 是 ${engine}——冒烟与自检都要跟到当前内核；历史实测记录不进文档，那里不查`,
         );
+      }
+    }
+  }
+}
+
+const rootKernelRanges = new Set(packages.map(({ pkg }) => pkg.engines?.dsh).filter((range) => typeof range === 'string'));
+if (rootKernelRanges.size > 0) {
+  const rootDocsDir = join(root, 'docs');
+  const rootDocs = [join(root, 'README.md'), join(root, 'AGENTS.md'), ...(existsSync(rootDocsDir) ? literalFiles(rootDocsDir) : [])];
+  for (const path of rootDocs) {
+    if (!existsSync(path)) continue;
+    const repoPath = rel(path);
+    for (const [index, line] of readFileSync(path, 'utf8').split('\n').entries()) {
+      if (!KERNEL_CONTEXT.test(line)) continue;
+      for (const match of line.matchAll(NUMBER_LITERAL)) {
+        if (rootKernelRanges.has('>=' + match[2])) continue;
+        fail(repoPath + ':' + (index + 1), '写着内核版本 ' + match[2] + '，与包 engines.dsh（' + [...rootKernelRanges].join('、') + '）对不上——文档的版本声明也要跟当前内核');
       }
     }
   }

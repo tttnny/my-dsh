@@ -40,11 +40,23 @@ assert.throws(() => assertRootPatch(`
 `), /one unconditional root Loader entry/);
 
 assert.deepEqual(inject, ['settings']);
-assert.equal(new Config({}).workspaceActivity.get(), undefined);
+const empty = new Config({});
+assert.equal(empty.workspaceActivity.get(), undefined);
 assert.equal(new Config({ workspaceActivity: true }).workspaceActivity.get(), true);
 assert.equal(new Config({ workspaceActivity: false }).workspaceActivity.get(), false);
 assert.equal(new Config({}).hoverPreview.get(), undefined);
 assert.equal(new Config({ hoverPreview: false }).hoverPreview.get(), false);
+assert.equal(empty.rememberCollapsed.get(), true, 'collapse memory defaults on');
+assert.equal(new Config({ rememberCollapsed: false }).rememberCollapsed.get(), false);
+assert.equal(empty.hoverOpenDelayMs.get(), 80, 'hover open delay defaults to 80ms');
+assert.equal(empty.hoverCloseDelayMs.get(), 220, 'hover close delay defaults to 220ms');
+assert.equal(new Config({ hoverOpenDelayMs: 0 }).hoverOpenDelayMs.get(), 0, '0ms is a valid hover delay');
+assert.equal(new Config({ hoverOpenDelayMs: 1000 }).hoverOpenDelayMs.get(), 1000, '1000ms is a valid hover delay');
+assert.equal(new Config({ hoverCloseDelayMs: 0 }).hoverCloseDelayMs.get(), 0);
+assert.equal(new Config({ hoverCloseDelayMs: 1000 }).hoverCloseDelayMs.get(), 1000);
+assert.throws(() => new Config({ hoverOpenDelayMs: -1 }), /hoverOpenDelayMs|min|greater|range/i);
+assert.throws(() => new Config({ hoverOpenDelayMs: 1001 }), /hoverOpenDelayMs|max|less|range/i);
+assert.throws(() => new Config({ hoverCloseDelayMs: 1.5 }), /hoverCloseDelayMs|step|multiple|integer/i);
 
 const ctx = new Context();
 const presentations = new Map();
@@ -59,12 +71,12 @@ try {
   await loaderFiber;
   const loader = ctx.loader;
   const edits = [];
+
   ctx.provide('configEditor', {
     entries: () => [...loader.entries()],
     async edit(entry, change) {
-      const config = change(entry.options.config ?? {});
       edits.push(entry.id);
-      await entry.update({ config });
+      await entry.update({ config: change(entry.options.config ?? {}) });
     },
   });
   const legacy = parseEntryYaml(`
@@ -83,13 +95,14 @@ try {
   ]);
   assert.equal(loader.resolve('dsh-native-plus').disabled, true);
   assert.equal(loader.resolve('dsh-native-plus').fiber, undefined);
-  assert.deepEqual(edits, [name], 'the legacy opt-out is migrated once into sidebar-plus');
-  assert.equal(entry.options.config.workspaceActivity, false);
+  assert.deepEqual(edits, [], 'sidebar-plus no longer migrates or edits the legacy workspaceActivity key');
+  assert.equal(entry.options.config?.workspaceActivity, undefined);
 
-  await entry.update({ config: { workspaceActivity: true } });
+  await entry.update({ config: { workspaceActivity: true, hoverPreview: false, hoverOpenDelayMs: 120 } });
   ctx.emit('app-boot/config-reload');
-  assert.deepEqual(edits, [name], 'a current explicit preference wins over the legacy opt-out');
-  assert.equal(entry.options.config.workspaceActivity, true);
+  await Promise.resolve();
+  assert.deepEqual(edits, [], 'config reload does not resurrect legacy migration');
+  assert.deepEqual(entry.options.config, { workspaceActivity: true, hoverPreview: false, hoverOpenDelayMs: 120 });
 
   await loader.root.update([]);
   assert.equal(presentations.size, 0, 'the settings presentation is disposed with the bundle');

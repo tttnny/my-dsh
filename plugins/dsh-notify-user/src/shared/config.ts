@@ -18,8 +18,8 @@ function isThreshold(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-export function resolveNudgeThreshold(mode: NudgeMode, value: unknown, legacy: unknown): number {
-  const threshold = isThreshold(value) ? value : isThreshold(legacy) ? legacy : DEFAULT_NUDGE_AFTER[mode];
+export function resolveNudgeThreshold(mode: NudgeMode, value: unknown): number {
+  const threshold = isThreshold(value) ? value : DEFAULT_NUDGE_AFTER[mode];
   return Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(threshold)));
 }
 
@@ -35,17 +35,18 @@ export const DEFAULT_SHOW_TIME = false;
 
 export const SUMMARY_ONLY_FIELD = 'summaryOnly';
 
-export const SUMMARY_RENDERS = ['card', 'blue', 'prose'] as const;
-
-export const DEFAULT_SUMMARY_RENDER = 'blue';
+export const SUMMARY_RENDERS = ['card', 'prose'] as const;
 
 export type SummaryRender = typeof SUMMARY_RENDERS[number];
 
-export const CARD_PLACEMENTS = ['boundary', 'inline'] as const;
+export const DEFAULT_SUMMARY_RENDER: SummaryRender = 'card';
 
-export type CardPlacement = typeof CARD_PLACEMENTS[number];
 
-export const DEFAULT_CARD_PLACEMENT: CardPlacement = 'boundary';
+export function normalizeSummaryRender(value: unknown): SummaryRender {
+  if (value === 'card' || value === 'blue') return 'card';
+  if (value === 'prose') return 'prose';
+  return DEFAULT_SUMMARY_RENDER;
+}
 
 export const DEFAULT_ENABLED = false;
 
@@ -58,4 +59,20 @@ export function enabledFor(
 ): boolean {
   const explicit = overrides !== undefined && Object.hasOwn(overrides, sessionId) ? overrides[sessionId] : undefined;
   return typeof explicit === 'boolean' ? explicit : fallback;
+}
+
+export interface SubagentSignals {
+
+  readonly origin?: string;
+
+  readonly addressedSubagent?: boolean;
+
+  readonly delegationDepth?: number;
+}
+
+
+export function isSubagent(signals: SubagentSignals): boolean {
+  if (signals.origin === 'subagent') return true;
+  if (signals.addressedSubagent === true) return true;
+  return typeof signals.delegationDepth === 'number' && signals.delegationDepth > 0;
 }

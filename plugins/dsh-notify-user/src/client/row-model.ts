@@ -25,7 +25,8 @@ export function parseUpdate(value: unknown): Update | null {
   if (typeof value !== 'object' || value === null) return null;
   const record = value as Record<string, unknown>;
   const message = typeof record['message'] === 'string' ? record['message'] : '';
-  const title = typeof record['title'] === 'string' && record['title'].length > 0 ? record['title'] : undefined;
+  const rawTitle = typeof record['title'] === 'string' ? record['title'].trim() : '';
+  const title = rawTitle.length > 0 ? rawTitle : undefined;
   if (message.length === 0 && title === undefined) return null;
   return title === undefined ? { message } : { title, message };
 }
@@ -39,21 +40,9 @@ export function parseArgs(raw: string | undefined): Update | null {
   }
 }
 
-export function readUpdate(block: unknown): Update {
-  if (typeof block !== 'object' || block === null) return { message: '' };
-  const record = block as Record<string, unknown>;
-  const fromMeta = parseUpdate(record['meta']);
-  if (fromMeta !== null) return fromMeta;
-  const call = record['call'];
-  if (typeof call === 'object' && call !== null) {
-    const fromCall = parseArgs((call as Record<string, unknown>)['argsRaw'] as string | undefined);
-    if (fromCall !== null) return fromCall;
-  }
-  return parseArgs(record['argsRaw'] as string | undefined) ?? { message: '' };
-}
-
 export function titleOf(update: Update, fallback: string): string {
-  if (update.title !== undefined) return update.title;
+  const explicit = update.title?.trim();
+  if (explicit !== undefined && explicit.length > 0) return explicit;
   const first = update.message
     .split('\n')
     .map((line) => line.trim())

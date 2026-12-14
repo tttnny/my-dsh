@@ -1,5 +1,5 @@
 
-export const JUDGE_API_KEY_REF = 'SUBAGENT_JUDGE_API_KEY';
+const JUDGE_KEY_REF_PREFIX = 'SUBAGENT_JUDGE_API_KEY';
 
 export function judgeOrigin(endpoint: string): string | undefined {
   const url = URL.parse(endpoint.trim());
@@ -12,16 +12,12 @@ export async function judgeKeyRef(endpoint: string): Promise<string | undefined>
   if (origin === undefined) return undefined;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(origin));
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return `${JUDGE_API_KEY_REF}_${hash}`;
+  return `${JUDGE_KEY_REF_PREFIX}_${hash}`;
 }
-
-type CredentialRecord = { kind: 'grant'; payload: unknown } | { kind: 'api-key' };
 
 export interface CredentialsServiceLike {
   resolve(ref: string): Promise<{ value: string; source?: string } | undefined>;
   describe(ref: string): Promise<{ configured: boolean }>;
-  readRecord(key: string): Promise<CredentialRecord | undefined>;
-  modifyRecord(key: string, mutate: (record?: CredentialRecord) => Promise<CredentialRecord | undefined>): Promise<CredentialRecord | undefined>;
 }
 
 export interface CredentialsRemoteLike {

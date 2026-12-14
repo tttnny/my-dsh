@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { dshSourceDir } from './lib/dsh-source.mjs';
+import { dshSourceDir, git, sourceTag } from './lib/dsh-source.mjs';
 import {
   currentKernel,
   devCopyState,
@@ -39,6 +39,18 @@ const activeProfile = process.env.DSH_PROFILE ?? 'web';
 const profile = profiles(home).find((entry) => entry.name === activeProfile);
 const running = runningInstances().filter((instance) => instance.profile === activeProfile);
 const sourceDir = dshSourceDir(root);
+let sourceGit = { head: null, tag: null, ahead: null };
+if (sourceDir) {
+  const head = git(sourceDir, ['rev-parse', '--short', 'HEAD']);
+  const tag = sourceTag(kernel.version);
+  const found = git(sourceDir, ['rev-parse', '--verify', '--quiet', 'refs/tags/' + tag]);
+  let ahead = null;
+  if (head.status === 0 && found.status === 0) {
+    const count = git(sourceDir, ['rev-list', '--count', tag + '..HEAD']);
+    if (count.status === 0) ahead = Number(count.stdout.trim());
+  }
+  sourceGit = { head: head.status === 0 ? head.stdout.trim() : null, tag: found.status === 0 ? tag : null, ahead };
+}
 
 function newestMtime(dir) {
   let newest = 0;
@@ -87,6 +99,9 @@ const report = {
   baselines,
   launcherDir: launcher ?? null,
   sourceDir: sourceDir ?? null,
+  sourceHead: sourceGit.head,
+  sourceTag: sourceGit.tag,
+  sourceAhead: sourceGit.ahead,
   running: running.map((instance) => ({
     url: instanceOrigin(instance.url),
     log: instance.logPath,
@@ -111,6 +126,7 @@ if (args.json === true) {
     ['内核对齐目标', `engines.dsh >=${report.baselines.dsh} · cordis ${report.baselines.cordis ?? '（内核未声明）'} · schemastery ${report.baselines.schemastery ?? '（内核未声明）'}`],
     ['启动器', report.launcherDir ?? '（找不到）'],
     ['DSH 源码', report.sourceDir ?? '（找不到：默认找仓库同级的 ../github/deepseek-harness，或设 DSH_SOURCE）'],
+    ['DSH 源码状态', !report.sourceDir ? '（源码目录不存在）' : report.sourceTag ? (report.sourceHead + (report.sourceAhead > 0 ? '；HEAD 比 ' + report.sourceTag + ' 多 ' + report.sourceAhead + ' 个提交——读运行版本用 git show ' + report.sourceTag + ':<路径> 或已安装内核' : '；HEAD 与 ' + report.sourceTag + ' 对齐')) : 'HEAD ' + report.sourceHead + '；找不到 dsh-v' + report.kernelVersion + ' tag——不能当该版本源码读'],
   ];
   for (const instance of report.running) {
     lines.push(['运行中实例', `${instance.url ?? '（没有 HTTP 地址）'}\n${' '.repeat(16)}实例日志 ${instance.log}`]);

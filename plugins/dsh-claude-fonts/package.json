@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-claude-fonts",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "随包携带 Anthropic Serif / Sans / Mono 与 Noto Serif SC / Noto Sans SC 中文补字：对话回复与大标题用衬线体，界面与输入用无衬线体，代码用等宽体。",
   "type": "module",
   "main": "lib/index.js",
@@ -40,7 +40,7 @@
     "build": "node build.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/smoke-client.mjs && node scripts/test-fonts.mjs",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-stylesheet.mjs && node scripts/smoke-client.mjs && node scripts/test-fonts.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
   },
@@ -55,17 +55,24 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.4"
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/schemastery": "^3.20.0",
+    "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
-    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.4",
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/cordis-plugin-include": "1.2.0",
+    "@deepseek-ai/schemastery": "^3.20.0",
     "@types/node": "^22.20.0",
+    "@types/react": "~19.3.0",
     "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^6.0.0"
   },
   "engines": {
-    "dsh": ">=0.3.0-alpha.1",
+    "dsh": ">=0.3.0-rc.2",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",

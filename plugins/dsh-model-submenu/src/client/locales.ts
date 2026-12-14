@@ -19,8 +19,9 @@ export type ModelSubmenuLocaleKey =
   | 'picker.all'
   | 'picker.favorite'
   | 'picker.unfavorite'
-  | 'picker.hintClose'
   | 'picker.hintFavorites'
+  | 'picker.recent'
+  | 'picker.cleanupStale'
   | 'meta.effort'
   | 'meta.images'
 
@@ -48,8 +49,9 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'picker.all': '全部',
   'picker.favorite': '收藏 {model}',
   'picker.unfavorite': '取消收藏 {model}',
-  'picker.hintClose': '关闭',
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
+  'picker.recent': '最近使用',
+  'picker.cleanupStale': '清理失效收藏（{count}）',
   'meta.effort': '思考',
   'meta.images': '图片输入',
 }
@@ -72,8 +74,9 @@ export const en: Record<ModelSubmenuLocaleKey, string> = {
   'picker.all': 'All',
   'picker.favorite': 'Favorite {model}',
   'picker.unfavorite': 'Remove {model} from favorites',
-  'picker.hintClose': 'close',
   'picker.hintFavorites': 'Favorites first, also in the quick menu',
+  'picker.recent': 'Recently used',
+  'picker.cleanupStale': 'Clean up stale favorites ({count})',
   'meta.effort': 'Effort',
   'meta.images': 'Images',
 }

@@ -15,7 +15,7 @@ export const name = 'dsh-notify-user';
 
 export const inject = ['tools', 'agents'];
 
-export { Config } from './config.js';
+export { Config, summaryRenderOf } from './config.js';
 
 declare module '@deepseek-ai/cordis' {
   interface Events {

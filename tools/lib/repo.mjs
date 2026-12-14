@@ -6,6 +6,12 @@ const ROOT_MARKERS = ['.githooks', 'AGENTS.md'];
 
 export const DEV_PROFILE = 'web';
 
+
+export const SOURCE_PATCHED_DEV_DEPENDENCIES = new Set([
+  '@deepseek-ai/dsh-experimental-translator',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation',
+]);
+
 export function repoRoot(start = process.cwd()) {
   let dir = resolve(start);
   for (;;) {

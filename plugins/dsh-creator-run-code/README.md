@@ -2,28 +2,26 @@
 
 ## 概述
 
-创造模式使用 DSH 原生 `run_code`。在一次 TypeScript 调用中组合工具，通过 `inspect` 选取需要的结果。原生 PTC 预设保持不变。
+创造模式使用 DSH 原生 `run_code`：一次 TypeScript 调用可组合工具，用 `inspect` 选取需要的结果。插件保留原生 PTC 预设，记录创造模式中的嵌套工作流运行卡片；不增加独立配置或引导卡。
 
 ## 安装与开关
 
-在 Web 的「插件」页添加本地插件目录。按 DSH 提示完成加载后，新建创造模式会话。关闭整个 bundle 并重新加载配置后，新会话恢复官方创造模式。已启动的会话保留原有预设版本。
+在 Web 的「插件」页添加本地插件目录，按 DSH 提示完成加载后新建创造模式会话。发布后还可以运行 `dsh plugin --profile web add @lynn123411/dsh-creator-run-code` 安装。关闭整个 bundle 并重新加载配置后，新会话恢复官方创造模式；已启动的会话保留原有预设版本。
 
-发布后也可运行 `dsh plugin --profile web add @lynn123411/dsh-creator-run-code` 安装。
+电脑操作由 DSH 内置设置控制：开启「自动电脑操作」后，CUA provider 会自动给创造模式会话注册 `cua_run_code` 和它的操作指引，与 PTC 拿到电脑操作工具的方式相同；未开启时不注册。创造模式不是 `ptc` preset，因此走 provider 的非 PTC 路径。插件本身不增加额外开关、提示或入口。
 
 ## 配置
 
-Web 编辑器保存的预设覆盖优先级更高。如果创造模式没有 `run_code`，先检查 profile 中是否已有 `preset-cordis` 覆盖。保留自定义内容，再决定怎样合并。
+插件没有独立配置项。创造模式补丁来自构建时使用的 DSH 内核；Web 编辑器保存的预设覆盖优先级更高。如果创造模式没有 `run_code`，先检查 profile 中是否已有 `preset-cordis` 覆盖，保留自定义内容后再合并。
 
 ## 实现
 
-构建时从同一版 `@deepseek-ai/dsh-web-app` 读取 `ptc` 和 `cordis`。生成的补丁只替换 `preset-cordis`，保留创造模式的 ID、顺序、身份说明、技能过滤、Cordis 工具、插件市场和工作流。其余配置来自 PTC，包括文档工具、工具注册表和插件管理。
-
-原生 PTC 负责 SDK、权限与执行。插件补充电脑操作的调用说明，并为嵌套的前后台工作流记录进度事件。SDK 使用官方完整类型声明。
+构建从同版 `@deepseek-ai/dsh-web-app` 的 `ptc` 与 `cordis` 预设生成 `preset-cordis` 替换，保留创造模式的身份、工具与工作流配置；补丁头记录生成所用的 DSH 基线。另有一条根层装配行用于 bundle 清单发现，宿主行为仍随 `preset-cordis` 装载。宿主只监听工作流事件补充嵌套卡片记录，不改写系统提示，也不提供客户端界面。
 
 ## 模型体验
 
-- 在 `run_code` 内调用 `tools.cordis_inspect`、`tools.plugin_manager` 和 `tools.ask_user_question`。计划审阅按当前步骤的 SDK 调用。
-- 若有 `tools.cua_run_code`，在内层程序使用全局 `cua`。其他工具在外层调用。
+- 在 `run_code` 内调用 `tools.cordis_inspect`、`tools.plugin_manager`、`tools.ask_user_question` 等工具；计划审阅按当前步骤的 SDK 调用。
+- 电脑操作工具及其说明完全由 CUA provider 管理；开启 `ui-cua` 时为创造模式注册 `cua_run_code`，关闭时不加载，与 PTC 一致。
 
 ## 限制
 
@@ -31,15 +29,11 @@ Web 编辑器保存的预设覆盖优先级更高。如果创造模式没有 `ru
 
 ## 验证
 
-当前基线为 DSH `0.3.0-alpha.1`。在插件目录运行以下命令。
+当前基线为 DSH `0.3.0-rc.2`。在插件目录运行：
 
 ```sh
 pnpm build
 pnpm check
-pnpm run check:upstream
-pnpm run check:runtime
 ```
 
-`build` 优先使用 `DSH_INSTALL_DIR`，未指定时使用仓库工具定位的内核。升级 DSH 后重新构建并审查生成差异。发布包携带生成的补丁，安装时无需运行构建脚本。
-
-`check` 运行独立单测。`check:upstream` 用内核的 Cordis 解析器组合补丁，检查生成结果和官方 PTC 配置。`check:runtime` 在独立 Cordis 上下文执行 Node PTC，使用宿主服务替身，验证单一 SDK、提问、插件列表、图片回传和工作流进度。
+`pnpm check` 运行离线单测；检测到已安装的 DSH 内核时，再校验生成的预设补丁并运行真实 Cordis 运行时验证，没有内核时这两项会打印明确的 skip。`pnpm build` 优先使用 `DSH_INSTALL_DIR`，未指定时使用仓库工具定位的内核；升级 DSH 后重新构建并审查生成差异。发布包携带生成的补丁，安装时无需运行构建脚本。

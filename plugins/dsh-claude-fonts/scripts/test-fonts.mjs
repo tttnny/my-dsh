@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 
-import { CJK_UNICODE_RANGES } from '../src/shared/fonts.ts';
+import { CJK_UNICODE_RANGES, FONT_FILES, FONT_SPECS } from '../src/shared/fonts.ts';
 
 const KNOWN_WOFF2_TAGS = [
   'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca',
@@ -189,34 +189,15 @@ const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.u
 const directory = join(root, 'assets/fonts');
 const parsedRanges = parseUnicodeRanges(CJK_UNICODE_RANGES);
 
-const anthropicSpecs = [
-  { file: 'AnthropicSerifWebText.ttf', family: 'Anthropic Serif Web Text', weight: 400 },
-  { file: 'AnthropicSansWebText.ttf', family: 'Anthropic Sans Web Text', weight: 400 },
-  { file: 'AnthropicMonoWeb.ttf', family: 'Anthropic Mono Web', weight: 400 },
-];
-
-for (const spec of anthropicSpecs) {
-  const path = join(directory, spec.file);
-  assert.ok(statSync(path).size > 50_000, `${spec.file} is too small`);
-  const buf = readFileSync(path);
-  assert.ok(buf.subarray(0, 4).equals(Buffer.from([0, 1, 0, 0])), `${spec.file} is not a TrueType font`);
-  const tables = parseSfntTables(buf);
-  assert.equal(readWeightClass(tables), spec.weight, `${spec.file} weight mismatch`);
-  const names = readNames(tables);
-  assert.ok(names.get(1)?.has(spec.family), `${spec.file} family name mismatch`);
-  const cmap = readCmap(tables);
-  for (let cp = 0x20; cp <= 0x7e; cp += 1) {
-    assert.ok(cmap.has(cp), `${spec.file} missing ASCII U+${cp.toString(16)}`);
-  }
+const manifestFiles = FONT_SPECS.map((spec) => spec.file).sort();
+assert.equal(new Set(manifestFiles).size, manifestFiles.length, 'font manifest has no duplicate files');
+const bundledFiles = readdirSync(directory).filter((name) => /\.(?:ttf|woff2)$/i.test(name)).sort();
+assert.deepEqual(bundledFiles, manifestFiles, 'font manifest covers the assets directory exactly');
+for (const spec of FONT_SPECS) {
+  assert.equal(FONT_FILES[spec.file], spec.mime, `${spec.file} mime comes from the manifest`);
+  assert.equal(spec.cjk, spec.format === 'woff2', `${spec.file} format/cjk flag`);
+  assert.equal(spec.mime, spec.format === 'truetype' ? 'font/ttf' : 'font/woff2', `${spec.file} mime/format`);
 }
-
-const notoSpecs = [
-  { file: 'NotoSerifSC-Medium.woff2', family: 'Noto Serif SC', subfamily: 'Medium', weight: 500 },
-  { file: 'NotoSerifSC-Bold.woff2', family: 'Noto Serif SC', subfamily: 'Bold', weight: 700 },
-  { file: 'NotoSansSC-Regular.woff2', family: 'Noto Sans SC', subfamily: 'Regular', weight: 400 },
-  { file: 'NotoSansSC-Medium.woff2', family: 'Noto Sans SC', subfamily: 'Medium', weight: 500 },
-  { file: 'NotoSansSC-Bold.woff2', family: 'Noto Sans SC', subfamily: 'Bold', weight: 700 },
-];
 
 const requiredCjk = Array.from('探索未至之境通用设置插件市场毖耪谰锨赢繁墨饕餮丌丬乇、。〇《》「」『』【】，！？（）￥㑇𠅤');
 const forbiddenCodepoints = [
@@ -234,14 +215,28 @@ const forbiddenCodepoints = [
 
 let baselineCmap = null;
 
-for (const spec of notoSpecs) {
+for (const spec of FONT_SPECS) {
   const path = join(directory, spec.file);
-  assert.ok(statSync(path).size > 1_000_000, `${spec.file} is too small`);
+  assert.ok(statSync(path).size > spec.minBytes, `${spec.file} is too small`);
   const buf = readFileSync(path);
-  const tables = parseWoff2Tables(buf);
-  assert.equal(readWeightClass(tables), spec.weight, `${spec.file} OS/2 weight mismatch`);
+  let tables;
+  if (spec.cjk) {
+    tables = parseWoff2Tables(buf);
+  } else {
+    assert.ok(buf.subarray(0, 4).equals(Buffer.from([0, 1, 0, 0])), `${spec.file} is not a TrueType font`);
+    tables = parseSfntTables(buf);
+  }
+  assert.equal(readWeightClass(tables), spec.osWeight, `${spec.file} OS/2 weight mismatch`);
   const names = readNames(tables);
   const allNameStrings = [...names.values()].flatMap((set) => [...set]);
+  const cmap = readCmap(tables);
+  if (!spec.cjk) {
+    assert.ok(names.get(1)?.has(spec.family) || allNameStrings.some((value) => value.includes(spec.family)), `${spec.file} family name mismatch`);
+    for (let cp = 0x20; cp <= 0x7e; cp += 1) {
+      assert.ok(cmap.has(cp), `${spec.file} missing ASCII U+${cp.toString(16)}`);
+    }
+    continue;
+  }
   assert.ok(
     allNameStrings.some((value) => value.includes(spec.family)),
     `${spec.file} missing family ${spec.family}`,
@@ -254,7 +249,6 @@ for (const spec of notoSpecs) {
     allNameStrings.every((value) => !value.includes('ExtraLight')),
     `${spec.file} unexpectedly contains ExtraLight`,
   );
-  const cmap = readCmap(tables);
   assert.ok(cmap.size >= 8400, `${spec.file} cmap too small: ${cmap.size}`);
   for (const ch of requiredCjk) {
     const cp = ch.codePointAt(0);

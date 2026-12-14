@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+import { resolveOptions, settingsPayload } from '../upstream/config.js'
 
 const modules = []
 globalThis.window = {
@@ -19,6 +22,10 @@ globalThis.fetch = async () => {
   throw new Error('offline')
 }
 
+function HoverCardStub() {
+  return null
+}
+
 const React = {
   createElement: () => null,
   useState: () => [undefined, () => {}],
@@ -33,10 +40,18 @@ const React = {
 await import('../upstream/client.js')
 
 const definition = modules[0]
-const client = definition.factory((name) => {
-  if (name === 'react') return React
-  throw new Error(`unexpected require: ${name}`)
-})
+function createClientInstance(react, primitives = { HoverCard: HoverCardStub }) {
+  return definition.factory((name) => {
+    if (name === 'react') return react
+    if (name === '@deepseek-ai/dsh-client-ui-primitives') {
+      if (primitives === 'throw') throw new Error('primitives unavailable')
+      return primitives
+    }
+    throw new Error(`unexpected require: ${name}`)
+  })
+}
+
+const client = createClientInstance(React)
 const {
   DICTIONARIES,
   buttonState,
@@ -51,10 +66,9 @@ const {
   saveErrorKey,
   routeKey,
   splitRouteKey,
-  cleanLine,
-  streamingCandidate,
   predictionSuffix,
   predictionSnapshot,
+  predictionPollStep,
   applySnapshot,
   deriveView,
   NO_PREDICTION,
@@ -64,11 +78,14 @@ const {
   cssName,
   PREDICTION_STATE_ENDPOINT,
   PREDICTION_POLL_LIMIT,
-  parseSseText,
-  consumeStream,
   publishSettings,
   readSettings,
 } = client.__testing
+
+const SERVER_DEFAULTS = settingsPayload(resolveOptions())
+function settingsWith(values) {
+  return { ...SERVER_DEFAULTS, values }
+}
 
 function streamOf(frames) {
   return new ReadableStream({
@@ -110,6 +127,142 @@ function createCtx(registrations, injected) {
   })
 }
 
+function createHookRuntime(seeds = []) {
+  const hooks = []
+  let index = 0
+  let seedIndex = 0
+  const createElement = (type, props, ...children) => ({ type, props, children })
+  const react = {
+    ...React,
+    createElement,
+    Fragment: Symbol('Fragment'),
+    useState(initial) {
+      const slotIndex = index
+      if (!(slotIndex in hooks)) {
+        const seed = seedIndex < seeds.length ? seeds[seedIndex++] : initial
+        hooks[slotIndex] = { value: typeof seed === 'function' ? seed() : seed }
+      }
+      index += 1
+      const slot = hooks[slotIndex]
+      return [slot.value, (next) => {
+        slot.value = typeof next === 'function' ? next(slot.value) : next
+      }]
+    },
+    useRef(initial) {
+      const slotIndex = index
+      if (!(slotIndex in hooks)) hooks[slotIndex] = { current: initial }
+      index += 1
+      return hooks[slotIndex]
+    },
+    useId: () => 'preview-id',
+  }
+  return {
+    react,
+    beginRender() {
+      index = 0
+    },
+  }
+}
+
+function mountEnhancement(options = {}) {
+  const runtime = createHookRuntime()
+  const clientImpl = createClientInstance(runtime.react, options.primitives)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt').component
+  const input = {
+    draft: '根据 @README.md 整理更新说明',
+    draftRev: 2,
+    phase: 'plain',
+    occurrences: [],
+    attachmentIds: [],
+    ...options.input,
+  }
+  const drafts = []
+  const inputActions = options.inputActions ?? {
+    setDraft(text) {
+      drafts.push(text)
+    },
+  }
+  const render = () => {
+    runtime.beginRender()
+    const element = slot({
+      sessionId: options.sessionId ?? 'session-a',
+      useDocumentPortal: () => ({ children }) => children,
+      useInput: (selector) => selector(input),
+      inputActions,
+    })
+    return element.type(element.props)
+  }
+  return { render, input, drafts }
+}
+
+function buttonOf(tree) {
+  const anchor = tree.children[1]
+  return anchor != null && anchor.type === HoverCardStub ? anchor.props.anchor : anchor
+}
+
+function hoverOf(tree) {
+  const anchor = tree.children[1]
+  return anchor != null && anchor.type === HoverCardStub ? anchor : null
+}
+
+function previewElement(tree) {
+  const portal = tree.children[2]
+  if (portal === null || portal === undefined) return null
+  return portal.children[0]
+}
+
+function previewProps(tree) {
+  const element = previewElement(tree)
+  return element === null ? null : element.props
+}
+
+function renderResult(tree) {
+  const element = previewElement(tree)
+  if (element === null) return null
+  return element.type(element.props)
+}
+
+function collectText(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return []
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)]
+  if (Array.isArray(node)) return node.flatMap(collectText)
+  return collectText(node.children)
+}
+
+function renderConfig(form, server = SERVER_DEFAULTS) {
+  const saved = { ...server, values: payloadFromForm(form) }
+  const runtime = createHookRuntime(['ready', saved, form, [], validateForm(form, server).errors])
+  const react = {
+    ...runtime.react,
+    createElement(type, props, ...children) {
+      if (typeof type === 'function') return type({ ...props, children })
+      return { type, props, children }
+    },
+  }
+  const clientImpl = createClientInstance(react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
+  runtime.beginRender()
+  const root = slot.component({})
+  const nodes = []
+  function visit(node) {
+    if (Array.isArray(node)) return node.forEach(visit)
+    if (!node?.type) return
+    nodes.push(node)
+    visit(node.children)
+  }
+  visit(root)
+  return nodes
+}
+
+const settle = async () => {
+  await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
+}
+
 test('registers prediction, enhancement, and the bundle config card', () => {
   const registrations = []
   const injected = []
@@ -131,43 +284,26 @@ test('registers prediction, enhancement, and the bundle config card', () => {
   assert.equal(button.options.order, -10)
   assert.equal(config.options.key, '@lynn123411/dsh-enhance-prompt')
   assert.equal(registrations.some((entry) => entry.type === 'locale' && entry.namespace === 'enhance-prompt'), true)
+
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'), true)
 })
 
-function renderConfig(form) {
-  const states = ['ready', payloadFromForm(form), form, [], validateForm(form).errors]
-  const registrations = []
-  definition.factory(() => ({
-    ...React,
-    Fragment: Symbol('Fragment'),
-    useState: (initial) => [states.length ? states.shift() : initial, () => {}],
-    createElement(type, props, ...children) {
-      if (typeof type === 'function') return type({ ...props, children })
-      return { type, props, children }
-    },
-  })).apply(createCtx(registrations, []))
-  const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
-  const nodes = []
-  function visit(node) {
-    if (Array.isArray(node)) return node.forEach(visit)
-    if (!node?.type) return
-    nodes.push(node)
-    visit(node.children)
-  }
-  visit(slot.component({}))
-  return nodes
-}
-
 test('only the incomplete model selection is reported as invalid', () => {
-  const form = formFromSettings({ predict: { provider: 'mock' }, enhance: { provider: 'mock', model: 'valid' } })
-  const nodes = renderConfig(form)
+  const values = {
+    ...SERVER_DEFAULTS.values,
+    predict: { ...SERVER_DEFAULTS.values.predict, provider: 'mock', model: '' },
+    enhance: { ...SERVER_DEFAULTS.values.enhance, provider: 'mock', model: 'valid' },
+  }
+  const nodes = renderConfig(formFromSettings(values))
   const invalid = nodes.filter(({ props }) => String(props?.['aria-invalid']) === 'true')
   assert.equal(invalid.length, 1)
-  const label = nodes.find(node => node.type === 'label' && node.props.htmlFor === invalid[0].props.id)
+  const label = nodes.find((node) => node.type === 'label' && node.props.htmlFor === invalid[0].props.id)
   assert.deepEqual(label.children, ['config.predict.model'])
 })
 
 test('configuration uses labelled groups, compact fields and independent advanced limits', () => {
-  const form = formFromSettings(undefined)
+  const form = formFromSettings(SERVER_DEFAULTS.values)
   const nodes = renderConfig(form)
   const byType = (type) => nodes.filter((node) => node.type === type)
   assert.deepEqual(byType('section').map(({ props }) => props['aria-labelledby']), byType('h3').map(({ props }) => props.id))
@@ -181,6 +317,37 @@ test('configuration uses labelled groups, compact fields and independent advance
   }
   assert.equal(byType('button').find(({ props }) => props.role === 'switch').props['aria-checked'], String(form.predict.enabled))
   assert.equal(byType('button').find(({ children }) => children.includes('config.save')).props.disabled, true)
+  const effortNode = byType('select').find(({ props }) => props.id === 'dep-enhance-effort')
+  const effortOptions = effortNode.children.flat(Infinity).filter((node) => node?.type === 'option').map((option) => option.props.value)
+  assert.deepEqual(effortOptions, SERVER_DEFAULTS.efforts)
+  assert.equal(effortOptions.includes('xhigh'), true)
+  const timeout = byType('input').find(({ props }) => props.id === 'dep-enhance-timeout')
+  assert.equal(timeout.props.min, SERVER_DEFAULTS.ranges.enhance.timeoutMs[0])
+  assert.equal(timeout.props.max, SERVER_DEFAULTS.ranges.enhance.timeoutMs[1])
+})
+
+test('the config card renders the bounds and effort options supplied by the server', () => {
+  const server = {
+    ...SERVER_DEFAULTS,
+    ranges: {
+      enhance: { ...SERVER_DEFAULTS.ranges.enhance, timeoutMs: [1000, 5000] },
+      predict: { ...SERVER_DEFAULTS.ranges.predict, maxSuggestions: [2, 3] },
+    },
+    efforts: ['', 'low', 'xhigh'],
+  }
+  const form = formFromSettings(SERVER_DEFAULTS.values)
+  const nodes = renderConfig(form, server)
+  const input = (id) => nodes.find((node) => node.type === 'input' && node.props.id === id)
+  assert.equal(input('dep-enhance-timeout').props.min, 1000)
+  assert.equal(input('dep-enhance-timeout').props.max, 5000)
+  assert.equal(input('dep-predict-candidates').props.min, 2)
+  assert.equal(input('dep-predict-candidates').props.max, 3)
+  const effort = nodes.find((node) => node.type === 'select' && node.props.id === 'dep-predict-effort')
+  assert.deepEqual(effort.children.flat(Infinity).filter((node) => node?.type === 'option').map((option) => option.props.value), ['', 'low', 'xhigh'])
+  assert.equal(validateForm({ ...form, predict: { ...form.predict, maxSuggestions: '1' } }, server).errors['predict.maxSuggestions'], true)
+  assert.equal(validateForm({ ...form, predict: { ...form.predict, maxSuggestions: '3' } }, server).errors['predict.maxSuggestions'], undefined)
+  assert.equal(validateForm({ ...form, enhance: { ...form.enhance, reasoningEffort: 'high' } }, server).errors['enhance.reasoningEffort'], true)
+  assert.equal(validateForm({ ...form, enhance: { ...form.enhance, reasoningEffort: 'xhigh' } }, server).errors['enhance.reasoningEffort'], undefined)
 })
 
 test('dictionaries have the same keys in both languages', () => {
@@ -189,6 +356,10 @@ test('dictionaries have the same keys in both languages', () => {
   assert.equal(DICTIONARIES.en.predicting, 'Predicting…')
   assert.equal(DICTIONARIES.zh.predictError, '预测请求错误')
   assert.equal(DICTIONARIES.en.predictError, 'Prediction request failed')
+  assert.equal(DICTIONARIES.en['config.effort.xhigh'], 'Extra high')
+  assert.equal(DICTIONARIES.zh['config.effort.xhigh'], '超高')
+  assert.equal(DICTIONARIES.zh.stopResult, '停止')
+  assert.equal(DICTIONARIES.en.replaceResult, 'Replace draft')
   assert.match(client.__testing.PREDICTION_CSS, /:has\(\[data-composer-prediction\]\)/)
   assert.doesNotMatch(client.__testing.PREDICTION_CSS, /:focus/)
 })
@@ -225,63 +396,211 @@ test('button state follows draft, phase, and request', () => {
   )
 })
 
-test('enhancement previews and copies through the registered composer slot without writing the draft', async (t) => {
-  const hooks = []
-  let index = 0
-  const nextHook = (value) => hooks[index++] ?? (hooks[index - 1] = { current: value })
-  const createElement = (type, props, ...children) => ({ type, props, children })
-  const hookReact = {
-    ...React, createElement,
-    useState(value) {
-      const state = nextHook(value)
-      return [state.current, (next) => { state.current = next }]
-    },
-    useRef: nextHook,
-    useId: () => 'preview-id',
-  }
-  const requests = []
-  t.mock.method(globalThis, 'fetch', (url) => url !== '/enhance-prompt/v1'
-    ? Promise.reject(new Error('offline'))
-    : new Promise((resolve) => requests.push((value) => resolve(new Response(JSON.stringify({ text: value }))))))
+test('HoverCard wraps the button with label, reason, settings hint, and a native-title fallback', async (t) => {
+  let fetchController
+  let signal
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (url !== '/enhance-prompt/v1') return Promise.reject(new Error('offline'))
+    signal = init.signal
+    return Promise.resolve(new Response(new ReadableStream({ start(controller) { fetchController = controller } }), {
+      headers: { 'content-type': 'text/event-stream' },
+    }))
+  })
+  const { render, input } = mountEnhancement({ input: { draft: 'hello', phase: 'plain' } })
+  let tree = render()
+  let hover = hoverOf(tree)
+  assert.notEqual(hover, null)
+  assert.equal(hover.props.surface, 'theme')
+  assert.equal(hover.props.disabled, false)
+  const button = hover.props.anchor
+  assert.equal(button.props.title, 'label')
+  assert.equal(button.props['aria-label'], 'label')
+  let texts = collectText(hover.props.content)
+  assert.equal(texts.includes('label'), true)
+  assert.equal(texts.includes('hoverIdle'), true)
+  assert.equal(texts.includes('hoverSettings'), true)
+
+  input.phase = 'sending'
+  tree = render()
+  hover = hoverOf(tree)
+  assert.equal(hover.props.anchor.props.disabled, true)
+  assert.equal(hover.props.anchor.props.title, 'blocked')
+  assert.equal(collectText(hover.props.content).includes('blocked'), true)
+
+  input.phase = 'plain'
+  tree = render()
+  buttonOf(tree).props.onClick({ detail: 1 })
+  await settle()
+  tree = render()
+  hover = hoverOf(tree)
+  assert.equal(hover.props.disabled, true)
+  assert.equal(hover.props.anchor.props.title, 'enhancing')
+  assert.equal(collectText(hover.props.content).includes('enhancing'), true)
+  assert.ok(fetchController)
+  assert.ok(signal)
+
+  const fallback = mountEnhancement({ primitives: 'throw', input: { draft: 'hello', phase: 'plain' } })
+  const fallbackTree = fallback.render()
+  assert.equal(fallbackTree.children[1].type, 'button')
+  assert.equal(fallbackTree.children[1].props.title, 'label')
+  assert.equal(fallbackTree.children[1].props['aria-label'], 'label')
+})
+
+test('enhancement streams deltas into the preview, resets on repair, and can replace the draft', async (t) => {
+  const streams = []
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (url !== '/enhance-prompt/v1') return Promise.reject(new Error('offline'))
+    const controllerRef = {}
+    const body = new ReadableStream({ start(controller) { controllerRef.controller = controller } })
+    streams.push({ ...controllerRef, signal: init.signal, body })
+    return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+  })
   const copied = []
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => copied.push(text) } })
   t.after(() => { delete navigator.clipboard })
-  const registrations = []
-  definition.factory(() => hookReact).apply(createCtx(registrations, []))
-  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt').component
-  const input = { draft: '根据 @README.md 整理更新说明', draftRev: 2, phase: 'plain' }
-  const render = () => {
-    index = 0
-    const element = slot({ sessionId: 'session-a', useDocumentPortal: () => ({ children }) => children, useInput: (selector) => selector(input), inputActions: {
-      setDraft: () => assert.fail('enhancement attempted to replace the composer'),
-    } })
-    return element.type(element.props)
+
+  const { render, drafts } = mountEnhancement()
+  const push = (event) => streams.at(-1).controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
+
+  let tree = render()
+  buttonOf(tree).props.onClick({ detail: 1 })
+  await settle()
+  tree = render()
+  let preview = previewProps(tree)
+  assert.equal(preview.streaming, true)
+  assert.equal(preview.text, '')
+  let result = renderResult(tree)
+  assert.equal(result.children[1].children[0], 'enhancing')
+  assert.deepEqual(result.children[2].children.map((b) => b.children[0]), ['closeResult', 'stopResult'])
+
+  push({ type: 'delta', text: '第一段' })
+  await settle()
+  tree = render()
+  assert.equal(previewProps(tree).text, '第一段')
+
+  push({ type: 'reset' })
+  push({ type: 'delta', text: '第二段' })
+  await settle()
+  tree = render()
+  assert.equal(previewProps(tree).text, '第二段')
+
+  push({ type: 'done', text: '最终改写' })
+  streams.at(-1).controller.close()
+  await settle()
+  tree = render()
+  preview = previewProps(tree)
+  assert.equal(preview.streaming, false)
+  assert.equal(preview.text, '最终改写')
+  result = renderResult(tree)
+  assert.deepEqual(result.children[2].children.map((b) => b.children[0]), ['closeResult', 'copyResult', 'replaceResult'])
+  assert.equal(result.children[2].children[2].props.disabled, false)
+  assert.equal(result.children[2].children[2].props['data-primary'], 'true')
+
+  await preview.onCopy()
+  tree = render()
+  assert.deepEqual(copied, ['最终改写'])
+  assert.equal(previewProps(tree).copyStatus, 'copiedResult')
+  assert.equal(renderResult(tree).children[4].children[0], 'copiedResult')
+
+  previewProps(tree).onReplace()
+  assert.deepEqual(drafts, ['最终改写'])
+  tree = render()
+  assert.equal(tree.children[2], null)
+})
+
+test('stopping an enhancement aborts the request and keeps the draft', async (t) => {
+  let signal
+  let controller
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (url !== '/enhance-prompt/v1') return Promise.reject(new Error('offline'))
+    signal = init.signal
+    const body = new ReadableStream({ start(value) { controller = value } })
+    return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+  })
+  const { render, drafts, input } = mountEnhancement()
+  let tree = render()
+  buttonOf(tree).props.onClick({ detail: 1 })
+  await settle()
+  tree = render()
+  assert.equal(previewProps(tree).streaming, true)
+  const result = renderResult(tree)
+  result.children[2].children[1].props.onClick()
+  assert.equal(signal.aborted, true)
+  tree = render()
+  assert.equal(tree.children[2], null)
+  assert.deepEqual(tree.children[0].children, ['error.cancelled'])
+  assert.equal(input.draft, '根据 @README.md 整理更新说明')
+  assert.deepEqual(drafts, [])
+  controller.close()
+})
+
+test('draft replacement is disabled with an explanation when references or attachments exist', async (t) => {
+  t.mock.method(globalThis, 'fetch', (url) => {
+    if (url !== '/enhance-prompt/v1') return Promise.reject(new Error('offline'))
+    return Promise.resolve(new Response(JSON.stringify({ text: '改写结果' }), {
+      headers: { 'content-type': 'application/json' },
+    }))
+  })
+  for (const input of [
+    { draft: '参考 @README.md', occurrences: [{ from: 3, to: 12 }], attachmentIds: [] },
+    { draft: '看这个附件', occurrences: [], attachmentIds: ['attachment-1'] },
+  ]) {
+    const { render, drafts } = mountEnhancement({ input })
+    let tree = render()
+    buttonOf(tree).props.onClick({ detail: 1 })
+    await settle()
+    tree = render()
+    const preview = previewProps(tree)
+    assert.equal(preview.streaming, false)
+    assert.equal(preview.replaceBlocked, true)
+    const result = renderResult(tree)
+    const replace = result.children[2].children[2]
+    assert.equal(replace.children[0], 'replaceResult')
+    assert.equal(replace.props.disabled, true)
+    assert.equal(result.children[3].type, 'div')
+    assert.deepEqual(result.children[3].children, ['replaceBlocked'])
+    replace.props.onClick()
+    assert.deepEqual(drafts, [])
+    assert.notEqual(previewProps(render()), null)
+    preview.onReplace()
+    assert.deepEqual(drafts, [])
   }
-  const renderPreview = () => {
-    const [element] = render().children[2].children
-    return element.type(element.props)
-  }
-  const settle = () => new Promise((resolve) => setImmediate(resolve))
-  render().children[1].props.onClick()
-  assert.equal(render().children[1].props.disabled, true)
-  input.draftRev++
+})
+
+test('stale enhancement results report draft changes and errors preserve the draft', async (t) => {
+  const requests = []
+  t.mock.method(globalThis, 'fetch', (url) => {
+    if (url !== '/enhance-prompt/v1') return Promise.reject(new Error('offline'))
+    return new Promise((resolve) => requests.push((value) => resolve(new Response(JSON.stringify({ text: value }), {
+      headers: { 'content-type': 'application/json' },
+    }))))
+  })
+  const { render, input, drafts } = mountEnhancement()
+  let tree = render()
+  buttonOf(tree).props.onClick({ detail: 1 })
+  await settle()
+  tree = render()
+  assert.equal(previewProps(tree).streaming, true)
+  input.draftRev += 1
   render()
   requests.shift()('stale result')
   await settle()
-  assert.equal(render().children[2], null)
-  assert.deepEqual(render().children[0].children, ['error.draftChanged'])
+  tree = render()
+  assert.equal(tree.children[2], null)
+  assert.deepEqual(tree.children[0].children, ['error.draftChanged'])
 
-  render().children[1].props.onClick()
+  tree = render()
+  buttonOf(tree).props.onClick({ detail: 1 })
+  await settle()
   requests.shift()('增强结果正文')
   await settle()
-  const preview = renderPreview()
-  assert.equal(preview.type, 'section')
-  assert.deepEqual(preview.children[1].children, ['增强结果正文'])
-  await preview.children[2].children[1].props.onClick()
-  assert.deepEqual(copied, ['增强结果正文'])
-  assert.deepEqual(renderPreview().children[3].children, ['copiedResult'])
-  render().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} })
-  assert.equal(render().children[2], null)
+  tree = render()
+  const preview = previewProps(tree)
+  assert.equal(preview.text, '增强结果正文')
+  preview.onClose()
+  tree = render()
+  assert.equal(tree.children[2], null)
+  assert.deepEqual(drafts, [])
 })
 
 test('enhancement error codes map to localized messages', () => {
@@ -308,7 +627,7 @@ test('enhancement SSE frames parse one JSON event per data line', () => {
   assert.equal(enhanceParseFrame('data: {broken'), undefined)
 })
 
-test('enhancement SSE text parsing returns the final text or an error code', () => {
+test('enhancement SSE text parsing returns the final text, resets, or an error code', () => {
   assert.deepEqual(
     enhanceParseSseText('data: {"type":"delta","text":"你"}\n\ndata: {"type":"done","text":"你好"}\n\n'),
     { text: '你好' },
@@ -319,17 +638,37 @@ test('enhancement SSE text parsing returns the final text or an error code', () 
   )
   assert.deepEqual(enhanceParseSseText('data: {"type":"delta","text":"你"}\n\n'), { error: 'default' })
   assert.deepEqual(enhanceParseSseText('data: {"type":"done","text":""}\n\n'), { error: 'empty' })
+  const seen = []
+  let resets = 0
+  assert.deepEqual(
+    enhanceParseSseText(
+      'data: {"type":"delta","text":"old"}\n\ndata: {"type":"reset"}\n\ndata: {"type":"delta","text":"new"}\n\ndata: {"type":"done","text":"new!"}\n\n',
+      (text) => seen.push(text),
+      () => { resets += 1 },
+    ),
+    { text: 'new!' },
+  )
+  assert.deepEqual(seen, ['old', 'new'])
+  assert.equal(resets, 1)
 })
 
-test('the enhancement SSE reader joins delta chunks and prefers the done text', async () => {
+test('the enhancement SSE reader joins delta chunks, resets, and prefers the done text', async () => {
   const body = streamOf([
     'data: {"type":"delta","text":"你"}\n\n',
+    'data: {"type":"reset"}\n\n',
     'data: {"type":"delta","text":"好"}\n\ndata: {"type":"done","text":"你好！"}\n\n',
   ])
   const seen = []
-  const result = await consumeEnhanceSse(body, new AbortController().signal, (text) => seen.push(text))
+  let resets = 0
+  const result = await consumeEnhanceSse(
+    body,
+    new AbortController().signal,
+    (text) => seen.push(text),
+    () => { resets += 1 },
+  )
   assert.deepEqual(result, { text: '你好！' })
   assert.deepEqual(seen, ['你', '好'])
+  assert.equal(resets, 1)
 })
 
 test('the enhancement SSE reader reports an error event and unfinished streams', async () => {
@@ -343,8 +682,8 @@ test('the enhancement SSE reader reports an error event and unfinished streams',
   )
 })
 
-test('config forms round-trip settings and validate ranges', () => {
-  const form = formFromSettings(undefined)
+test('config forms round-trip settings and validate ranges with server metadata', () => {
+  const form = formFromSettings(SERVER_DEFAULTS.values)
   assert.equal(form.enhance.timeoutMs, '20000')
   assert.equal(form.predict.enabled, true)
   assert.equal(Object.hasOwn(form.predict, 'delaySeconds'), false)
@@ -355,22 +694,25 @@ test('config forms round-trip settings and validate ranges', () => {
   const payload = payloadFromForm(form)
   assert.equal(payload.enhance.timeoutMs, 20000)
   assert.equal(payload.predict.enabled, true)
-  assert.equal(validateForm(form).valid, true)
+  assert.equal(validateForm(form, SERVER_DEFAULTS).valid, true)
   assert.equal(sameSettings(payload, payloadFromForm(formFromSettings(payload))), true)
 
   const badCandidates = { ...form, predict: { ...form.predict, maxSuggestions: '9' } }
-  assert.equal(validateForm(badCandidates).errors['predict.maxSuggestions'], true)
-  assert.equal(validateForm(badCandidates).valid, false)
+  assert.equal(validateForm(badCandidates, SERVER_DEFAULTS).errors['predict.maxSuggestions'], true)
+  assert.equal(validateForm(badCandidates, SERVER_DEFAULTS).valid, false)
 
   const halfPair = { ...form, predict: { ...form.predict, provider: 'mock', model: '' } }
-  assert.equal(validateForm(halfPair).errors['predict.provider'], true)
-  assert.equal(validateForm(halfPair).errors['predict.model'], true)
+  assert.equal(validateForm(halfPair, SERVER_DEFAULTS).errors['predict.provider'], true)
+  assert.equal(validateForm(halfPair, SERVER_DEFAULTS).errors['predict.model'], true)
 
   const badFlag = { ...form, predict: { ...form.predict, enabled: 'yes' } }
-  assert.equal(validateForm(badFlag).errors['predict.enabled'], true)
+  assert.equal(validateForm(badFlag, SERVER_DEFAULTS).errors['predict.enabled'], true)
 
   const badEffort = { ...form, enhance: { ...form.enhance, reasoningEffort: 'thinking' } }
-  assert.equal(validateForm(badEffort).errors['enhance.reasoningEffort'], true)
+  assert.equal(validateForm(badEffort, SERVER_DEFAULTS).errors['enhance.reasoningEffort'], true)
+
+  const xhighEffort = { ...form, enhance: { ...form.enhance, reasoningEffort: 'xhigh' } }
+  assert.equal(validateForm(xhighEffort, SERVER_DEFAULTS).valid, true)
 
   assert.equal(sameSettings(payload, { ...payload, predict: { ...payload.predict, maxSuggestions: 2 } }), false)
   assert.equal(saveErrorKey({ reason: 'invalid-model' }), 'config.error.invalidModel')
@@ -389,30 +731,44 @@ test('model route keys survive a round-trip', () => {
 test('settings store publishes and reads one snapshot', () => {
   const initial = readSettings()
   assert.equal(initial, null)
-  const value = payloadFromForm(formFromSettings(undefined))
+  const value = settingsWith(payloadFromForm(formFromSettings(SERVER_DEFAULTS.values)))
   publishSettings(value)
   assert.deepEqual(readSettings(), value)
 })
 
-test('prediction helpers clean candidates and stream them', async () => {
-  assert.equal(cleanLine('- "try this"'), 'try this')
-  assert.equal(streamingCandidate('  \n  more\n'), 'more')
+test('prediction helpers clean candidates and pause or bound polling', () => {
   assert.equal(predictionSuffix('hello world', ''), 'hello world')
   assert.equal(predictionSuffix('hello world', 'hello'), ' world')
   assert.equal(predictionSuffix('hello world', 'hello world'), '')
   assert.equal(predictionSuffix('hello world', 'goodbye'), '')
-  assert.deepEqual(
-    parseSseText('data: {"type":"done","items":["a"]}\n\n'),
-    [{ type: 'done', items: ['a'] }],
-  )
-  const body = streamOf([
-    'data: {"type":"delta","text":"a"}\n\n',
-    'data: {"type":"done","items":["a"]}\n\n',
-  ])
-  const seen = []
-  const terminal = await consumeStream(body, new AbortController().signal, (event) => seen.push(event))
-  assert.equal(terminal, true)
-  assert.deepEqual(seen.at(-1), { type: 'done', items: ['a'] })
+
+  const pending = { status: 'pending', turn: 2, items: [] }
+  assert.deepEqual(predictionPollStep(pending, 0, false), { snapshot: pending, schedule: true, polls: 1 })
+  assert.deepEqual(predictionPollStep(pending, 0, true), { snapshot: pending, schedule: false, polls: 0 })
+  assert.deepEqual(predictionPollStep(pending, PREDICTION_POLL_LIMIT, false), {
+    snapshot: { status: 'error', turn: 2, items: [] },
+    schedule: false,
+    polls: PREDICTION_POLL_LIMIT,
+  })
+  assert.deepEqual(predictionPollStep(pending, PREDICTION_POLL_LIMIT, true), {
+    snapshot: { status: 'error', turn: 2, items: [] },
+    schedule: false,
+    polls: PREDICTION_POLL_LIMIT,
+  })
+  const exhausted = predictionPollStep(pending, PREDICTION_POLL_LIMIT, false).snapshot
+  const held = applySnapshot({ status: 'pending', turn: 2, items: [], index: 0 }, exhausted)
+  const view = deriveView({
+    prediction: held,
+    draft: '',
+    dismissed: null,
+    focused: false,
+    caretAtEnd: null,
+    enabled: true,
+    running: false,
+  })
+  assert.deepEqual(view, { kind: 'error' })
+  const ready = { status: 'ready', turn: 2, items: ['a'] }
+  assert.deepEqual(predictionPollStep(ready, 5, false), { snapshot: ready, schedule: false, polls: 5 })
 })
 
 test('prediction snapshots distinguish pending, ready, error, and idle states', () => {

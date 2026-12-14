@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -150,6 +150,42 @@ test('requires a complete SemVer lower bound and accepts prereleases', (t) => {
     const res = run();
     assert.equal(res.status, 0, res.stderr);
   }
+});
+
+test('root README kernel version must match a package engines.dsh', (t) => {
+  const { root, put, run } = fixture(t);
+  const path = join(root, 'README.md');
+  const original = readFileSync(path, 'utf8');
+  put('README.md', original + '\n适用于 DSH 1.0.0。\n');
+  let res = run('--source-only');
+  assert.equal(res.status, 0, res.stderr);
+  put('README.md', original + '\n适用于 DSH 0.9.0。\n');
+  res = run('--source-only');
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /README\.md:\d+\n\s+写着内核版本 0\.9\.0/u);
+});
+
+test('docs DSH version literals follow engines.dsh', (t) => {
+  const { put, run } = fixture(t);
+  put('docs/subsystem/plugin-pages.md', 'DSH 1.0.0.\n');
+  let res = run('--source-only');
+  assert.equal(res.status, 0, res.stderr);
+  put('docs/subsystem/plugin-pages.md', 'DSH 0.9.0.\n');
+  res = run('--source-only');
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /docs\/subsystem\/plugin-pages\.md:1\n\s+写着内核版本 0\.9\.0/u);
+});
+
+test('only source-patched translator devDependencies may exact-pin the engine', (t) => {
+  const { put, putDemoManifest, run } = fixture(t);
+  put('plugins/dsh-demo/pnpm-workspace.yaml', 'minimumReleaseAgeExclude:\n  - "@deepseek-ai/*"\n');
+  putDemoManifest({ devDependencies: { '@deepseek-ai/dsh-experimental-translator': '1.0.0' } });
+  let res = run('--source-only');
+  assert.equal(res.status, 0, res.stderr);
+  putDemoManifest({ devDependencies: { '@deepseek-ai/dsh-experimental-translator': '1.0.5' } });
+  res = run('--source-only');
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /devDependencies\.@deepseek-ai\/dsh-experimental-translator = 1\.0\.5/u);
 });
 
 test('detects Web client declarations that the Host rejects or skips', (t) => {

@@ -26,13 +26,13 @@ const errors = [];
 const effects = [];
 
 let configValue = {
-  nudgeAfter: 10,
+  nudgeAfterPtc: 10,
+  nudgeAfterNative: 10,
   collapsible: true,
   summaryOnly: false,
-  summaryRender: 'blue',
+  summaryRender: 'card',
   bodyExpandedByDefault: false,
   showTime: false,
-  cardPlacement: 'boundary',
   defaultEnabled: true,
   sessionOverrides: {},
 };
@@ -50,17 +50,11 @@ const configForm = {
   },
 };
 
-let syncedPlacement = 'boundary';
-const syncedListeners = new Set();
-const synced = syncedConfig(field => field === 'cardPlacement' ? syncedPlacement : undefined, listener => {
-  syncedListeners.add(listener);
-  return () => { syncedListeners.delete(listener); };
-});
-function setSyncedPlacement(placement) {
-  syncedPlacement = placement;
-  for (const listener of syncedListeners) listener();
-}
+let pluginNavigation;
+let openedBundles = [];
+const synced = syncedConfig(field => configValue[field], () => () => {});
 const services = () => ({
+  get pluginNavigation() { return pluginNavigation; },
   locale: {
     register: (ns, dictionaries) => { locales.push({ ns, dictionaries }); return () => {}; },
     bind: () => (key) => key,
@@ -146,7 +140,8 @@ try {
 }
 
 try {
-  exported.apply(makeCtx('root', exported.inject ?? []), synced);
+  const ctx = makeCtx('root', exported.inject ?? []);
+  exported.apply(ctx, synced);
   check('apply() 过得了 inject 守卫', true);
 } catch (error) {
   check('apply() 过得了 inject 守卫', false);
@@ -164,12 +159,11 @@ const definition = definitions[0];
 check('注册了一个对话节点定义', definitions.length === 1 && definition?.kind === 'notify-user');
 check('定义的目标是 chat', definition?.target === 'chat');
 check('定义会投影节点', typeof definition?.buildViewNode === 'function');
+check('边界渲染是唯一路径，不再注册工具行 toolview', !registrations.some(entry => entry.options?.name === 'tool.call.toolview'));
 
-await configForm.set('cardPlacement', 'inline');
-check('表单值先变化时图仍按同步值投影', definitions.length === 1);
-check('边界模式把工具行交给宿主', !registrations.some(entry => entry.options?.name === 'tool.call.toolview'));
-setSyncedPlacement('inline');
-check('切到跟随工具行后撤掉对话节点定义', definitions.length === 0);
+await configForm.set('summaryOnly', true);
+await configForm.set('summaryRender', 'prose');
+check('配置变化不重挂节点定义，认领状态保留', definitions.length === 1 && definitions[0] === definition);
 
 const nodeView = registrations.find((entry) => entry.options?.name === 'conversation.chat.node');
 check('进度卡注册在 conversation.chat.node 且 key 是 notify-user', nodeView?.options?.key === 'notify-user');
@@ -177,20 +171,24 @@ check('节点渲染器带本插件的字典命名空间', nodeView?.options?.loc
 check('节点渲染器是个函数', typeof nodeView?.component === 'function');
 check('节点渲染器注入同步展示配置', typeof nodeView?.options?.inject === 'function' && nodeView.options.inject().hooks.showTime === synced.showTime);
 
-const toolview = registrations.find((entry) => entry.options?.name === 'tool.call.toolview');
-check('兜底进度卡注册在 tool.call.toolview 且 key 是 notify_user', toolview?.options?.key === 'notify_user');
-check('兜底进度卡带本插件的字典命名空间', toolview?.options?.locale === 'notifyUser');
-check('兜底进度卡组件是个函数', typeof toolview?.component === 'function');
-check('工具行注入同步展示配置', typeof toolview?.options?.inject === 'function' && toolview.options.inject().hooks.summaryOnly === synced.summaryOnly);
-setSyncedPlacement('boundary');
-check('切回步骤组边界后重新注册定义', definitions.length === 1);
-check('切回后撤销工具行注册', !registrations.some(entry => entry.options?.name === 'tool.call.toolview'));
-
 const menuToggle = registrations.find((entry) => entry.options?.name === 'conversation.input.model.options');
 check('菜单开关注册在模型与推理等级菜单的选项座位', menuToggle?.options?.id === 'notify-user-enabled');
 check('菜单开关带本插件的字典命名空间', menuToggle?.options?.locale === 'notifyUser');
 check('菜单开关组件是个函数', typeof menuToggle?.component === 'function');
-check('菜单开关注入了一张配置表单', typeof menuToggle?.options?.inject === 'function' && menuToggle.options.inject().form !== undefined);
+const menuInject = menuToggle?.options?.inject?.();
+check('菜单开关注入了一张配置表单', menuInject?.form !== undefined);
+check('菜单开关经注入拿到设置入口，未把 pluginNavigation 写进顶层 inject', typeof menuInject?.openSettings === 'function' && typeof menuInject?.hasSettingsEntry === 'function' && !exported.inject.includes('pluginNavigation'));
+check('缺少 pluginNavigation 服务时设置入口判定为不可用', menuInject?.hasSettingsEntry() === false && menuInject?.openSettings() === false);
+pluginNavigation = { openBundle: (name) => { openedBundles.push(name); } };
+check('pluginNavigation 出现后打开本插件设置', menuInject?.hasSettingsEntry() === true && menuInject?.openSettings() === true && JSON.stringify(openedBundles) === JSON.stringify([pkgName]));
+pluginNavigation = undefined;
+
+const menuPane = registrations.find((entry) => entry.options?.name === 'conversation.input.model.pane');
+check('二级菜单 pane 注册在 conversation.input.model.pane 且 key 是 notify-user', menuPane?.options?.key === 'notify-user');
+check('二级菜单 pane 带本插件的字典命名空间', menuPane?.options?.locale === 'notifyUser');
+check('二级菜单 pane 组件是个函数', typeof menuPane?.component === 'function');
+check('二级菜单 pane 注入同一张配置表单', menuPane?.options?.inject?.().form !== undefined);
+check('二级菜单 pane 与 summary 共用设置入口注入', typeof menuPane?.options?.inject?.().openSettings === 'function' && typeof menuPane?.options?.inject?.().hasSettingsEntry === 'function');
 
 const configCard = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config');
 check('配置卡注册在 plugins.bundle.config 且 key 是包名', configCard?.options?.key === pkgName);
@@ -202,6 +200,13 @@ const styleKeys = () => [...document.head.querySelectorAll(`style[data-plugin="$
   .map((tag) => tag.dataset.pluginCss).sort();
 const expectedStyles = ['ConfigCard.css', 'EnabledToggle.css', 'NotifyCard.css'].map((file) => `${pkgName}/${file}`);
 check('启用后每张样式各有一份', JSON.stringify(styleKeys()) === JSON.stringify(expectedStyles));
+const toggleCss = document.head.querySelector(`style[data-plugin-css="${pkgName}/EnabledToggle.css"]`)?.textContent ?? '';
+const paneActionsRule = /\.dsh-notify-pane-actions\s*\{([^}]*)\}/.exec(toggleCss)?.[1] ?? '';
+const settingsRule = /\.dsh-notify-pane-settings\s*\{([^}]*)\}/.exec(toggleCss)?.[1] ?? '';
+check('二级菜单配置按钮热区同原生菜单项',
+  paneActionsRule.includes('padding: 4px 0 0') && settingsRule.includes('width: 100%')
+    && settingsRule.includes('height: 34px') && settingsRule.includes('padding: 6px 8px')
+    && settingsRule.includes('justify-content: flex-start') && settingsRule.includes('text-align: start'));
 for (const dispose of effects.splice(0).reverse()) dispose();
 check('停用后不残留插件样式', styleKeys().length === 0);
 exported.apply(makeCtx('restarted', exported.inject ?? []), synced);

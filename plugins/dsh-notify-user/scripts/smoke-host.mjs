@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Context, Service } from '@deepseek-ai/cordis';
+import Schema from '@deepseek-ai/schemastery';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
@@ -40,7 +41,12 @@ function host(existing = []) {
   return ctx;
 }
 
-function harness(threshold, extra = {}, config = new plugin.Config({ nudgeAfter: threshold, summaryOnly: false, defaultEnabled: true, ...extra }), existing = []) {
+function harness(threshold, extra = {}, config = new plugin.Config({
+  ...(threshold === undefined ? {} : { nudgeAfterPtc: threshold, nudgeAfterNative: threshold }),
+  summaryOnly: false,
+  defaultEnabled: true,
+  ...extra,
+}), existing = []) {
   const ctx = host(existing);
   plugin.apply(ctx, config);
   const signal = new AbortController().signal;
@@ -112,40 +118,66 @@ await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名',
   assert.deepEqual(plugin.inject, ['tools', 'agents']);
 });
 
-await test('配置形状：没有写入旧阈值时不产生旧默认值，0 合法，两个新阈值均校验范围', () => {
-  assert.equal(new plugin.Config({}).nudgeAfter.get(), undefined);
-  assert.equal(new plugin.Config({ nudgeAfter: 0 }).nudgeAfter.get(), 0);
-  assert.equal(new plugin.Config({ nudgeAfter: 12 }).nudgeAfter.get(), 12);
-  assert.throws(() => new plugin.Config({ nudgeAfter: -1 }), /nudgeAfter/);
-  assert.throws(() => new plugin.Config({ nudgeAfter: 101 }), /nudgeAfter/);
+await test('配置形状：两个阈值均校验范围，0 合法，旧 nudgeAfter 不再进入 schema', () => {
   for (const field of ['nudgeAfterPtc', 'nudgeAfterNative']) {
     assert.equal(new plugin.Config({})[field]?.get(), undefined);
     assert.equal(new plugin.Config({ [field]: 0 })[field].get(), 0);
     assert.throws(() => new plugin.Config({ [field]: -1 }), new RegExp(field));
     assert.throws(() => new plugin.Config({ [field]: 101 }), new RegExp(field));
   }
+  const legacy = new plugin.Config({ nudgeAfter: 12 });
+  assert.equal(legacy.nudgeAfterPtc.get(), undefined);
+  assert.equal(legacy.nudgeAfterNative.get(), undefined);
   assert.equal(new plugin.Config({}).resetOnProse.get(), true);
   assert.equal(new plugin.Config({ resetOnProse: false }).resetOnProse.get(), false);
   assert.equal(new plugin.Config({}).collapsible.get(), true);
   assert.equal(new plugin.Config({ collapsible: false }).collapsible.get(), false);
   assert.equal(new plugin.Config({}).summaryOnly.get(), true);
   assert.equal(new plugin.Config({ summaryOnly: false }).summaryOnly.get(), false);
-  assert.equal(new plugin.Config({}).summaryRender.get(), 'blue');
+  assert.equal(new plugin.Config({}).summaryRender.get(), 'card');
   assert.equal(new plugin.Config({ summaryRender: 'prose' }).summaryRender.get(), 'prose');
   assert.equal(new plugin.Config({ summaryRender: 'card' }).summaryRender.get(), 'card');
+  assert.equal(new plugin.Config({ summaryRender: 'blue' }).summaryRender.get(), 'blue');
+  assert.equal(plugin.summaryRenderOf(new plugin.Config({ summaryRender: 'blue' })), 'card');
+  assert.equal(plugin.summaryRenderOf(new plugin.Config({ summaryRender: 'prose' })), 'prose');
+  assert.equal(plugin.summaryRenderOf(new plugin.Config({})), 'card');
   assert.throws(() => new plugin.Config({ summaryRender: 'nope' }), /summaryRender/);
   assert.equal(new plugin.Config({}).bodyExpandedByDefault.get(), true);
   assert.equal(new plugin.Config({ bodyExpandedByDefault: false }).bodyExpandedByDefault.get(), false);
   assert.equal(new plugin.Config({}).showTime.get(), false);
   assert.equal(new plugin.Config({ showTime: true }).showTime.get(), true);
-  assert.equal(new plugin.Config({}).cardPlacement.get(), 'boundary');
-  assert.equal(new plugin.Config({ cardPlacement: 'inline' }).cardPlacement.get(), 'inline');
-  assert.throws(() => new plugin.Config({ cardPlacement: 'nope' }), /cardPlacement/);
   assert.equal(new plugin.Config({}).defaultEnabled.get(), false);
   assert.equal(new plugin.Config({ defaultEnabled: true }).defaultEnabled.get(), true);
   assert.deepEqual(new plugin.Config({}).sessionOverrides.get(), {});
   assert.deepEqual(new plugin.Config({ sessionOverrides: { 'session-main': false } }).sessionOverrides.get(), { 'session-main': false });
   assert.throws(() => new plugin.Config({ sessionOverrides: { 'session-main': 'no' } }), /sessionOverrides/);
+});
+
+await test('配置 schema 序列化后重水合可校验当前形状，旧 blue 保留并在读取处归一化为 card', () => {
+  const wire = JSON.parse(JSON.stringify(plugin.Config.toJSON()));
+  const hydrated = new Schema(wire);
+  const current = {
+    nudgeAfterPtc: 10,
+    nudgeAfterNative: 10,
+    resetOnProse: true,
+    collapsible: true,
+    summaryOnly: true,
+    summaryRender: 'card',
+    bodyExpandedByDefault: true,
+    showTime: false,
+    defaultEnabled: false,
+    sessionOverrides: { 'session-main': true },
+  };
+  const validated = hydrated(current);
+  assert.equal(validated.summaryRender.get(), 'card');
+  assert.equal(validated.nudgeAfterPtc.get(), 10);
+  assert.deepEqual(validated.sessionOverrides.get(), { 'session-main': true });
+  const legacy = hydrated({ ...current, summaryRender: 'blue' });
+  assert.equal(legacy.summaryRender.get(), 'blue');
+  assert.equal(plugin.summaryRenderOf(legacy), 'card');
+  const blank = hydrated({});
+  assert.equal(blank.summaryRender.get(), 'card');
+  assert.throws(() => hydrated({ ...current, summaryRender: 'nope' }), /summaryRender/);
 });
 
 const first = harness(8);
@@ -171,7 +203,7 @@ await test('散文一直清零时不催办，仍可主动汇报', async () => {
 });
 
 await test('关掉的会话到阈值也不放行工具', async () => {
-  const config = new plugin.Config({ nudgeAfter: 3, summaryOnly: false, defaultEnabled: true, sessionOverrides: { 'session-main': false } });
+  const config = new plugin.Config({ nudgeAfterPtc: 3, nudgeAfterNative: 3, summaryOnly: false, defaultEnabled: true, sessionOverrides: { 'session-main': false } });
   const h = harness(3, {}, config);
   const agent = mainAgent();
   for (let index = 0; index < 5; index += 1) await h.rootCall(agent);
@@ -201,12 +233,10 @@ await test('只报摘要开关合并进来后重注册工具，无关路径不�
   const live = {
     nudgeAfterPtc: { get: () => undefined },
     nudgeAfterNative: { get: () => undefined },
-    nudgeAfter: { get: () => 10 },
     resetOnProse: { get: () => true },
     summaryOnly: { get: () => summaryOnly },
     bodyExpandedByDefault: { get: () => false },
     showTime: { get: () => false },
-    cardPlacement: { get: () => 'boundary' },
     defaultEnabled: { get: () => true },
     sessionOverrides: { get: () => ({}) },
   };
@@ -220,7 +250,7 @@ await test('只报摘要开关合并进来后重注册工具，无关路径不�
   assert.deepEqual(after.parameters.required, ['title']);
   assert.equal(after.parameters.properties.message, undefined);
   assert.match(after.description, /one-line progress update/);
-  h.ctx.emit('loader/volatile-update', [['nudgeAfter']]);
+  h.ctx.emit('loader/volatile-update', [['nudgeAfterPtc']]);
   assert.equal(h.ctx.tools.get('notify_user'), after);
 });
 
@@ -230,6 +260,7 @@ await test('执行返回 ok，render 与 presentationMeta 对得上', async () =
   assert.deepEqual(first.tool.output.render({ title: 'T', message: 'M' }, value), [{ type: 'text', text: 'Update shown in the conversation.' }]);
   assert.deepEqual(first.tool.output.presentationMeta({ title: 'T', message: 'M' }, value), { title: 'T', message: 'M' });
   assert.deepEqual(first.tool.output.presentationMeta({ message: 'M' }, value), { message: 'M' });
+  assert.deepEqual(first.tool.output.presentationMeta({ title: '  T  ', message: ' M ' }, value), { title: 'T', message: ' M ' });
 });
 
 await test('包内 cordis.patch.yml 只有一条装配行，id 与包名各自独立地对上', () => {
@@ -295,7 +326,17 @@ await test('默认阈值为 PTC 15 次、非 PTC 20 次，混合时分别计数'
   assert.match(noticeOf(await h.step(agent))?.source.summary, /^20 tool calls/);
 });
 
-await test('旧值供缺省模式使用，显式为 0 的模式单独关闭', async () => {
+await test('旧 nudgeAfter 不再回退：两个新字段为空时仍按 15 / 20 计数', async () => {
+  const legacy = new plugin.Config({ nudgeAfter: 2, summaryOnly: false, defaultEnabled: true });
+  const h = harness(undefined, {}, legacy);
+  const agent = mainAgent();
+  for (let index = 0; index < 14; index += 1) await h.rootCall(agent, 'run_code');
+  assert.equal(noticeOf(await h.step(agent)), undefined, '旧值 2 不应把 PTC 阈值降到 2');
+  await h.rootCall(agent, 'run_code');
+  assert.match(noticeOf(await h.step(agent))?.source.summary, /^15 tool calls/);
+});
+
+await test('两个阈值分别设置：显式为 0 的模式单独关闭', async () => {
   const h = harness(2, { nudgeAfterPtc: 0 });
   const agent = mainAgent();
   for (let index = 0; index < 3; index += 1) await h.rootCall(agent, 'run_code');
@@ -405,6 +446,22 @@ await test('子代理不计数、不注入', async () => {
   assert.equal(noticeOf(await h.step(agent)), undefined);
 });
 
+await test('子代理判定统一看委派深度：origin 缺失但 delegationDepth > 0 也不计数、不提供工具', async () => {
+  const depthChild = { id: 'depth-child', session: { header: { id: 'session-depth', delegationDepth: 1 } } };
+  const h = harness(2);
+  assert.equal((await h.admitted(depthChild)).includes('notify_user'), false);
+  for (let index = 0; index < 5; index += 1) await h.rootCall(depthChild);
+  assert.equal(noticeOf(await h.step(depthChild)), undefined);
+});
+
+await test('origin 为 side 的普通会话仍提供工具和催办', async () => {
+  const side = { id: 'side', session: { header: { id: 'session-side', origin: 'side' } } };
+  const h = harness(2);
+  assert.equal((await h.admitted(side)).includes('notify_user'), true);
+  for (let index = 0; index < 2; index += 1) await h.rootCall(side);
+  assert.match(noticeOf(await h.step(side))?.source.summary, /2 tool calls/);
+});
+
 await test('关掉的会话不催，开着的会话照常催', async () => {
   const off = mainAgent();
   const on = mainAgent('session-other');
@@ -428,15 +485,13 @@ await test('默认关掉时新会话不催，显式打开的会话照常催', as
 await test('开关现读：会话中途打开后下一步就催', async () => {
   let enabled = false;
   const live = {
-    nudgeAfterPtc: { get: () => undefined },
-    nudgeAfterNative: { get: () => undefined },
-    nudgeAfter: { get: () => 2 },
+    nudgeAfterPtc: { get: () => 2 },
+    nudgeAfterNative: { get: () => 2 },
     resetOnProse: { get: () => true },
     collapsible: { get: () => true },
     summaryOnly: { get: () => false },
     bodyExpandedByDefault: { get: () => true },
     showTime: { get: () => false },
-    cardPlacement: { get: () => 'boundary' },
     defaultEnabled: { get: () => enabled },
     sessionOverrides: { get: () => ({}) },
   };
@@ -465,7 +520,7 @@ await test('重载时同步已有 agent，配置变化立即更新工具可见�
   let enabled = true;
   let overrides = {};
   const config = {
-    nudgeAfter: { get: () => 3 }, resetOnProse: { get: () => true },
+    nudgeAfterPtc: { get: () => 3 }, nudgeAfterNative: { get: () => 3 }, resetOnProse: { get: () => true },
     summaryOnly: { get: () => false }, defaultEnabled: { get: () => enabled },
     sessionOverrides: { get: () => overrides },
   };

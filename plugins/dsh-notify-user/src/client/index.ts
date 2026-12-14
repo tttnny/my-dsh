@@ -3,25 +3,24 @@ import type {} from '@deepseek-ai/dsh-client-locale/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client';
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
-import type {} from '@deepseek-ai/dsh-client-ui-tool/client';
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types';
 import type { PluginConfig } from '../config.js';
-import { NOTIFY_TOOL_NAME } from '../shared/config.js';
 import { ConfigCard } from './ConfigCard.js';
 import {
   BUNDLE_CONFIG_SLOT,
   BUNDLE_NAME,
-  DEFAULT_CARD_PLACEMENT,
   MODEL_OPTIONS_SLOT,
+  MODEL_PANE_KEY,
+  MODEL_PANE_SLOT,
   SETTINGS_NAMESPACE,
 } from './config.js';
-import { EnabledToggle } from './EnabledToggle.js';
+import { EnabledToggle, EnabledTogglePane } from './EnabledToggle.js';
 import { NS, en, zh } from './locales.js';
-import { NOTIFY_NODE_KIND, createNotifyDefinition } from './notify-node.js';
+import { createNotifyDefinition } from './notify-node.js';
+import { NOTIFY_NODE_KIND } from './notify-node.js';
 import type { CardHooks } from './NotifyCard.js';
 import { NotifyNodeView } from './NotifyNodeView.js';
-import { NotifyRow } from './NotifyRow.js';
 import controlsCss from '../../../../tools/ui/config-controls.css';
 import configCss from './ConfigCard.css';
 import cardCss from './NotifyCard.css';
@@ -73,30 +72,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<PluginConfig>): v
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-notify-user: dictionaries');
 
-  ctx.effect(() => {
-    let placement: 'boundary' | 'inline' | undefined;
-    let dispose: (() => void) | undefined;
-    const sync = (): void => {
-      const next = config.cardPlacement.get() === 'inline' ? 'inline' : DEFAULT_CARD_PLACEMENT;
-      if (next === placement) return;
-      dispose?.();
-      placement = next;
-      dispose = next === 'boundary'
-        ? ctx.uiConversation.events.register(createNotifyDefinition())
-        : ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
-          name: 'tool.call.toolview',
-          key: NOTIFY_TOOL_NAME,
-          locale: NS,
-          inject: () => ({ hooks: cardHooks }),
-        }, NotifyRow));
-    };
-    sync();
-    const unsubscribe = config.cardPlacement.subscribe(sync);
-    return () => {
-      unsubscribe();
-      dispose?.();
-    };
-  }, 'dsh-notify-user: card placement');
+  ctx.effect(
+    () => ctx.uiConversation.events.register(createNotifyDefinition()),
+    'dsh-notify-user: conversation node',
+  );
 
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
@@ -105,12 +84,32 @@ export function apply(ctx: ClientContext, config: SyncedConfig<PluginConfig>): v
     inject: () => ({ hooks: cardHooks }),
   }, NotifyNodeView));
 
+  const openSettings = (): boolean => {
+    const navigation = ctx.get('pluginNavigation');
+    if (navigation === undefined) return false;
+    navigation.openBundle(BUNDLE_NAME);
+    return true;
+  };
+  const hasSettingsEntry = (): boolean => ctx.get('pluginNavigation') !== undefined;
+  const menuInjected = () => ({
+    form: ctx.configForms.get(SETTINGS_NAMESPACE),
+    openSettings,
+    hasSettingsEntry,
+  });
+
   ctx.slots.inject(MODEL_OPTIONS_SLOT, () => ctx.slots.register({
     name: MODEL_OPTIONS_SLOT,
     id: 'notify-user-enabled',
     locale: NS,
-    inject: () => ({ form: ctx.configForms.get(SETTINGS_NAMESPACE) }),
+    inject: menuInjected,
   }, EnabledToggle));
+
+  ctx.slots.inject(MODEL_PANE_SLOT, () => ctx.slots.register({
+    name: MODEL_PANE_SLOT,
+    key: MODEL_PANE_KEY,
+    locale: NS,
+    inject: menuInjected,
+  }, EnabledTogglePane));
 
   ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => ctx.slots.inject(
     BUNDLE_CONFIG_SLOT,

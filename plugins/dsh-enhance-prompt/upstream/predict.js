@@ -1,23 +1,17 @@
 import {
-  closeStream,
   describeError,
   isJsonRequest,
-  joinSignals,
-  openStream,
   ownerRejection,
   readJsonBody,
   respondJson,
-  sendEvent,
   shortReason,
   timedSignal,
-  watchDisconnect,
   webServerOf,
   withWebServices,
 } from './transport.js'
+import { REASONING_FALLBACKS } from './config.js'
 import { createMemoryPredictionStore, openPredictionStore } from './prediction-store.js'
 
-export const PREDICT_ENDPOINT = '/enhance-prompt/predict'
-export const PREDICT_STREAM_ENDPOINT = '/enhance-prompt/predict/v2'
 export const PREDICT_STATE_ENDPOINT = '/enhance-prompt/prediction'
 
 const NEXT_CUE = "Predict the user's next message."
@@ -52,18 +46,6 @@ export function registerPredict(ctx, state) {
   withWebServices(ctx, (scope) => {
     scope.effect(() => scope.webServer.register({
       kind: 'exact',
-      path: PREDICT_ENDPOINT,
-      handler: (request, response) => serveJson(ctx, scope, state, request, response),
-    }))
-
-    scope.effect(() => scope.webServer.register({
-      kind: 'exact',
-      path: PREDICT_STREAM_ENDPOINT,
-      handler: (request, response) => serveStream(ctx, scope, state, request, response),
-    }))
-
-    scope.effect(() => scope.webServer.register({
-      kind: 'exact',
       path: PREDICT_STATE_ENDPOINT,
       handler: (request, response) => serveState(ctx, scope, state, request, response),
     }))
@@ -85,9 +67,6 @@ export function registerPredict(ctx, state) {
 }
 
 export async function disposePredict(state) {
-  for (const shared of state.predictInflight.values()) shared.controller.abort(new Error('disposed'))
-  state.predictInflight.clear()
-  state.predictCache.clear()
   for (const controller of state.predictDispatches ?? []) controller.abort(new Error('disposed'))
   state.predictDispatches?.clear()
   try {
@@ -140,7 +119,7 @@ async function settleSkippedTurn(ctx, state, sessionId, turn, reason) {
   }
 }
 
-async function startTurnPrediction(ctx, state, session, turn, onDelta) {
+async function startTurnPrediction(ctx, state, session, turn) {
   let store
   try {
     store = await ensurePredictionStore(ctx, state)
@@ -155,7 +134,7 @@ async function startTurnPrediction(ctx, state, session, turn, onDelta) {
   state.predictDispatches.add(controller)
   const plan = { sessionId: session.id, session, seq: Number(session.seq) }
   try {
-    const result = await runPrediction(ctx, state, state.options.predict, plan, [controller.signal], onDelta)
+    const result = await runPrediction(ctx, state.options.predict, plan, controller.signal)
     const status = result.items.length > 0 ? 'ready' : isBenignReason(result.reason) ? 'none' : 'error'
     const record = await store.finish(session.id, turn, {
       status,
@@ -183,103 +162,6 @@ function isBenignReason(reason) {
     || reason === 'no-route'
     || reason === 'no-conversation'
     || reason === 'empty'
-}
-
-async function resolveLegacyPrediction(ctx, state, plan, signal, onDelta) {
-  const turn = latestTurnOf(plan.session)
-  if (turn <= 0) {
-    const result = await runPrediction(ctx, state, state.options.predict, plan, [signal], onDelta)
-    return { result, turn }
-  }
-
-  const store = await ensurePredictionStore(ctx, state)
-  const existing = store.get(plan.sessionId, turn)
-  if (existing !== undefined && existing.status !== 'pending') {
-    return { record: existing, created: false, turn }
-  }
-  const { record, created } = await startTurnPrediction(ctx, state, plan.session, turn, onDelta)
-  return { record, created, turn }
-}
-
-async function serveJson(ctx, requestCtx, state, request, response) {
-  try {
-    const plan = await planRequest(ctx, requestCtx, request, response)
-    if (plan === null) return
-    if (plan.error !== undefined) {
-      respondJson(response, plan.status, { suggestion: null, suggestions: [], reason: plan.error })
-      return
-    }
-
-    const disconnect = watchDisconnect(response)
-    try {
-      const resolved = await resolveLegacyPrediction(ctx, state, plan, disconnect.signal)
-      if (disconnect.signal.aborted) return
-      if (resolved.result !== undefined) {
-        respondJson(response, 200, {
-          suggestion: resolved.result.items[0] ?? null,
-          suggestions: resolved.result.items,
-          reason: resolved.result.reason,
-          cached: resolved.result.cached === true,
-        })
-        return
-      }
-      if (resolved.record === undefined) {
-        respondJson(response, 200, { suggestion: null, suggestions: [], reason: 'no-conversation', cached: false })
-        return
-      }
-      respondJson(response, 200, {
-        suggestion: resolved.record.items[0] ?? null,
-        suggestions: resolved.record.items,
-        reason: resolved.record.status === 'pending' ? 'pending' : resolved.record.reason,
-        cached: resolved.created !== true,
-      })
-    } catch (error) {
-      if (disconnect.signal.aborted) return
-      respondJson(response, 200, { suggestion: null, suggestions: [], reason: describeError(error) })
-    }
-  } catch (error) {
-    respondJson(response, 500, { suggestion: null, suggestions: [], reason: describeError(error) })
-  }
-}
-
-async function serveStream(ctx, requestCtx, state, request, response) {
-  try {
-    const plan = await planRequest(ctx, requestCtx, request, response)
-    if (plan === null) return
-    if (plan.error !== undefined) {
-      respondJson(response, plan.status, { suggestion: null, suggestions: [], reason: plan.error })
-      return
-    }
-
-    const disconnect = watchDisconnect(response)
-    openStream(response)
-    try {
-      const resolved = await resolveLegacyPrediction(ctx, state, plan, disconnect.signal, (text) => {
-        if (!disconnect.signal.aborted) sendEvent(response, { type: 'delta', text })
-      })
-      if (disconnect.signal.aborted) return
-      if (resolved.result !== undefined) {
-        if (resolved.result.reason !== undefined && resolved.result.items.length === 0) {
-          sendEvent(response, { type: 'error', reason: resolved.result.reason })
-        } else {
-          sendEvent(response, { type: 'done', items: resolved.result.items, cached: resolved.result.cached === true })
-        }
-      } else if (resolved.record === undefined) {
-        sendEvent(response, { type: 'error', reason: 'no-conversation' })
-      } else if (resolved.record.status === 'ready') {
-        sendEvent(response, { type: 'done', items: resolved.record.items, cached: resolved.created !== true })
-      } else {
-        sendEvent(response, { type: 'error', reason: resolved.record.status === 'pending' ? 'pending' : resolved.record.reason ?? 'empty' })
-      }
-    } catch (error) {
-      if (!disconnect.signal.aborted) sendEvent(response, { type: 'error', reason: describeError(error) })
-    } finally {
-      closeStream(response)
-    }
-  } catch (error) {
-    if (response.headersSent === true) closeStream(response)
-    else respondJson(response, 500, { suggestion: null, suggestions: [], reason: describeError(error) })
-  }
 }
 
 async function serveState(ctx, requestCtx, state, request, response) {
@@ -327,6 +209,10 @@ async function serveState(ctx, requestCtx, state, request, response) {
       state.lastTurns.set(sessionId, currentTurn)
       state.lastTurnAt.set(sessionId, currentTurnAt)
     }
+    if (state.options.predict.enabled === false) {
+      respondJson(response, 200, { status: 'idle', turn: currentTurn, items: [] })
+      return
+    }
     if (record === undefined || currentTurn > record.turn) {
       const fresh = currentTurn > 0 && Date.now() - (currentTurnAt ?? 0) < PREDICTION_WAIT_MS
       respondJson(response, 200, { status: fresh ? 'waiting' : 'idle', turn: currentTurn, items: [] })
@@ -356,109 +242,15 @@ function latestTurnEndOf(session) {
   return { turn: 0, time: 0 }
 }
 
-function latestTurnOf(session) {
-  return latestTurnEndOf(session).turn
-}
-
-async function planRequest(ctx, requestCtx, request, response) {
-  const rejection = ownerRejection(requestCtx, request)
-  if (rejection !== undefined) {
-    respondJson(response, rejection.status, { suggestion: null, suggestions: [], reason: rejection.error })
-    return null
-  }
-  if (request.method !== 'POST') {
-    respondJson(response, 405, { suggestion: null, suggestions: [], reason: 'method-not-allowed' })
-    return null
-  }
-  if (!isJsonRequest(request)) {
-    return { status: 415, error: 'unsupported-media-type' }
-  }
-
-  let body
-  try {
-    body = await readJsonBody(request)
-  } catch {
-    return { status: 400, error: 'invalid-body' }
-  }
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'invalid-body' }
-
-  const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
-  if (sessionId === '') return { status: 400, error: 'missing-session' }
-
-  const session = ctx.sessions.get(sessionId)
-  if (session === undefined) return { status: 200, error: 'session-not-live' }
-
-  return { sessionId, session, seq: Number(session.seq) }
-}
-
-async function runPrediction(ctx, state, options, plan, signals, onDelta) {
+async function runPrediction(ctx, options, plan, signal) {
   if (options.enabled === false) return { items: [], reason: 'disabled' }
   if (Number(plan.session.seq) !== plan.seq) return { items: [], reason: 'session-changed' }
   const route = resolveRoute(ctx, plan.session, options)
   if (route === undefined) return { items: [], reason: 'no-route' }
-  const key = JSON.stringify([
-    plan.sessionId,
-    plan.seq,
-    route.provider,
-    route.model,
-    options.reasoningEffort,
-    options.maxOutputTokens,
-  ])
-  const remembered = state.predictCache.get(key)
-  if (remembered !== undefined) {
-    return { items: remembered.items, reason: undefined, cached: true }
-  }
-
-  let shared = state.predictInflight.get(key)
-  if (shared !== undefined && shared.controller.signal.aborted) shared = undefined
-  if (shared === undefined) {
-    const controller = new AbortController()
-    const created = { controller, listeners: new Set(), text: '', callers: 0 }
-    created.promise = predict(ctx, options, plan.session, route, controller.signal, (text) => {
-      created.text += text
-      for (const listener of created.listeners) listener(text)
-    }).then((result) => {
-      if (result.items.length > 0 && !controller.signal.aborted) remember(state.predictCache, key, { items: result.items })
-      return result
-    }).finally(() => {
-      if (state.predictInflight.get(key) === created) state.predictInflight.delete(key)
-    })
-    created.promise.catch(() => {})
-    state.predictInflight.set(key, created)
-    shared = created
-  } else if (onDelta !== undefined && shared.text !== '') {
-    onDelta(shared.text)
-  }
-  return await joinShared(shared, joinSignals(signals), onDelta)
+  return await predict(ctx, options, plan.session, route, signal)
 }
 
-function joinShared(shared, signal, onDelta) {
-  shared.callers += 1
-  if (onDelta !== undefined) shared.listeners.add(onDelta)
-  return new Promise((resolve, reject) => {
-    let left = false
-    const leave = () => {
-      if (left) return
-      left = true
-      signal.removeEventListener('abort', onAbort)
-      if (onDelta !== undefined) shared.listeners.delete(onDelta)
-      shared.callers -= 1
-    }
-    const onAbort = () => {
-      leave()
-      if (shared.callers === 0) shared.controller.abort(signal.reason ?? new Error('aborted'))
-      reject(signal.reason ?? new Error('aborted'))
-    }
-    if (signal.aborted) return onAbort()
-    signal.addEventListener('abort', onAbort, { once: true })
-    shared.promise.then(
-      (result) => { leave(); resolve(result) },
-      (error) => { leave(); reject(error) },
-    )
-  })
-}
-
-async function predict(ctx, options, session, route, signal, onDelta) {
+async function predict(ctx, options, session, route, signal) {
   const built = buildPredictionRequest(session, options)
   if (built === null) return { items: [], reason: 'no-conversation' }
 
@@ -488,7 +280,6 @@ async function predict(ctx, options, session, route, signal, onDelta) {
       deadline.signal.throwIfAborted()
       if (chunk.type === 'text-delta') {
         text += chunk.text
-        onDelta?.(chunk.text)
       } else if (chunk.type === 'finish') {
         finish = chunk.reason
       }
@@ -523,18 +314,10 @@ export function selectPredictEffort(model, requested, fallback = '') {
   if (requested !== '' && ids.includes(requested)) return requested
   if (fallback !== '' && ids.includes(fallback)) return fallback
   if (requested === '' && fallback === '') return undefined
-  for (const level of ['off', 'minimal', 'low', 'medium', 'high', 'max']) {
+  for (const level of REASONING_FALLBACKS) {
     if (ids.includes(level)) return level
   }
   return ids[0]
-}
-
-function remember(cache, key, entry) {
-  cache.delete(key)
-  cache.set(key, entry)
-  if (cache.size <= 200) return
-  const oldest = cache.keys().next()
-  if (!oldest.done) cache.delete(oldest.value)
 }
 
 function resolveRoute(ctx, session, options) {
@@ -651,8 +434,6 @@ function boundSuggestion(line) {
 }
 
 export const __testing = {
-  PREDICT_ENDPOINT,
-  PREDICT_STREAM_ENDPOINT,
   PREDICT_STATE_ENDPOINT,
   PREDICT_INSTRUCTIONS,
   buildPredictionRequest,
@@ -661,5 +442,4 @@ export const __testing = {
   finishFailure,
   shouldPredictTurnEnd,
   isBenignReason,
-  latestTurnOf,
 }

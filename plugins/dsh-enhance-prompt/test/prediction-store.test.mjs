@@ -7,12 +7,19 @@ import {
   openPredictionStore,
 } from '../upstream/prediction-store.js'
 
-const { PREDICTION_STORE_UNIT, PREDICTION_STORE_VERSION, recordKey, selectBackend } = __testing
+const {
+  PREDICTION_STORE_UNIT,
+  PREDICTION_STORE_VERSION,
+  PREDICTION_RETENTION_TURNS,
+  recordKey,
+  selectBackend,
+} = __testing
 
 function fakeUnit(records = {}) {
   return {
     records: new Map(Object.entries(records)),
     writes: [],
+    deletes: [],
     closed: false,
     async loadAll() {
       return { tables: { turns: Object.fromEntries(this.records) }, global: null }
@@ -20,6 +27,15 @@ function fakeUnit(records = {}) {
     async putRecord(table, key, value) {
       this.writes.push({ table, key, value })
       this.records.set(key, JSON.parse(JSON.stringify(value)))
+    },
+    async deleteRecords(table, keys) {
+      for (const key of keys) {
+        this.deletes.push({ table, key })
+        this.records.delete(key)
+      }
+    },
+    async deleteRecord(table, key) {
+      return this.deleteRecords(table, [key])
     },
     async close() {
       this.closed = true
@@ -143,4 +159,77 @@ test('records reject malformed values and only keep ready items', () => {
     reason: 'boom',
     updatedAt: 5,
   })
+})
+
+function settled(sessionId, turn, items = [`suggestion-${turn}`]) {
+  return { sessionId, turn, status: 'ready', items, updatedAt: turn }
+}
+
+test('latest uses a per-session index and never downgrades when an older turn finishes', async () => {
+  const store = createPredictionStore(undefined, {
+    turns: {
+      [recordKey('session-a', 2)]: settled('session-a', 2),
+      [recordKey('session-a', 5)]: settled('session-a', 5),
+      [recordKey('session-b', 1)]: settled('session-b', 1),
+    },
+  })
+  assert.equal(store.latest('session-a').turn, 5)
+  assert.equal(store.latest('session-b').turn, 1)
+
+  assert.equal(await store.begin('session-a', 3), true)
+  assert.equal(store.latest('session-a').turn, 5)
+  await store.finish('session-a', 3, { status: 'ready', items: ['three'] })
+  assert.equal(store.latest('session-a').turn, 5)
+
+  assert.equal(await store.begin('session-a', 6), true)
+  assert.equal(store.latest('session-a').turn, 6)
+  assert.equal(store.latest('session-a').status, 'pending')
+  await store.finish('session-a', 6, { status: 'ready', items: ['six'] })
+  assert.deepEqual(store.latest('session-a').items, ['six'])
+  assert.equal(store.latest('session-b').turn, 1)
+})
+
+test('retention keeps the newest turns per session and removes old KV records', async () => {
+  const turns = {}
+  for (let turn = 0; turn < PREDICTION_RETENTION_TURNS + 5; turn += 1) {
+    turns[recordKey('session-a', turn)] = settled('session-a', turn)
+  }
+  turns[recordKey('session-b', 1)] = settled('session-b', 1)
+  const unit = fakeUnit(turns)
+  const store = createPredictionStore(unit, { turns })
+
+  await store.recoverPending()
+
+  const cutoff = PREDICTION_RETENTION_TURNS === 0 ? 0 : 5
+  assert.equal(store.get('session-a', cutoff - 1), undefined)
+  assert.ok(store.get('session-a', cutoff))
+  assert.ok(store.get('session-a', cutoff + PREDICTION_RETENTION_TURNS - 1))
+  assert.equal(store.latest('session-a').turn, cutoff + PREDICTION_RETENTION_TURNS - 1)
+  assert.equal([...unit.records.keys()].filter((key) => key.startsWith('session-a_')).length, PREDICTION_RETENTION_TURNS)
+  assert.equal(unit.records.has(recordKey('session-b', 1)), true)
+  assert.ok(unit.deletes.some((entry) => entry.key === recordKey('session-a', cutoff - 1)))
+
+  const nextTurn = cutoff + PREDICTION_RETENTION_TURNS
+  await store.begin('session-a', nextTurn)
+  await store.finish('session-a', nextTurn, { status: 'ready', items: ['newest'] })
+  assert.equal(store.get('session-a', cutoff), undefined)
+  assert.ok(store.get('session-a', cutoff + 1))
+  assert.equal(store.latest('session-a').turn, nextTurn)
+  assert.equal([...unit.records.keys()].filter((key) => key.startsWith('session-a_')).length, PREDICTION_RETENTION_TURNS)
+})
+
+test('legacy record keys remain readable, idempotent, and update in place', async () => {
+  const legacyKey = 'legacy-format-key'
+  const legacy = { sessionId: 'session-legacy', turn: 7, status: 'ready', items: ['legacy'], updatedAt: 1 }
+  const unit = fakeUnit({ [legacyKey]: legacy })
+  const store = createPredictionStore(unit, { turns: { [legacyKey]: legacy } })
+
+  assert.equal(store.latest('session-legacy').turn, 7)
+  assert.deepEqual(store.get('session-legacy', 7).items, ['legacy'])
+  assert.equal(await store.begin('session-legacy', 7), false)
+
+  await store.finish('session-legacy', 7, { status: 'ready', items: ['updated'] })
+  assert.equal(unit.writes.at(-1).key, legacyKey)
+  assert.equal(unit.records.has(recordKey('session-legacy', 7)), false)
+  assert.deepEqual(store.latest('session-legacy').items, ['updated'])
 })

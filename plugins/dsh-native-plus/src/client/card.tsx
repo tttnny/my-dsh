@@ -4,12 +4,11 @@ import { Button, MarkdownText, Switch } from '@deepseek-ai/dsh-client-ui-primiti
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { ConfigForm } from './binding.ts';
 import {
-  INLINE_CODE_CHILDREN, SECTIONS, SWITCHES, masterOf, normalizeConfig, type Section, type Toggle,
+  INLINE_CODE_CHILDREN, SECTIONS, SWITCHES, defaultConfig, masterOf, normalizeConfig, type Section, type Toggle,
 } from './schema.ts';
 import { projectSettings } from './settings.ts';
-import { NS } from './locales.ts';
-
-type Translate = (key: string) => string;
+import { NS, type Translate } from './locales.ts';
+import type { TranslationPanelHandle } from './translation-panel.tsx';
 
 const INLINE_CHILDREN = INLINE_CODE_CHILDREN
   .map((key) => SWITCHES.find((field) => field.key === key))
@@ -20,8 +19,16 @@ const TOP_LEVEL = SWITCHES.filter((field) => field.master !== true && !INLINE_CO
 const SECTION_OF = new Map(SWITCHES.map((field) => [field.key, field.section]));
 
 export interface NativePlusCardInjected {
-  TranslationPanel: React.ComponentType<{ t: Translate }>;
-  hooks: { configuration: HostObservable<Configuration> };
+  TranslationPanel: React.ComponentType<{
+    t: Translate;
+    panel?: TranslationPanelHandle | undefined;
+    openOfficial?: (() => void) | undefined;
+  }>;
+  openOfficial?: (() => void) | undefined;
+  hooks: {
+    configuration: HostObservable<Configuration>;
+    translationPanel: HostObservable<TranslationPanelHandle | undefined>;
+  };
   setField(field: string, value: boolean): Promise<boolean>;
 }
 
@@ -69,9 +76,12 @@ function Alert({ text, action, disabled, onRetry }: {
 export function NativePlusCard(
   props: PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & InjectFace<NativePlusCardInjected>,
 ): React.ReactElement {
-  const { useConfiguration, setField } = props;
-  const t: Translate = (key: string) => (props as unknown as { t: (k: string) => string }).t(key);
+  const { useConfiguration, useTranslationPanel, setField, openOfficial } = props;
+  const t: Translate = (key, params) => (props as unknown as {
+    t: (k: string, p?: Record<string, unknown>) => string;
+  }).t(key, params);
   const snapshot: Configuration = useConfiguration((value: Configuration) => value);
+  const panel = useTranslationPanel((value: TranslationPanelHandle | undefined) => value);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const copyLabel = t('preview.copy');
   const copiedLabel = t('preview.copied');
@@ -107,6 +117,15 @@ export function NativePlusCard(
     }
   };
 
+  const resetDefaults = async (): Promise<void> => {
+    const defaults = defaultConfig();
+    const changes = SWITCHES
+      .filter((field) => saved[field.key] !== defaults[field.key])
+      .map((field) => [field.key, defaults[field.key]] as [string, boolean]);
+    setEdits({});
+    if (changes.length > 0) await write(changes);
+  };
+
   const renderSwitch = (field: Toggle, locked = false, describedBy?: string): React.ReactElement => (
     <Switch label={t(field.label)} checked={(field.section === 'translation' ? saved : current)[field.key] === true}
       disabled={disabled || locked}
@@ -119,6 +138,7 @@ export function NativePlusCard(
 
   return (
     <div className="dsh-np-form">
+      {!snapshot.writable && <p className="dsh-np-state dsh-np-readonly" role="status">{t('state.readOnly')}</p>}
       {SECTIONS.map((section) => {
         const master = masterOf(section);
         const sectionOn = master === undefined || current[master.key] === true;
@@ -160,7 +180,9 @@ export function NativePlusCard(
                   </Fragment>
                 );
               })}
-              {section === 'translation' && saved.thirdPartyTranslation && props.TranslationPanel && <props.TranslationPanel t={t} />}
+              {section === 'translation' && saved.thirdPartyTranslation && props.TranslationPanel && (
+                <props.TranslationPanel t={t} panel={panel} openOfficial={openOfficial} />
+              )}
               {groupFailed.length > 0 && (
                 <Alert
                   text={t(section === 'translation' ? 'state.translationSaveFailed' : 'state.saveFailed')}
@@ -180,6 +202,11 @@ export function NativePlusCard(
         <div className="dsh-np-card">
           <div className="dsh-np-preview" {...previewAttributes}>
             <MarkdownText text={t('preview.markdown')} labels={labels} />
+          </div>
+          <div className="dsh-np-preview-actions">
+            <Button variant="outline" size="sm" disabled={disabled} onClick={() => { void resetDefaults(); }}>
+              {t('action.resetDefaults')}
+            </Button>
           </div>
         </div>
       </section>

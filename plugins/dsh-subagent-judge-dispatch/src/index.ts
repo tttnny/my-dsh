@@ -25,7 +25,6 @@ export const name = SETTINGS_NAMESPACE;
 export const inject = ['credentials', 'sessions'];
 
 export { Config } from './server/config.ts';
-export { JUDGE_API_KEY_REF } from './server/credentials.ts';
 
 interface SettingsLike {
   configure(presentation: { auto?: boolean }, owner?: unknown): () => void;
@@ -87,7 +86,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   const judged = new JudgedChildren();
   void log.init();
 
-  const credentials = createJudgeCredentials(ctx.credentials, config.endpointUrl.get());
+  const credentials = createJudgeCredentials(ctx.credentials);
   const policy = createJudgePolicy({
     refs: config,
     llm: () => ctx.get('llm'),

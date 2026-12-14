@@ -70,7 +70,7 @@ function detailType(entry: LogRow, t: Translate): string {
 }
 
 function LogDetails({ entry, t }: { entry: LogRow; t: Translate }): React.ReactElement {
-  const taskText = entry.taskText?.replace(/^Timeline: tree=tree-[a-f0-9]+; tasks=[\w-]+(?:,[ \t]*[\w-]+)*\.(?:\s+|$)/, '');
+  const taskText = entry.taskText;
   const phases = PHASES.flatMap((phase) => {
     const ms = entry.phaseTimingsMs?.[phase];
     return ms === undefined ? [] : [{ phase, ms }];
@@ -147,21 +147,33 @@ function LogDetails({ entry, t }: { entry: LogRow; t: Translate }): React.ReactE
 export function LogPanel({ entries, loaded, failed, loading, recovered, onRefresh, t }: LogPanelProps): React.ReactElement {
   const [filter, setFilter] = React.useState<OutcomeFilter>('all');
   const [detail, setDetail] = React.useState<LogRow | null>(null);
-  const [copyResult, setCopyResult] = React.useState<'copied' | 'failed' | null>(null);
-  const [copying, setCopying] = React.useState(false);
+  const [copyResult, setCopyResult] = React.useState<{ kind: 'analysis' | 'json'; ok: boolean } | null>(null);
+  const [copying, setCopying] = React.useState<'analysis' | 'json' | null>(null);
   const detailButton = React.useRef<HTMLButtonElement | null>(null);
   const records = entries.map((entry, index) => ({ entry, key: entry.id ?? `${entry.at}-${index}`, result: outcome(entry) }));
   const visible = filter === 'all' ? records : records.filter(({ result }) => result === filter);
 
   async function copyAnalysis(): Promise<void> {
-    setCopying(true);
+    setCopying('analysis');
     setCopyResult(null);
     try {
-      setCopyResult(await writeClipboard(t('log.analysisPrompt')) ? 'copied' : 'failed');
+      setCopyResult({ kind: 'analysis', ok: await writeClipboard(t('log.analysisPrompt')) });
     } catch {
-      setCopyResult('failed');
+      setCopyResult({ kind: 'analysis', ok: false });
     } finally {
-      setCopying(false);
+      setCopying(null);
+    }
+  }
+
+  async function copyJson(): Promise<void> {
+    setCopying('json');
+    setCopyResult(null);
+    try {
+      setCopyResult({ kind: 'json', ok: await writeClipboard(JSON.stringify(entries, null, 2)) });
+    } catch {
+      setCopyResult({ kind: 'json', ok: false });
+    } finally {
+      setCopying(null);
     }
   }
 
@@ -183,8 +195,11 @@ export function LogPanel({ entries, loaded, failed, loading, recovered, onRefres
           ))}
         </div>
         <div className="dsh-judge-log-actions">
-          <Button variant="outline" size="sm" onClick={() => void copyAnalysis()} disabled={copying}>
+          <Button variant="outline" size="sm" onClick={() => void copyAnalysis()} disabled={copying !== null}>
             {t('log.copyAnalysis')}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void copyJson()} disabled={copying !== null}>
+            {t('log.copyJson')}
           </Button>
           <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
             {t(loading ? 'log.refreshing' : 'log.refresh')}
@@ -193,8 +208,10 @@ export function LogPanel({ entries, loaded, failed, loading, recovered, onRefres
       </div>
       <div className="dsh-judge-log-caption">
         <span>{t('log.desc')}</span>
-        <span role="status" className="dsh-judge-log-copy-status" data-result={copyResult ?? undefined}>
-          {copyResult === 'copied' ? t('log.analysisCopied') : copyResult === 'failed' ? t('log.analysisCopyFailed') : ''}
+        <span role="status" className="dsh-judge-log-copy-status" data-result={copyResult === null ? undefined : copyResult.ok ? 'copied' : 'failed'}>
+          {copyResult === null ? '' : copyResult.kind === 'analysis'
+            ? t(copyResult.ok ? 'log.analysisCopied' : 'log.analysisCopyFailed')
+            : t(copyResult.ok ? 'log.jsonCopied' : 'log.jsonCopyFailed')}
         </span>
       </div>
       {recovered && (

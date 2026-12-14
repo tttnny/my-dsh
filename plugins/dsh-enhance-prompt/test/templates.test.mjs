@@ -21,6 +21,9 @@ const {
   selectEffort,
   selectPredictEffort,
   publicSettings,
+  settingsPayload,
+  migrateLegacyConfig,
+  REASONING_EFFORTS,
 } = __testing
 
 const SYSTEM_HASH = 'f6b4ccbc5e8a3556b64b2a4eb6d5e0d1de6d5d565d45b8df833066cb7ab58d12'
@@ -168,14 +171,45 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
   assert.equal(resolveOptions({ enhance: { reasoningEffort: 'thinking' } }).enhance.reasoningEffort, 'off')
   assert.equal(resolveOptions({ enhance: { reasoningEffort: '' } }).enhance.reasoningEffort, '')
   assert.equal(Object.hasOwn(resolveOptions({ predict: { maxChars: 1 } }).predict, 'maxChars'), false)
-  assert.equal(resolveOptions({ predict: { nextEnabled: false } }).predict.enabled, false)
+  assert.equal(resolveOptions({ predict: { nextEnabled: false } }).predict.enabled, true)
   assert.equal(resolveOptions({ predict: { enabled: false, nextEnabled: true } }).predict.enabled, false)
   assert.equal(resolveOptions({ predict: { reasoningEffort: 'thinking' } }).predict.reasoningEffort, '')
+  assert.equal(resolveOptions({ enhance: { reasoningEffort: 'xhigh' } }).enhance.reasoningEffort, 'xhigh')
+  assert.equal(resolveOptions({ predict: { reasoningEffort: 'xhigh' } }).predict.reasoningEffort, 'xhigh')
   assert.equal(resolveOptions({ provider: 'legacy-p', model: 'legacy-m' }).enhance.provider, 'legacy-p')
   assert.deepEqual(
     publicSettings(resolveOptions({ enhance: { provider: 'p', model: 'm' } })).enhance.provider,
     'p',
   )
+})
+
+test('settings payload exposes one source of defaults, ranges, and effort levels', () => {
+  const options = resolveOptions({ enhance: { timeoutMs: 5000 } })
+  const payload = settingsPayload(options)
+  assert.equal(payload.values.enhance.timeoutMs, 5000)
+  assert.equal(payload.defaults.enhance.timeoutMs, 20000)
+  assert.equal(payload.defaults.predict.maxSuggestions, 3)
+  assert.deepEqual(payload.ranges.enhance, {
+    timeoutMs: [500, 120_000],
+    maxOutputTokens: [64, 4_096],
+    minTextLength: [1, 10_000],
+  })
+  assert.deepEqual(payload.ranges.predict, {
+    maxOutputTokens: [16, 4_096],
+    timeoutMs: [1_000, 120_000],
+    maxSuggestions: [1, 5],
+  })
+  assert.deepEqual(REASONING_EFFORTS, ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  assert.deepEqual(payload.efforts, REASONING_EFFORTS)
+})
+
+test('the legacy predict.nextEnabled key is migrated once and then removed', () => {
+  assert.deepEqual(migrateLegacyConfig({ predict: { nextEnabled: false } }), { predict: { enabled: false } })
+  assert.deepEqual(migrateLegacyConfig({ predict: { enabled: true, nextEnabled: false } }), { predict: { enabled: false } })
+  assert.deepEqual(migrateLegacyConfig({ predict: { nextEnabled: true } }), { predict: {} })
+  const untouched = { predict: { enabled: false } }
+  assert.equal(migrateLegacyConfig(untouched), untouched)
+  assert.equal(resolveOptions(migrateLegacyConfig({ predict: { nextEnabled: false } })).predict.enabled, false)
 })
 
 test('selectEffort prefers the request and falls back to the lowest supported level', () => {
@@ -184,6 +218,8 @@ test('selectEffort prefers the request and falls back to the lowest supported le
   assert.equal(selectEffort(model, 'high'), 'high')
   assert.equal(selectEffort(model, 'max'), 'off')
   assert.equal(selectEffort({ reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }, 'off'), 'low')
+  assert.equal(selectEffort({ reasoning: { efforts: [{ id: 'xhigh' }, { id: 'max' }] } }, 'low'), 'xhigh')
+  assert.equal(selectEffort({ reasoning: { efforts: [{ id: 'off' }, { id: 'xhigh' }] } }, 'xhigh'), 'xhigh')
   assert.equal(selectEffort({}, 'off'), undefined)
   assert.equal(selectEffort(model, ''), undefined)
 })
@@ -193,6 +229,8 @@ test('prediction effort falls back to the lowest supported level', () => {
   assert.equal(selectPredictEffort(model, 'high'), 'high')
   assert.equal(selectPredictEffort(model, '', 'high'), 'high')
   assert.equal(selectPredictEffort(model, 'max'), 'off')
+  assert.equal(selectPredictEffort({ reasoning: { efforts: [{ id: 'xhigh' }, { id: 'max' }] } }, 'low'), 'xhigh')
+  assert.equal(selectPredictEffort({ reasoning: { efforts: [{ id: 'off' }, { id: 'xhigh' }] } }, 'xhigh'), 'xhigh')
   assert.equal(selectPredictEffort(model, ''), undefined)
   assert.equal(selectPredictEffort({ reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }, 'off'), 'low')
   assert.equal(selectPredictEffort({}, 'off'), undefined)

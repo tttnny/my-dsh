@@ -1,10 +1,9 @@
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   IconSearchOutlineRegular,
   Input,
   Modal,
-  ShortcutKeys,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
@@ -16,7 +15,6 @@ import {
   ALL_TAB,
   flattenGroups,
   pickerTabs,
-  reasoningOf,
   rowsForTab,
   createModelSearch,
   type CatalogModel,
@@ -25,7 +23,7 @@ import {
 import { Tag, isMobileDevice } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelFactsLookup } from './facts-source.ts'
 import type { Selection } from './selection.ts'
-import { planModelCommit } from './selection.ts'
+import { LoadNotices } from './StatusNotices.tsx'
 import css from './ModelOptions.module.css'
 
 export interface ModelPickerProps {
@@ -36,23 +34,25 @@ export interface ModelPickerProps {
   readonly facts: ModelFactsLookup
   readonly favorites: readonly { readonly provider: string; readonly model: string }[]
   readonly busy: boolean
-  readonly rememberedOf?: (provider: string, model: string) => string | undefined
-  readonly onPick: (selection: Selection) => void
+  readonly staleCount: number
+  readonly onPick: (provider: string, model: string) => void
   readonly onToggleFavorite: (provider: string, model: string) => void
+  readonly onCleanupStale: () => void
   readonly onReload: () => void
   readonly onClose: () => void
 }
 
 export function ModelPicker({
-  open, resolveText, state, live, facts, favorites, busy, rememberedOf, onPick, onToggleFavorite, onReload, onClose, t,
+  open, resolveText, state, live, facts, favorites, busy, staleCount, onPick, onToggleFavorite,
+  onCleanupStale, onReload, onClose, t,
 }: ModelPickerProps & PropsLocale<'modelSubmenu'>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement | null>(null)
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState(ALL_TAB)
 
   const tabs = useMemo(() => pickerTabs(state.groups, t('picker.all')), [state.groups, t])
-  const reason = useMemo(() => reasoningOf(state.groups), [state.groups])
   const search = useMemo(
     () => createModelSearch(rowsForTab(flattenGroups(state.groups), tab)),
     [state.groups, tab],
@@ -71,13 +71,27 @@ export function ModelPicker({
 
   if (!open) return null
 
-  const pick = (row: CatalogRow) => {
-    const selection = planModelCommit(live, row.provider, row.model, reason, rememberedOf?.(row.provider, row.model))
-    if (selection === null) {
-      onClose()
-      return
+  const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    const index = tabs.findIndex((entry) => entry.id === tab)
+    if (index < 0) return
+    let next: number
+    switch (event.key) {
+      case 'ArrowRight': next = (index + 1) % tabs.length; break
+      case 'ArrowLeft': next = (index - 1 + tabs.length) % tabs.length; break
+      case 'Home': next = 0; break
+      case 'End': next = tabs.length - 1; break
+      default: return
     }
-    onPick(selection)
+    event.preventDefault()
+    const entry = tabs[next]
+    if (entry === undefined) return
+    setTab(entry.id)
+    tabRefs.current[next]?.focus()
+  }
+
+  const pick = (row: CatalogRow) => {
+    onPick(row.provider, row.model)
   }
   const failures = state.failures.filter((failure) => tab === ALL_TAB || failure.id === tab)
   const failed = state.error !== null && state.status === 'error'
@@ -107,16 +121,17 @@ export function ModelPicker({
             data-modal-autofocus={isMobileDevice() ? undefined : ''}
           />
         </div>
-        <div className={css.pickerTabs} role="tablist" aria-label={t('picker.title')}>
-          {tabs.map((entry) => (
+        <div className={css.pickerTabs} role="tablist" aria-label={t('picker.title')} onKeyDown={moveTab}>
+          {tabs.map((entry, index) => (
             <button
               key={entry.id}
               type="button"
               role="tab"
               id={`${id}-tab-${entry.id}`}
+              ref={(element) => { tabRefs.current[index] = element }}
               aria-selected={entry.id === tab}
               aria-controls={`${id}-list`}
-              tabIndex={0}
+              tabIndex={entry.id === tab ? 0 : -1}
               className={css.pickerTab}
               onClick={() => { setTab(entry.id) }}
             >
@@ -124,55 +139,49 @@ export function ModelPicker({
             </button>
           ))}
         </div>
-        <div ref={listRef} id={`${id}-list`} className={css.pickerList}>
-          {loading && <div className={css.notice}>{t('status.loading')}</div>}
-          {failed && (
-            <div className={css.notice}>
-              <span>{t('status.failed', { message: state.error ?? '' })}</span>
-              <button type="button" className={css.retry} onClick={onReload}>{t('action.reload')}</button>
-            </div>
-          )}
-          {failures.map((failure) => (
-            <div className={css.notice} key={failure.id}>
-              <span>{t('status.providerFailed', { name: failure.name, message: failure.message })}</span>
-              <button type="button" className={css.retry} onClick={onReload}>{t('action.reload')}</button>
-            </div>
-          ))}
-          {visible.length === 0 && !loading && !failed && (
+        <div
+          ref={listRef}
+          id={`${id}-list`}
+          role="tabpanel"
+          aria-labelledby={`${id}-tab-${tab}`}
+          className={css.pickerList}
+        >
+          <LoadNotices state={state} failures={failures} onReload={onReload} t={t} />
+          {visible.length === 0 && !loading && !failed && failures.length === 0 && (
             <div className={css.notice}>{state.groups.length === 0 ? t('status.empty') : t('picker.searchEmpty')}</div>
           )}
-          {visible.map((row) => (
-            <div key={`${row.provider}/${row.model}`}>
-              <ModelRow
-                name={row.entry.name}
-                badge={row.entry.badge === undefined
-                  ? undefined
-                  : <Tag tone={row.entry.badge.tone} className={css.rowBadge}>{resolveText(row.entry.badge.text)}</Tag>}
-                selected={live?.provider === row.provider && live.model === row.model}
-                busy={busy}
-                favorited={isFavorite(favorites, row.provider, row.model)}
-                meta={metaLine({
-                  row,
-                  facts: facts(row.provider, row.model),
-                  providerName: tab === ALL_TAB ? row.providerName : undefined,
-                  thinks: row.entry.reasoning !== undefined,
-                  effortLabel: t('meta.effort'),
-                  imageLabel: t('meta.images'),
-                })}
-                starLabel={isFavorite(favorites, row.provider, row.model)
-                  ? t('picker.unfavorite', { model: row.entry.name })
-                  : t('picker.favorite', { model: row.entry.name })}
-                onPick={() => { pick(row) }}
-                onToggleFavorite={() => { onToggleFavorite(row.provider, row.model) }}
-              />
-            </div>
-          ))}
+          {visible.map((row) => {
+            const favorited = isFavorite(favorites, row.provider, row.model)
+            const modelFacts = facts(row.provider, row.model)
+            return <ModelRow
+              key={`${row.provider}/${row.model}`}
+              name={row.entry.name}
+              badge={row.entry.badge === undefined
+                ? undefined
+                : <Tag tone={row.entry.badge.tone} className={css.rowBadge}>{resolveText(row.entry.badge.text)}</Tag>}
+              selected={live?.provider === row.provider && live.model === row.model}
+              busy={busy}
+              favorited={favorited}
+              meta={metaLine({
+                row,
+                facts: modelFacts,
+                providerName: tab === ALL_TAB ? row.providerName : undefined,
+                thinks: row.entry.reasoning !== undefined,
+                effortLabel: t('meta.effort'),
+                imageLabel: t('meta.images'),
+              })}
+              starLabel={favorited
+                ? t('picker.unfavorite', { model: row.entry.name })
+                : t('picker.favorite', { model: row.entry.name })}
+              onPick={() => { pick(row) }}
+              onToggleFavorite={() => { onToggleFavorite(row.provider, row.model) }}
+            />
+          })}
         </div>
         <div className={css.pickerFooter}>
-          <span className={css.footerHint}>
-            <ShortcutKeys keys={['Esc']} />
-            <span>{t('picker.hintClose')}</span>
-          </span>
+          {staleCount > 0 && <button type="button" className={css.footerCleanup} onClick={onCleanupStale}>
+            {t('picker.cleanupStale', { count: staleCount })}
+          </button>}
           <span className={css.footerFavorites}>{t('picker.hintFavorites')}</span>
         </div>
       </div>

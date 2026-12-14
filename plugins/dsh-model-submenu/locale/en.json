@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Model picker",
-    "description": "Open Quick model selection in the model menu to search and star models across providers. Switching restores the last reasoning effort for that model.",
+    "description": "Open Quick model selection in the model menu to switch among current, recently used and starred models, search across providers and restore each model's last reasoning effort.",
     "detail": "docs/DETAIL.md"
   }
 }
