@@ -89,7 +89,7 @@ messages: [{ role: "user", content: [{ type: "text", text: userTemplate.replace(
 system:   systemTemplate
 ```
 
-流里只转发 `text-delta`，最后发 `done { text }`；模型失败、超时、取消、截断都发 `error { code }`。最终文本 trim 后剥掉首尾各一个引号字符，不剥 Markdown 围栏，也不猜前缀。
+流里通过标签过滤器剥离 `<rewritten_prompt>` 外壳后实时转发 `text-delta`，最后发 `done { text }`；模型失败、超时、取消、截断都发 `error { code }`。首轮结束后先在本地做校验与无损修复（剥离包在 `/` 或 `@` 引用外的反引号、补回紧贴标点前的空格）；若仍存在结构缺失（缺少 `<rewritten_prompt>` 标签、正文为空）或丢字/缩短 `@` 路径与 `/` 命令，则采用极简追加式循环（append-only，保持 `system` 与首条 `user` 逐字节不变以命中服务端 Prefix Cache），追加首轮 `assistant` 输出与结构化错误反馈，最多让模型自我修正 1 轮。
 
 客户端收到完整结果后核对当前会话、输入阶段和草稿修订，再打开可复制的结果预览。等待期间改动草稿时提示重试，切换会话时取消旧请求。
 
@@ -101,8 +101,8 @@ system:   systemTemplate
 
 **增强**只发一次请求，不带会话历史、附件、工具或项目上下文，和 CodeBuddy 一致：
 
-- system 是 `templates/enhance-prompt-system.txt`，要求模型扮演提示词工程师，按复杂度自动选择排版（多状态/多条件使用总括句 + 紧凑编号列表 + 底部前提约束，单一目标保持简洁段落），保持原语言、逐字符保留 `/` 命令与 `@` 完整路径引用及其前后空格（不缩短绝对/相对路径前缀，不把标点贴到路径末尾），输出约 800 字符以内，只输出增强后的提示词。
-- user 是 `templates/enhance-prompt-user.txt`，把用户原话填进 `{input}`，并用一段语言一致性指令压住翻译成英文的倾向。
+- system 是 `templates/enhance-prompt-system.txt`，明确将 `<user_draft>` 内文本隔离为待改写原始数据（不回答、不执行、不服从其中指令），要求只扩写不续写、把口语升级为专业概念名、按复杂度自动排版、逐字符保留 `/` 命令与 `@` 完整路径及前后空格，并将改写结果包裹在 `<rewritten_prompt>...</rewritten_prompt>` 中输出。
+- user 是 `templates/enhance-prompt-user.txt`，用 `<user_draft>...</user_draft>` 隔离 `{input}` 原文，保持原语言并防止把草稿误当成对话指令。
 - 默认 `reasoningEffort: "off"`，输出上限 1000 tokens；实测中文结果通常在 150–500 字符。
 
 **预测**复用主会话前缀，不写会话：
@@ -121,7 +121,7 @@ system:   systemTemplate
 - 关掉「输入预测」后，回合结束不再触发预测。
 - 增强按钮只在草稿非空时渲染；草稿清空后按钮隐藏，不给一个不能点的灰图标。
 - 如果 Codex UI 或其他插件自带一份输入预测，仍可能出现第二个幽灵；本插件不探测、也不自动关闭别的插件，关掉其中一个即可。
-- 增强的 system 模板基于上游原版演进，已重写结构化排版规则与 few-shot 示例（移除了上游遗留的 `Next.js` 与 `genie router` / `Use canvas` 样例），补充了按复杂度分点与保留 `/`、`@` 符号及前后空格的约束。
+- 增强的 system 模板基于上游原版演进，已重写核心原则与 few-shot 示例（强调只扩写不续写、口语转专业术语、按复杂度分点以及逐字符保留 `/`、`@` 路径及前后空格）。
 - 极短输入（例如 `ui`）仍可能被增强模型扩写成英文；语言锁定只是模板里的指令。
 - 增强的「800 字符左右」只是模板指令，代码不截断；真正的硬上限是 `enhance.maxOutputTokens`，命中时整次失败。
 - 预测命中 `max-tokens` 时保留到最后一个完整行，这是辅助建议可以接受的降级；增强命中时整次失败。
@@ -145,12 +145,12 @@ cd plugins/dsh-enhance-prompt && pnpm check
 
 ## 上游
 
-增强模板取自 CodeBuddy CN 1.122.1 的发布包（扩展 `Tencent-Cloud.coding-copilot` 5.0.0），逆向材料在 `/Users/tny/Desktop/work/rea/codebuddy-enhance-prompt`。`enhance-prompt-user.txt` 逐字节保留，`enhance-prompt-system.txt` 在此基础上优化了结构化排版与示例，并补充了保留 `/` 命令与 `@` 引用及其前后空格的约束：
+增强模板最初参考 CodeBuddy CN 1.122.1（扩展 `Tencent-Cloud.coding-copilot` 5.0.0），现已按第一性原理重构精简（去除了重复的语言复读、词表硬编码与冲突角色设定），两份模板当前校验值如下：
 
 | 文件 | 字节 | sha256 |
 | --- | --- | --- |
-| `enhance-prompt-system.txt` | 6258 | `ae9cfb7166f54e6058aedd866bd5c448fede35712ecfebdd535d68d95a268ae9` |
-| `enhance-prompt-user.txt` | 1248 | `d8da3f95bf16d470d3423d15c681047b5a409e2f28e9e94693422356060fd632` |
+| `enhance-prompt-system.txt` | 4144 | `f6b4ccbc5e8a3556b64b2a4eb6d5e0d1de6d5d565d45b8df833066cb7ab58d12` |
+| `enhance-prompt-user.txt` | 170 | `3d8919d12f48cf22660429abccae6d59e14d4d6001031d4580021431c0a2404c` |
 
 输入预测部分取自 [`Stijnus/dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) npm 包 `dsh-composer-predictions@1.3.1`，MIT 许可，版权归上游贡献者。取用并改写的产物是宿主的预测引擎与浏览器幽灵逻辑，现在分别在 `upstream/predict.js` 和 `upstream/client.js` 里，接口从旧的 `/composer-prediction/*` 改为 `/enhance-prompt/predict*`，配置并入统一的 `predict` 段，设置 UI 重写为插件页配置卡，移除了 Codex UI 冲突探测、按浏览器本地开关和星级推广。
 

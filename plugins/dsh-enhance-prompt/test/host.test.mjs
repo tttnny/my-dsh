@@ -118,6 +118,25 @@ function streamCall(chunks, capture) {
   }
 }
 
+function scriptedStreamCall(turns, capturedRequests) {
+  let index = 0
+  return async (config, signal, configure) => {
+    const controls = configure === undefined ? {} : configure({}, { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } })
+    return {
+      config: { ...config, ...controls },
+      async *stream(request) {
+        capturedRequests.push({
+          system: request.system,
+          messages: structuredClone(request.messages),
+        })
+        const turn = turns[index] ?? turns.at(-1)
+        index += 1
+        for (const chunk of turn) yield chunk
+      },
+    }
+  }
+}
+
 test('the root entry hard-requires the services prediction needs', () => {
   assert.deepEqual([...inject].sort(), ['llm', 'sessions', 'storage'])
 })
@@ -149,8 +168,8 @@ test('owner requests stream deltas and a finalized prompt', async () => {
   const { handler, prepareCalls } = harness({
     config: { provider: 'config-p', model: 'config-m', timeoutMs: 2000, maxOutputTokens: 777 },
     prepareCall: streamCall([
-      { type: 'text-delta', text: '  "请帮我优化 UI。' },
-      { type: 'text-delta', text: '"  ' },
+      { type: 'text-delta', text: '<rewritten_prompt>请帮我优化 UI 的整体表现，让交互和排版更清晰自然。' },
+      { type: 'text-delta', text: '保持界面简洁。</rewritten_prompt>' },
       { type: 'finish', reason: { kind: 'stop' } },
     ], capture),
   })
@@ -158,7 +177,7 @@ test('owner requests stream deltas and a finalized prompt', async () => {
   assert.equal(response.status, 200)
   assert.match(response.headers['content-type'], /^text\/event-stream/)
   assert.deepEqual(sseEvents(response).map((event) => event.type), ['delta', 'delta', 'done'])
-  assert.equal(sseEvents(response).at(-1).text, '请帮我优化 UI。')
+  assert.equal(sseEvents(response).at(-1).text, '请帮我优化 UI 的整体表现，让交互和排版更清晰自然。保持界面简洁。')
   assert.equal(prepareCalls[0][0].provider, 'config-p')
   assert.equal(prepareCalls[0][0].model, 'config-m')
   assert.equal(prepareCalls[0][0].maxTokens, 777)
@@ -166,10 +185,80 @@ test('owner requests stream deltas and a finalized prompt', async () => {
   assert.equal(capture.request.messages.length, 1)
   assert.equal(capture.request.messages[0].role, 'user')
   assert.equal(capture.request.messages[0].content[0].type, 'text')
-  assert.match(capture.request.messages[0].content[0].text, /USER INPUT: 我想优化一下ui/)
+  assert.match(capture.request.messages[0].content[0].text, /<user_draft>\n我想优化一下ui\n<\/user_draft>$/)
   assert.equal(capture.request.messages[0].content[0].text.includes('{input}'), false)
   assert.equal(capture.request.maxTokens, 777)
   assert.equal(capture.request.reasoningEffort, 'off')
+})
+
+test('minimal repair agent retries once with append-only prefix cache when turn 1 fails validation', async () => {
+  const requests = []
+  const { handler, prepareCalls } = harness({
+    config: { provider: 'config-p', model: 'config-m' },
+    prepareCall: scriptedStreamCall([
+      [
+        { type: 'text-delta', text: '@demo/ 调整弹窗不透明并支持拖动' },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ],
+      [
+        { type: 'text-delta', text: '<rewritten_prompt>@/Users/tny/demo/ 调整弹窗样式与交互：\n1. 背景设为不透明。\n2. 支持拖动。</rewritten_prompt>' },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ],
+    ], requests),
+  })
+
+  const response = await call(handler, { text: '@/Users/tny/demo/ 弹窗不要透明，要能拖动', sessionId: 's1' })
+  assert.equal(response.status, 200)
+  assert.equal(prepareCalls.length, 1)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].system, requests[0].system)
+  assert.deepEqual(requests[1].messages[0], requests[0].messages[0])
+  assert.equal(requests[1].messages.length, 3)
+  assert.equal(requests[1].messages[1].role, 'assistant')
+  assert.equal(requests[1].messages[1].content[0].text, '@demo/ 调整弹窗不透明并支持拖动')
+  assert.equal(requests[1].messages[2].role, 'user')
+  assert.match(requests[1].messages[2].content[0].text, /@\/Users\/tny\/demo\//)
+  assert.equal(
+    sseEvents(response).at(-1).text,
+    '@/Users/tny/demo/ 调整弹窗样式与交互：\n1. 背景设为不透明。\n2. 支持拖动。',
+  )
+})
+
+test('local repair fixes punctuation or backticks around tokens without triggering a second turn', async () => {
+  const requests = []
+  const { handler } = harness({
+    config: { provider: 'config-p', model: 'config-m' },
+    prepareCall: scriptedStreamCall([
+      [
+        { type: 'text-delta', text: '<rewritten_prompt>参考 `@/Users/tny/demo/README.md`，写接口说明。</rewritten_prompt>' },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ],
+    ], requests),
+  })
+
+  const response = await call(handler, { text: '参考 @/Users/tny/demo/README.md 写接口说明', sessionId: 's1' })
+  assert.equal(response.status, 200)
+  assert.equal(requests.length, 1)
+  assert.equal(sseEvents(response).at(-1).text, '参考 @/Users/tny/demo/README.md ，写接口说明。')
+})
+
+test('owner requests strip split <rewritten_prompt> wrapper tags while streaming', async () => {
+  const { handler } = harness({
+    config: { provider: 'config-p', model: 'config-m' },
+    prepareCall: streamCall([
+      { type: 'text-delta', text: '<rewri' },
+      { type: 'text-delta', text: 'tten_prompt>请把 <div className="popup"> ' },
+      { type: 'text-delta', text: '改成不透明</rewrit' },
+      { type: 'text-delta', text: 'ten_prompt>\n说明：已优化' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]),
+  })
+  const response = await call(handler, { text: '弹窗别透明', sessionId: 's1' })
+  const events = sseEvents(response)
+  const streamed = events.filter((e) => e.type === 'delta').map((e) => e.text).join('')
+  assert.equal(streamed, '请把 <div className="popup"> 改成不透明')
+  assert.equal(events.at(-1).type, 'done')
+  assert.equal(events.at(-1).text, '请把 <div className="popup"> 改成不透明')
 })
 
 test('the Session route supplies the model when no pair is configured', async () => {

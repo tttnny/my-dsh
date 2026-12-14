@@ -15,7 +15,10 @@ import {
 export const ENHANCE_ENDPOINT = '/enhance-prompt/v1'
 
 const MAX_INPUT_CHARS = 20_000
+const MAX_REPAIR_ATTEMPTS = 1
 const INPUT_PLACEHOLDER = '{input}'
+const OPEN_TAG = '<rewritten_prompt>'
+const CLOSE_TAG = '</rewritten_prompt>'
 const QUOTE_EDGE = /^["'\u201C\u201D\u2018\u2019]|["'\u201C\u201D\u2018\u2019]$/g
 const ERROR_STATUS = {
   'no-model': 409,
@@ -142,62 +145,79 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
 
     const userMessage = buildUserPrompt(text)
     const messages = [{ role: 'user', content: [{ type: 'text', text: userMessage }] }]
-    let answer = ''
-    let finish
+    let bestText = ''
 
-    try {
-      for await (const chunk of call.stream({
-        ...call.config,
-        messages,
-        system: SYSTEM_TEMPLATE,
-        signal: deadline.signal,
-      })) {
-        if (deadline.signal.aborted) break
-        if (chunk.type === 'text-delta') {
-          answer += chunk.text
-          sendEvent(response, { type: 'delta', text: chunk.text })
-        } else if (chunk.type === 'finish') {
-          finish = chunk.reason
+    for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
+      const streamFilter = createRewrittenPromptStreamFilter()
+      let answer = ''
+      let finish
+
+      try {
+        for await (const chunk of call.stream({
+          ...call.config,
+          messages,
+          system: SYSTEM_TEMPLATE,
+          signal: deadline.signal,
+        })) {
+          if (deadline.signal.aborted) break
+          if (chunk.type === 'text-delta') {
+            answer += chunk.text
+            const visible = streamFilter.push(chunk.text)
+            if (visible !== '') sendEvent(response, { type: 'delta', text: visible })
+          } else if (chunk.type === 'finish') {
+            finish = chunk.reason
+          }
         }
+      } catch (error) {
+        if (!response.destroyed) sendEvent(response, { type: 'error', code: errorCode(error, deadline, controller) })
+        return
       }
-    } catch (error) {
-      if (!response.destroyed) sendEvent(response, { type: 'error', code: errorCode(error, deadline, controller) })
-      return
+
+      if (response.destroyed) return
+      if (deadline.signal.aborted) {
+        sendEvent(response, { type: 'error', code: errorCode(undefined, deadline, controller) })
+        return
+      }
+      if (finish === undefined) {
+        sendEvent(response, { type: 'error', code: 'default' })
+        return
+      }
+      if (finish.kind === 'max-tokens') {
+        sendEvent(response, { type: 'error', code: 'truncated' })
+        return
+      }
+      if (finish.kind === 'aborted') {
+        const code = errorCode(finish.failure, deadline, controller)
+        sendEvent(response, { type: 'error', code: code === 'default' ? 'cancelled' : code })
+        return
+      }
+      if (finish.kind === 'error') {
+        sendEvent(response, { type: 'error', code: errorCode(finish.failure, deadline, controller) })
+        return
+      }
+      if (finish.kind !== 'stop') {
+        sendEvent(response, { type: 'error', code: 'default' })
+        return
+      }
+
+      const tail = streamFilter.flush()
+      if (tail !== '') sendEvent(response, { type: 'delta', text: tail })
+
+      const check = validateAndRepairOutput(answer, text)
+      if (check.text !== '') bestText = check.text
+      if (check.ok || attempt === MAX_REPAIR_ATTEMPTS) break
+
+      messages.push(
+        { role: 'assistant', content: [{ type: 'text', text: answer }] },
+        { role: 'user', content: [{ type: 'text', text: buildRepairPrompt(check.errors) }] },
+      )
     }
 
-    if (response.destroyed) return
-    if (deadline.signal.aborted) {
-      sendEvent(response, { type: 'error', code: errorCode(undefined, deadline, controller) })
-      return
-    }
-    if (finish === undefined) {
-      sendEvent(response, { type: 'error', code: 'default' })
-      return
-    }
-    if (finish.kind === 'max-tokens') {
-      sendEvent(response, { type: 'error', code: 'truncated' })
-      return
-    }
-    if (finish.kind === 'aborted') {
-      const code = errorCode(finish.failure, deadline, controller)
-      sendEvent(response, { type: 'error', code: code === 'default' ? 'cancelled' : code })
-      return
-    }
-    if (finish.kind === 'error') {
-      sendEvent(response, { type: 'error', code: errorCode(finish.failure, deadline, controller) })
-      return
-    }
-    if (finish.kind !== 'stop') {
-      sendEvent(response, { type: 'error', code: 'default' })
-      return
-    }
-
-    const enhanced = finalizeText(answer)
-    if (enhanced === '') {
+    if (bestText === '') {
       sendEvent(response, { type: 'error', code: 'empty' })
       return
     }
-    sendEvent(response, { type: 'done', text: enhanced })
+    sendEvent(response, { type: 'done', text: bestText })
   } finally {
     deadline.dispose()
     response.off('close', onClose)
@@ -217,8 +237,153 @@ export function buildUserPrompt(text) {
   return USER_TEMPLATE.split(INPUT_PLACEHOLDER).join(text)
 }
 
+export function extractRewrittenPrompt(text) {
+  const openIndex = text.indexOf(OPEN_TAG)
+  if (openIndex === -1) return text
+  const contentStart = openIndex + OPEN_TAG.length
+  const closeIndex = text.lastIndexOf(CLOSE_TAG)
+  if (closeIndex !== -1 && closeIndex >= contentStart) {
+    return text.slice(contentStart, closeIndex)
+  }
+  return text.slice(contentStart)
+}
+
+export function createRewrittenPromptStreamFilter() {
+  let mode = 'seeking'
+  let pending = ''
+
+  const drainStreaming = () => {
+    const closeIndex = pending.indexOf(CLOSE_TAG)
+    if (closeIndex !== -1) {
+      const out = pending.slice(0, closeIndex)
+      pending = ''
+      mode = 'closed'
+      return out
+    }
+    const safeLen = pending.length - (CLOSE_TAG.length - 1)
+    if (safeLen <= 0) return ''
+    const out = pending.slice(0, safeLen)
+    pending = pending.slice(safeLen)
+    return out
+  }
+
+  return {
+    push(chunk) {
+      if (chunk === '' || mode === 'closed') return ''
+      if (mode === 'passthrough') return chunk
+      pending += chunk
+      if (mode === 'seeking') {
+        const openIndex = pending.indexOf(OPEN_TAG)
+        if (openIndex !== -1) {
+          pending = pending.slice(openIndex + OPEN_TAG.length)
+          mode = 'streaming'
+          return drainStreaming()
+        }
+        const trimmed = pending.trimStart()
+        if (trimmed === '') return ''
+        if (OPEN_TAG.startsWith(trimmed)) return ''
+        const out = pending
+        pending = ''
+        mode = 'passthrough'
+        return out
+      }
+      return drainStreaming()
+    },
+    flush() {
+      if (mode === 'closed' || pending === '') return ''
+      const out = mode === 'streaming'
+        ? (pending.includes(CLOSE_TAG) ? pending.slice(0, pending.indexOf(CLOSE_TAG)) : pending)
+        : pending
+      pending = ''
+      mode = 'closed'
+      return out
+    },
+  }
+}
+
 export function finalizeText(text) {
-  return text.trim().replace(QUOTE_EDGE, '')
+  return extractRewrittenPrompt(text).trim().replace(QUOTE_EDGE, '')
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function extractPreservedTokens(source) {
+  const tokens = []
+  const seen = new Set()
+  const add = (token) => {
+    if (!token || seen.has(token)) return
+    seen.add(token)
+    tokens.push(token)
+  }
+
+  const trimmed = source.trim()
+  const leadingSlash = trimmed.match(/^(\/[^\s/]+)/)
+  if (leadingSlash) add(leadingSlash[1])
+
+  const atRefPattern = /(?:^|\s)(@[^\s，。；：、！？,;:!?'"`()[\]{}]+)/g
+  for (const match of trimmed.matchAll(atRefPattern)) {
+    add(match[1].replace(/\.+$/, ''))
+  }
+  return tokens
+}
+
+export function repairPreservedTokensLocally(text, tokens) {
+  let next = text
+  for (const token of tokens) {
+    const escaped = escapeRegExp(token)
+    next = next.replace(new RegExp('`' + escaped + '`', 'g'), token)
+    next = next.replace(new RegExp(`(${escaped})([，。；：、！？,;:!?]|\\.(?!\\w))`, 'g'), '$1 $2')
+  }
+  return { text: next, changed: next !== text }
+}
+
+export function validateAndRepairOutput(raw, source) {
+  const openIndex = raw.indexOf(OPEN_TAG)
+  const closeIndex = openIndex === -1 ? -1 : raw.lastIndexOf(CLOSE_TAG)
+  const hasCompleteTags = openIndex !== -1 && closeIndex !== -1 && closeIndex >= openIndex + OPEN_TAG.length
+
+  const baseText = finalizeText(raw)
+  const tokens = extractPreservedTokens(source)
+  const repaired = repairPreservedTokensLocally(baseText, tokens)
+  const text = repaired.text
+
+  const errors = []
+  if (!hasCompleteTags) {
+    errors.push(
+      openIndex === -1
+        ? `Missing ${OPEN_TAG}...${CLOSE_TAG} wrapper tags.`
+        : `Missing closing ${CLOSE_TAG} tag.`,
+    )
+  }
+  if (text === '') {
+    errors.push('Rewritten prompt is empty.')
+  }
+  if (/<\/?(?:rewritten_prompt|user_draft)>/i.test(text)) {
+    errors.push('Output still contains leaked wrapper tags (<rewritten_prompt> or <user_draft>).')
+  }
+  const missingTokens = tokens.filter((token) => !text.includes(token))
+  if (missingTokens.length > 0) {
+    errors.push(
+      `Missing required verbatim token(s): ${missingTokens.join(', ')}. Copy each token character-for-character without shortening or dropping prefixes/slashes.`,
+    )
+  }
+
+  return {
+    ok: errors.length === 0,
+    text,
+    repairedLocally: repaired.changed,
+    errors,
+  }
+}
+
+export function buildRepairPrompt(errors) {
+  return [
+    'Your previous output failed validation:',
+    ...errors.map((err, index) => `${index + 1}. ${err}`),
+    `Please retry and output ONLY a valid ${OPEN_TAG}...${CLOSE_TAG} block that fixes all issues above, strictly in the original draft's language.`,
+  ].join('\n')
 }
 
 function resolveRoute(ctx, sessionId, options) {
@@ -288,6 +453,12 @@ export const __testing = {
   SYSTEM_TEMPLATE,
   USER_TEMPLATE,
   buildUserPrompt,
+  extractRewrittenPrompt,
+  createRewrittenPromptStreamFilter,
+  extractPreservedTokens,
+  repairPreservedTokensLocally,
+  validateAndRepairOutput,
+  buildRepairPrompt,
   finalizeText,
   selectEffort,
   classifyFailure,
