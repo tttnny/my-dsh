@@ -21,8 +21,8 @@ importers:
         specifier: ^22.20.0
         version: 22.20.7
       '@types/react':
-        specifier: ~19.3.0
-        version: 19.3.4
+        specifier: ~19.3.3
+        version: 19.3.3
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
@@ -104,9 +104,6 @@ packages:
 
   '@deepseek-ai/schemastery@3.20.0':
     resolution: {integrity: sha512-5jjK2uORfj3SK+mcoK+4gBCIDxuoL1mI3BQ5IDoAgRBQE98Znuxg6CBsyJAebuQY5iVbRfACFzggUg7qVW9B+Q==}
-
-  '@deepseek-ai/schemastery@3.20.0-alpha.3':
-    resolution: {integrity: sha512-Apa5biZZmQZHonNcq1FRCotLjf6tNPspgbfSl8uqJXL4jJ5oXO9HNkzbgH+7S5C0n9nM3zjOSH8UOJ/OYe4dAQ==}
 
   '@esbuild/aix-ppc64@0.25.12':
     resolution: {integrity: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==}
@@ -270,8 +267,8 @@ packages:
   '@types/node@22.20.7':
     resolution: {integrity: sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==}
 
-  '@types/react@19.3.4':
-    resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
+  '@types/react@19.3.3':
+    resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
 
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
@@ -487,7 +484,7 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.2.0(@deepseek-ai/cordis-plugin-include@1.2.0)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)
       '@deepseek-ai/cosmokit': 1.10.0
-      '@deepseek-ai/schemastery': 3.20.0-alpha.3
+      '@deepseek-ai/schemastery': 3.20.0
 
   '@deepseek-ai/cordis@4.2.0(@deepseek-ai/cordis-plugin-include@1.2.0)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)':
     dependencies:
@@ -500,11 +497,6 @@ snapshots:
   '@deepseek-ai/cosmokit@1.10.0': {}
 
   '@deepseek-ai/schemastery@3.20.0':
-    dependencies:
-      '@deepseek-ai/cosmokit': 1.10.0
-      '@standard-schema/spec': 1.1.0
-
-  '@deepseek-ai/schemastery@3.20.0-alpha.3':
     dependencies:
       '@deepseek-ai/cosmokit': 1.10.0
       '@standard-schema/spec': 1.1.0
@@ -593,7 +585,7 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/react@19.3.4':
+  '@types/react@19.3.3':
     dependencies:
       csstype: 3.2.4
 
