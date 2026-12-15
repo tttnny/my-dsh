@@ -29,35 +29,7 @@ export function createTranslationPanel(...args: Parameters<typeof bindPanel>): T
   return bindPanel(...args);
 }
 
-export function TranslationPanel({ t, panel, openOfficial }: {
-  t: Translate;
-  panel?: TranslationPanelHandle | undefined;
-  openOfficial?: (() => void) | undefined;
-}) {
-  if (panel === undefined) {
-    return <Unavailable message={t('translation.unavailable')} t={t} openOfficial={openOfficial} />;
-  }
-  return <Fields panel={panel} t={t} openOfficial={openOfficial} />;
-}
-
-function Unavailable({ message, t, openOfficial }: {
-  message: string;
-  t: Translate;
-  openOfficial?: (() => void) | undefined;
-}) {
-  return <div className="dsh-np-unavailable">
-    <p className="dsh-np-state">{message}</p>
-    {openOfficial !== undefined && <Button variant="outline" size="sm" onClick={openOfficial}>
-      {t('translation.openOfficial')}
-    </Button>}
-  </div>;
-}
-
-function Fields({ panel, t, openOfficial }: {
-  panel: TranslationPanelHandle;
-  t: Translate;
-  openOfficial?: (() => void) | undefined;
-}) {
+export function TranslationPanel({ panel, t }: { panel: TranslationPanelHandle; t: Translate }) {
   const id = useId();
   const { state, edit, resetField, t: label } = panel;
   const draft = useSyncExternalStore<ReturnType<typeof state.getSnapshot>>(state.subscribe, state.getSnapshot);
@@ -68,7 +40,7 @@ function Fields({ panel, t, openOfficial }: {
   const common = { disabled, overriddenLabel: label('overridden'), resetLabel: label('reset') };
   useEffect(() => () => panel.discard(), [panel]);
   if (!draft.available) {
-    return <Unavailable message={label('unavailable')} t={t} openOfficial={openOfficial} />;
+    return <p className="dsh-np-state">{label('unavailable')}</p>;
   }
   return <div className="dsh-np-translation">
     {!draft.writable && <p className="dsh-np-state">{label('readOnly')}</p>}
@@ -94,6 +66,7 @@ function Fields({ panel, t, openOfficial }: {
 
 function ProbeButton({ disabled, probe, t }: { disabled: boolean; probe: Probe; t: Translate }) {
   const [status, setStatus] = useState<'idle' | 'pending' | 'success' | 'failed'>('idle');
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [failure, setFailure] = useState<TranslationFailureDetail>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -104,8 +77,10 @@ function ProbeButton({ disabled, probe, t }: { disabled: boolean; probe: Probe; 
     setStatus('pending');
     setFailure(undefined);
     try {
+      const start = performance.now();
       const result = await probe(AbortSignal.any([request.current.signal, AbortSignal.timeout(15000)]));
       if (result.ok && typeof result.value === 'string' && result.value.trim()) {
+        setElapsedMs(Math.round(performance.now() - start));
         setStatus('success');
       } else {
         setStatus('failed');
@@ -121,7 +96,7 @@ function ProbeButton({ disabled, probe, t }: { disabled: boolean; probe: Probe; 
     ? t('translation.saveFirst')
     : status === 'failed'
       ? translationFailureMessage(t, failure)
-      : t(`translation.${status}`);
+      : status === 'success' ? `${t('translation.success')} · ${elapsedMs} ms` : t('translation.idle');
   return <>
     <Button variant="outline" disabled={disabled || pending} onClick={test}>{t(pending ? 'translation.pending' : 'translation.test')}</Button>
     <span role="status" data-state={status} data-failure={failure?.reason}>

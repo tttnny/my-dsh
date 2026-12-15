@@ -198,11 +198,22 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     source = `import { translationScope } from 'native-plus:scope'\n${source}`;
     source = replace(source, "const scope = ctx.configForms.get<CotTranslationPreferences>('cot-translation')",
       `const local = ctx.configForms.get('${hostEntry}')
-  const scope = translationScope(local, ctx.configForms.get('cot-translation'))`);
+  const official = ctx.configForms.get('cot-translation')
+  const scope = extension.enabled ? translationScope(local, official) : official`);
+    source = replace(source, 'async function registerUi(ctx: Context, lifetime: AbortController)',
+      'export async function registerUi(ctx: Context, lifetime: AbortController, extension)');
+    source = replace(source, 'contribution: TypertRemoteContribution)', 'contribution: TypertRemoteContribution, extension)');
+    source = replace(source, 'registerUi(child, lifetime)', 'registerUi(child, lifetime, extension.withRemote(child))');
+    source = replace(source, 'ctx.remote.cotTranslation.limits(lifetime.signal)',
+      `(extension.enabled ? ctx.remote.${remoteNamespace} : ctx.remote.cotTranslation).limits(lifetime.signal)`);
+    source = replace(source, "  ctx.slots.inject('conversation.chat.reasoning.body'", "  if (extension.enabled) ctx.slots.inject('conversation.chat.reasoning.body'");
+    source = replace(source, '...face.hooks, availableProviders }, refreshProviders:',
+      '...face.hooks, availableProviders, configuration: extension.configuration }, extension, refreshProviders:');
     return source.replace("['remote', 'slots'", "['remote', 'remote.credentials', 'slots'")
     .replace("name: 'conversation.chat.reasoning.body', locale:", "name: 'conversation.chat.reasoning.body', priority: -1, locale:")
     .replace("name: 'plugins.bundle.config', key:", "name: 'plugins.bundle.config', priority: -1, key:")
-    .replaceAll('remote.cotTranslation', `remote.${remoteNamespace}`)
+    .replaceAll('remote.cotTranslation.translate', `remote.${remoteNamespace}.translate`)
+    .replace("'remote.cotTranslation'", `'remote.${remoteNamespace}'`)
     .replace('|| request.text.length > translationLimit', '|| request.configRevision !== accepted.configRevision\n        || request.text.length > translationLimit');
   }],
   [join(root(controller), 'src/client/TranslationBody.tsx'), (source) => {
@@ -216,7 +227,10 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
     source = replace(source, "  const missingProvider = state.provider.text !== ''",
       `  const missingProvider = state.provider.text !== '' && state.provider.text !== '${provider}'`);
     source = replace(source, '{availableProviders.map(provider =>',
-      `{[...availableProviders.filter(provider => provider !== '${provider}'), '${provider}'].map(provider =>`);
+      `{(props.extension.enabled ? [...availableProviders.filter(provider => provider !== '${provider}'), '${provider}'] : availableProviders).map(provider =>`);
+    source = replace(source, '    <SettingsValueField id={languageId}',
+      `    {props.extension.render(props.useConfiguration, state, props.extension.panel)}
+    <SettingsValueField id={languageId}`);
     return replace(source, "<p className={css.notice}>{t(paid ? 'paidNotice' : 'anonymousNotice')}</p>",
       `{state.provider.text !== '${provider}' && <p className={css.notice}>{t(paid ? 'paidNotice' : 'anonymousNotice')}</p>}`);
   }],
@@ -291,25 +305,34 @@ export async function buildTranslation() {
   await build({ ...hostOptions, entryPoints: [require.resolve(`${controller}/typert`)], outfile: 'lib/translation-typert.js' });
   const browser = await build({
     stdin: {
-      contents: `import { apply as mount, inject } from './index.ts';
+      contents: `import { mountTranslation, registerUi, inject } from './mount.ts';
+        import remote from '${controller}/remote';
         import { NS } from './locales.ts';
-        import { createTranslationPanel, TranslationPanel } from 'native-plus:panel';
-        export { inject, TranslationPanel };
-        export function createPanel(ctx) {
+        import { createTranslationPanel } from 'native-plus:panel';
+        export { inject };
+        export const officialInject = [...inject.filter(name => name !== 'remote.credentials'), 'remote.cotTranslation'];
+        function createPanel(ctx) {
           const local = ctx.configForms.get('native-plus-cot-translation');
           return createTranslationPanel(local, ctx.remote.credentials, ctx.locale.bind(NS),
             signal => ctx.remote.nativePlusCotTranslation.translate({
               probe: true, text: 'Hello', provider: 'openai-chat', targetLanguage: 'zh-CN',
             }, signal));
         }
-        export async function apply(ctx) {
-          const dispose = await mount(ctx);
+        export async function apply(ctx, extension) {
+          function withRemote(child) {
+            const panel = createPanel(child);
+            child.effect(() => () => panel.dispose());
+            return { ...extension, panel };
+          }
+          const dispose = extension.enabled
+            ? await mountTranslation(ctx, remote, { ...extension, withRemote })
+            : await registerUi(ctx, new AbortController(), extension);
           const style = document.createElement('style');
           style.dataset.plugin = '${bundlePackage}';
           style.dataset.pluginCss = '${bundlePackage}/translation.css';
           style.textContent = __TRANSLATION_CSS__;
           document.head.append(style);
-          return async () => { style.remove(); await dispose(); };
+          return async () => { style.remove(); await dispose?.(); };
         }`,
       resolveDir: join(root(controller), 'src/client'),
     },

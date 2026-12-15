@@ -43,7 +43,8 @@ assert.equal(translationFailureMessage(t, { reason: 'invalid-response' }), 'tran
 assert.deepEqual(probeFailure({ ok: false, error: { details: { reason: 'http', status: 503 } } }, undefined), { reason: 'http', status: 503 });
 assert.deepEqual(probeFailure({ ok: false }, undefined), undefined);
 assert.deepEqual(probeFailure(undefined, Object.assign(new Error('timed out'), { name: 'TimeoutError' })), { reason: 'timeout' });
-assert.deepEqual(probeFailure(undefined, new Error('socket closed')), { reason: 'network' });
+assert.equal(probeFailure(undefined, new Error('cannot get property without inject')), undefined);
+assert.deepEqual(probeFailure(undefined, { details: { reason: 'network' } }), { reason: 'network' });
 const languageOp = { op: 'set', path: ['targetLanguage'], value: 'ja' };
 const modelOp = { op: 'set', path: ['openAIModel'], value: 'test' };
 assert.equal(await combined.mutate([languageOp, modelOp], snapshot.revision), true);

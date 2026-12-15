@@ -89,12 +89,4 @@ export const CARD_CSS = `
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 .dsh-np-readonly { padding-block: 0; }
-.dsh-np-unavailable {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding-block: 12px;
-}
-.dsh-np-unavailable .dsh-np-state { padding-block: 0; }
 `;

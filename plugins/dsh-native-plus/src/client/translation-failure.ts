@@ -15,7 +15,7 @@ export function probeFailure(result: ProbeResult | undefined, thrown: unknown): 
     if (known !== undefined) return known;
     const name = typeof thrown === 'object' && thrown !== null ? (thrown as { name?: unknown }).name : undefined;
     if (name === 'TimeoutError' || name === 'AbortError') return { reason: 'timeout' };
-    return { reason: 'network' };
+    return undefined;
   }
   if (result === undefined) return undefined;
   if (result.ok) return { reason: 'incomplete' };

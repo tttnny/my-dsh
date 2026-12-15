@@ -8,7 +8,7 @@ import {
 } from './schema.ts';
 import { projectSettings } from './settings.ts';
 import { NS, type Translate } from './locales.ts';
-import type { TranslationPanelHandle } from './translation-panel.tsx';
+import { TranslationPanel, type TranslationPanelHandle } from './translation-panel.tsx';
 
 const INLINE_CHILDREN = INLINE_CODE_CHILDREN
   .map((key) => SWITCHES.find((field) => field.key === key))
@@ -19,15 +19,8 @@ const TOP_LEVEL = SWITCHES.filter((field) => field.master !== true && !INLINE_CO
 const SECTION_OF = new Map(SWITCHES.map((field) => [field.key, field.section]));
 
 export interface NativePlusCardInjected {
-  TranslationPanel: React.ComponentType<{
-    t: Translate;
-    panel?: TranslationPanelHandle | undefined;
-    openOfficial?: (() => void) | undefined;
-  }>;
-  openOfficial?: (() => void) | undefined;
   hooks: {
     configuration: HostObservable<Configuration>;
-    translationPanel: HostObservable<TranslationPanelHandle | undefined>;
   };
   setField(field: string, value: boolean): Promise<boolean>;
 }
@@ -74,14 +67,16 @@ function Alert({ text, action, disabled, onRetry }: {
 }
 
 export function NativePlusCard(
-  props: PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & InjectFace<NativePlusCardInjected>,
+  props: PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & InjectFace<NativePlusCardInjected> & {
+    preferences?: { dirty: boolean; saving: boolean };
+    panel?: TranslationPanelHandle;
+  },
 ): React.ReactElement {
-  const { useConfiguration, useTranslationPanel, setField, openOfficial } = props;
+  const { useConfiguration, setField, preferences, panel } = props;
   const t: Translate = (key, params) => (props as unknown as {
     t: (k: string, p?: Record<string, unknown>) => string;
   }).t(key, params);
   const snapshot: Configuration = useConfiguration((value: Configuration) => value);
-  const panel = useTranslationPanel((value: TranslationPanelHandle | undefined) => value);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const copyLabel = t('preview.copy');
   const copiedLabel = t('preview.copied');
@@ -95,12 +90,14 @@ export function NativePlusCard(
   const saved = normalizeConfig(snapshot.value);
   const current = { ...saved };
   const failed = Object.entries(edits).filter(([, edit]) => edit.phase === 'failed');
-  const disabled = !snapshot.writable || Object.values(edits).some((edit) => edit.phase === 'saving');
+  const disabled = !snapshot.writable || !!preferences?.saving || Object.values(edits).some((edit) => edit.phase === 'saving');
   for (const [key, edit] of Object.entries(edits)) current[key] = edit.value;
   const previewAttributes = Object.fromEntries(Object.entries(projectSettings(current).attributes)
     .filter(([, value]) => value !== null));
 
   const write = async (changes: [string, boolean][]): Promise<void> => {
+    const api = panel?.state.getSnapshot();
+    if (api?.saving || ((preferences?.dirty || api?.dirty) && !window.confirm(t('translation.discardChanges')))) return;
     setEdits((previous) => {
       const next = { ...previous };
       for (const [key, value] of changes) next[key] = { value, phase: 'saving' };
@@ -120,7 +117,7 @@ export function NativePlusCard(
   const resetDefaults = async (): Promise<void> => {
     const defaults = defaultConfig();
     const changes = SWITCHES
-      .filter((field) => saved[field.key] !== defaults[field.key])
+      .filter((field) => field.section !== 'translation' && saved[field.key] !== defaults[field.key])
       .map((field) => [field.key, defaults[field.key]] as [string, boolean]);
     setEdits({});
     if (changes.length > 0) await write(changes);
@@ -139,7 +136,7 @@ export function NativePlusCard(
   return (
     <div className="dsh-np-form">
       {!snapshot.writable && <p className="dsh-np-state dsh-np-readonly" role="status">{t('state.readOnly')}</p>}
-      {SECTIONS.map((section) => {
+      {SECTIONS.filter(section => (section === 'translation') === !!preferences).map((section) => {
         const master = masterOf(section);
         const sectionOn = master === undefined || current[master.key] === true;
         const groupFailed = failedIn(section);
@@ -180,8 +177,8 @@ export function NativePlusCard(
                   </Fragment>
                 );
               })}
-              {section === 'translation' && saved.thirdPartyTranslation && props.TranslationPanel && (
-                <props.TranslationPanel t={t} panel={panel} openOfficial={openOfficial} />
+              {section === 'translation' && saved.thirdPartyTranslation && panel && (
+                <TranslationPanel t={t} panel={panel} />
               )}
               {groupFailed.length > 0 && (
                 <Alert
@@ -195,7 +192,7 @@ export function NativePlusCard(
           </section>
         );
       })}
-      <section className="dsh-np-group" aria-labelledby="dsh-np-group-preview">
+      {!preferences && <section className="dsh-np-group" aria-labelledby="dsh-np-group-preview">
         <div className="dsh-np-group-head">
           <h3 className="dsh-np-group-title" id="dsh-np-group-preview">{t('preview.title')}</h3>
         </div>
@@ -209,7 +206,7 @@ export function NativePlusCard(
             </Button>
           </div>
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

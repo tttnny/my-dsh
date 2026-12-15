@@ -69,64 +69,37 @@ await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `export * from './src/client/index.ts';
-      import { apply as nativePlus, readSettings, SETTINGS_NAMESPACE } from './src/client/index.ts';
+      import { createElement } from 'react';
+      import { apply as nativePlus, NativePlusCard, NS, readSettings, SETTINGS_NAMESPACE } from './src/client/index.ts';
       import * as translation from './lib/cot-translation/client.js';
       export function apply(ctx) {
-        let currentPanel;
-        const panelListeners = new Set();
-        const panelSource = {
-          getSnapshot: () => currentPanel,
-          subscribe: (listener) => { panelListeners.add(listener); return () => { panelListeners.delete(listener); }; },
-        };
-        const setPanel = (panel) => {
-          currentPanel = panel;
-          for (const listener of [...panelListeners]) listener();
-        };
-        nativePlus(ctx, translation.TranslationPanel, panelSource);
+        nativePlus(ctx);
         const forms = ctx.configForms;
         ctx.effect(() => forms.whileServed(['native-plus-cot-translation'], () =>
           forms.whileServed(['cot-translation'], () => {
             const form = forms.get(SETTINGS_NAMESPACE);
-            let mounted;
-            let releasePanel;
-            const stop = () => {
-              releasePanel?.();
-              releasePanel = undefined;
-              const current = mounted;
-              mounted = undefined;
-              void current?.dispose();
-            };
+            let mounted, enabled;
             const sync = () => {
-              if (!readSettings(form)?.thirdPartyTranslation) return stop();
-              if (mounted !== undefined) return;
-              mounted = ctx.inject(translation.inject, async child => {
-                const panel = translation.createPanel(child);
-                let released = false;
-                const release = () => {
-                  if (released) return;
-                  released = true;
-                  if (currentPanel === panel) setPanel(undefined);
-                  panel.dispose();
+              const next = readSettings(form)?.thirdPartyTranslation;
+              if (next === enabled) return;
+              enabled = next;
+              void mounted?.dispose();
+              if (next === undefined) return;
+              mounted = ctx.inject(next ? translation.inject : translation.officialInject, child => {
+                const t = child.locale.bind(NS);
+                const extension = {
+                  enabled: next, configuration: form,
+                  render: (useConfiguration, preferences, panel) => createElement(NativePlusCard, {
+                    preferences, panel, t, useConfiguration,
+                    setField: (key, value) => form.set(key, value),
+                  }),
                 };
-                releasePanel = release;
-                setPanel(panel);
-                try {
-                  const dispose = await translation.apply(child);
-                  return async () => {
-                    release();
-                    if (releasePanel === release) releasePanel = undefined;
-                    await dispose();
-                  };
-                } catch (error) {
-                  release();
-                  if (releasePanel === release) releasePanel = undefined;
-                  throw error;
-                }
+                return translation.apply(child, extension);
               });
             };
             const off = form.subscribe(sync);
             sync();
-            return () => { off(); stop(); };
+            return () => { off(); void mounted?.dispose(); };
           })));
       }`,
   },

@@ -37,7 +37,6 @@ const snapshotStore = (initial) => {
     set(next) { value = next; for (const fn of listeners) fn(); },
   };
 };
-const EMPTY_PANEL_SOURCE = { getSnapshot: () => undefined, subscribe: () => () => {} };
 const hookFor = (source) => (select) => select(useSyncExternalStore(source.subscribe, source.getSnapshot));
 const primitivesStub = {
   SettingsForm: ({ children }) => children,
@@ -126,11 +125,9 @@ const slotRegistrations = [];
 const injectCalls = [];
 const paletteLayers = [];
 const errors = [];
-let pluginNavigation;
 
 function services() {
   return {
-    get pluginNavigation() { return pluginNavigation; },
     configForms: {
       get: () => form,
       whileServed: (names, register) => names.some(name => served.has(name)) ? register(served) : () => {},
@@ -288,12 +285,11 @@ const translate = (key, params) => {
 
 const cardHost = document.body.appendChild(document.createElement('div'));
 const cardRoot = createRoot(cardHost);
-const { hooks: { configuration, translationPanel }, setField } = slotRegistrations[0].inject();
+const { hooks: { configuration }, setField } = slotRegistrations[0].inject();
 await act(async () => {
   cardRoot.render(createElement(exported.NativePlusCard, {
     t: translate,
     useConfiguration: hookFor(configuration),
-    useTranslationPanel: hookFor(translationPanel),
     setField,
   }));
 });
@@ -304,26 +300,25 @@ const translation = cardHost.querySelector(`[aria-label="${dictionary.en['field.
 const groups = [...cardHost.querySelectorAll('.dsh-np-group')];
 const groupHeads = [...cardHost.querySelectorAll('.dsh-np-group-head')];
 const cards = [...cardHost.querySelectorAll('.dsh-np-card')];
-check('单项分组使用行标题，Markdown 和预览保留标题', groups.length === 4 && cards.length === 4
-  && groupHeads.length === 2 && groups[2].contains(master) && groupHeads[0].contains(master)
-  && groups[3].contains(groupHeads[1]) && groups[1].querySelectorAll('[role="switch"]').length === 1
+check('单项分组使用行标题，Markdown 和预览保留标题', groups.length === 3 && cards.length === 3
+  && groupHeads.length === 2 && groups[1].contains(master) && groupHeads[0].contains(master)
+  && groups[2].contains(groupHeads[1])
   && groups[0].querySelectorAll('[role="switch"]').length === 1);
-const titleKeys = ['field.thirdPartyTranslation', 'field.headerTabs', 'field.markdown', 'preview.title'];
-check('翻译分组排在最前，并通过可见标题命名', groups.every((group, index) => {
+const titleKeys = ['field.headerTabs', 'field.markdown', 'preview.title'];
+check('增强页从会话头部开始，各组通过可见标题命名', groups.every((group, index) => {
   const title = group.querySelector('.dsh-np-group-title, .dsh-np-row-title');
   return group.querySelector('.dsh-np-card') === cards[index] && title.id !== ''
     && title.textContent === dictionary.en[titleKeys[index]] && group.getAttribute('aria-labelledby') === title.id;
 }));
 check('总开关不重复出现在行里', [...cardHost.querySelectorAll('.dsh-np-row-title')]
   .every((title) => title.textContent !== dictionary.en['field.markdown']));
-check('预览独占一张卡片', preview.closest('.dsh-np-card') === cards[3]);
-check('第三方 API 翻译在独立分组并默认打开', cards[0].contains(translation) && translation.getAttribute('aria-checked') === 'true');
+check('预览独占一张卡片', preview.closest('.dsh-np-card') === cards[2]);
+check('增强页不再显示翻译配置', translation === null);
 const headerSwitch = cardHost.querySelector(`[aria-label="${dictionary.en['field.headerTabs']}"]`);
 check('行说明挂成开关的描述，说明文字只出现在需要的地方',
   headerSwitch.getAttribute('aria-describedby') === 'dsh-np-hint-headerTabs'
   && cardHost.querySelector('#dsh-np-hint-headerTabs')?.textContent === dictionary.en['hint.headerTabs']
-  && translation.getAttribute('aria-describedby') === 'dsh-np-hint-thirdPartyTranslation'
-  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 2);
+  && cardHost.querySelectorAll('.dsh-np-row-hint').length === 1);
 check('预览交给宿主的 Markdown 组件渲染', preview.querySelector('[data-test-markdown]')?.dataset.testMarkdown === dictionary.en['preview.markdown']);
 check('预览规则使用与正文相同的加深属性', preview.hasAttribute('data-np-inline-tint') && rootElement.hasAttribute('data-np-inline-tint'));
 form.responses.push(false, new Error('transport unavailable'));
@@ -332,8 +327,8 @@ check('宿主拒绝时保留草稿预览，正文继续使用已确认配置',
   tint.getAttribute('aria-checked') === 'false' && !preview.hasAttribute('data-np-inline-tint')
   && rootElement.hasAttribute('data-np-inline-tint') && cardHost.querySelector('[role="alert"]') !== null);
 check('保存失败写在出问题的分组卡片末尾，另一组不受牵连',
-  cardHost.querySelector('[role="alert"]').closest('.dsh-np-card') === cards[2]
-  && cards[1].querySelector('[role="alert"]') === null);
+  cardHost.querySelector('[role="alert"]').closest('.dsh-np-card') === cards[1]
+  && cards[0].querySelector('[role="alert"]') === null);
 const retry = () => [...cardHost.querySelectorAll('button')].find((button) => button.textContent === dictionary.en['action.retry']).click();
 await act(async () => retry());
 check('传输异常后仍可重试并保留草稿', !preview.hasAttribute('data-np-inline-tint')
@@ -351,15 +346,6 @@ check('卡片上关掉总开关：组内开关置灰、预览撤掉全部装饰'
   && preview.hasAttribute('data-native-plus')
   && !rootElement.hasAttribute('data-np-tables'));
 check('总开关只写自己那一个字段', JSON.stringify(form.writes.at(-1)) === JSON.stringify(['set', 'markdown', false]));
-check('Markdown 关闭时第三方 API 翻译仍可切换', translation.disabled === false);
-form.responses.push(false);
-await act(async () => translation.click());
-check('保存翻译开关失败时仍显示宿主生效的开关状态', translation.getAttribute('aria-checked') === 'true'
-  && cards[0].querySelector('[role="alert"]')?.textContent === dictionary.en['state.translationSaveFailed']);
-await act(async () => retry());
-check('保存翻译开关后只关闭第三方 API 翻译', translation.getAttribute('aria-checked') === 'false'
-  && JSON.stringify(form.writes.at(-1)) === JSON.stringify(['set', 'thirdPartyTranslation', false])
-  && rootElement.hasAttribute('data-np-header-tabs') && tablesRow.disabled === true);
 await act(async () => master.click());
 check('重新打开总开关：组内开关复原、预览装饰回来', tablesRow.disabled === false
   && preview.hasAttribute('data-np-tables') && rootElement.hasAttribute('data-np-tables'));
@@ -382,7 +368,7 @@ const beforeReset = form.writes.length;
 await act(async () => resetButton().click());
 check('恢复默认设置只写回与默认值不同的字段',
   JSON.stringify(form.writes.slice(beforeReset)) === JSON.stringify([
-    ['set', 'headingList', false], ['set', 'inlineCodeTint', true], ['set', 'thirdPartyTranslation', true],
+    ['set', 'headingList', false], ['set', 'inlineCodeTint', true],
   ])
   && form.getSnapshot().value.headingList === false && form.getSnapshot().value.inlineCodeTint === true
   && cardHost.querySelector('[role="alert"]') === null);
@@ -395,7 +381,6 @@ const resetForm = fakeForm({ headerTabs: false, headingList: true, thirdPartyTra
 await act(async () => resetRoot.render(createElement(exported.NativePlusCard, {
   t: translate,
   useConfiguration: hookFor(resetForm),
-  useTranslationPanel: hookFor(EMPTY_PANEL_SOURCE),
   setField: (field, value) => resetForm.set(field, value),
 })));
 const resetButtonIn = (host) => [...host.querySelectorAll('button')]
@@ -405,16 +390,16 @@ await act(async () => resetButtonIn(resetHost).click());
 check('恢复默认逐字段写回，失败项留在所属分组',
   JSON.stringify(resetForm.writes) === JSON.stringify([
     ['set', 'headerTabs', true], ['set', 'headingList', false],
-    ['set', 'inlineCodeStroke', false], ['set', 'thirdPartyTranslation', true],
+    ['set', 'inlineCodeStroke', false],
   ])
   && resetForm.getSnapshot().value.headerTabs === false
   && resetForm.getSnapshot().value.headingList === false
   && resetHost.querySelector('[role="alert"]')?.textContent === dictionary.en['state.saveFailed']
-  && resetHost.querySelector('[role="alert"]')?.closest('.dsh-np-card') === resetHost.querySelectorAll('.dsh-np-card')[1]);
+  && resetHost.querySelector('[role="alert"]')?.closest('.dsh-np-card') === resetHost.querySelectorAll('.dsh-np-card')[0]);
 await act(async () => [...resetHost.querySelectorAll('button')]
   .find((button) => button.textContent === dictionary.en['action.retry']).click());
 check('重试后恢复默认设置全部生效并清除错误',
-  JSON.stringify(exported.normalizeConfig(resetForm.getSnapshot().value)) === JSON.stringify(exported.defaultConfig())
+  JSON.stringify(exported.normalizeConfig(resetForm.getSnapshot().value)) === JSON.stringify({ ...exported.defaultConfig(), thirdPartyTranslation: false })
   && resetHost.querySelector('[role="alert"]') === null);
 await act(async () => resetForm.setWritable(false));
 check('不可写时恢复默认设置禁用并显示只读说明',
@@ -474,7 +459,7 @@ form.push({ thirdPartyTranslation: true });
 exported.apply(restarted);
 check('官方翻译与增强开关同时启用时挂载一次', mounts === 1);
 form.push({ thirdPartyTranslation: false });
-check('关闭增强开关卸载翻译', mounts === 0);
+check('关闭增强后只保留官方配置入口', mounts === 1);
 form.push({ thirdPartyTranslation: true });
 check('重新开启增强开关恢复翻译', mounts === 1);
 for (const dispose of restarted.effects.splice(0)) dispose();
@@ -485,7 +470,10 @@ const official = fakeForm({ targetLanguage: 'ja' });
 const probes = [];
 const translationCtx = {
   ...services(), fiber: { uid: 1 }, on() {}, effect: ctx.effect,
-  inject: (_, setup) => setup(translationCtx),
+  inject: (names, setup) => {
+    if (!names.includes('remote.nativePlusCotTranslation')) throw new Error('Missing translation Remote injection');
+    return setup(translationCtx);
+  },
   remote: {
     $mount: async () => () => {}, $on: () => () => {}, credentials: { describe: async () => ({ ok: false }) },
     nativePlusCotTranslation: {
@@ -498,7 +486,8 @@ const translationCtx = {
     },
   },
 };
-translationCtx.locale.bind = () => key => key;
+translationCtx.locale.bind = ns => ns === 'nativeplus' ? translate : key => key;
+translationCtx.remote.cotTranslation = { limits: translationCtx.remote.nativePlusCotTranslation.limits };
 translationCtx.configForms.get = id => id === 'cot-translation' ? official : local;
 let selector;
 translationCtx.slots.register = (options, component) => {
@@ -506,47 +495,49 @@ translationCtx.slots.register = (options, component) => {
   return () => {};
 };
 let mounting;
-restarted.inject = (_, setup) => { mounting = setup(translationCtx); return { dispose() {} }; };
+const outerRemote = Object.create(translationCtx.remote, {
+  nativePlusCotTranslation: { get() { throw new Error('Translation Remote accessed outside injected scope'); } },
+});
+restarted.inject = (_, setup) => {
+  mounting = setup({ ...translationCtx, remote: outerRemote });
+  return { dispose() {} };
+};
 exported.apply(restarted);
 await mounting;
 const probeRoot = createRoot(cardHost);
-const unavailableHost = document.body.appendChild(document.createElement('div'));
-const unavailableRoot = createRoot(unavailableHost);
-const faceWithoutNavigation = slotRegistrations.at(-1).inject();
-check('导航服务缺失时不提供打开官方翻译插件页的入口', faceWithoutNavigation.openOfficial === undefined);
-await act(async () => unavailableRoot.render(createElement(faceWithoutNavigation.TranslationPanel, { t: translate })));
-check('官方翻译不可用时显示说明且无入口',
-  unavailableHost.textContent.includes(dictionary.en['translation.unavailable'])
-  && !unavailableHost.textContent.includes(dictionary.en['translation.openOfficial']));
-const openedBundles = [];
-pluginNavigation = { openBundle: (name) => openedBundles.push(name) };
-const faceWithNavigation = slotRegistrations.at(-1).inject();
-await act(async () => unavailableRoot.render(createElement(faceWithNavigation.TranslationPanel, {
-  t: translate, openOfficial: faceWithNavigation.openOfficial,
-})));
-const officialButton = [...unavailableHost.querySelectorAll('button')]
-  .find((button) => button.textContent === dictionary.en['translation.openOfficial']);
-check('官方翻译不可用时提供打开官方翻译插件页的入口', officialButton !== undefined);
-await act(async () => officialButton.click());
-check('入口经 pluginNavigation.openBundle 打开官方组合包',
-  JSON.stringify(openedBundles) === JSON.stringify(['@deepseek-ai/dsh-experimental-cot-translation-bundle']));
-await act(async () => unavailableRoot.unmount());
-unavailableHost.remove();
-pluginNavigation = undefined;
-
-const face = slotRegistrations.at(-1).inject();
-const TranslationPanel = face.TranslationPanel;
-const panelSource = face.hooks.translationPanel;
-const panel = panelSource.getSnapshot();
-check('官方翻译挂载后经注入 hook 提供面板实例', panel !== undefined);
-await act(async () => probeRoot.render(createElement(TranslationPanel, { t: translate, panel })));
-check('未选择 OpenAI Chat 也可在增强页配置和测试', cardHost.querySelectorAll('label').length === 3 && !cardHost.textContent.includes('targetLanguage') && !cardHost.querySelector('select'));
+const renderSettings = () => probeRoot.render(createElement(selector.component, {
+  ...selector, t: key => key, edit: (field, value) => local.set(field, value),
+  useConfiguration: hookFor(selector.hooks.configuration),
+  useTranslationForm: () => selector.hooks.translationForm.getSnapshot(), useAvailableProviders: () => ['google'],
+}));
+await act(async () => renderSettings());
+const toggle = () => cardHost.querySelector('[role="switch"]');
+check('未选择 OpenAI Chat 也能配置和测试，翻译卡位于服务与语言之间',
+  cardHost.querySelector('select').value === 'google' && cardHost.textContent.indexOf('google') < cardHost.textContent.indexOf('API Base URL')
+  && cardHost.textContent.indexOf('API Base URL') < cardHost.textContent.indexOf('targetLanguage')
+  && toggle()?.getAttribute('aria-describedby') === 'dsh-np-hint-thirdPartyTranslation' && !cardHost.querySelector('.dsh-np-preview'));
+const prefs = selector.hooks.translationForm;
+const originalPreferences = prefs.getSnapshot();
+const writesBeforeCancel = form.writes.length;
+let warned = false;
+window.confirm = () => { warned = true; return false; };
+prefs.set({ ...originalPreferences, dirty: true });
+await act(async () => renderSettings());
+await act(async () => toggle().click());
+check('取消切换保留未保存的翻译设置', warned && form.writes.length === writesBeforeCancel);
+prefs.set(originalPreferences);
+await act(async () => renderSettings());
+form.responses.push(false);
+await act(async () => toggle().click());
+check('开关保存失败保留生效状态并可重试', toggle().getAttribute('aria-checked') === 'true'
+  && cardHost.querySelector('[role=alert]')?.textContent === dictionary.en['state.translationSaveFailed']);
 const testButton = [...cardHost.querySelectorAll('button')].find(button => button.textContent === dictionary.en['translation.test']);
 await act(async () => { testButton.click(); testButton.click(); });
 check('测试中防止重复请求，且不携带会话', testButton.disabled && probes.length === 1 && probes[0].request.probe && !probes[0].request.sessionId);
 await act(async () => probes[0].resolve({ ok: true, value: '你好' }));
-check('成功后可以重新测试', !testButton.disabled && cardHost.textContent.includes(dictionary.en['translation.success']));
+check('成功显示毫秒延迟，可以重新测试', /Connection successful · \d+ ms/.test(cardHost.textContent) && !testButton.disabled && cardHost.textContent.includes(dictionary.en['translation.success']));
 await act(async () => testButton.click());
+check('重新测试清除上次延迟', !/\d+ ms/.test(cardHost.textContent));
 await act(async () => probes[1].resolve({
   ok: false, error: { code: 'cotTranslation/failed', message: 'Translation failed', details: { reason: 'http', status: 401 } },
 }));
@@ -563,18 +554,20 @@ await act(async () => probes[4].resolve({ ok: false }));
 check('没有结构化原因时回退通用失败提示', [...cardHost.querySelectorAll('[role="status"]')]
   .some((element) => element.textContent === dictionary.en['translation.failed']));
 await act(async () => testButton.click());
-await act(async () => probeRoot.render(createElement(selector.component, {
-  ...selector, t: key => key, edit: (field, value) => local.set(field, value), useTranslationForm: () => selector.hooks.translationForm.getSnapshot(), useAvailableProviders: () => ['google'],
-})));
-check('退出增强配置页取消测试', probes[5].signal.aborted);
 const select = cardHost.querySelector('select');
-check('下拉框只列出实际翻译服务', JSON.stringify(Array.from(select.options, option => option.value)) === JSON.stringify(['google', 'openai-chat']));
-check('官方页保留下拉框和原生目标语言控件', select?.value === 'google' && cardHost.textContent.includes('targetLanguage') && !cardHost.textContent.includes('API Base URL'));
+check('服务包含 OpenAI Chat', Array.from(select.options).some(option => option.value === 'openai-chat'));
 await act(async () => { select.value = 'openai-chat'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
 check('选择服务仅编辑供应商且不改动目标语言', local.getSnapshot().value.provider === 'openai-chat' && official.writes.length === 0);
-check('面板来自当前插件实例而非模块级单例', panelSource.getSnapshot() === panel);
-form.push({ thirdPartyTranslation: false });
-check('关闭第三方翻译后注入的面板清空', panelSource.getSnapshot() === undefined);
+await act(async () => cardHost.querySelector('.dsh-np-alert button').click());
+await mounting;
+await act(async () => renderSettings());
+check('关闭后取消测试、隐藏 API 配置并保留开关和官方服务', probes[5].signal.aborted
+  && toggle().getAttribute('aria-checked') === 'false' && !cardHost.textContent.includes('API Base URL')
+  && !cardHost.querySelector('select').textContent.includes('OpenAI Chat') && cardHost.textContent.includes('targetLanguage'));
+await act(async () => toggle().click());
+await mounting;
+await act(async () => renderSettings());
+check('重新开启后显示 API 配置', cardHost.textContent.includes('API Base URL'));
 await act(async () => probeRoot.unmount());
 for (const dispose of [...ctx.effects, ...restarted.effects]) if (typeof dispose === 'function') await dispose();
 
