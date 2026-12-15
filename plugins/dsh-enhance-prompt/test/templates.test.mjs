@@ -9,6 +9,8 @@ const {
   SYSTEM_TEMPLATE,
   USER_TEMPLATE,
   buildUserPrompt,
+  buildPrefixedEnhancePrompt,
+  buildEnhanceRequest,
   extractRewrittenPrompt,
   createRewrittenPromptStreamFilter,
   extractPreservedTokens,
@@ -116,6 +118,53 @@ test('validator repairs minor local token formatting and flags structural or mis
   const missingTags = validateAndRepairOutput('直接回答：2', '1+1等于几？')
   assert.equal(missingTags.ok, false)
   assert.match(buildRepairPrompt(missingTags.errors), /<rewritten_prompt>/)
+  assert.match(buildRepairPrompt(missingTags.errors, { forbidTools: true }), /Do NOT call any tools\./)
+})
+
+test('buildEnhanceRequest reuses session prefix cache and falls back cleanly when unavailable', () => {
+  const history = [
+    { role: 'system', content: [{ type: 'text', text: 'Main agent system prompt.' }] },
+    { role: 'user', content: [{ type: 'text', text: '看看 src/app.ts' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '已查看 src/app.ts。' }] },
+  ]
+  const tools = [{ name: 'read', description: 'Read file', parameters: { type: 'object' } }]
+  const toolHistory = { tools: [], updates: [] }
+  const session = {
+    id: 's1',
+    deriveMessages: () => history,
+    requestHeader: () => ({ config: { provider: 'p', model: 'm', maxTokens: 4096 }, tools }),
+    toolHistory: () => toolHistory,
+  }
+
+  const prefixed = buildEnhanceRequest(session, '帮我修一下刚才那个超时问题')
+  assert.equal(prefixed.usesPrefix, true)
+  assert.equal(prefixed.system, undefined)
+  assert.equal(prefixed.sessionId, 's1')
+  assert.deepEqual(prefixed.tools, tools)
+  assert.deepEqual(prefixed.toolHistory, toolHistory)
+  assert.deepEqual(prefixed.messages.slice(0, -1), history)
+  const appended = prefixed.messages.at(-1).content[0].text
+  assert.equal(appended, buildPrefixedEnhancePrompt('帮我修一下刚才那个超时问题'))
+  assert.equal(appended.includes(SYSTEM_TEMPLATE), true)
+  assert.equal(appended.includes(buildUserPrompt('帮我修一下刚才那个超时问题')), true)
+  assert.match(appended, /do NOT call any tools/i)
+
+  const emptySession = { id: 's2', deriveMessages: () => [] }
+  const standaloneEmpty = buildEnhanceRequest(emptySession, '优化一下 ui')
+  assert.equal(standaloneEmpty.usesPrefix, false)
+  assert.equal(standaloneEmpty.system, SYSTEM_TEMPLATE)
+  assert.equal(standaloneEmpty.tools, undefined)
+
+  const pendingToolSession = {
+    id: 's3',
+    deriveMessages: () => [
+      { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'tc1', name: 'read', input: {} }] },
+    ],
+  }
+  const standalonePending = buildEnhanceRequest(pendingToolSession, '优化一下 ui')
+  assert.equal(standalonePending.usesPrefix, false)
+  assert.equal(standalonePending.system, SYSTEM_TEMPLATE)
 })
 
 test('resolveOptions defaults, clamps, and ignores half a model pair', () => {

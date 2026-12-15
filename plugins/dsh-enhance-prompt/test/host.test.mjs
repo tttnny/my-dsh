@@ -284,6 +284,86 @@ test('local repair fixes punctuation or backticks around tokens without triggeri
   assert.equal(sseEvents(response).at(-1).text, '参考 @/Users/tny/demo/README.md ，写接口说明。')
 })
 
+test('enhance reuses main session prefix cache and appends instructions without overriding system', async () => {
+  const requests = []
+  const history = [
+    { role: 'system', content: [{ type: 'text', text: 'Main session system.' }] },
+    { role: 'user', content: [{ type: 'text', text: '看下 popup 组件' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '已查看 popup 组件的透明背景和定位逻辑。' }] },
+  ]
+  const tools = [{ name: 'read', description: 'Read file', parameters: { type: 'object' } }]
+  const toolHistory = { tools: [], updates: [] }
+  const session = {
+    id: 's1',
+    deriveMessages: () => history,
+    requestHeader: () => ({
+      config: { provider: 'session-p', model: 'session-m', reasoningEffort: 'high', maxTokens: 4096 },
+      tools,
+    }),
+    toolHistory: () => toolHistory,
+  }
+
+  const { handler } = harness({
+    session,
+    config: { reasoningEffort: '' },
+    prepareCall: scriptedStreamCall([
+      [
+        { type: 'text-delta', text: '<rewritten_prompt>调整 popup 组件：1. 背景改为不透明。2. 支持拖动。</rewritten_prompt>' },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ],
+    ], requests),
+  })
+
+  const response = await call(handler, { text: '弹窗不要透明，要可以拖动', sessionId: 's1' })
+  assert.equal(response.status, 200)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].system, undefined)
+  assert.deepEqual(requests[0].messages.slice(0, -1), history)
+  assert.equal(requests[0].messages.at(-1).role, 'user')
+  assert.equal(requests[0].messages.at(-1).content[0].text.includes(SYSTEM_TEMPLATE), true)
+  assert.match(requests[0].messages.at(-1).content[0].text, /<user_draft>\n弹窗不要透明，要可以拖动\n<\/user_draft>/)
+  assert.equal(sseEvents(response).at(-1).text, '调整 popup 组件：1. 背景改为不透明。2. 支持拖动。')
+})
+
+test('enhance falls back to standalone prompt when prefixed model unexpectedly triggers tool-calls', async () => {
+  const requests = []
+  const history = [
+    { role: 'system', content: [{ type: 'text', text: 'Main session system.' }] },
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+  ]
+  const session = {
+    id: 's1',
+    deriveMessages: () => history,
+    requestHeader: () => ({
+      config: { provider: 'session-p', model: 'session-m', maxTokens: 4096 },
+      tools: [{ name: 'read', description: 'Read file', parameters: { type: 'object' } }],
+    }),
+    toolHistory: () => ({ tools: [], updates: [] }),
+  }
+
+  const { handler } = harness({
+    session,
+    prepareCall: scriptedStreamCall([
+      [
+        { type: 'finish', reason: { kind: 'tool-calls' } },
+      ],
+      [
+        { type: 'text-delta', text: '<rewritten_prompt>请排查登录接口偶发 500 错误的原因。</rewritten_prompt>' },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ],
+    ], requests),
+  })
+
+  const response = await call(handler, { text: '看下登录为啥偶尔 500', sessionId: 's1' })
+  assert.equal(response.status, 200)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[0].system, undefined)
+  assert.equal(requests[1].system, SYSTEM_TEMPLATE)
+  assert.equal(requests[1].messages.length, 1)
+  assert.equal(sseEvents(response).at(-1).text, '请排查登录接口偶发 500 错误的原因。')
+})
+
 test('owner requests strip split <rewritten_prompt> wrapper tags while streaming', async () => {
   const { handler } = harness({
     config: { provider: 'config-p', model: 'config-m' },

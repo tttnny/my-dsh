@@ -20,6 +20,10 @@ const MAX_REPAIR_ATTEMPTS = 1
 const INPUT_PLACEHOLDER = '{input}'
 const OPEN_TAG = '<rewritten_prompt>'
 const CLOSE_TAG = '</rewritten_prompt>'
+const PREFIX_COMPAT_NOTE = [
+  'The messages above are the conversation and tool history provided ONLY as read-only background context (e.g., to understand referenced files, symbols, or prior decisions).',
+  'Do NOT continue the conversation, do NOT answer the messages above, and do NOT call any tools.',
+].join('\n')
 const QUOTE_EDGE = /^["'\u201C\u201D\u2018\u2019]|["'\u201C\u201D\u2018\u2019]$/g
 const ERROR_STATUS = {
   'no-model': 409,
@@ -123,20 +127,19 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
   let opened = false
 
   try {
-    const userMessage = buildUserPrompt(text)
-    const messages = [{ role: 'user', content: [{ type: 'text', text: userMessage }] }]
+    const session = sessionId === '' ? undefined : ctx.sessions.get(sessionId)
+    let built = buildEnhanceRequest(session, text)
     let bestText = ''
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
-      // A prepared call can only be streamed once. Prepare a fresh handle per attempt;
-      // the append-only message prefix stays identical, so the repair still hits Prefix Cache.
+      const callConfig = resolveCallConfig(session, route, options, built.usesPrefix)
       let call
       try {
         call = await ctx.llm.prepareCall(
-          { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens },
+          callConfig,
           deadline.signal,
           (controls, model) => {
-            const effort = selectEffort(model, options.reasoningEffort)
+            const effort = selectEffort(model, options.reasoningEffort, controls.reasoningEffort)
             return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
           },
         )
@@ -153,7 +156,6 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
         openStream(response)
         opened = true
       } else {
-        // The Client accumulated the rejected attempt's deltas; clear them before retrying.
         sendEvent(response, { type: 'reset' })
       }
 
@@ -161,13 +163,18 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
       let answer = ''
       let finish
 
+      const streamRequest = {
+        ...call.config,
+        messages: built.messages,
+        ...built.system === undefined ? {} : { system: built.system },
+        ...built.tools === undefined ? {} : { tools: built.tools },
+        ...built.toolHistory === undefined ? {} : { toolHistory: built.toolHistory },
+        ...built.sessionId === undefined ? {} : { sessionId: built.sessionId },
+        signal: deadline.signal,
+      }
+
       try {
-        for await (const chunk of call.stream({
-          ...call.config,
-          messages,
-          system: SYSTEM_TEMPLATE,
-          signal: deadline.signal,
-        })) {
+        for await (const chunk of call.stream(streamRequest)) {
           if (deadline.signal.aborted) break
           if (chunk.type === 'text-delta') {
             answer += chunk.text
@@ -204,6 +211,10 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
         sendEvent(response, { type: 'error', code: errorCode(finish.failure, deadline, controller) })
         return
       }
+      if (finish.kind === 'tool-calls' && built.usesPrefix && attempt < MAX_REPAIR_ATTEMPTS) {
+        built = buildEnhanceRequest(undefined, text)
+        continue
+      }
       if (finish.kind !== 'stop') {
         sendEvent(response, { type: 'error', code: 'default' })
         return
@@ -216,9 +227,9 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
       if (check.text !== '') bestText = check.text
       if (check.ok || attempt === MAX_REPAIR_ATTEMPTS) break
 
-      messages.push(
+      built.messages.push(
         { role: 'assistant', content: [{ type: 'text', text: answer }] },
-        { role: 'user', content: [{ type: 'text', text: buildRepairPrompt(check.errors) }] },
+        { role: 'user', content: [{ type: 'text', text: buildRepairPrompt(check.errors, { forbidTools: built.usesPrefix }) }] },
       )
     }
 
@@ -244,6 +255,64 @@ function requestId() {
 
 export function buildUserPrompt(text) {
   return USER_TEMPLATE.split(INPUT_PLACEHOLDER).join(text)
+}
+
+export function buildPrefixedEnhancePrompt(text) {
+  return `<system-reminder>\n${PREFIX_COMPAT_NOTE}\n\n${SYSTEM_TEMPLATE}\n\n${buildUserPrompt(text)}\n</system-reminder>`
+}
+
+function hasPendingToolCall(message) {
+  if (message === null || typeof message !== 'object' || message.role !== 'assistant') return false
+  const blocks = Array.isArray(message.content) ? message.content : []
+  return blocks.some((block) => block !== null && typeof block === 'object' && block.type === 'tool-call')
+}
+
+export function buildEnhanceRequest(session, text) {
+  const derived = typeof session?.deriveMessages === 'function' ? session.deriveMessages() : undefined
+  if (Array.isArray(derived) && derived.length > 0 && !hasPendingToolCall(derived[derived.length - 1])) {
+    const header = typeof session.requestHeader === 'function' ? session.requestHeader() : undefined
+    const tools = Array.isArray(header?.tools) && header.tools.length > 0 ? header.tools : undefined
+    const toolHistory = typeof session.toolHistory === 'function' ? session.toolHistory() : undefined
+    const instruction = {
+      role: 'user',
+      content: [{ type: 'text', text: buildPrefixedEnhancePrompt(text) }],
+    }
+    return {
+      usesPrefix: true,
+      messages: [...derived, instruction],
+      system: undefined,
+      tools,
+      toolHistory,
+      sessionId: session.id,
+    }
+  }
+
+  return {
+    usesPrefix: false,
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildUserPrompt(text) }] }],
+    system: SYSTEM_TEMPLATE,
+    tools: undefined,
+    toolHistory: undefined,
+    sessionId: undefined,
+  }
+}
+
+export function resolveCallConfig(session, route, options, usesPrefix) {
+  if (!usesPrefix || typeof session?.requestHeader !== 'function') {
+    return { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens }
+  }
+  const header = session.requestHeader()
+  const followsSession = header?.config?.provider === route.provider && header?.config?.model === route.model
+  if (!followsSession) {
+    return { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens }
+  }
+  const config = { provider: route.provider, model: route.model }
+  if (typeof header.config.reasoningEffort === 'string' && header.config.reasoningEffort !== '') {
+    config.reasoningEffort = header.config.reasoningEffort
+  }
+  if (Number.isInteger(header.config.maxTokens)) config.maxTokens = header.config.maxTokens
+  if (typeof header.config.temperature === 'number') config.temperature = header.config.temperature
+  return config
 }
 
 export function extractRewrittenPrompt(text) {
@@ -387,11 +456,12 @@ export function validateAndRepairOutput(raw, source) {
   }
 }
 
-export function buildRepairPrompt(errors) {
+export function buildRepairPrompt(errors, options = {}) {
+  const toolGuard = options.forbidTools ? ' Do NOT call any tools.' : ''
   return [
     'Your previous output failed validation:',
     ...errors.map((err, index) => `${index + 1}. ${err}`),
-    `Please retry and output ONLY a valid ${OPEN_TAG}...${CLOSE_TAG} block that fixes all issues above, strictly in the original draft's language.`,
+    `Please retry and output ONLY a valid ${OPEN_TAG}...${CLOSE_TAG} block that fixes all issues above, strictly in the original draft's language.${toolGuard}`,
   ].join('\n')
 }
 
@@ -415,17 +485,18 @@ function isRoute(value) {
     && value.model !== ''
 }
 
-export function selectEffort(model, requested) {
-  if (requested === '') return undefined
+export function selectEffort(model, requested, fallback = '') {
+  if (requested === '' && fallback === '') return undefined
   const efforts = model?.reasoning?.efforts
   if (!Array.isArray(efforts) || efforts.length === 0) return undefined
   const ids = efforts
     .map((effort) => (typeof effort?.id === 'string' ? effort.id : ''))
     .filter((id) => id !== '')
   if (ids.length === 0) return undefined
-  if (ids.includes(requested)) return requested
-  for (const fallback of REASONING_FALLBACKS) {
-    if (ids.includes(fallback)) return fallback
+  if (requested !== '' && ids.includes(requested)) return requested
+  if (fallback !== '' && ids.includes(fallback)) return fallback
+  for (const level of REASONING_FALLBACKS) {
+    if (ids.includes(level)) return level
   }
   return ids[0]
 }
@@ -462,6 +533,9 @@ export const __testing = {
   SYSTEM_TEMPLATE,
   USER_TEMPLATE,
   buildUserPrompt,
+  buildPrefixedEnhancePrompt,
+  buildEnhanceRequest,
+  resolveCallConfig,
   extractRewrittenPrompt,
   createRewrittenPromptStreamFilter,
   extractPreservedTokens,

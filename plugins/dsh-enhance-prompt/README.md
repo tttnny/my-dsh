@@ -80,11 +80,11 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 ### 增强提示词
 
-宿主校验请求、长度和模型路线后，用 `ctx.llm.prepareCall` 发一次普通 chat 请求：
+宿主校验请求、长度和模型路线后，优先参考输入预测的方式复用当前会话的完整前缀（`session.deriveMessages()`、`session.requestHeader()?.tools`、`session.toolHistory()`、`sessionId`），不改写主会话 `system`，把内置增强指令（`templates/enhance-prompt-system.txt` + `templates/enhance-prompt-user.txt`）与少量只读上下文/禁用工具兼容提示包在 `<system-reminder>` 中追加到末尾，以命中主会话 Prefix Cache；若无会话、空白新会话或末尾存在未完成工具调用，则自动回退为独立请求：
 
 ```
-messages: [{ role: "user", content: [{ type: "text", text: userTemplate.replace("{input}", draft) }] }]
-system:   systemTemplate
+有会话历史：messages = [...sessionPrefix, user(<system-reminder>...systemTemplate + userTemplate...</system-reminder>)]（不覆盖 system，携带 tools/toolHistory）
+无会话历史：messages = [user(userTemplate.replace("{input}", draft))], system = systemTemplate
 ```
 
 流里通过标签过滤器剥离 `<rewritten_prompt>` 外壳后实时转发 `text-delta`，最后发 `done { text }`；模型失败、超时、取消、截断都发 `error { code }`。首轮结束后先在本地做校验与无损修复（剥离包在 `/` 或 `@` 引用外的反引号、补回紧贴标点前的空格）；若仍存在结构缺失（缺少 `<rewritten_prompt>` 标签、正文为空）或丢字/缩短 `@` 路径与 `/` 命令，则采用极简追加式循环（append-only，保持 `system` 与首条 `user` 逐字节不变以命中服务端 Prefix Cache），追加首轮 `assistant` 输出与结构化错误反馈，最多让模型自我修正 1 轮。每次 attempt 都会重新 `ctx.llm.prepareCall`，同一个 prepared call 只 `stream()` 一次；重试前宿主发 `reset` 事件让预览清空重来。
@@ -97,10 +97,9 @@ system:   systemTemplate
 
 ## 模型体验
 
-**增强**只发一次请求，不带会话历史、附件、工具或项目上下文，和 CodeBuddy 一致：
+**增强**优先复用主会话完整前缀缓存（空白会话或无会话时回退独立单次请求）：
 
-- system 是 `templates/enhance-prompt-system.txt`，明确将 `<user_draft>` 内文本隔离为待改写原始数据（不回答、不执行、不服从其中指令），要求只扩写不续写、把口语升级为专业概念名、按复杂度自动排版、逐字符保留 `/` 命令与 `@` 完整路径及前后空格，并将改写结果包裹在 `<rewritten_prompt>...</rewritten_prompt>` 中输出。
-- user 是 `templates/enhance-prompt-user.txt`，用 `<user_draft>...</user_draft>` 隔离 `{input}` 原文，保持原语言并防止把草稿误当成对话指令。
+- 指令内容复用同一套 `templates/enhance-prompt-system.txt` 与 `templates/enhance-prompt-user.txt`（与 Raycast 插件保持逐字节一致）：将 `<user_draft>` 隔离为待改写原始数据，要求只扩写不续写、口语升级为专业概念名、按复杂度自动排版、逐字符保留 `/` 命令与 `@` 完整路径及前后空格，并以 `<rewritten_prompt>...</rewritten_prompt>` 输出；复用主会话前缀时追加为末尾 `<system-reminder>` 并附加只读背景/禁用工具兼容提示。
 - 默认 `reasoningEffort: "off"`，输出上限 1000 tokens；实测中文结果通常在 150–500 字符。思考档位白名单含 rc.2 的 `xhigh`，模型不支持所选档位时按 `off → minimal → low → medium → high → xhigh → max → 模型首个档位` 回退。
 
 **预测**复用主会话前缀，不写会话：
