@@ -22,6 +22,7 @@ const CARD_CSS = `
 .dsh-judge-summary:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-judge-summary-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dsh-judge-summary-state, .dsh-judge-summary-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
+.dsh-judge-summary-state[data-enabled] { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
 .dsh-judge-summary-chevron { width: 12px; height: 12px; }
 .dsh-judge-pane { display: flex; flex-direction: column; min-width: 0; }
 .dsh-judge-pane-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; padding: 0 8px; border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); }

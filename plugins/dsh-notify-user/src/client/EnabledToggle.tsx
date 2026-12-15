@@ -52,13 +52,14 @@ function RootEnabledSummary(props: EnabledToggleProps): ReactElement {
   }, [form]);
 
   const config = readConfig(snapshot);
+  const enabled = config !== undefined && enabledFor(config.sessionOverrides, config.defaultEnabled, sessionId);
   const state = snapshot.status === 'unavailable'
     ? t('toggle.stateUnavailable')
     : snapshot.status === 'error'
       ? t('toggle.stateError')
       : config === undefined
         ? t('toggle.stateLoading')
-        : t(enabledFor(config.sessionOverrides, config.defaultEnabled, sessionId) ? 'toggle.stateOn' : 'toggle.stateOff');
+        : t(enabled ? 'toggle.stateOn' : 'toggle.stateOff');
 
   return (
     <button
@@ -70,7 +71,7 @@ function RootEnabledSummary(props: EnabledToggleProps): ReactElement {
       onClick={() => { openPane({ key: MODEL_PANE_KEY, title: t('toggle.label') }); }}
     >
       <span className="dsh-notify-toggle-summary-label">{t('toggle.label')}</span>
-      <span className="dsh-notify-toggle-summary-state">{state}</span>
+      <span className="dsh-notify-toggle-summary-state" data-enabled={enabled || undefined}>{state}</span>
       <IconChevronRightOutlineRegular className="dsh-notify-toggle-summary-chevron" aria-hidden="true" />
     </button>
   );

@@ -248,13 +248,16 @@ await test('summary：右侧状态跟随开启/关闭、加载态与不可用态
   reset({ defaultEnabled: false, sessionOverrides: {} });
   renderSummary();
   assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.textContent, '关闭');
+  assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.hasAttribute('data-enabled'), false);
   reset({ defaultEnabled: false, sessionOverrides: { 'session-1': true } });
   renderSummary();
   assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.textContent, '开启');
+  assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.hasAttribute('data-enabled'), true);
   reset();
   loading = true;
   renderSummary();
   assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.textContent, '加载中…');
+  assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.hasAttribute('data-enabled'), false);
   assert.ok(menuItemOf() !== undefined, '加载态 summary 仍可点开 pane');
   reset();
   configValue = undefined;

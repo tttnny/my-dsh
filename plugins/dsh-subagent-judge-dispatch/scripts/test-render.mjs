@@ -1146,6 +1146,7 @@ await test('模型菜单根行只显示标签、状态与 chevron，打开对应
   assert.equal(summary.getAttribute('data-model-menu-pane'), 'subagent-judge-dispatch');
   assert.equal(summary.querySelector('.dsh-judge-summary-label')?.textContent, zh['sessionToggle.label']);
   assert.equal(summary.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateOn']);
+  assert.equal(summary.querySelector('.dsh-judge-summary-state')?.hasAttribute('data-enabled'), true);
   assert.equal(summary.querySelector('.dsh-judge-summary-chevron')?.getAttribute('aria-hidden'), 'true');
   assert.equal(summary.querySelector('input'), null, '根行不再塞 Switch');
   assert.equal(summary.querySelector('button'), null, '根行不再塞配置按钮');
@@ -1167,6 +1168,7 @@ await test('模型菜单根行只显示标签、状态与 chevron，打开对应
     });
     await renderMenu({ sessionId: 'summary-offline' });
     assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateOff']);
+    assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.hasAttribute('data-enabled'), false);
   } finally {
     await act(async () => { hostUser = previous; publishHost(); });
   }
@@ -1181,6 +1183,7 @@ await test('根行在配置加载或不可用时显示状态文字并禁用，�
   await renderMenu({ sessionId: 'loading-root', form: fakeForm('loading') });
   assert.equal(summaryButton()?.disabled, true);
   assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateLoading']);
+  assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.hasAttribute('data-enabled'), false);
   await renderMenu({ sessionId: 'unavailable-root', form: fakeForm('unavailable') });
   assert.equal(summaryButton()?.disabled, true);
   assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateUnavailable']);

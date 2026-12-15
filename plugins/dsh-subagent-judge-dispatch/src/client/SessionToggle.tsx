@@ -64,11 +64,12 @@ function RootSessionSummary({ sessionId, form, locked, openPane, t }: ToggleProp
   const [snapshot] = useConfigSnapshot(form);
   const value = snapshot.status === 'ready' ? snapshot.value : undefined;
   let stateText: string;
+  let enabled = false;
   if (value === undefined) {
     stateText = stateTextOf(snapshot.status, t);
   } else {
     const fallback = typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED;
-    const enabled = enabledFor(value.sessionOverrides, fallback, sessionId);
+    enabled = enabledFor(value.sessionOverrides, fallback, sessionId);
     stateText = t(enabled ? 'sessionToggle.stateOn' : 'sessionToggle.stateOff');
   }
   const label = t('sessionToggle.label');
@@ -83,7 +84,7 @@ function RootSessionSummary({ sessionId, form, locked, openPane, t }: ToggleProp
       onClick={() => { openPane({ key: MODEL_PANE_KEY, title: label }); }}
     >
       <span className="dsh-judge-summary-label">{label}</span>
-      <span className="dsh-judge-summary-state">{stateText}</span>
+      <span className="dsh-judge-summary-state" data-enabled={enabled || undefined}>{stateText}</span>
       <IconChevronRightOutlineRegular className="dsh-judge-summary-chevron" aria-hidden="true" />
     </button>
   );

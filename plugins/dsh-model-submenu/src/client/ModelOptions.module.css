@@ -3,6 +3,11 @@
   display: contents;
 }
 
+[data-model-menu]:has([data-agent-team-enabled]) button[data-model-menu-pane='agent-team'] > span:nth-child(2) {
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 600;
+}
+
 button[data-model-menu-pane='lynn-quick-models']:not(.quickOption) {
   anchor-name: --dsh-quick-model-row;
   padding-inline-end: 14px;

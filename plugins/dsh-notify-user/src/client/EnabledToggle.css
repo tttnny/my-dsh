@@ -42,6 +42,11 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.dsh-notify-toggle-summary-state[data-enabled] {
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 600;
+}
+
 .dsh-notify-toggle-summary-chevron {
   width: 12px;
   height: 12px;

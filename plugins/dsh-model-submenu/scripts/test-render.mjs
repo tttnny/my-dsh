@@ -244,6 +244,7 @@ globalThis.localStorage.clear()
 
 const menuProps = {
   ...face,
+  useProjection: () => undefined,
   locked: false,
   dismiss: () => { dismissals.push('dismiss') },
   openPane: (pane) => { panes.push(pane) },
@@ -263,6 +264,20 @@ function nativeRow(name, label, onClick) {
     : 'Current'),
   createElement('svg', { className: '_host_cellChevron' }))
 }
+
+await test('团队状态标记仅在当前会话已开启协作时出现', () => {
+  for (const enabled of [true, false, undefined]) {
+    const useProjection = (key, select) => {
+      assert.equal(key, 'agentTeam')
+      return select(enabled === undefined ? undefined : { enabled })
+    }
+    mount(createElement('div', { role: 'menu', 'data-model-menu': '' },
+      nativeRow('model', '模型', () => {}),
+      createElement(optionEntry.component, { ...menuProps, useProjection })))
+    assert.equal(!!container.querySelector('[data-agent-team-enabled]'), enabled === true)
+    unmount()
+  }
+})
 
 await test('默认接管原生模型行：点击进入快捷选择，追加浏览全部触发，推理行保留原生动作', () => {
   panes.length = 0
