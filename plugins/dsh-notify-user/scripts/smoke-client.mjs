@@ -200,6 +200,11 @@ const styleKeys = () => [...document.head.querySelectorAll(`style[data-plugin="$
   .map((tag) => tag.dataset.pluginCss).sort();
 const expectedStyles = ['ConfigCard.css', 'EnabledToggle.css', 'NotifyCard.css'].map((file) => `${pkgName}/${file}`);
 check('启用后每张样式各有一份', JSON.stringify(styleKeys()) === JSON.stringify(expectedStyles));
+const cardCss = document.head.querySelector(`style[data-plugin-css="${pkgName}/NotifyCard.css"]`)?.textContent ?? '';
+const titleRule = /[.]dsh-notify-title\s*\{([^}]*)\}/.exec(cardCss)?.[1] ?? '';
+check('进度标题跟随 DSH 内容字号和工具摘要行高',
+  titleRule.includes('font-size: var(--dsh-content-font-size, 14px)')
+    && titleRule.includes('line-height: calc(24px + var(--dsh-content-font-delta, 0px))'));
 const toggleCss = document.head.querySelector(`style[data-plugin-css="${pkgName}/EnabledToggle.css"]`)?.textContent ?? '';
 const paneActionsRule = /\.dsh-notify-pane-actions\s*\{([^}]*)\}/.exec(toggleCss)?.[1] ?? '';
 const settingsRule = /\.dsh-notify-pane-settings\s*\{([^}]*)\}/.exec(toggleCss)?.[1] ?? '';
