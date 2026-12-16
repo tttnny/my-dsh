@@ -45,6 +45,7 @@ function inspectControls(files) {
     if (!node || depth > 10) return;
     if (ts.isJsxExpression(node)) return value(node.expression, depth + 1);
     if (ts.isStringLiteralLike(node)) return node.text;
+    if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
     if (ts.isIdentifier(node)) return value(declaration(node)?.initializer, depth + 1);
     if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node)) return value(node.expression, depth + 1);
   }
@@ -57,16 +58,21 @@ function inspectControls(files) {
   function check(node, tag, attrs) {
     const props = new Map(attrs.map(attr => [attr.name?.text, attr.initializer]));
     const prop = name => value(props.get(name));
+    const enabled = name => props.has(name) && prop(name) !== false;
     const fail = message => errors.push(`${location(node)} ${message}`);
     const name = value(tag) ?? tag.text ?? tag.name?.text;
     const binding = checker.getSymbolAtLocation(tag)?.declarations?.[0];
     const imported = binding && ts.isImportSpecifier(binding) ? binding : undefined;
+    const destructured = binding && ts.isBindingElement(binding) && ts.isObjectBindingPattern(binding.parent)
+      ? binding.parent.parent.initializer : undefined;
+    const requiredFrom = destructured && ts.isCallExpression(destructured) && destructured.expression.text === 'require'
+      ? value(destructured.arguments[0]) : undefined;
     const init = binding?.initializer;
     const target = init && ts.isBinaryExpression(init) && init.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ? init.left : init;
     const member = target && ts.isPropertyAccessExpression(target) ? target : ts.isPropertyAccessExpression(tag) ? tag : undefined;
-    const kind = imported?.propertyName?.text ?? member?.name.text ?? name;
+    const kind = imported?.propertyName?.text ?? member?.name.text ?? (requiredFrom && binding.propertyName?.text) ?? name;
     const type = prop('type');
-    if (name === 'select' && !props.has('multiple')) return fail('配置单选框请使用宿主 Menu');
+    if (name === 'select' && !enabled('multiple')) return fail('配置单选框请使用宿主 Menu');
     if (prop('role') === 'switch' || (name === 'input' && type === 'checkbox')) return fail('开关请使用宿主 Switch');
     if (name === 'button' && props.has('aria-expanded') && !props.has('aria-haspopup')) return;
     if (name === 'button' || prop('role') === 'button' || (name === 'input' && ['button', 'submit', 'reset'].includes(type))) return fail('按钮请使用宿主 Button');
@@ -74,13 +80,13 @@ function inspectControls(files) {
     const namespace = member && checker.getSymbolAtLocation(member.expression)?.declarations?.[0];
     const source = imported?.parent.parent.parent.moduleSpecifier.text ?? (namespace && ts.isNamespaceImport(namespace)
       ? namespace.parent.parent.moduleSpecifier.text : undefined);
-    const module = source ?? required.get(namespace);
+    const module = source ?? requiredFrom ?? required.get(namespace);
     if (![primitives, `${primitives}/client`].includes(module)) fail(`${kind} 必须来自 DSH 控件库`);
     controls.push(kind);
     if (kind === 'Menu') {
-      if (props.has('selectedId') && (prop('className') !== 'my-dsh-choice' || !props.has('portal'))) {
-        fail('单选菜单请使用 my-dsh-choice 和 portal');
-      }
+      if (!props.has('selectedId')) return;
+      if (prop('className') !== 'my-dsh-choice' || !enabled('portal')) fail('单选菜单请使用 my-dsh-choice 和 portal');
+      if (prop('selection') === 'fill') fail('单选菜单请保留右侧勾选');
       return;
     }
     const classes = prop('className')?.split(/\s+/u) ?? [];
@@ -193,6 +199,45 @@ test('拒绝替代开关、伪菜单和参数对象中的自绘控件', () => {
   assert.match(errors[0], /控件库/u);
   assert.match(errors[1], /开关/u);
   assert.match(errors[2], /宿主样式/u);
+});
+
+test('显式关闭 multiple 或 portal 不能绕过单选控件检查', () => {
+  const { errors } = inspectControls({
+    'flags.tsx': `import { Menu } from '${primitives}';
+      const off = false;
+      slots.register({ name: 'plugins.bundle.config' }, () => <>
+        <select multiple={false}/><select multiple={true}/>
+        <Menu className="my-dsh-choice" portal={off} selectedId={value}/>
+        {React.createElement('select', { multiple: false })}
+      </>);`,
+  });
+  assert.deepEqual(errors.map(error => error.split(' ')[0]), ['flags.tsx:4', 'flags.tsx:5', 'flags.tsx:6']);
+});
+
+test('单选菜单保留右侧勾选，操作菜单可按需高亮', () => {
+  const { errors } = inspectControls({
+    'choices.tsx': `import { Menu } from '${primitives}';
+      slots.register({ name: 'plugins.row.config' }, () => <>
+        <Menu selection="fill" portal/>
+        <Menu className="my-dsh-choice" selectedId={value} portal selection="check"/>
+        <Menu className="my-dsh-choice" selectedId={value} portal selection="fill"/>
+      </>);`,
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /choices.tsx:5 .*勾选/u);
+});
+
+test('解构宿主控件时识别模块来源和本地别名', () => {
+  const { controls, errors } = inspectControls({
+    'client.mjs': `const { Button, Switch: Toggle } = require('${primitives}');
+      const { Switch: Other } = require('other');
+      slots.register({ name: 'plugins.bundle.config' }, () => [
+        h(Button, {size: 'sm'}), h(Toggle, {}), h(Other, {}),
+      ]);`,
+  });
+  assert.deepEqual(controls, ['Button', 'Switch', 'Switch']);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /Switch 必须来自 DSH 控件库/u);
 });
 
 test('配置单选框使用宿主菜单，区分操作菜单与多选列表', () => {

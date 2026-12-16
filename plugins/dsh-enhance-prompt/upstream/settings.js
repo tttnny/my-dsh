@@ -136,7 +136,16 @@ async function serveSettings(ctx, requestCtx, state, request, response) {
       const base = migrateLegacyConfig(isRecord(current) ? current : {})
       const next = { ...base }
       if (enhanceChanges !== undefined) {
-        next.enhance = { ...(isRecord(base.enhance) ? base.enhance : {}), ...enhanceChanges }
+        let previous = base.enhance
+        if (!isRecord(previous)) {
+          previous = {}
+          for (const key of ENHANCE_FIELDS) {
+            if (!Object.hasOwn(base, key)) continue
+            previous[key] = base[key]
+            delete next[key]
+          }
+        }
+        next.enhance = { ...previous, ...enhanceChanges }
       }
       if (predictChanges !== undefined) {
         next.predict = { ...(isRecord(base.predict) ? base.predict : {}), ...predictChanges }

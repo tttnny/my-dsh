@@ -158,6 +158,25 @@ test('settings writes merge into the patch config and take effect at once', asyn
   assert.deepEqual(json(read), saved)
 })
 
+test('saving visible choices preserves hidden limits from flat and nested profiles', async () => {
+  const limits = { timeoutMs: 35000, maxOutputTokens: 777, minTextLength: 8 }
+  const follow = { provider: '', model: '', reasoningEffort: '' }
+  for (const profile of [limits, { enhance: limits, timeoutMs: 9000 }]) {
+    const { routes, current } = mount({ config: { ...profile, extra: 42, predict: { enabled: false } } })
+    const response = await call(routes, SETTINGS, { enhance: follow, predict: { ...follow, reasoningEffort: 'low' } })
+    assert.equal(response.status, 200)
+    assert.deepEqual(json(response).values.enhance, { ...limits, ...follow })
+    assert.deepEqual(current().enhance, { ...limits, ...follow })
+    assert.equal(current().timeoutMs, profile.enhance ? 9000 : undefined)
+    assert.equal(current().extra, 42)
+    assert.equal(current().predict.enabled, false)
+    assert.equal(current().predict.reasoningEffort, 'low')
+    const reloaded = mount({ config: current() })
+    const read = await call(reloaded.routes, SETTINGS, undefined, { method: 'GET' })
+    assert.deepEqual(json(read).values, json(response).values)
+  }
+})
+
 test('settings refuse invalid values with a field path', async () => {
   const { routes } = mount({})
   const badCandidates = await call(routes, SETTINGS, { predict: { maxSuggestions: 9 } })
