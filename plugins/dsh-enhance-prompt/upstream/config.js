@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 export const REASONING_EFFORTS = ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 export const REASONING_EFFORT_SET = new Set(REASONING_EFFORTS)
 export const REASONING_FALLBACKS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -48,28 +50,39 @@ export function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function resolveCallConfig(session, route, options, usesPrefix = true) {
-  const current = session?.requestHeader?.()?.config
-  const config = { provider: route.provider, model: route.model }
-  if (current?.provider !== route.provider || current?.model !== route.model) {
-    return { ...config, maxTokens: options.maxOutputTokens }
-  }
-  if (typeof current.reasoningEffort === 'string' && current.reasoningEffort !== '') {
-    config.reasoningEffort = current.reasoningEffort
-  }
-  if (!usesPrefix) return { ...config, maxTokens: options.maxOutputTokens }
-  if (Number.isInteger(current.maxTokens)) config.maxTokens = current.maxTokens
-  if (typeof current.temperature === 'number') config.temperature = current.temperature
-  return config
+export function followsSession(options) {
+  return !options.model && !options.reasoningEffort
 }
 
-// A different model can inherit the session effort only if it supports that level.
-export function requestedEffort(session, options, model) {
-  if (options.reasoningEffort) return options.reasoningEffort
-  if (!options.model) return '' // Same-model calls already carry the session controls.
-  const effort = session?.requestHeader?.()?.config?.reasoningEffort
-  const supported = model?.reasoning?.efforts
-  return effort && Array.isArray(supported) && supported.some((item) => item?.id === effort) ? effort : ''
+export function resolveRoute(ctx, current, options) {
+  if (options.provider && options.model) return { provider: options.provider, model: options.model }
+  if (current?.provider && current.model) return { provider: current.provider, model: current.model }
+  const fallback = ctx.get('agentDefaultModel')?.currentSelection?.()
+  if (fallback?.provider && fallback.model) return { provider: fallback.provider, model: fallback.model }
+}
+
+export function resolveCallConfig(current, route, options, usesPrefix = true) {
+  const sameModel = current?.provider === route.provider && current?.model === route.model
+  const config = sameModel && usesPrefix ? current : { ...route, maxTokens: options.maxOutputTokens }
+  if (sameModel && !usesPrefix && current.reasoningEffort) config.reasoningEffort = current.reasoningEffort
+  return { config, strict: usesPrefix && followsSession(options), effort: options.reasoningEffort, sessionEffort: current?.reasoningEffort }
+}
+
+// The logged header already contains resolved controls. Do not reapply effort
+// fallbacks or silently accept a new adapter default when following it.
+export async function prepareCall(llm, signal, plan, selectEffort) {
+  const { config, strict, sessionEffort } = plan
+  if (strict) {
+    const call = await llm.prepareCall(config, signal)
+    if (!isDeepStrictEqual(call.config, config)) throw new Error('session-config-changed')
+    return call
+  }
+  return llm.prepareCall(config, signal, (controls, model) => {
+    const supported = model?.reasoning?.efforts
+    const inherited = Array.isArray(supported) && supported.some(item => item?.id === sessionEffort) ? sessionEffort : ''
+    const effort = selectEffort(model, plan.effort || inherited || '', controls.reasoningEffort)
+    return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
+  })
 }
 
 export function resolveOptions(config) {

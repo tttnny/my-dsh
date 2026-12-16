@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 
 import { apply, __testing } from '../upstream/index.js'
 import { inject } from '../index.js'
+import { restoreHistory } from '../upstream/history.js'
 
 const { SYSTEM_TEMPLATE } = __testing
 
@@ -55,6 +56,7 @@ function harness({
   config = {},
   admit = () => ({ peer: { principal: { kind: 'owner' } } }),
   session,
+  sessionData,
   defaultRoute,
   prepareCall,
 } = {}) {
@@ -79,9 +81,10 @@ function harness({
       },
     },
     sessions: { get: () => session },
-    get: (service) => (service === 'agentDefaultModel'
-      ? { currentSelection: () => defaultRoute }
-      : undefined),
+    get(service) {
+      if (service === 'sessionData') return sessionData
+      if (service === 'agentDefaultModel') return { currentSelection: () => defaultRoute }
+    },
   }
   apply(ctx, config)
   assert.ok(routes.has('/enhance-prompt/v1'))
@@ -140,6 +143,12 @@ function scriptedStreamCall(turns, capturedRequests) {
         }
         streamed = true
         capturedRequests.push({
+          sessionId: request.sessionId,
+          tools: request.tools,
+          toolHistory: request.toolHistory,
+          stop: request.stop,
+          temperature: request.temperature,
+          maxTokens: request.maxTokens,
           system: request.system,
           reasoningEffort: request.reasoningEffort,
           messages: structuredClone(request.messages),
@@ -326,7 +335,134 @@ test('enhance reuses main session prefix cache and appends instructions without 
   assert.equal(sseEvents(response).at(-1).text, '调整 popup 组件：1. 背景改为不透明。2. 支持拖动。')
 })
 
-test('enhance falls back to standalone prompt when prefixed model unexpectedly triggers tool-calls', async () => {
+test('follow mode keeps one header and immutable prefix when repairing output', async () => {
+  const config = { provider: 'p', model: 'm', maxTokens: 8192, temperature: 0, reasoningEffort: 'xhigh', stop: ['END'] }
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'input' }] }]
+  const tools = [{ name: 'read' }]
+  const toolHistory = { tools, updates: [] }
+  let header = { config, tools }
+  const session = { id: 's1', requestHeader: () => header, deriveMessages: () => messages, toolHistory: () => toolHistory }
+  const sent = []
+  const { handler, prepareCalls } = harness({ session, prepareCall: async (proposal) => ({
+    config: proposal,
+    async *stream(request) {
+      sent.push(request)
+      header = { config: { ...config, reasoningEffort: 'off', maxTokens: 64 } }
+      yield { type: 'text-delta', text: sent.length === 1 ? 'bad' : '<rewritten_prompt>ok</rewritten_prompt>' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  }) })
+  const response = await call(handler, { sessionId: 's1', text: 'draft' })
+  assert.equal(sseEvents(response).at(-1).text, 'ok')
+  assert.deepEqual(prepareCalls.map(([proposal]) => proposal), [config, config])
+  assert.equal(sent[0].messages.length, 2)
+  assert.deepEqual(sent[1].messages.slice(0, 2), sent[0].messages)
+  for (const request of sent) {
+    assert.equal(request.tools, tools)
+    assert.equal(request.toolHistory, toolHistory)
+    assert.equal(request.sessionId, 's1')
+  }
+})
+
+test('follow mode rejects changed resolved controls before streaming', async () => {
+  let streamed = false
+  const session = {
+    id: 's1',
+    requestHeader: () => ({ config: { provider: 'p', model: 'm', reasoningEffort: 'high' } }),
+    deriveMessages: () => [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    toolHistory: () => ({ tools: [], updates: [] }),
+  }
+  const { handler } = harness({ session, prepareCall: async config => ({
+    config: { ...config, reasoningEffort: 'low' },
+    async *stream() { streamed = true },
+  }) })
+  const result = await call(handler, { sessionId: 's1', text: 'draft' })
+  assert.equal(streamed, false)
+  assert.equal(result.status, 409)
+})
+
+test('stored session read failure never falls through to a different default model', async () => {
+  const { handler, prepareCalls } = harness({
+    sessionData: { async open() { throw new Error('unavailable') } },
+    defaultRoute: { provider: 'other', model: 'unrelated' },
+  })
+  const result = await call(handler, { sessionId: 's1', text: 'draft' })
+  assert.equal(prepareCalls.length, 0)
+  assert.equal(result.status, 409)
+})
+
+test('stored history replays on a detached copy and yields to a live session', async () => {
+  const signal = new AbortController().signal
+  const events = Object.freeze([{ type: 'turn/end' }])
+  const service = { async open(id, options) {
+    assert.equal(id, 's1')
+    assert.deepEqual(options, { mode: 'read', signal })
+    return { header: { id }, inheritedEventCount: 0, readEvents: async () => events }
+  } }
+  let live
+  const ctx = {
+    get: name => name === 'sessionData' ? service : undefined,
+    sessions: {
+      get: () => live,
+      prepare(data, options) {
+        assert.deepEqual(options, { mode: 'restore' })
+        data.events.push({ type: 'session/end-seed' })
+        return data
+      },
+    },
+  }
+  class MemoryData {
+    constructor(log, owner) {
+      assert.equal(owner, service)
+      Object.assign(this, log)
+    }
+  }
+  const replay = await restoreHistory(ctx, 's1', signal, async () => MemoryData)
+  assert.equal(replay.header.id, 's1')
+  assert.equal(replay.events.length, 2)
+  assert.equal(events.length, 1)
+  const raced = await restoreHistory(ctx, 's1', signal, async () => {
+    live = { id: 's1' }
+    return MemoryData
+  })
+  assert.equal(raced, live)
+})
+
+test('double follow never dispatches with inaccessible history or incomplete parallel tool results', async () => {
+  const pending = {
+    id: 's1',
+    requestHeader: () => ({ config: { provider: 'p', model: 'm' } }),
+    deriveMessages: () => [
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'a' }, { type: 'tool-call', id: 'b' }] },
+      { role: 'tool', toolCallId: 'a' },
+    ],
+  }
+  for (const session of [undefined, pending]) {
+    const { handler, prepareCalls } = harness({ session, defaultRoute: { provider: 'p', model: 'other' } })
+    const result = await call(handler, { sessionId: 's1', text: 'draft' })
+    assert.equal(prepareCalls.length, 0)
+    assert.equal(result.status, 409)
+  }
+})
+
+test('double follow still permits an empty session or no session', async () => {
+  for (const sessionId of ['', 's1']) {
+    const capture = {}
+    const { handler } = harness({
+      session: { id: 's1', deriveMessages: () => [] },
+      defaultRoute: { provider: 'p', model: 'default' },
+      prepareCall: streamCall([
+        { type: 'text-delta', text: '<rewritten_prompt>ok</rewritten_prompt>' },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ], capture),
+    })
+    await call(handler, { sessionId, text: 'draft' })
+    assert.equal(capture.request.system, SYSTEM_TEMPLATE)
+    assert.equal(capture.request.maxTokens, 1000)
+  }
+})
+
+test('follow mode keeps the main prefix after an unexpected tool call', async () => {
   const requests = []
   const history = [
     { role: 'system', content: [{ type: 'text', text: 'Main session system.' }] },
@@ -360,8 +496,12 @@ test('enhance falls back to standalone prompt when prefixed model unexpectedly t
   assert.equal(response.status, 200)
   assert.equal(requests.length, 2)
   assert.equal(requests[0].system, undefined)
-  assert.equal(requests[1].system, SYSTEM_TEMPLATE)
-  assert.equal(requests[1].messages.length, 1)
+  assert.equal(requests[1].system, undefined)
+  assert.equal(requests[1].sessionId, 's1')
+  assert.deepEqual(requests[1].tools, requests[0].tools)
+  assert.deepEqual(requests[1].toolHistory, requests[0].toolHistory)
+  assert.deepEqual(requests[1].messages.slice(0, history.length), history)
+  assert.ok(requests[1].messages.at(-1).content[0].text.startsWith(requests[0].messages.at(-1).content[0].text))
   assert.equal(sseEvents(response).at(-1).text, '请排查登录接口偶发 500 错误的原因。')
 })
 
@@ -445,7 +585,7 @@ test('a timed-out stream reports timeout and keeps the draft', async () => {
 
 test('a missing model route is reported before opening the stream', async () => {
   const { handler, prepareCalls } = harness({ defaultRoute: undefined })
-  const response = await call(handler, { text: 'hello', sessionId: 's1' })
+  const response = await call(handler, { text: 'hello' })
   assert.equal(response.status, 409)
   assert.deepEqual(JSON.parse(response.chunks.join('')), { reason: 'no-model' })
   assert.equal(prepareCalls.length, 0)

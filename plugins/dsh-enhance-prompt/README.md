@@ -33,13 +33,13 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 | --- | --- | --- | --- |
 | `predict.enabled` | true | 布尔 | 输入预测开关。关掉后不再请求，也不再显示下一句建议。 |
 | `predict.provider` / `predict.model` | `""` / `""` | 字符串 | 预测模型。两个都空表示跟随当前会话；只填一个不会被接受。 |
-| `predict.maxOutputTokens` | 220 | 16–4096 | 自定义预测模型时的输出上限；跟随会话时沿用主会话请求的 `maxTokens`。 |
+| `predict.maxOutputTokens` | 220 | 16–4096 | 切换到其他模型时的输出上限。同模型复用前缀时沿用主请求的 `maxTokens`。 |
 | `predict.timeoutMs` | 20000 | 1000–120000 | 单次预测超时。 |
 | `predict.maxSuggestions` | 3 | 1–5 | 一次返回的候选数。 |
 | `predict.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 空表示跟随主会话的思考强度；指定值会覆盖。 |
 | `enhance.provider` / `enhance.model` | `""` / `""` | 字符串 | 增强模型。两个都空表示跟随当前会话。 |
 | `enhance.timeoutMs` | 20000 | 500–120000 | 单次增强超时。 |
-| `enhance.maxOutputTokens` | 1000 | 64–4096 | 输出上限；命中时整次失败，不写半截。 |
+| `enhance.maxOutputTokens` | 1000 | 64–4096 | 独立增强或切换到其他模型时的输出上限。同模型复用前缀时沿用主请求限制。 |
 | `enhance.minTextLength` | 1 | 1–10000 | 送模型前的最短字符数。按钮本身只按「全空」置灰。 |
 | `enhance.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 空表示跟随当前会话的思考强度。`xhigh` 对应 rc.2 模型目录可声明的档位。 |
 
@@ -60,13 +60,22 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 没有 `webServer` 的组合（例如 `headless` profile）会跳过全部 HTTP 路由，只保留宿主侧的回合事件监听、预测调用和持久化；因此无头模式不需要浏览器，也不会因为缺少路由服务而启动失败。
 
+### 双跟随的前缀约定
+
+预测和增强的模型、思考强度都选「跟随会话」时，各自以最近一次主请求的 `request/header` 为准。尚未发出主请求的选择器变更没有对应缓存。
+
+- 两条路径都沿用完整的 `header.config`，包括模型、思考强度、温度、输出上限和 `stop`。不执行档位回退。若 `prepareCall` 解析出的配置不一致，停止调用。
+- 消息来自当前 `deriveMessages()`，会话 ID、工具声明和 `toolHistory()` 沿用主会话。辅助指令只加在尾部。压缩或消息投影改变了历史时，以内核当前派生结果为准。
+- 这些约束保证插件发给 DSH 的请求形状。实际命中取决于适配器序列化、网关路由、缓存保留时间和服务端分块。旧会话首次调用可能按全量输入计费。
+- 用 Magpie 核验时，对齐 `session`、`model`、`effort`、时间和端点。对输入与缓存分列的记录，缓存读取占比为 `cache_read_tokens / (input_tokens + cache_read_tokens + cache_write_tokens)`。重复增强还可能复用增强模板，不能据此单独证明主请求前缀相同。
+
 ### 输入预测
 
 宿主复用主会话的完整请求前缀，并在 history 末尾追加一条 user 预测指令：
 
 - `next`：只在最近一条消息是助手回复时工作；给下一条用户消息建议。
 - 前缀由 `session.deriveMessages()`、`session.requestHeader()?.tools` 与 `session.toolHistory()` 组成；不改写 system 消息，也不把预测指令放进 `system` 参数。
-- 默认沿用主会话的模型、思考强度与 `maxTokens`；只有显式配置 `predict.provider` / `predict.model` 时才切换到自定义路由。
+- 宿主在等待预测记录写入前记下会话序号。等待期间或准备调用时序号变化，本轮跳过预测。只有显式配置 `predict.provider` / `predict.model` 时才切换到自定义路由。
 - 预测中输入框显示「正在预测中……」；有预测结果时，输入框为空就整句以灰色显示，输入与候选开头一致时只把未输入的后缀以灰色接在后面。草稿非空时要求光标确认在草稿末尾；光标还没落进输入框时按未聚焦处理，所以点进输入框不会让提示闪一下。
 - 宿主监听 `session/event` 的 `turn/end`，为每个完成的回合在持久化 KV 存储里先写一条 `pending` 记录，再调用模型；结果按 `sessionId + turn` 落盘为 `ready`、`none` 或 `error`。同一回合的 `turn/end` 重复到达时，第二次会被已有记录挡住，因此最多只触发一次预测。
 - 预测过程中关闭浏览器或整个 Web 界面都不影响宿主任务；重新打开页面时会从 `/enhance-prompt/prediction` 读回持久化结果。无头运行同样走宿主事件触发，不需要浏览器参与。
@@ -82,14 +91,16 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 ### 增强提示词
 
-宿主校验请求、长度和模型路线后，优先参考输入预测的方式复用当前会话的完整前缀（`session.deriveMessages()`、`session.requestHeader()?.tools`、`session.toolHistory()`、`sessionId`），不改写主会话 `system`，把内置增强指令（`templates/enhance-prompt-system.txt` + `templates/enhance-prompt-user.txt`）与少量只读上下文/禁用工具兼容提示包在 `<system-reminder>` 中追加到末尾，以命中主会话 Prefix Cache；若无会话、空白新会话或末尾存在未完成工具调用，则自动回退为独立请求：
+宿主把增强指令和草稿放入末尾的 `<system-reminder>`。无会话或空白会话使用独立请求。双跟随时，历史会话尚未载入就通过 `sessionData.open` 只读打开，再用运行内核在内存副本上恢复消息及工具历史。恢复不会激活会话或写回日志。
+
+若历史无法读取、主请求头缺失或末尾工具调用只返回了部分结果，双跟随增强会拒绝请求。模型意外要求调用工具时，宿主丢弃工具调用，只在原增强指令末尾补充禁止工具的要求，保留会话前缀并重试一次。
 
 ```
 有会话历史：messages = [...sessionPrefix, user(<system-reminder>...systemTemplate + userTemplate...</system-reminder>)]（不覆盖 system，携带 tools/toolHistory）
 无会话历史：messages = [user(userTemplate.replace("{input}", draft))], system = systemTemplate
 ```
 
-流里通过标签过滤器剥离 `<rewritten_prompt>` 外壳后实时转发 `text-delta`，最后发 `done { text }`；模型失败、超时、取消、截断都发 `error { code }`。首轮结束后先在本地做校验与无损修复（剥离包在 `/` 或 `@` 引用外的反引号、补回紧贴标点前的空格）；若仍存在结构缺失（缺少 `<rewritten_prompt>` 标签、正文为空）或丢字/缩短 `@` 路径与 `/` 命令，则采用极简追加式循环（append-only，保持 `system` 与首条 `user` 逐字节不变以命中服务端 Prefix Cache），追加首轮 `assistant` 输出与结构化错误反馈，最多让模型自我修正 1 轮。每次 attempt 都会重新 `ctx.llm.prepareCall`，同一个 prepared call 只 `stream()` 一次；重试前宿主发 `reset` 事件让预览清空重来。
+流里通过标签过滤器剥离 `<rewritten_prompt>` 外壳后实时转发 `text-delta`，最后发 `done { text }`；模型失败、超时、取消、截断都发 `error { code }`。首轮结束后先在本地做校验与无损修复（剥离包在 `/` 或 `@` 引用外的反引号、补回紧贴标点前的空格）；若仍存在结构缺失（缺少 `<rewritten_prompt>` 标签、正文为空）或丢字/缩短 `@` 路径与 `/` 命令，则采用追加式重试（保留首轮配置和全部输入消息），追加首轮 `assistant` 输出与结构化错误反馈，最多让模型自我修正 1 轮。每次 attempt 都会重新 `ctx.llm.prepareCall`，同一个 prepared call 只 `stream()` 一次；重试前宿主发 `reset` 事件让预览清空重来。
 
 点击增强后客户端立即打开预览面板，收到 `delta` 就逐字追加；流式期间操作区显示「停止」，点击会中止请求、关闭预览并提示「增强提示词已取消」，原稿保持不变。收到完整结果后核对当前会话、输入阶段和草稿修订，再显示「关闭 / 复制增强结果 / 替换草稿」；替换通过 `inputActions.setDraft` 写入增强文本、关闭预览并尝试把焦点还给输入框。草稿含 `@` 引用 chip 或附件时禁用替换并显示原因，保留复制。等待期间改动草稿时关闭预览并提示重试，切换会话时取消旧请求；模型错误、截断、取消也都会关闭预览并回到原稿。
 
@@ -99,15 +110,15 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 ## 模型体验
 
-**增强**优先复用主会话完整前缀缓存（空白会话或无会话时回退独立单次请求）：
+**增强**优先复用主会话请求前缀。
 
 - 指令内容复用同一套 `templates/enhance-prompt-system.txt` 与 `templates/enhance-prompt-user.txt`（与 Raycast 插件保持逐字节一致）：将 `<user_draft>` 隔离为待改写原始数据，要求只扩写不续写、口语升级为专业概念名、按复杂度自动排版、逐字符保留 `/` 命令与 `@` 完整路径及前后空格，并以 `<rewritten_prompt>...</rewritten_prompt>` 输出；复用主会话前缀时追加为末尾 `<system-reminder>` 并附加只读背景/禁用工具兼容提示。
-- 默认跟随会话的模型和思考强度。复用同一模型的会话前缀时沿用会话输出限制，独立增强或切换到其他模型时默认上限为 1000 tokens。思考档位白名单含 rc.2 的 `xhigh`，模型不支持所选档位时按 `off → minimal → low → medium → high → xhigh → max → 模型首个档位` 回退。
+- 默认跟随会话的模型和思考强度。显式指定档位或模型时才按可用档位回退。复用同一模型的会话前缀时沿用会话输出限制，独立增强或切换到其他模型时默认上限为 1000 tokens。
 
 **预测**复用主会话前缀，不写会话：
 
 - `next` 的末尾预测指令要求按对话语言预测用户最可能发的下一条消息，每行一个候选，最多 20 词，不要编号、引号或解释。
-- 预测完整复用主会话的 system、tools、toolHistory 与全部消息，然后把预测指令追加在末尾；默认沿用主会话模型和思考强度，最多 3 个候选；思考档位同样支持 `xhigh` 并按相同顺序回退。
+- 预测沿用主会话的 system、tools、toolHistory 与派生消息，然后在末尾追加预测指令。默认沿用主会话模型和思考强度，最多返回 3 个候选。
 
 ## 限制
 
@@ -122,7 +133,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 - 如果 Codex UI 或其他插件自带一份输入预测，仍可能出现第二个幽灵；本插件不探测、也不自动关闭别的插件，关掉其中一个即可。
 - 增强的 system 模板基于上游原版演进，已重写核心原则与 few-shot 示例（强调只扩写不续写、口语转专业术语、按复杂度分点以及逐字符保留 `/`、`@` 路径及前后空格）。
 - 极短输入（例如 `ui`）仍可能被增强模型扩写成英文；语言锁定只是模板里的指令。
-- 增强的「800 字符左右」只是模板指令，代码不截断；真正的硬上限是 `enhance.maxOutputTokens`，命中时整次失败。
+- 增强的「800 字符左右」只是模板指令。若模型因达到有效输出上限而停止，整次增强失败。
 - 预测历史每个 session 只保留最近 20 回合；更早回合的结果不能再从 `/enhance-prompt/prediction` 读回。浏览器轮询达到 300 次上限后显示「预测请求错误」，不会永远停在「正在预测中……」；后台标签页不轮询。
 - 预测命中 `max-tokens` 时保留到最后一个完整行，这是辅助建议可以接受的降级；增强命中时整次失败。
 
@@ -132,7 +143,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 cd plugins/dsh-enhance-prompt && pnpm check
 ```
 
-`check` 先运行 `node build.mjs` 重新生成 `upstream/client.js`，再跑六组 `node:test`（当前 84 个测试通过）：
+`check` 先运行 `node build.mjs` 重新生成 `upstream/client.js`，再跑六组 `node:test`。双跟随测试覆盖完整配置、预备调用配置变化、跨轮竞争、只读历史回放、工具结果不全和两类重试。
 
 - `templates.test.mjs`：两份增强模板的 sha256 与字节数、占位符替换、trim/剥引号、合并配置的默认值与钳制、推理档位回退、错误分类、模型路线优先级。
 - `host.test.mjs`：增强路由的匿名 401、非 owner 403 且业务回调未执行、owner 流式成功、会话模型回退、`max-tokens` 不写半截、provider 错误分类、超时、缺少模型、客户端断开中止、请求形状校验；测试替身按真实契约对同一 prepared call 的第二次 `stream()` 抛 `INVALID_PREPARED_CALL`，覆盖自动修复重新 `prepareCall`、前缀不变、`reset` 事件以及修复准备失败的错误事件。

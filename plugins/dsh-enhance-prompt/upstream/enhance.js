@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 
-import { REASONING_FALLBACKS, requestedEffort, resolveCallConfig } from './config.js'
+import { REASONING_FALLBACKS, followsSession, prepareCall, resolveCallConfig, resolveRoute } from './config.js'
+import { restoreHistory } from './history.js'
 import {
   closeStream,
   isJsonRequest,
@@ -27,6 +28,7 @@ const PREFIX_COMPAT_NOTE = [
 const QUOTE_EDGE = /^["'\u201C\u201D\u2018\u2019]|["'\u201C\u201D\u2018\u2019]$/g
 const ERROR_STATUS = {
   'no-model': 409,
+  'session-config-changed': 409,
   'too-short': 400,
   'too-long': 413,
   'rate-limit': 429,
@@ -106,12 +108,6 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
     return
   }
 
-  const route = resolveRoute(ctx, sessionId, options)
-  if (route === undefined) {
-    respondJson(response, 409, { reason: 'no-model' })
-    return
-  }
-
   const key = sessionId === '' ? `request:${requestId()}` : sessionId
   const controller = new AbortController()
   const previous = state.enhanceInflight.get(key)
@@ -127,22 +123,32 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
   let opened = false
 
   try {
-    const session = sessionId === '' ? undefined : ctx.sessions.get(sessionId)
-    let built = buildEnhanceRequest(session, text)
+    let session = sessionId === '' ? undefined : ctx.sessions.get(sessionId)
+    const follow = followsSession(options)
+    if (follow && sessionId && !session) {
+      session = await restoreHistory(ctx, sessionId, deadline.signal)
+    }
+    deadline.signal.throwIfAborted()
+    const header = session?.requestHeader?.()
+    const current = header?.config
+    const built = buildEnhanceRequest(session, text, header)
+    if (follow && (built.pending || (built.usesPrefix && (!current?.provider || !current.model)))) {
+      respondJson(response, 409, { reason: 'prefix-unavailable' })
+      return
+    }
+    const route = resolveRoute(ctx, current, options)
+    if (route === undefined) {
+      respondJson(response, 409, { reason: 'no-model' })
+      return
+    }
+    const plan = resolveCallConfig(current, route, options, built.usesPrefix)
     let bestText = ''
+    let messages = built.messages
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
-      const callConfig = resolveCallConfig(session, route, options, built.usesPrefix)
       let call
       try {
-        call = await ctx.llm.prepareCall(
-          callConfig,
-          deadline.signal,
-          (controls, model) => {
-            const effort = selectEffort(model, requestedEffort(session, options, model), controls.reasoningEffort)
-            return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
-          },
-        )
+        call = await prepareCall(ctx.llm, deadline.signal, plan, selectEffort)
       } catch (error) {
         if (response.destroyed) return
         const code = errorCode(error, deadline, controller)
@@ -165,7 +171,7 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
 
       const streamRequest = {
         ...call.config,
-        messages: built.messages,
+        messages,
         ...built.system === undefined ? {} : { system: built.system },
         ...built.tools === undefined ? {} : { tools: built.tools },
         ...built.toolHistory === undefined ? {} : { toolHistory: built.toolHistory },
@@ -212,7 +218,12 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
         return
       }
       if (finish.kind === 'tool-calls' && built.usesPrefix && attempt < MAX_REPAIR_ATTEMPTS) {
-        built = buildEnhanceRequest(undefined, text)
+        // Discard the unexecuted tool call. Extend only our own instruction.
+        const instruction = messages.at(-1).content[0].text
+        messages = [...messages.slice(0, -1), {
+          role: 'user',
+          content: [{ type: 'text', text: `${instruction}\nReturn only <rewritten_prompt> text. Do NOT call tools.` }],
+        }]
         continue
       }
       if (finish.kind !== 'stop') {
@@ -227,10 +238,11 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
       if (check.text !== '') bestText = check.text
       if (check.ok || attempt === MAX_REPAIR_ATTEMPTS) break
 
-      built.messages.push(
+      messages = [
+        ...messages,
         { role: 'assistant', content: [{ type: 'text', text: answer }] },
         { role: 'user', content: [{ type: 'text', text: buildRepairPrompt(check.errors, { forbidTools: built.usesPrefix }) }] },
-      )
+      ]
     }
 
     if (bestText === '') {
@@ -238,6 +250,13 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
       return
     }
     sendEvent(response, { type: 'done', text: bestText })
+  } catch (error) {
+    if (response.destroyed) return
+    if (opened) sendEvent(response, { type: 'error', code: errorCode(error, deadline, controller) })
+    else if (deadline.signal.aborted) {
+      const code = errorCode(error, deadline, controller)
+      respondJson(response, statusOf(code), { reason: code })
+    } else respondJson(response, 409, { reason: 'prefix-unavailable' })
   } finally {
     deadline.dispose()
     response.off('close', onClose)
@@ -261,16 +280,19 @@ export function buildPrefixedEnhancePrompt(text) {
   return `<system-reminder>\n${PREFIX_COMPAT_NOTE}\n\n${SYSTEM_TEMPLATE}\n\n${buildUserPrompt(text)}\n</system-reminder>`
 }
 
-function hasPendingToolCall(message) {
-  if (message === null || typeof message !== 'object' || message.role !== 'assistant') return false
-  const blocks = Array.isArray(message.content) ? message.content : []
-  return blocks.some((block) => block !== null && typeof block === 'object' && block.type === 'tool-call')
+function hasPendingToolCall(messages) {
+  let index = messages.length - 1
+  const completed = new Set()
+  while (messages[index]?.role === 'tool') completed.add(messages[index--].toolCallId)
+  const message = messages[index]
+  return message?.role === 'assistant' && Array.isArray(message.content)
+    && message.content.some(block => block?.type === 'tool-call' && !completed.has(block.id))
 }
 
-export function buildEnhanceRequest(session, text) {
+export function buildEnhanceRequest(session, text, header = session?.requestHeader?.()) {
   const derived = typeof session?.deriveMessages === 'function' ? session.deriveMessages() : undefined
-  if (Array.isArray(derived) && derived.length > 0 && !hasPendingToolCall(derived[derived.length - 1])) {
-    const header = typeof session.requestHeader === 'function' ? session.requestHeader() : undefined
+  const pending = Array.isArray(derived) && hasPendingToolCall(derived)
+  if (Array.isArray(derived) && derived.length > 0 && !pending) {
     const tools = Array.isArray(header?.tools) && header.tools.length > 0 ? header.tools : undefined
     const toolHistory = typeof session.toolHistory === 'function' ? session.toolHistory() : undefined
     const instruction = {
@@ -289,6 +311,7 @@ export function buildEnhanceRequest(session, text) {
 
   return {
     usesPrefix: false,
+    pending,
     messages: [{ role: 'user', content: [{ type: 'text', text: buildUserPrompt(text) }] }],
     system: SYSTEM_TEMPLATE,
     tools: undefined,
@@ -447,26 +470,6 @@ export function buildRepairPrompt(errors, options = {}) {
   ].join('\n')
 }
 
-function resolveRoute(ctx, sessionId, options) {
-  if (options.provider !== '' && options.model !== '') {
-    return { provider: options.provider, model: options.model }
-  }
-  if (sessionId !== '') {
-    const route = ctx.sessions.get(sessionId)?.requestHeader?.()?.config
-    if (isRoute(route)) return { provider: route.provider, model: route.model }
-  }
-  const fallback = ctx.get('agentDefaultModel')?.currentSelection?.()
-  if (isRoute(fallback)) return { provider: fallback.provider, model: fallback.model }
-  return undefined
-}
-
-function isRoute(value) {
-  return typeof value?.provider === 'string'
-    && value.provider !== ''
-    && typeof value.model === 'string'
-    && value.model !== ''
-}
-
 export function selectEffort(model, requested, fallback = '') {
   if (requested === '' && fallback === '') return undefined
   const efforts = model?.reasoning?.efforts
@@ -484,6 +487,7 @@ export function selectEffort(model, requested, fallback = '') {
 }
 
 function errorCode(failure, deadline, controller) {
+  if (failure?.message === 'session-config-changed') return 'session-config-changed'
   if (deadline.timedOut()) return 'timeout'
   if (controller.signal.aborted) return 'cancelled'
   return classifyFailure(failure)

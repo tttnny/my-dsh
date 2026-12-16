@@ -9,7 +9,7 @@ import {
   webServerOf,
   withWebServices,
 } from './transport.js'
-import { REASONING_FALLBACKS, requestedEffort, resolveCallConfig } from './config.js'
+import { REASONING_FALLBACKS, followsSession, prepareCall, resolveCallConfig, resolveRoute } from './config.js'
 import { createMemoryPredictionStore, openPredictionStore } from './prediction-store.js'
 
 export const PREDICT_STATE_ENDPOINT = '/enhance-prompt/prediction'
@@ -120,6 +120,7 @@ async function settleSkippedTurn(ctx, state, sessionId, turn, reason) {
 }
 
 async function startTurnPrediction(ctx, state, session, turn) {
+  const plan = { session, seq: session.seq }
   let store
   try {
     store = await ensurePredictionStore(ctx, state)
@@ -132,7 +133,6 @@ async function startTurnPrediction(ctx, state, session, turn) {
 
   const controller = new AbortController()
   state.predictDispatches.add(controller)
-  const plan = { sessionId: session.id, session, seq: Number(session.seq) }
   try {
     const result = await runPrediction(ctx, state.options.predict, plan, controller.signal)
     const status = result.items.length > 0 ? 'ready' : isBenignReason(result.reason) ? 'none' : 'error'
@@ -244,30 +244,24 @@ function latestTurnEndOf(session) {
 
 async function runPrediction(ctx, options, plan, signal) {
   if (options.enabled === false) return { items: [], reason: 'disabled' }
-  if (Number(plan.session.seq) !== plan.seq) return { items: [], reason: 'session-changed' }
-  const route = resolveRoute(ctx, plan.session, options)
+  const { session, seq } = plan
+  if (session.seq !== seq) return { items: [], reason: 'session-changed' }
+  const header = session.requestHeader()
+  const current = header?.config
+  if (followsSession(options) && (!current?.provider || !current.model)) return { items: [], reason: 'no-route' }
+  const route = resolveRoute(ctx, current, options)
   if (route === undefined) return { items: [], reason: 'no-route' }
-  return await predict(ctx, options, plan.session, route, signal)
-}
-
-async function predict(ctx, options, session, route, signal) {
-  const built = buildPredictionRequest(session, options)
+  const built = buildPredictionRequest(session, options, header)
   if (built === null) return { items: [], reason: 'no-conversation' }
 
-  const config = resolveCallConfig(session, route, options)
+  const callPlan = resolveCallConfig(current, route, options)
   const deadline = timedSignal(signal, options.timeoutMs)
   let text = ''
   let finish
   try {
     deadline.signal.throwIfAborted()
-    const call = await ctx.llm.prepareCall(
-      config,
-      deadline.signal,
-      (controls, model) => {
-        const effort = selectPredictEffort(model, requestedEffort(session, options, model), controls.reasoningEffort)
-        return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
-      },
-    )
+    const call = await prepareCall(ctx.llm, deadline.signal, callPlan, selectPredictEffort)
+    if (session.seq !== seq) return { items: [], reason: 'session-changed' }
     const request = {
       ...call.config,
       messages: built.messages,
@@ -320,25 +314,7 @@ export function selectPredictEffort(model, requested, fallback = '') {
   return ids[0]
 }
 
-function resolveRoute(ctx, session, options) {
-  if (options.provider !== '' && options.model !== '') {
-    return { provider: options.provider, model: options.model }
-  }
-  const route = session.requestHeader()?.config
-  if (isRoute(route)) return route
-  const fallback = ctx.get('agentDefaultModel')?.currentSelection()
-  if (isRoute(fallback)) return fallback
-  return undefined
-}
-
-function isRoute(value) {
-  return typeof value?.provider === 'string'
-    && value.provider !== ''
-    && typeof value.model === 'string'
-    && value.model !== ''
-}
-
-export function buildPredictionRequest(session, options = {}) {
+export function buildPredictionRequest(session, options = {}, header = session.requestHeader?.()) {
   const messages = session.deriveMessages()
   if (!Array.isArray(messages) || messages.length === 0) return null
 
@@ -349,7 +325,6 @@ export function buildPredictionRequest(session, options = {}) {
   const lastAssistant = plainText(blocks)
   if (lastAssistant === '') return null
 
-  const header = typeof session.requestHeader === 'function' ? session.requestHeader() : undefined
   const tools = Array.isArray(header?.tools) && header.tools.length > 0 ? header.tools : undefined
   const toolHistory = typeof session.toolHistory === 'function' ? session.toolHistory() : undefined
   const instruction = {

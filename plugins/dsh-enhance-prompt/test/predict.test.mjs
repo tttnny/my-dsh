@@ -208,6 +208,31 @@ test('host prediction reuses the session prefix and appends the next-message ins
   assert.match(capture.request.messages.at(-1).content[0].text, /Predict the user's next message\./)
 })
 
+test('follow mode preserves every header control even when the effort catalog changes', async () => {
+  const config = { provider: 'p', model: 'm', maxTokens: 3333, temperature: 0, stop: ['A', 'B'], reasoningEffort: 'high' }
+  const session = sessionOf([{ role: 'assistant', content: [{ type: 'text', text: 'answer' }] }], 2, { config })
+  const capture = {}
+  const routes = mount({ session, prepareCall: (options, signal, configure) => {
+    const { provider, model, ...controls } = options
+    const proposed = configure?.(controls, { reasoning: { efforts: [{ id: 'low' }] } }) ?? controls
+    capture.proposal = { provider, model, ...proposed }
+    return streamCall('ready', capture)(capture.proposal)
+  } })
+  emitTurnEnd(routes, session, 1)
+  assert.equal((await waitForPrediction(routes)).status, 'ready')
+  assert.deepEqual(capture.proposal, config)
+})
+
+test('a session advancing during storage cannot lend its prefix to an older prediction', async () => {
+  const session = sessionOf([{ role: 'assistant', content: [{ type: 'text', text: 'answer' }] }])
+  let calls = 0
+  const routes = mount({ session, prepareCall: options => { calls++; return streamCall('wrong')(options) } })
+  emitTurnEnd(routes, session, 1)
+  session.seq++
+  assert.equal((await waitForPrediction(routes)).status, 'none')
+  assert.equal(calls, 0)
+})
+
 test('a custom prediction route keeps its configured output cap', async () => {
   const capture = {}
   const session = sessionOf([

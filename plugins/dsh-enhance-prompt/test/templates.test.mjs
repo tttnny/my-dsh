@@ -302,19 +302,19 @@ test('resolveRoute prefers the configured pair, then the Session, then the defau
     get: () => ({ currentSelection: () => ({ provider: 'default-p', model: 'default-m' }) }),
   }
   assert.deepEqual(
-    resolveRoute(ctx, 's1', { provider: 'config-p', model: 'config-m' }),
+    resolveRoute(ctx, session.requestHeader().config, { provider: 'config-p', model: 'config-m' }),
     { provider: 'config-p', model: 'config-m' },
   )
   assert.deepEqual(
-    resolveRoute(ctx, 's1', { provider: '', model: '' }),
+    resolveRoute(ctx, session.requestHeader().config, { provider: '', model: '' }),
     { provider: 'session-p', model: 'session-m' },
   )
   assert.deepEqual(
-    resolveRoute({ sessions: { get: () => undefined }, get: ctx.get }, 's1', { provider: '', model: '' }),
+    resolveRoute({ sessions: { get: () => undefined }, get: ctx.get }, undefined, { provider: '', model: '' }),
     { provider: 'default-p', model: 'default-m' },
   )
   assert.equal(
-    resolveRoute({ sessions: { get: () => undefined }, get: () => undefined }, 's1', { provider: '', model: '' }),
+    resolveRoute({ sessions: { get: () => undefined }, get: () => undefined }, undefined, { provider: '', model: '' }),
     undefined,
   )
 })
