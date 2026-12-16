@@ -23,7 +23,7 @@ export async function readRegistry(url, format, timeout, accept) {
 }
 
 export async function waitForPublishedPackage(registry, name, targets, {
-  read = (packument) => packument, waitMs = 15 * 60_000, retryMs = 15_000,
+  read = (packument) => packument, waitMs = 15 * 60_000, retryMs = 15_000, onVisible,
 } = {}) {
   const url = `${registry}/${name.replace('/', '%2F')}`;
   const fetchPackument = (timeout) => readRegistry(url, 'json', timeout, 'application/json');
@@ -33,13 +33,21 @@ export async function waitForPublishedPackage(registry, name, targets, {
   const timeout = () => Math.min(30_000, Math.max(1, deadline - Date.now()));
   const details = targets.map(({ version, tag }) => `${version}（${tag}）`).join('、');
   let lastError;
+  let versionSeen = false;
+  let tagSeen = false;
   while (Date.now() < deadline) {
     try {
       const packument = await fetchPackument(timeout());
+      if (onVisible && !versionSeen && targets.every(({ version }) => Object.hasOwn(packument?.versions ?? {}, version))) {
+        versionSeen = true;
+        onVisible('版本首次可见');
+      }
       const ready = targets.every(({ version, tag }) => (
         Object.hasOwn(packument?.versions ?? {}, version) && packument['dist-tags']?.[tag] === version
       ));
       if (ready) {
+        if (!tagSeen) onVisible?.('版本和标签首次匹配');
+        tagSeen = true;
         const result = await read(packument, timeout());
         if (result !== undefined) return result;
       }

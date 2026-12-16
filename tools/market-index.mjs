@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 import { defaultRegistry, waitForPublishedPackage } from './lib/npm-registry.mjs';
+import { startTimer } from './lib/release-timing.mjs';
 import { findPresetPatchConfig, loadPresetYamlParser, parsePresetYaml } from './lib/preset-yaml.mjs';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 
@@ -23,6 +24,7 @@ function parseArgs(argv) {
   return out;
 }
 
+const indexed = startTimer('生成市场索引');
 const args = parseArgs(process.argv.slice(2));
 const known = new Set(['out', 'url', 'registry', 'json', 'expected']);
 for (const key of Object.keys(args)) {
@@ -123,7 +125,8 @@ function toRepository(value) {
 async function buildEntry(info, targets) {
   const { kind, dir, name, pkg } = info;
   const notes = [];
-  const packument = await waitForPublishedPackage(registry, name, targets);
+  const visible = targets.length ? startTimer(`市场索引 ${name}`) : undefined;
+  const packument = await waitForPublishedPackage(registry, name, targets, { onVisible: visible });
   if (!packument) return { notes: [name + ' 在 registry 上返回 404，暂不列入索引'] };
   const listed = new Set();
   const versions = [];
@@ -309,6 +312,7 @@ if (problems.length > 0) {
 
 mkdirSync(outDir, { recursive: true });
 writeJson(join(outDir, 'index.json'), index);
+indexed();
 
 if (json) {
   console.log(JSON.stringify({

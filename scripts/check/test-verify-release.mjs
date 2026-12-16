@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 
-import { fetchVerifiedArchive } from '../../tools/verify-release.mjs';
+import { fetchVerifiedArchive, prepareRelease } from '../../tools/verify-release.mjs';
+
+delete process.env.GITHUB_STEP_SUMMARY;
 
 const archive = Buffer.from('fixture archive');
 const entry = {
@@ -59,4 +64,68 @@ test('release verification rejects a tarball whose npm integrity differs', async
   const { url, reads } = await registry(t, { npmIntegrity: 'sha512-wrong' });
   await assert.rejects(fetchVerifiedArchive(url, entry, retry), /完整性/u);
   assert.deepEqual(reads(), [1, 1]);
+});
+
+test('environment preparation overlaps downloads and preserves receipt order', async () => {
+  const started = [];
+  const gate = Promise.withResolvers();
+  const work = prepareRelease(['first', 'second'], async () => {
+    started.push('kernel');
+    await gate.promise;
+  }, async (name) => {
+    started.push(name);
+    if (name === 'first') await gate.promise;
+    return name;
+  });
+  assert.deepEqual(started, ['kernel', 'first', 'second']);
+  gate.resolve();
+  assert.deepEqual(await work, ['first', 'second']);
+});
+
+test('preparation waits for all writers and reports both failures before cleanup', async () => {
+  const gate = Promise.withResolvers();
+  let finished = false;
+  const work = prepareRelease([entry], async () => { throw new Error('kernel failed'); }, async () => {
+    await gate.promise;
+    throw new Error('download failed');
+  }).finally(() => { finished = true; });
+  const check = assert.rejects(work, /kernel failed\ndownload failed/u);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(finished, false);
+  gate.resolve();
+  await check;
+});
+
+test('delayed version and tag visibility are recorded once even when the archive needs retrying', async (t) => {
+  const { url } = await registry(t, { tagDelayed: true, tarballDelayed: true });
+  const milestones = [];
+  await fetchVerifiedArchive(url, entry, { ...retry, onVisible: (label) => milestones.push(label) });
+  assert.deepEqual(milestones, ['版本首次可见', '版本和标签首次匹配']);
+});
+
+test('a partial npm failure passes only confirmed uploads to the background workflow', (t) => {
+  const tmp = resolve(import.meta.dirname, '../../tmp');
+  mkdirSync(tmp, { recursive: true });
+  const dir = mkdtempSync(join(tmp, 'test-publish-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archives = ['first', 'second', 'third'].map((name) => {
+    const filename = name + '.tgz';
+    writeFileSync(join(dir, filename), archive);
+    return { name, version: entry.version, filename, sha256: entry.sha256 };
+  });
+  writeFileSync(join(dir, 'archives.json'), JSON.stringify(archives));
+  const output = join(dir, 'output');
+  const summary = join(dir, 'summary');
+  writeFileSync(join(dir, 'npm'), '#!/bin/sh\ncase "$2" in */first.tgz) exit 0 ;; *) exit 1 ;; esac\n', { mode: 0o755 });
+  const result = spawnSync(process.execPath, [resolve(import.meta.dirname, '../../tools/release-packages.mjs'), 'publish', dir], {
+    env: { PATH: dir, NODE_AUTH_TOKEN: 'fixture', DIST_TAG: entry.tag, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /second@1.2.3 发布失败/u);
+  assert.equal(readFileSync(output, 'utf8'), 'published=true\n');
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'published.json'), 'utf8')), [{ ...entry, name: 'first' }]);
+  const report = readFileSync(summary, 'utf8');
+  assert.match(report, /npm publish first@1.2.3 · \d+ ms/u);
+  assert.match(report, /未尝试 · third/u);
 });

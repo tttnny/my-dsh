@@ -1,0 +1,82 @@
+name: post-publish
+run-name: 验收发布 · ${{ github.event.workflow_run.run_number }}
+
+on:
+  workflow_run:
+    workflows: [publish]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  receipt:
+    if: ${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      published: ${{ steps.read.outputs.published }}
+    steps:
+      - name: Read successful uploads from this release attempt
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          result=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[].steps[] | select(.name == "Save receipt for background verification") | .conclusion')
+          if [[ "$result" == skipped ]]; then
+            echo "没有成功上传的包，跳过验收。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$result" != success ]]; then
+            echo "::error::发布回执未能保存，请核实发布结果。"
+            exit 1
+          fi
+          gh run download "$RUN_ID" --name "published-$ATTEMPT" --dir tmp
+          published=$(jq -ce 'select(type == "array" and length > 0)' tmp/published.json)
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: receipt
+    if: ${{ needs.receipt.outputs.published != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify published npm packages and cold-start DSH
+        env:
+          PUBLISHED: ${{ needs.receipt.outputs.published }}
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+        run: |
+          corepack enable
+          mkdir -p tmp
+          printf '%s\n' "$PUBLISHED" > tmp/published.json
+          node tools/verify-release.mjs tmp/published.json
+
+  market:
+    needs: receipt
+    if: ${{ needs.receipt.outputs.published != '' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/market.yml
+    with:
+      expected: ${{ needs.receipt.outputs.published }}

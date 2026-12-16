@@ -3,6 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { basename } from 'node:path';
 
 import { listPackages, repoRoot } from './lib/repo.mjs';
+import { startTimer } from './lib/release-timing.mjs';
+
+const planned = startTimer('生成发布计划');
 
 function parseArgs(argv) {
   const out = {};
@@ -116,4 +119,5 @@ if (plan.publish.length === 0 && plan.blocked.length === 0) {
 const stream = json ? process.stderr : process.stdout;
 for (const line of lines) stream.write(`${line}\n`);
 if (json) process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
+planned();
 process.exit(plan.blocked.length === 0 && plan.publish.length > 0 ? 0 : 1);

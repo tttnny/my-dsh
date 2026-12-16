@@ -94,7 +94,7 @@ function fixture(t) {
   put('AGENTS.md', '');
   mkdirSync(join(dir, '.githooks'));
   mkdirSync(join(dir, 'tools/lib'), { recursive: true });
-  for (const path of ['preset-compose.mjs', 'market-index.mjs', 'lib/repo.mjs', 'lib/preset-yaml.mjs', 'lib/npm-registry.mjs']) {
+  for (const path of ['preset-compose.mjs', 'market-index.mjs', 'lib/repo.mjs', 'lib/preset-yaml.mjs', 'lib/npm-registry.mjs', 'lib/release-timing.mjs']) {
     copyFileSync(join(root, 'tools', path), join(dir, 'tools', path));
   }
   put('presets/demo/demo.patch.yml', patch);

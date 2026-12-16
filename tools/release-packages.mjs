@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 import { pluginDetails } from './lib/plugin-details.mjs';
+import { startTimer } from './lib/release-timing.mjs';
 
 const [command, input, destination] = process.argv.slice(2);
 
@@ -52,10 +53,12 @@ function pack(planFile, outputDir) {
     if (!entry || entry.name !== name || entry.pkg.version !== version) throw new Error('包声明与计划不一致：' + rel);
     return entry;
   });
+  const checked = startTimer('安装依赖与发布前检查');
   const checkStarted = Date.now();
   const check = spawnSync('npm', ['run', 'check', '--', '--install', '--packages', selected.map(({ rel }) => rel).join(',')], {
     cwd: root, stdio: 'inherit',
   });
+  checked();
   if (check.status !== 0) throw new Error('待发包检查失败：' + (check.error?.message ?? check.signal ?? check.status));
 
   mkdirSync(outputDir, { recursive: true });
@@ -68,9 +71,11 @@ function pack(planFile, outputDir) {
         && statSync(join(entry.dir, main), { throwIfNoEntry: false })?.mtimeMs >= checkStarted) {
       args.push('--ignore-scripts');
     }
+    const packed = startTimer(`npm pack ${name}@${version}`);
     const result = spawnSync('npm', args, {
       cwd: entry.dir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
     });
+    packed();
     if (result.stderr) process.stderr.write(result.stderr);
     if (result.status !== 0) throw new Error(name + ' 打包失败：' + (result.error?.message ?? (result.stdout?.trim() || result.signal || result.status)));
     const [archive] = JSON.parse(result.stdout);
@@ -102,7 +107,9 @@ function publish(dir) {
     for (const archive of archives) {
       const { filename, name, version, sha256: digest } = archive;
       console.log('\n=== npm publish ' + name + '@' + version + '（' + tag + '）');
+      const uploaded = startTimer(`npm publish ${name}@${version}`);
       const result = spawnSync('npm', ['publish', join(dir, filename), '--ignore-scripts', '--access', 'public', '--tag=' + tag], { stdio: 'inherit' });
+      uploaded();
       if (result.status !== 0) {
         failed = archive;
         throw new Error(name + '@' + version + ' 发布失败：' + (result.error?.message ?? result.signal ?? result.status));
@@ -117,7 +124,11 @@ function publish(dir) {
     const remaining = archives.slice(published.length).map(({ name }) => name);
     if (remaining.length) lines.push('', '待续发包名（若失败原因是响应不明，先核对该包是否已发）', '', remaining.join(', '));
     summary('## npm 发布结果 · ' + tag + '\n\n' + lines.join('\n'));
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'published=' + JSON.stringify(published) + '\n');
+    if (published.length) {
+      writeJson(join(dir, 'published.json'), published);
+      summary('npm 已接受上述成功上传的包。公开可用性、冷启动和市场部署由 post-publish 独立验证。');
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'published=true\n');
+    }
   }
 }
 

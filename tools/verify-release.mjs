@@ -10,13 +10,16 @@ import { bootWeb, bundleLoadErrors, redactLogin, runWithHome } from './lib/host-
 import { defaultRegistry, readRegistry, waitForPublishedPackage } from './lib/npm-registry.mjs';
 import { compareVersions, listPackages, readJson, repoRoot } from './lib/repo.mjs';
 import { exchangeWebLogin } from './lib/web-login.mjs';
+import { startTimer, timed } from './lib/release-timing.mjs';
 
 const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 
 export function fetchVerifiedArchive(registry, entry, options = {}) {
   const { name, version, sha256 } = entry;
   const spec = `${name}@${version}`;
+  const elapsed = startTimer(spec);
   return waitForPublishedPackage(registry, name, [entry], {
+    onVisible: elapsed,
     ...options,
     async read(packument, timeout) {
       const { tarball, integrity } = packument.versions[version].dist ?? {};
@@ -33,6 +36,7 @@ export function fetchVerifiedArchive(registry, entry, options = {}) {
       if (!integrity.split(/\s+/u).includes(sri) || digest !== sha256) {
         throw new Error(`${spec} 的压缩包完整性与 npm 或 CI 发布记录不符`);
       }
+      elapsed('压缩包通过 npm 和 CI 哈希校验');
       return archive;
     },
   });
@@ -57,7 +61,7 @@ function selectReleasedPackages(root, receipt) {
 }
 
 async function runChecked(home, label, argv, timeoutMs) {
-  const { status, output } = await runWithHome(home, argv, timeoutMs);
+  const { status, output } = await timed(label, () => runWithHome(home, argv, timeoutMs));
   if (status !== 0) {
     const tail = redactLogin(output.trim()).split('\n').slice(-30).join('\n');
     throw new Error(`${label}失败（${status === null ? '超时' : `退出码 ${status}`}）\n${tail}`);
@@ -97,6 +101,16 @@ async function checkWeb(bin, home, profile, overlay, entries) {
   }
 }
 
+export async function prepareRelease(entries, prepare, download) {
+  const [kernel, ...archives] = await Promise.allSettled([
+    timed('准备隔离 DSH 环境', prepare),
+    ...entries.map(async (entry) => download(entry)),
+  ]);
+  const failures = [kernel, ...archives].filter((result) => result.status === 'rejected');
+  if (failures.length) throw new Error(failures.map(({ reason }) => reason.message ?? String(reason)).join('\n'));
+  return archives.map(({ value }) => value);
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true, options: { 'dsh-bin': { type: 'string' }, registry: { type: 'string' } },
@@ -111,34 +125,31 @@ async function main() {
   const home = join(workspace, 'home');
   const profile = 'release-check';
   try {
-    const downloads = await Promise.allSettled(entries.map(async (entry) => {
-      const bytes = await fetchVerifiedArchive(registry, entry);
-      const path = join(workspace, `${entry.name.replace(/^@/u, '').replace('/', '-')}-${entry.version}.tgz`);
-      writeFileSync(path, bytes);
-      console.log(`verify-release: ${entry.name}@${entry.version} · ${entry.tag} · npm 与 CI 哈希一致`);
-      return path;
-    }));
-    const failed = downloads.flatMap((result) => result.status === 'rejected' ? [result.reason.message] : []);
-    if (failed.length > 0) throw new Error(failed.join('\n'));
-    const archives = downloads.map((result) => result.value);
     const versions = entries.map(({ dshVersion }) => dshVersion).sort(compareVersions);
     const version = versions.at(-1);
     const kernel = join(workspace, 'kernel');
     const bin = values['dsh-bin'] === undefined ? join(kernel, 'node_modules/.bin/dsh') : resolve(values['dsh-bin']);
-    if (values['dsh-bin'] === undefined) {
-      await runChecked(home, `安装 DSH ${version}`, ['npm', 'install', '--prefix', kernel,
-        '--no-audit', '--no-fund', '--registry', registry, `@deepseek-ai/dsh@${version}`], 5 * 60_000);
-    }
-    const installedVersion = (await runChecked(home, '读取 DSH 版本', [bin, '--version'], 30_000)).trim();
-    if (installedVersion !== version) throw new Error(`验收需要 DSH ${version}，实际为 ${installedVersion}`);
-    await runChecked(home, '创建隔离 Web profile', [bin, '--profile', profile, '--from-default-profile', 'web', '--dump-config'], 60_000);
+    const archives = await prepareRelease(entries, async () => {
+      if (values['dsh-bin'] === undefined) {
+        await runChecked(home, `安装 DSH ${version}`, ['npm', 'install', '--prefix', kernel,
+          '--no-audit', '--no-fund', '--registry', registry, `@deepseek-ai/dsh@${version}`], 5 * 60_000);
+      }
+      const installedVersion = (await runChecked(home, '读取 DSH 版本', [bin, '--version'], 30_000)).trim();
+      if (installedVersion !== version) throw new Error(`验收需要 DSH ${version}，实际为 ${installedVersion}`);
+      await runChecked(home, '创建隔离 Web profile', [bin, '--profile', profile, '--from-default-profile', 'web', '--dump-config'], 60_000);
+    }, async (entry) => {
+      const bytes = await fetchVerifiedArchive(registry, entry);
+      const path = join(workspace, `${entry.name.replace(/^@/u, '').replace('/', '-')}-${entry.version}.tgz`);
+      writeFileSync(path, bytes);
+      return path;
+    });
     await runChecked(home, '安装已验证的发布包', [bin, 'plugin', '--profile', profile, 'add',
       '--ignore-scripts', '--registry', registry, ...archives], 5 * 60_000);
     for (const { name, version } of entries) {
       const installed = readJson(join(home, 'profiles', profile, 'node_modules', name, 'package.json'));
       if (installed.name !== name || installed.version !== version) throw new Error(`已安装的 ${name} 与发布记录不符`);
     }
-    await checkWeb(bin, home, profile, join(workspace, 'overlay.yml'), entries);
+    await timed('Web 冷启动与客户端检查', () => checkWeb(bin, home, profile, join(workspace, 'overlay.yml'), entries));
     console.log(`verify-release: ${entries.length} 个 npm 包安装通过，DSH ${version} 隔离 Web 冷启动通过`);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
