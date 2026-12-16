@@ -24,7 +24,8 @@ export function renderNudge(count: number, summaryOnly = false): string {
   return head
     + 'Send one now: a one-line title with what you have concluded so far, and a structured, chat-style message '
     + '(a well structured paragraph with a few bullet points, under ~1000 characters) with the details and what you will do next, '
-    + 'batched with your next tool calls.';
+    + 'batched with your next tool calls. '
+    + 'Write it in Markdown: use a blank line between paragraphs (a single newline is not a paragraph break), and start each bullet point with "- ".';
 }
 
 export function hasProse(content: readonly ContentBlock[]): boolean {

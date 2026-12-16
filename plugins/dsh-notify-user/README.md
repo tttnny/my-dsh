@@ -142,7 +142,7 @@ dsh plugin --profile web add @lynn123411/dsh-notify-user
 
 催办是一条 user 消息，来源 `notify-user-nudge`、`form: 'notice'`，只进模型上下文，对话流里画成一行 context。正文：
 
-> You have gone N tool calls without a notify_user update — the user has seen no progress from you since. Send one now: a one-line title with what you have concluded so far, and a structured, chat-style message (a well structured paragraph with a few bullet points, under ~1000 characters) with the details and what you will do next, batched with your next tool calls.
+> You have gone N tool calls without a notify_user update — the user has seen no progress from you since. Send one now: a one-line title with what you have concluded so far, and a structured, chat-style message (a well structured paragraph with a few bullet points, under ~1000 characters) with the details and what you will do next, batched with your next tool calls. Write it in Markdown: use a blank line between paragraphs (a single newline is not a paragraph break), and start each bullet point with "- ".
 
 只报摘要时催办只要求一行标题。
 

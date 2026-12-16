@@ -52,6 +52,13 @@ test('只报摘要的状态机注入同样短的文案', () => {
   assert.doesNotMatch(notice.content[0].text, /structured, chat-style message/);
 });
 
+test('结构化催办明确要求用 Markdown 的空行分段和 - 列表', () => {
+  const text = renderNudge(3);
+  assert.match(text, /blank line between paragraphs/);
+  assert.match(text, /single newline is not a paragraph break/);
+  assert.match(text, /start each bullet point with "- "/);
+});
+
 test('催过就清零，再满阈值才再催', () => {
   const nudge = controller(() => 3);
   const who = session();
