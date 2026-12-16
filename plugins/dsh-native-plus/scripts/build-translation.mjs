@@ -17,7 +17,7 @@ const translationGate = 'nativePlusTranslation';
 const root = (name) => dirname(require.resolve(`${name}/package.json`));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
-export const PINNED_UPSTREAM_VERSION = '0.3.0-rc.2';
+export const PINNED_UPSTREAM_VERSION = '0.3.0-rc.3';
 
 export const UPSTREAM_SOURCE_HASHES = {
   '@deepseek-ai/dsh-experimental-translator/src/index.ts': '195be853258f1a20f2b6cdfdb8bd9915cf4c8256b725fcda9125fb20b0b1a291',

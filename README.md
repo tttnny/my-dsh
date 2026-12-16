@@ -69,7 +69,7 @@
     </tr>
     <tr>
       <td><a href="./plugins/dsh-creator-run-code"><code>@lynn123411/dsh-creator-run-code</code></a></td>
-      <td><b>创造模式 Run code</b><br>通过 <code>run_code</code> 调用创造模式工具，在对话中显示工作流进度。电脑操作沿用 DSH 内置设置与 CUA provider。适用于 DSH 0.3.0-rc.2。</td>
+      <td><b>创造模式 Run code</b><br>通过 <code>run_code</code> 调用创造模式工具，在对话中显示工作流进度。电脑操作沿用 DSH 内置设置与 CUA provider。适用于 DSH 0.3.0-rc.3。</td>
       <td>在插件页选择本地目录。发布后可用 <code>dsh plugin --profile web add @lynn123411/dsh-creator-run-code</code>。</td>
     </tr>
   </tbody>

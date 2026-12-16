@@ -43,7 +43,7 @@ try {
   kernelAnchor();
 } catch (error) {
   kernelAvailable = false;
-  console.log(`\n== skip upstream preset check ==\nNo DSH kernel available (${error.message}). Set DSH_INSTALL_DIR or install DSH >=0.3.0-rc.2 and retry`);
+  console.log(`\n== skip upstream preset check ==\nNo DSH kernel available (${error.message}). Set DSH_INSTALL_DIR or install DSH >=0.3.0-rc.3 and retry`);
   console.log('\n== skip runtime check ==\nNo DSH kernel available; skipped test/runtime.mjs.');
 }
 
