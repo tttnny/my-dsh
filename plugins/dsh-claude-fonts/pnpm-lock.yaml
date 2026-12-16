@@ -14,6 +14,9 @@ importers:
       '@deepseek-ai/cordis-plugin-include':
         specifier: 1.2.0
         version: 1.2.0(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)(@deepseek-ai/cordis@4.2.0)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: '>=0.3.0-rc.2'
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)
       '@deepseek-ai/schemastery':
         specifier: ^3.20.0
         version: 3.20.0
@@ -101,6 +104,11 @@ packages:
 
   '@deepseek-ai/cosmokit@1.10.0':
     resolution: {integrity: sha512-VsMEVAWWunVrksLYkVQAsfi/HXRswXaxzW3uP2ChLbTE6KWWXC9TbLYab3mYH2Mjrt10eIpN/+8HjhK22FQ8EQ==}
+
+  '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.2':
+    resolution: {integrity: sha512-G7cYNM09nSu5o85CNeKMH0qoJ/rx32is/TmQy8jqUjHa3a9mCO2EllvgqbfuvcvNNPWDnNQOyC21A5Q9VDd6NA==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.0
 
   '@deepseek-ai/schemastery@3.20.0':
     resolution: {integrity: sha512-5jjK2uORfj3SK+mcoK+4gBCIDxuoL1mI3BQ5IDoAgRBQE98Znuxg6CBsyJAebuQY5iVbRfACFzggUg7qVW9B+Q==}
@@ -495,6 +503,10 @@ snapshots:
       '@deepseek-ai/cordis-plugin-loader': 1.2.0-alpha.3(@deepseek-ai/cordis@4.2.0)
 
   '@deepseek-ai/cosmokit@1.10.0': {}
+
+  '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.0(@deepseek-ai/cordis-plugin-include@1.2.0)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)
 
   '@deepseek-ai/schemastery@3.20.0':
     dependencies:

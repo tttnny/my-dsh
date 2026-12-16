@@ -6,7 +6,7 @@
 
 这个插件把原来的 `dsh-composer-predictions` 和 `dsh-enhance-prompt` 合成一个包，覆盖输入框里的两条辅助路径：
 
-- **输入预测**：回合结束后在空输入框里给出下一句建议，一个开关控制。Tab 采纳当前候选，Alt+↓ / Alt+↑ 换候选，Escape 关闭。只补全草稿，不发送消息。
+- **输入预测**：回合结束后在空输入框里给出下一句建议。Tab 采纳当前候选，Alt+↓ / Alt+↑ 换候选，Escape 关闭。只补全草稿，不发送消息。
 - **增强提示词**：有草稿时，点输入框右下角、模型选择器左侧的六芒星按钮。增强期间结果在输入框旁流式预览，可随时停止；完成后可复制或替换草稿。原稿在替换前保持不动；草稿含 `@` 引用或附件时禁用替换并说明原因。草稿为空时按钮不显示。
 
 两种功能都只改草稿，不写会话历史，也不碰附件。模型调用走宿主 `ctx.llm`，浏览器只向同源宿主路由读取状态，没有第二份凭据。输入预测由宿主在回合结束时触发并持久化，浏览器刷新、关闭页面或无界面运行都不会打断宿主侧的预测。
@@ -19,13 +19,15 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 这条命令把包写进 profile 的 `dependencies` 与 `dsh.profile.bundles`。包内 `cordis.patch.yml` 插入一条根层 Loader 行（`id: enhance-prompt`），同一条行同时装载宿主半边和浏览器半边。
 
-插件没有 bundle 级的总开关：启用 bundle 就出现按钮和预测。输入预测在插件详情页的配置卡里有一个开关；增强提示词靠按钮触发，没有额外开关。
+输入预测默认开启，增强提示词由输入框按钮触发。
 
 在**插件 → 增强提示词与输入预测**下分别配置「输入预测」和「增强提示词」。
 
 ## 配置
 
-配置卡分「输入预测」与「增强提示词」两节，保存后立即生效，不需要重启。输入预测的开关在节标题右侧；关掉后不再请求，也不再显示建议。超时、输出上限、候选数等放在每节的「高级设置」折叠区。字段默认值、数值范围与思考档位由宿主 `GET /enhance-prompt/settings` 随 `{ values, defaults, ranges, efforts }` 一并返回，配置卡只按这份元数据渲染和校验，不再在客户端手抄一份常量。
+配置卡按「输入预测」和「增强提示词」分组，每组只设置模型和思考强度。两项默认跟随当前会话。指定其他模型或思考强度可能无法复用前缀缓存，单次调用成本可能升高。
+
+下表列出宿主支持的配置。页面保存和恢复默认值只涉及模型与思考强度，其余参数由宿主配置管理。
 
 | 字段 | 默认 | 范围 | 说明 |
 | --- | --- | --- | --- |
@@ -39,11 +41,11 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 | `enhance.timeoutMs` | 20000 | 500–120000 | 单次增强超时。 |
 | `enhance.maxOutputTokens` | 1000 | 64–4096 | 输出上限；命中时整次失败，不写半截。 |
 | `enhance.minTextLength` | 1 | 1–10000 | 送模型前的最短字符数。按钮本身只按「全空」置灰。 |
-| `enhance.reasoningEffort` | `"off"` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 默认关闭思考；空表示跟随模型默认。`xhigh` 对应 rc.2 模型目录可声明的档位。 |
+| `enhance.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 空表示跟随当前会话的思考强度。`xhigh` 对应 rc.2 模型目录可声明的档位。 |
 
 配置保存在 patch 行 `id: enhance-prompt` 的 `config` 里。除了配置卡，也可以直接改插件自己的 `cordis.patch.yml`，或在 profile 的 `cordis.patch.yml` 里用同一个 id 覆盖 `config`，然后重组 profile。
 
-配置卡会校验数值范围、思考档位和模型路线：模型必须在宿主当前目录里，只填 provider 或 model 会被拒绝。有修改时，保存栏会保持可见。保存时若数值超出范围，页面会展开对应分组，定位到首个错误并显示有效范围。保存失败会保留草稿，不覆盖上一次成功保存的配置。旧配置键 `predict.nextEnabled` 已移除：插件启动时会为仍保存该键的 profile 做一次内存迁移（`nextEnabled: false` 时迁移为 `predict.enabled: false`，保持原来的关闭状态），下一次保存配置会删掉旧键并只写 `predict.enabled`；若无法保存，请在配置卡里确认输入预测开关或手动改为 `predict.enabled`。
+保存失败时保留草稿。旧配置中的 `predict.nextEnabled: false` 会迁移为 `predict.enabled: false`。
 
 ## 实现
 
@@ -93,14 +95,14 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 ### 配置卡
 
-配置卡是插件页面里的一个 React 组件，自己读 `/enhance-prompt/settings` 与 `/enhance-prompt/models`，保存时把两节完整值 POST 回去。GET/POST 的响应形状是 `{ values, defaults, ranges, efforts }`：配置卡用 `values` 生成表单、用 `defaults` 恢复默认值、用 `ranges` 渲染数值上下界与校验、用 `efforts` 渲染思考档位（含 `xhigh`），不再保存一份客户端默认值；服务端保存校验也使用 `config.js` 里的同一份常量和档位白名单。它不在浏览器本地存一份开关：所有页面、所有标签页读的是 profile 里的同一份配置。保存成功后通过页面内订阅和 `localStorage` 变更戳让输入框里的预测立即换用新值。
+配置卡从 `/enhance-prompt/settings` 读取当前值、默认值和可选思考强度，从 `/enhance-prompt/models` 读取模型目录。保存时每组只提交 `provider`、`model` 和 `reasoningEffort`。保存成功后通过页面内订阅和 `localStorage` 变更戳通知其他页面。
 
 ## 模型体验
 
 **增强**优先复用主会话完整前缀缓存（空白会话或无会话时回退独立单次请求）：
 
 - 指令内容复用同一套 `templates/enhance-prompt-system.txt` 与 `templates/enhance-prompt-user.txt`（与 Raycast 插件保持逐字节一致）：将 `<user_draft>` 隔离为待改写原始数据，要求只扩写不续写、口语升级为专业概念名、按复杂度自动排版、逐字符保留 `/` 命令与 `@` 完整路径及前后空格，并以 `<rewritten_prompt>...</rewritten_prompt>` 输出；复用主会话前缀时追加为末尾 `<system-reminder>` 并附加只读背景/禁用工具兼容提示。
-- 默认 `reasoningEffort: "off"`，输出上限 1000 tokens；实测中文结果通常在 150–500 字符。思考档位白名单含 rc.2 的 `xhigh`，模型不支持所选档位时按 `off → minimal → low → medium → high → xhigh → max → 模型首个档位` 回退。
+- 默认跟随会话的模型和思考强度。复用同一模型的会话前缀时沿用会话输出限制，独立增强或切换到其他模型时默认上限为 1000 tokens。思考档位白名单含 rc.2 的 `xhigh`，模型不支持所选档位时按 `off → minimal → low → medium → high → xhigh → max → 模型首个档位` 回退。
 
 **预测**复用主会话前缀，不写会话：
 
@@ -137,9 +139,7 @@ cd plugins/dsh-enhance-prompt && pnpm check
 - `predict.test.mjs`：只保留状态路由的断言、持久化状态接口的 owner 校验与请求校验、会话缺失与无模型路线、候选清理、完整前缀与末尾指令、预测档位（含 `xhigh`）与终止原因、回合结束单次触发、关闭开关、错误状态落盘、无 Web 服务的 headless 组合。
 - `prediction-store.test.mjs`：按 `sessionId + turn` 的幂等写入、重新打开读取最新结果、过期 `pending` 恢复为错误、按 session 的最新索引、最近 20 回合保留与 KV 删除、旧记录键兼容、KV 后端选择与脏记录清理。
 - `settings.test.mjs`：设置读写合并、`{ values, defaults, ranges, efforts }` 响应形状、数值/字段/模型校验、`xhigh` 放行、旧 `predict.nextEnabled` 迁移与保存清理、模型目录失败、非 owner、缺 configEditor、写入失败。
-- `client.test.mjs`：三处座位注册（预测幽灵、增强按钮、配置卡）、增强四态、HoverCard 包装与回退、流式预览逐字追加与修复 `reset`、停止、复制、替换草稿与引用/附件禁用说明、草稿变更与错误处理、SSE 解析、配置表单由服务端元数据驱动与范围校验、设置快照发布、预测轮询上限/隐藏暂停、预测快照、快照合并、显示推导、副本复制的排版属性、错误文案。
-
-本轮改动的单测与 `node tools/dsh-baseline.mjs --check --only plugins/dsh-enhance-prompt` 已通过；真实 Web 实例上的流式预览、停止、替换草稿、HoverCard 与配置卡新响应形状尚未在本次重新做页面级核对，发布前应在目标 Web profile 里做一次目视/交互冒烟。
+- `client.test.mjs`：三处座位注册（预测幽灵、增强按钮、配置卡）、增强四态、HoverCard 包装与回退、流式预览逐字追加与修复 `reset`、停止、复制、替换草稿与引用/附件禁用说明、草稿变更与错误处理、SSE 解析、配置控件和提交字段校验、设置快照发布、预测轮询上限/隐藏暂停、预测快照、快照合并、显示推导、副本复制的排版属性、错误文案。
 
 ## 上游
 

@@ -227,6 +227,31 @@ test('a custom prediction route keeps its configured output cap', async () => {
   assert.equal(capture.request.reasoningEffort, undefined)
 })
 
+test('a custom prediction model inherits supported session effort unless overridden', async () => {
+  for (const [reasoningEffort, supported, expected] of [
+    ['', ['low', 'high'], 'high'],
+    ['', ['low'], undefined],
+    ['low', ['low', 'high'], 'low'],
+  ]) {
+    const capture = {}
+    const session = sessionOf([
+      { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+    ], 4)
+    const routes = mount({
+      session,
+      config: { predict: { provider: 'custom', model: 'other', reasoningEffort } },
+      prepareCall: (options, signal, configure) => {
+        const controls = configure({}, { reasoning: { efforts: supported.map((id) => ({ id })) } })
+        return streamCall('Custom\n', capture)({ ...options, ...controls })
+      },
+    })
+    emitTurnEnd(routes, session, 2)
+    assert.equal((await waitForPrediction(routes)).status, 'ready')
+    assert.equal(capture.request.reasoningEffort, expected)
+  }
+})
+
 test('prediction state endpoint validates requests and is owner-only', async () => {
   const routes = mount({ prepareCall: streamCall('x\n') })
   assert.deepEqual(await predictionState(routes, 's1'), { status: 'idle', turn: 0, items: [] })

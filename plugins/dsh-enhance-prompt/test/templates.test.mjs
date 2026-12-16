@@ -176,7 +176,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
       timeoutMs: 20000,
       maxOutputTokens: 1000,
       minTextLength: 1,
-      reasoningEffort: 'off',
+      reasoningEffort: '',
     },
     predict: {
       enabled: true,
@@ -217,7 +217,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
   assert.equal(resolveOptions({ enhance: { timeoutMs: 1 } }).enhance.timeoutMs, 20000)
   assert.equal(resolveOptions({ enhance: { maxOutputTokens: 9999 } }).enhance.maxOutputTokens, 1000)
   assert.equal(resolveOptions({ enhance: { minTextLength: 0 } }).enhance.minTextLength, 1)
-  assert.equal(resolveOptions({ enhance: { reasoningEffort: 'thinking' } }).enhance.reasoningEffort, 'off')
+  assert.equal(resolveOptions({ enhance: { reasoningEffort: 'thinking' } }).enhance.reasoningEffort, '')
   assert.equal(resolveOptions({ enhance: { reasoningEffort: '' } }).enhance.reasoningEffort, '')
   assert.equal(Object.hasOwn(resolveOptions({ predict: { maxChars: 1 } }).predict, 'maxChars'), false)
   assert.equal(resolveOptions({ predict: { nextEnabled: false } }).predict.enabled, true)

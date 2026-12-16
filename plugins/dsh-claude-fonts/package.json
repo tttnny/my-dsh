@@ -50,18 +50,22 @@
     },
     "client": {
       "platform": "web",
-      "inject": [],
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
       "immediately": true
     }
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.2",
     "@deepseek-ai/schemastery": "^3.20.0",
     "react": "^19.3.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.2.0",
     "@deepseek-ai/cordis-plugin-include": "1.2.0",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.2",
     "@deepseek-ai/schemastery": "^3.20.0",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.3",

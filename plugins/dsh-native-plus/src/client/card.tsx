@@ -61,7 +61,7 @@ function Alert({ text, action, disabled, onRetry }: {
   return (
     <div className="dsh-np-alert">
       <p className="dsh-np-alert-text" role="alert">{text}</p>
-      <Button size="sm" disabled={disabled} onClick={onRetry}>{action}</Button>
+      <Button size="sm" variant="outline" disabled={disabled} onClick={onRetry}>{action}</Button>
     </div>
   );
 }
@@ -147,7 +147,6 @@ export function NativePlusCard(
               <div className="dsh-np-group-head">
                 <h3 className="dsh-np-group-title" id={titleId}>{t(master.label)}</h3>
                 <Switch
-                  className="dsh-np-master"
                   label={t(`master.${section}`)}
                   checked={sectionOn}
                   disabled={disabled}

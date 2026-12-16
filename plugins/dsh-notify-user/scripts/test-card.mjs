@@ -15,7 +15,17 @@ const { createElement, act, useSyncExternalStore } = await import('react');
 const { createRoot } = await import('react-dom/client');
 
 const primitives = primitivesStub({
-  Button: ({ children, variant, size, ...rest }) => createElement('button', { type: 'button', ...rest }, children),
+  Button: ({ children, variant, size, ...rest }) => createElement('button', { type: 'button', 'data-variant': variant, ...rest }, children),
+  Menu: ({ className, anchor, items, selectedId, open, onSelect, onClose, autoFocus, portal, minWidthFromAnchor }) => {
+    assert.ok(autoFocus && portal && minWidthFromAnchor);
+    return createElement('span', { className }, anchor, open && createElement('div', {
+      role: 'menu',
+      onKeyDown: event => { if (event.key === 'Escape') onClose(); },
+    }, items.map(({ id, label }) => createElement('button', {
+      key: id, type: 'button', role: 'menuitemradio', 'aria-checked': id === selectedId,
+      onClick: () => onSelect(id),
+    }, label))));
+  },
   Switch: ({ checked, onChange, label, disabled }) => createElement('button', {
     type: 'button',
     role: 'switch',
@@ -245,13 +255,18 @@ const hasChevron = () => container.querySelector('.dsh-notify-chevron') !== null
 const chevronInDot = () => container.querySelector('.dsh-notify-dot .dsh-notify-chevron') !== null;
 const hasToggle = () => container.querySelector('.dsh-notify-toggle') !== null;
 const switchOf = (label) => container.querySelector('[role="switch"][aria-label="' + label + '"]') ?? undefined;
-const selectOf = (label) => container.querySelector('select[aria-label="' + label + '"]') ?? undefined;
-const optionOf = (label, text) => [...selectOf(label).options].find(option => option.textContent === text);
-const choose = (label, text) => act(() => {
-  const select = selectOf(label);
-  select.value = optionOf(label, text).value;
-  select.dispatchEvent(new window.Event('change', { bubbles: true }));
-});
+const triggerOf = label => [...container.querySelectorAll('.my-dsh-choice > button.my-dsh-menu[aria-haspopup="menu"][data-variant="outline"]')]
+  .find(button => button.getAttribute('aria-label').startsWith(label + ' · '));
+const optionOf = (label, text) => {
+  const trigger = triggerOf(label);
+  if (trigger.getAttribute('aria-expanded') === 'false') click(trigger);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  return [...trigger.parentElement.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent === text);
+};
+const choose = (label, text) => {
+  click(optionOf(label, text));
+  assert.equal(triggerOf(label).getAttribute('aria-expanded'), 'false');
+};
 const click = (element) => {
   act(() => { element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 };
@@ -278,9 +293,9 @@ await test('配置卡：按提醒和显示分组，不再有汇报位置选择',
   assert.equal(groups.length, 2);
   assert.ok(groups[0].contains(thresholdInput()));
   assert.ok(groups[0].contains(container.querySelector('.dsh-notify-config-overrides')));
-  assert.ok(groups[1].contains(selectOf('汇报形态')));
+  assert.ok(groups[1].contains(triggerOf('汇报形态')));
   assert.ok(groups[1].contains(preview()));
-  assert.equal(selectOf('汇报位置'), undefined);
+  assert.equal(triggerOf('汇报位置'), undefined);
   assert.equal(container.querySelector('[role="textbox"][aria-label="汇报位置"]'), null);
 });
 
@@ -315,7 +330,7 @@ await test('配置卡：加载时没有假值，只读时显示两个实值且�
   assert.equal(thresholdInput().value, '10');
   assert.equal(thresholdInput('ptc').value, '19');
   assert.equal(thresholdInput().matches(':disabled'), true);
-  assert.equal(selectOf('汇报形态').matches(':disabled'), true);
+  assert.equal(triggerOf('汇报形态').matches(':disabled'), true);
   click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.deepEqual(writes, []);
@@ -494,7 +509,7 @@ await test('配置卡：阈值恢复默认失败时保留原值并把错误关�
   reset({ nudgeAfterPtc: 7 });
   thresholdWrite = () => false;
   renderConfigCard();
-  const button = container.querySelector('.dsh-notify-config-reset');
+  const button = container.querySelector('.dsh-notify-config-field button:not([role="switch"])');
   click(button);
   await flush();
   assert.equal(configValue.nudgeAfterPtc, 7);
@@ -673,7 +688,7 @@ await test('预览：切换只报摘要、摘要呈现、显示时间即时变�
   assert.equal(previewCard()?.getAttribute('data-tone'), 'card');
   assert.equal(preview().querySelector('.dsh-notify-body'), null);
   assert.ok(preview().querySelector('.dsh-notify-dot') !== null);
-  assert.equal(selectOf('摘要呈现')?.value, 'card');
+  assert.equal(triggerOf('摘要呈现').querySelector('span').textContent, '圆点卡片');
   assert.equal(optionOf('摘要呈现', '无点卡片'), undefined, '无点卡片档已删除');
   choose('摘要呈现', '纯文本');
   await flush();
@@ -690,6 +705,34 @@ await test('预览：切换只报摘要、摘要呈现、显示时间即时变�
   assert.match(preview().querySelector('[aria-live="polite"]')?.textContent ?? '', /只报摘要，圆点卡片/);
 });
 
+await test('配置卡：转只读时关闭菜单，恢复可写后保持收起', () => {
+  reset();
+  renderConfigCard();
+  click(triggerOf('汇报形态'));
+  assert.equal(triggerOf('汇报形态').getAttribute('aria-expanded'), 'true');
+  for (const writable of [false, true]) {
+    configWritable = writable;
+    act(() => { for (const listener of listeners) listener(); });
+    assert.equal(triggerOf('汇报形态').disabled, !writable);
+    assert.equal(triggerOf('汇报形态').getAttribute('aria-expanded'), 'false');
+    assert.equal(container.querySelector('[role="menu"]'), null);
+  }
+});
+
+await test('配置卡：取消菜单或选择当前值不写入', async () => {
+  reset();
+  renderConfigCard();
+  const trigger = triggerOf('汇报形态');
+  assert.equal(trigger.getAttribute('aria-label'), '汇报形态 · 标题和正文');
+  click(trigger);
+  const menu = trigger.parentElement.querySelector('[role="menu"]');
+  act(() => { menu.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  choose('汇报形态', '标题和正文');
+  await flush();
+  assert.deepEqual(writes, []);
+});
+
 await test('配置卡：汇报形态两选一，正文显示三选一', () => {
   reset();
   renderConfigCard();
@@ -698,7 +741,7 @@ await test('配置卡：汇报形态两选一，正文显示三选一', () => {
   assert.ok(optionOf('正文显示', '始终展开') !== undefined, '缺始终展开');
   assert.ok(optionOf('正文显示', '默认收起') !== undefined, '缺默认收起');
   assert.ok(optionOf('正文显示', '默认展开') !== undefined, '缺默认展开');
-  assert.equal(optionOf('正文显示', '默认收起').selected, true, '默认应当是收起');
+  assert.equal(optionOf('正文显示', '默认收起').getAttribute('aria-checked'), 'true', '默认应当是收起');
 });
 
 await test('配置卡：切到只报摘要写入 summaryOnly，正文显示整行消失', async () => {
@@ -707,7 +750,7 @@ await test('配置卡：切到只报摘要写入 summaryOnly，正文显示整�
   choose('汇报形态', '只报摘要');
   await flush();
   assert.deepEqual(writes, [['summaryOnly', true]]);
-  assert.equal(selectOf('正文显示'), undefined, '摘要模式不该再画正文显示');
+  assert.equal(triggerOf('正文显示'), undefined, '摘要模式不该再画正文显示');
 });
 
 await test('配置卡：只报摘要时只有圆点卡片/纯文本两项，切换写入 summaryRender', async () => {
@@ -716,7 +759,7 @@ await test('配置卡：只报摘要时只有圆点卡片/纯文本两项，切�
   assert.ok(optionOf('摘要呈现', '圆点卡片') !== undefined, '缺圆点卡片');
   assert.equal(optionOf('摘要呈现', '无点卡片'), undefined, '无点卡片已合并');
   assert.ok(optionOf('摘要呈现', '纯文本') !== undefined, '缺纯文本');
-  assert.equal(optionOf('摘要呈现', '圆点卡片').selected, true, '默认应当是圆点卡片');
+  assert.equal(optionOf('摘要呈现', '圆点卡片').getAttribute('aria-checked'), 'true', '默认应当是圆点卡片');
   choose('摘要呈现', '纯文本');
   await flush();
   assert.deepEqual(writes, [['summaryRender', 'prose']]);
@@ -728,14 +771,14 @@ await test('配置卡：只报摘要时只有圆点卡片/纯文本两项，切�
 await test('配置卡：旧 blue 值在摘要呈现里显示为圆点卡片', () => {
   reset({ summaryOnly: true, summaryRender: 'blue' });
   renderConfigCard();
-  assert.equal(selectOf('摘要呈现').value, 'card');
-  assert.equal(optionOf('摘要呈现', '圆点卡片').selected, true);
+  assert.equal(triggerOf('摘要呈现').querySelector('span').textContent, '圆点卡片');
+  assert.equal(optionOf('摘要呈现', '圆点卡片').getAttribute('aria-checked'), 'true');
 });
 
 await test('配置卡：标题和正文时没有摘要呈现', () => {
   reset();
   renderConfigCard();
-  assert.equal(selectOf('摘要呈现'), undefined);
+  assert.equal(triggerOf('摘要呈现'), undefined);
 });
 
 await test('配置卡：只报摘要 + 纯文本时没有显示时间这一行', () => {
@@ -775,7 +818,7 @@ await test('配置卡：宿主拒绝正文显示变更时保留两个原值，�
   assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
   assert.deepEqual(bodyFields(configValue), [true, true]);
   assert.deepEqual(bodySnapshots, []);
-  assert.equal(optionOf('正文显示', '默认展开').selected, true);
+  assert.equal(optionOf('正文显示', '默认展开').getAttribute('aria-checked'), 'true');
   assert.equal(alertOf().textContent, table['config.write.failed']);
 
   rejectMutation = false;
@@ -794,7 +837,7 @@ await test('配置卡：正文显示变更遇到修订号冲突时保留宿主�
   assert.deepEqual(writes, [{ ops: bodyOps(false, false), expectedRevision: 1 }]);
   assert.deepEqual(bodyFields(configValue), [true, true]);
   assert.deepEqual(bodySnapshots, []);
-  assert.equal(optionOf('正文显示', '默认展开').selected, true);
+  assert.equal(optionOf('正文显示', '默认展开').getAttribute('aria-checked'), 'true');
   assert.equal(alertOf().textContent, table['config.write.failed']);
 });
 
@@ -818,7 +861,7 @@ await test('配置卡：快速点过三种正文显示，每次用新的修订�
   ]);
   assert.deepEqual(bodySnapshots, [[true, true], [false, false], [true, false]]);
   assert.equal(maxInFlight, 1);
-  assert.equal(optionOf('正文显示', '默认收起').selected, true);
+  assert.equal(optionOf('正文显示', '默认收起').getAttribute('aria-checked'), 'true');
 });
 
 await test('配置卡：写入排成一条队列，不并行', async () => {
@@ -866,7 +909,7 @@ await test('配置卡：恢复继承被拒时保留原记录并提示失败', as
   reset({ sessionOverrides: { 'session-a': false } });
   rejectMutation = true;
   renderConfigCard();
-  click(container.querySelector('.dsh-notify-config-override-reset'));
+  click(container.querySelector('.dsh-notify-config-override button'));
   await flush();
   assert.deepEqual(configValue.sessionOverrides, { 'session-a': false });
   assert.ok(container.querySelector('.dsh-notify-config-override[data-session-id="session-a"]') !== null);
@@ -877,7 +920,7 @@ await test('配置卡：只读时恢复继承按钮禁用且不写入', async ()
   reset({ sessionOverrides: { 'session-a': false } });
   configWritable = false;
   renderConfigCard();
-  const button = container.querySelector('.dsh-notify-config-override-reset');
+  const button = container.querySelector('.dsh-notify-config-override button');
   assert.equal(button.disabled, true);
   click(button);
   await flush();

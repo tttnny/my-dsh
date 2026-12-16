@@ -10,7 +10,9 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import { FONT_SPECS } from '../src/shared/fonts.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
-const pkgName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
+const { name: pkgName, dsh } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const primitivesId = '@deepseek-ai/dsh-client-ui-primitives';
+assert.ok(dsh.client.inject.includes(primitivesId));
 
 const dom = new JSDOM(`<!doctype html>
 <html>
@@ -68,6 +70,20 @@ const act = React.act;
 const flush = (ms = 0) => new Promise((resolveFlush) => setTimeout(resolveFlush, ms));
 
 let exported;
+const primitives = {
+  Switch({ checked, onChange, label, describedBy, disabled }) {
+    return React.createElement('button', {
+      'data-primitive': 'Switch',
+      role: 'switch', disabled, 'aria-checked': checked, 'aria-label': label,
+      'aria-describedby': describedBy, onClick: () => onChange(!checked),
+    });
+  },
+  Button({ size, variant, ...props }) {
+    assert.equal(size, 'sm');
+    assert.equal(variant, 'outline');
+    return React.createElement('button', { ...props, 'data-primitive': 'Button' });
+  },
+};
 const loaded = [];
 window.__ModuleLoader__ = {
   load({ id, factory }) {
@@ -75,6 +91,7 @@ window.__ModuleLoader__ = {
     exported = factory((spec) => {
       if (spec === 'react') return React;
       if (spec === 'react/jsx-runtime') return jsxRuntime;
+      if (spec === primitivesId) return primitives;
       throw new Error(`unexpected require: ${spec}`);
     });
   },
@@ -185,7 +202,7 @@ const sheet = document.getElementById('dsh-claude-fonts-sheet');
 const cardSheet = document.getElementById('dsh-claude-fonts-card');
 assert.ok(sheet, 'font stylesheet exists');
 assert.ok(cardSheet, 'config card stylesheet exists');
-assert.ok(cardSheet.textContent.includes('.dsh-cf-switch[aria-checked=\'true\']'));
+assert.doesNotMatch(cardSheet.textContent, /dsh-cf-(switch|thumb|retry)/);
 
 const getCss = () => document.getElementById('dsh-claude-fonts-sheet').textContent;
 const preloads = () => [...document.querySelectorAll('link[rel="preload"][as="font"]')];
@@ -323,14 +340,19 @@ await act(async () => {
 });
 
 const cardText = () => cardHost.textContent;
-const switchOf = (key) => cardHost.querySelector(`[data-config-key="${key}"]`);
+const switchOf = (key) => cardHost.querySelector(`[data-config-key="${key}"] [data-primitive="Switch"]`);
 assert.ok(cardText().includes('字体角色'));
 assert.equal(cardHost.querySelectorAll('[role="switch"]').length, 4);
 for (const key of ['serif', 'sans', 'mono', 'preload']) {
   assert.ok(switchOf(key), `switch ${key} exists`);
   assert.equal(switchOf(key).getAttribute('aria-checked'), 'true');
-  assert.ok(switchOf(key).getAttribute('aria-label'));
+  assert.equal(switchOf(key).getAttribute('aria-label'), t(`field.${key}`));
 }
+const hintId = switchOf('preload').getAttribute('aria-describedby');
+assert.equal(document.getElementById(hintId)?.textContent, t('hint.preload'));
+await act(() => form.update({ ...snapshot, writable: false }));
+assert.ok([...cardHost.querySelectorAll('[role="switch"]')].every((control) => control.disabled));
+await act(() => form.update({ ...snapshot, writable: true }));
 assert.equal(cardHost.querySelectorAll('.dsh-cf-sample-line').length, 3);
 assert.ok(cardText().includes('实时样张'));
 assert.ok(cardText().includes('预加载首屏西文字体'));
@@ -414,7 +436,9 @@ assert.equal(form.getSnapshot().value.mono, true);
 assert.equal(switchOf('mono').getAttribute('aria-checked'), 'true');
 assert.ok(cardText().includes('保存失败'));
 await act(async () => {
-  cardHost.querySelector('.dsh-cf-retry').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const retry = cardHost.querySelector('.dsh-cf-alert [data-primitive="Button"]');
+  assert.equal(retry.textContent, t('action.retry'));
+  retry.click();
   await flush();
 });
 assert.equal(form.getSnapshot().value.mono, false);

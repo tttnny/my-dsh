@@ -52,7 +52,7 @@ const CARD_CSS = `
 .dsh-judge-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .dsh-judge-field-group { display: grid; align-content: start; min-width: 0; gap: 5px; font: var(--dsw-font-xs-13); }
 .dsh-judge-field-label { font: var(--dsw-font-xs-strong-13); }
-.dsh-judge-mode-trigger { width: fit-content; }
+.dsh-judge-field-group > .my-dsh-choice { justify-self: start; }
 .dsh-judge-field { display: flex; box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-field input { box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-fixed-model { display: grid; gap: 8px; min-width: 0; }
@@ -381,7 +381,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         </div>
         <div className="dsh-judge-field-group">
           <span id="judge-takeover-label" className="dsh-judge-field-label">{t('takeoverMode.label')}</span>
-          <Menu open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
+          <Menu className="my-dsh-choice" open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
             selectedId={state.takeoverMode}
             items={TAKEOVER_MODES.map(mode => ({ id: mode, label: t(`takeoverMode.${mode}`) }))}
             anchor={<Button ref={takeoverTrigger} variant="outline" className="my-dsh-menu dsh-judge-mode-trigger" disabled={!state.writable}

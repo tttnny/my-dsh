@@ -14,7 +14,7 @@ const jsExtensions = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.ct
 let upstreamSkills;
 let presetCopies;
 
-function requireParser() {
+export function requireParser() {
   if (parserRequire !== undefined) return parserRequire;
   try {
     localParser.resolve('typescript');

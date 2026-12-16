@@ -8,7 +8,7 @@ export const ENHANCE_DEFAULTS = {
   timeoutMs: 20_000,
   maxOutputTokens: 1_000,
   minTextLength: 1,
-  reasoningEffort: 'off',
+  reasoningEffort: '',
 }
 
 export const PREDICT_DEFAULTS = {
@@ -46,6 +46,30 @@ export const PREDICT_FIELDS = [
 
 export function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function resolveCallConfig(session, route, options, usesPrefix = true) {
+  const current = session?.requestHeader?.()?.config
+  const config = { provider: route.provider, model: route.model }
+  if (current?.provider !== route.provider || current?.model !== route.model) {
+    return { ...config, maxTokens: options.maxOutputTokens }
+  }
+  if (typeof current.reasoningEffort === 'string' && current.reasoningEffort !== '') {
+    config.reasoningEffort = current.reasoningEffort
+  }
+  if (!usesPrefix) return { ...config, maxTokens: options.maxOutputTokens }
+  if (Number.isInteger(current.maxTokens)) config.maxTokens = current.maxTokens
+  if (typeof current.temperature === 'number') config.temperature = current.temperature
+  return config
+}
+
+// A different model can inherit the session effort only if it supports that level.
+export function requestedEffort(session, options, model) {
+  if (options.reasoningEffort) return options.reasoningEffort
+  if (!options.model) return '' // Same-model calls already carry the session controls.
+  const effort = session?.requestHeader?.()?.config?.reasoningEffort
+  const supported = model?.reasoning?.efforts
+  return effort && Array.isArray(supported) && supported.some((item) => item?.id === effort) ? effort : ''
 }
 
 export function resolveOptions(config) {

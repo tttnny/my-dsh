@@ -184,7 +184,6 @@ export function LogPanel({ entries, loaded, failed, loading, recovered, onRefres
           {FILTERS.map((choice) => (
             <Button
               key={choice}
-              className="dsh-judge-log-filter"
               variant={choice === filter ? 'outline' : 'ghost'}
               size="sm"
               aria-pressed={choice === filter}
@@ -272,7 +271,6 @@ export function LogPanel({ entries, loaded, failed, loading, recovered, onRefres
                 </LogCell>
                 <div role="cell" className="dsh-judge-log-row-action">
                   <Button
-                    className="dsh-judge-log-detail-action"
                     variant="ghost"
                     size="sm"
                     aria-haspopup="dialog"
@@ -316,7 +314,6 @@ export const LOG_PANEL_CSS = `
 }
 .dsh-judge-log-toolbar { justify-content: space-between; gap: 8px 12px; }
 .dsh-judge-log-actions { gap: 6px; }
-.dsh-judge-log-filter[aria-pressed="true"] { color: var(--dsw-alias-label-primary); }
 .dsh-judge-log-caption, .dsh-judge-log-message, .dsh-judge-log-error, .dsh-judge-log-warning {
   margin: 10px 0 0;
   color: var(--dsw-alias-label-secondary);

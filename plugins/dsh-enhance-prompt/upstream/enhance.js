@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import { REASONING_FALLBACKS } from './config.js'
+import { REASONING_FALLBACKS, requestedEffort, resolveCallConfig } from './config.js'
 import {
   closeStream,
   isJsonRequest,
@@ -139,7 +139,7 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
           callConfig,
           deadline.signal,
           (controls, model) => {
-            const effort = selectEffort(model, options.reasoningEffort, controls.reasoningEffort)
+            const effort = selectEffort(model, requestedEffort(session, options, model), controls.reasoningEffort)
             return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
           },
         )
@@ -295,24 +295,6 @@ export function buildEnhanceRequest(session, text) {
     toolHistory: undefined,
     sessionId: undefined,
   }
-}
-
-export function resolveCallConfig(session, route, options, usesPrefix) {
-  if (!usesPrefix || typeof session?.requestHeader !== 'function') {
-    return { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens }
-  }
-  const header = session.requestHeader()
-  const followsSession = header?.config?.provider === route.provider && header?.config?.model === route.model
-  if (!followsSession) {
-    return { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens }
-  }
-  const config = { provider: route.provider, model: route.model }
-  if (typeof header.config.reasoningEffort === 'string' && header.config.reasoningEffort !== '') {
-    config.reasoningEffort = header.config.reasoningEffort
-  }
-  if (Number.isInteger(header.config.maxTokens)) config.maxTokens = header.config.maxTokens
-  if (typeof header.config.temperature === 'number') config.temperature = header.config.temperature
-  return config
 }
 
 export function extractRewrittenPrompt(text) {

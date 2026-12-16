@@ -18,7 +18,7 @@ export const CARD_CSS = `
   overflow-wrap: anywhere;
 }
 .dsh-np-group-title { margin: 0; font-size: 13px; font-weight: 500; line-height: 22px; }
-.dsh-np-master { flex: none; margin-inline-end: var(--np-card-inset); }
+.dsh-np-group-head { padding-inline-end: var(--np-card-inset); }
 .dsh-np-card {
   min-width: 0;
   padding-inline: var(--np-card-inset);

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
-import { Button, Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type {} from '@deepseek-ai/dsh-client-ui-session/client';
 import {
@@ -93,25 +93,39 @@ function SettingRow({ label, hint, children }: {
   );
 }
 
-function ChoiceSelect<T extends string>({ label, options, value, onSelect }: {
+function ChoiceSelect<T extends string>({ label, options, value, disabled, onSelect }: {
   readonly label: string;
   readonly options: readonly Choice<T>[];
+  readonly disabled: boolean;
   readonly value: T;
   readonly onSelect: (id: T) => void;
 }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const current = options.find(option => option.id === value)?.label ?? value;
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   return (
-    <span className="my-dsh-select">
-      <select
-        aria-label={label}
-        value={value}
-        onChange={event => {
-          const option = options[event.currentTarget.selectedIndex];
-          if (option && option.id !== value) onSelect(option.id);
-        }}
-      >
-        {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-      </select>
-    </span>
+    <Menu
+      className="my-dsh-choice"
+      open={open && !disabled}
+      anchor={(
+        <Button variant="outline" className="my-dsh-menu" disabled={disabled}
+          aria-label={`${label} · ${current}`} aria-haspopup="menu" aria-expanded={open && !disabled}
+          onClick={() => setOpen(!open)}>
+          <span>{current}</span>
+        </Button>
+      )}
+      items={options}
+      selectedId={value}
+      onSelect={id => {
+        setOpen(false);
+        const option = options.find(item => item.id === id);
+        if (!disabled && option && option.id !== value) onSelect(option.id);
+      }}
+      onClose={() => setOpen(false)}
+      autoFocus
+      portal
+      minWidthFromAnchor
+    />
   );
 }
 
@@ -208,7 +222,6 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
               <Button
                 variant="ghost"
                 size="sm"
-                className="dsh-notify-config-reset"
                 disabled={!writable || value === DEFAULT_NUDGE_AFTER[mode]}
                 aria-label={t('config.threshold.resetLabel', { label, value: DEFAULT_NUDGE_AFTER[mode] })}
                 onClick={resetThreshold}
@@ -356,7 +369,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="dsh-notify-config-override-reset"
                       disabled={!snapshot.writable}
                       aria-label={t('config.overrides.resetLabel', { session: label })}
                       onClick={() => { resetOverride(sessionId); }}
@@ -386,6 +398,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
         <h3 id={displayId}>{t('config.display')}</h3>
         <SettingRow label={t('config.reportMode.label')}>
           <ChoiceSelect
+            disabled={!snapshot.writable}
             label={t('config.reportMode.label')}
             value={config.summaryOnly ? 'summary' : 'structured'}
             options={REPORT_MODES.map((id) => ({ id, label: t(REPORT_MODE_LABELS[id]) }))}
@@ -399,6 +412,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
         {config.summaryOnly ? (
           <SettingRow label={t('config.summaryRender.label')}>
             <ChoiceSelect
+              disabled={!snapshot.writable}
               label={t('config.summaryRender.label')}
               value={config.summaryRender}
               options={SUMMARY_RENDERS.map((id) => ({ id, label: t(SUMMARY_RENDER_LABELS[id]) }))}
@@ -411,6 +425,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
         ) : (
           <SettingRow label={t('config.bodyMode.label')}>
             <ChoiceSelect
+              disabled={!snapshot.writable}
               label={t('config.bodyMode.label')}
               value={bodyMode}
               options={BODY_MODES.map((id) => ({ id, label: t(BODY_MODE_LABELS[id]) }))}

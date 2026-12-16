@@ -3,66 +3,30 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    let HoverCard
+    let primitives
     try {
-      HoverCard = require('@deepseek-ai/dsh-client-ui-primitives')?.HoverCard
-    } catch {
-      HoverCard = undefined
-    }
+      primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+    } catch {}
+    const HoverCard = primitives?.HoverCard
+    const Button = primitives?.Button ?? 'button'
+    const Menu = primitives?.Menu
 
     const CONFIG_CSS = [
       '.dep-config{--dep-delta:var(--dsh-content-font-delta,0px);container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0;color:var(--dsw-alias-label-primary);font-size:calc(13px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));overflow-wrap:anywhere}',
       '.dep-config-status,.dep-config-actions,.dep-config-footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}',
       '.dep-config-status{font-size:calc(12px + var(--dep-delta));line-height:calc(18px + var(--dep-delta));color:var(--dsw-alias-label-secondary)}',
       '.dep-config-actions{margin-inline-start:auto}',
-      '.dep-config-footer[data-changed]{position:sticky;bottom:0;z-index:1;padding-block:10px;border-top:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}',
-      '.dep-field{scroll-margin-block:80px}',
-      '.dep-config-section-head,.dep-field{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 2px;min-width:0}',
-      '.dep-config-section-head{min-height:20px;padding-block:0 8px}',
-      '.dep-config-section-title{margin:0;font-size:calc(14px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));font-weight:500}',
-      '.dep-field{box-sizing:border-box;min-height:44px;border-bottom:.5px solid var(--dsw-alias-border-l2)}',
-      '.dep-field-label,.dep-number-unit{color:var(--dsw-alias-label-secondary)}',
-      '.dep-field-invalid .dep-input{border-color:var(--dsw-alias-state-error-primary)}',
-      '.dep-input{box-sizing:border-box;min-width:0;min-height:28px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:inherit;font:inherit}',
-      '.dep-field .my-dsh-select{width:min(60%,260px)}',
-      '.dep-input:focus-visible,.dep-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
-      '.dep-input:disabled,.dep-btn:disabled{opacity:.5;cursor:default}',
-      '.dep-number{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none;max-width:100%}',
-      '.dep-input{width:8em;text-align:end}',
-      '.dep-number-unit{font-size:calc(12px + var(--dep-delta))}',
-      '.dep-btn{box-sizing:border-box;min-height:28px;padding:3px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}',
-      '.dep-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
-      '.dep-btn-primary{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}',
-      '.dep-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);opacity:.9}',
-      '.dep-btn-small{min-height:26px;padding:2px 8px}',
-      '@container (max-width:400px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-field .my-dsh-select{width:100%}}',
+      '.dep-config-footer[data-sticky]{position:sticky;bottom:0;z-index:1;padding-block:10px;border-top:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}',
+      '.dep-config section{min-width:0}',
+      '.dep-config section+section{padding-top:20px;border-top:var(--dsh-hairline-width,.5px) solid var(--dsw-alias-border-l2)}',
+      '.dep-field{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0;scroll-margin-block:80px;min-height:32px;padding-block:6px}',
+      '.dep-config-section-title{margin:0 0 6px;font:inherit;font-weight:600}',
+      '.dep-field-label{flex:1}',
+      '.dep-cache-warning:not(:empty){margin:2px 0 6px;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary));color:var(--dsw-alias-label-secondary);font-size:calc(12px + var(--dep-delta))}',
+      '.dep-field .my-dsh-choice{width:min(64%,300px)}',
+      '@container (max-width:360px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-field .my-dsh-choice{width:100%}}',
+      '.dep-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
     ].join('')
-
-    const SWITCH_CSS = [
-      '.dep-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;height:20px;padding:2px;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer}',
-      '.dep-switch[aria-checked="true"]{background:var(--dsw-alias-brand-primary)}',
-      '.dep-switch:disabled{cursor:default;opacity:.5}',
-      '.dep-switch:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
-      '.dep-switch__thumb{display:block;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground);transition:transform .12s}',
-      '.dep-switch[aria-checked="false"] .dep-switch__thumb{background:var(--dsw-alias-switch-thumb)}',
-      '.dep-switch[aria-checked="true"] .dep-switch__thumb{transform:translate(16px)}',
-    ].join('')
-
-    function Switch({ checked, label, onChange, disabled }) {
-      return h(
-        'button',
-        {
-          type: 'button',
-          role: 'switch',
-          'aria-checked': checked === true ? 'true' : 'false',
-          'aria-label': label,
-          className: 'dep-switch',
-          disabled: disabled === true,
-          onClick: () => onChange(checked !== true),
-        },
-        h('span', { className: 'dep-switch__thumb', 'aria-hidden': 'true' }),
-      )
-    }
 
     const NS = 'enhance-prompt'
     const ENHANCE_ENDPOINT = '/enhance-prompt/v1'
@@ -103,8 +67,9 @@ window.__ModuleLoader__.load({
         ready: 'Suggestion: {text}. Press Tab to accept. Alt+Down or Alt+Up changes candidates. Escape dismisses.',
         predicting: 'Predicting…',
         predictError: 'Prediction request failed',
-        followSession: 'Follow the conversation model',
+        followSession: 'Follow current session',
         unavailableModel: 'Saved model (not listed)',
+        modelSearch: 'Search models or providers', clearSearch: 'Clear search', noMatches: 'No matching models',
         modelsFailed: 'Model list could not be loaded.',
         retry: 'Retry',
         'error.default': 'Failed to enhance prompt. Please try again later.',
@@ -120,19 +85,11 @@ window.__ModuleLoader__.load({
         'error.draftChanged': 'The draft changed during enhancement. Run it again for the current draft.',
         'config.label': 'Input assistance',
         'config.predict.title': 'Composer prediction',
-        'config.predict.enabled': 'Enable composer prediction',
         'config.predict.model': 'Prediction model',
         'config.enhance.title': 'Prompt enhancement',
         'config.enhance.model': 'Enhancement model',
         'config.enhance.reasoning': 'Reasoning effort',
-        'config.enhance.timeout': 'Timeout',
-        'config.enhance.maxOutput': 'Output limit',
-        'config.enhance.minLength': 'Minimum length',
-        'config.predict.timeout': 'Timeout',
-        'config.predict.maxOutput': 'Output limit (custom model)',
-        'config.predict.candidates': 'Candidates',
         'config.predict.reasoning': 'Reasoning effort',
-        'config.advanced': 'Advanced settings',
         'config.save': 'Save',
         'config.saving': 'Saving...',
         'config.saved': 'Saved',
@@ -148,12 +105,8 @@ window.__ModuleLoader__.load({
         'config.modelsLoading': 'Loading models...',
         'config.modelsFailed': 'The model list could not be loaded.',
         'config.invalid': 'Check the highlighted fields.',
-        'config.unit.ms': 'ms',
-        'config.unit.tokens': 'tokens',
-        'config.unit.chars': 'chars',
-        'config.unit.items': 'items',
-        'config.effort.follow': 'Follow session',
-        'config.effort.modelDefault': 'Model default',
+        'config.effort.follow': 'Follow current session',
+        'config.cacheWarning': 'Changing the model or reasoning effort may prevent reuse of the session’s prefix cache and increase the cost per call.',
         'config.effort.off': 'Off',
         'config.effort.minimal': 'Minimal',
         'config.effort.low': 'Low',
@@ -184,8 +137,9 @@ window.__ModuleLoader__.load({
         ready: '建议：{text}。按 Tab 采纳，Alt+↓ 或 Alt+↑ 切换，Escape 关闭。',
         predicting: '正在预测中……',
         predictError: '预测请求错误',
-        followSession: '跟随当前会话模型',
+        followSession: '跟随当前会话',
         unavailableModel: '已保存的模型（不在目录）',
+        modelSearch: '搜索模型或服务商', clearSearch: '清除搜索', noMatches: '没有匹配的模型',
         modelsFailed: '模型列表加载失败',
         retry: '重试',
         'error.default': '增强提示词失败，请稍后重试',
@@ -201,19 +155,11 @@ window.__ModuleLoader__.load({
         'error.draftChanged': '增强期间草稿已改动，请重新增强。',
         'config.label': '输入辅助',
         'config.predict.title': '输入预测',
-        'config.predict.enabled': '启用输入预测',
         'config.predict.model': '预测模型',
         'config.enhance.title': '增强提示词',
         'config.enhance.model': '增强模型',
         'config.enhance.reasoning': '思考强度',
-        'config.enhance.timeout': '超时',
-        'config.enhance.maxOutput': '输出上限',
-        'config.enhance.minLength': '最短字数',
-        'config.predict.timeout': '超时',
-        'config.predict.maxOutput': '输出上限（自定义模型）',
-        'config.predict.candidates': '候选数',
         'config.predict.reasoning': '思考强度',
-        'config.advanced': '高级设置',
         'config.save': '保存',
         'config.saving': '正在保存...',
         'config.saved': '已保存',
@@ -229,12 +175,8 @@ window.__ModuleLoader__.load({
         'config.modelsLoading': '正在加载模型…',
         'config.modelsFailed': '模型列表加载失败',
         'config.invalid': '请检查标红的字段',
-        'config.unit.ms': '毫秒',
-        'config.unit.tokens': 'tokens',
-        'config.unit.chars': '字符',
-        'config.unit.items': '条',
-        'config.effort.follow': '跟随会话',
-        'config.effort.modelDefault': '跟随模型默认',
+        'config.effort.follow': '跟随当前会话',
+        'config.cacheWarning': '更改模型或思考强度后，可能无法复用当前会话的前缀缓存，单次调用成本可能升高。',
         'config.effort.off': '关闭思考',
         'config.effort.minimal': '最低',
         'config.effort.low': '低',
@@ -1457,7 +1399,7 @@ window.__ModuleLoader__.load({
     }
 
     const EFFORT_LABELS = {
-      '': 'config.effort.modelDefault',
+      '': 'config.effort.follow',
       off: 'config.effort.off',
       minimal: 'config.effort.minimal',
       low: 'config.effort.low',
@@ -1466,77 +1408,19 @@ window.__ModuleLoader__.load({
       xhigh: 'config.effort.xhigh',
       max: 'config.effort.max',
     }
-    const PREDICT_EFFORT_LABELS = { ...EFFORT_LABELS, '': 'config.effort.follow' }
 
-    // Values arrive resolved from GET /settings; this layer only turns numbers into input strings.
     function formFromSettings(value) {
-      const source = value ?? {}
-      const enhance = source.enhance ?? {}
-      const predict = source.predict ?? {}
-      const text = (input) => (input === undefined || input === null ? '' : String(input))
-      return {
-        enhance: {
-          provider: enhance.provider ?? '',
-          model: enhance.model ?? '',
-          timeoutMs: text(enhance.timeoutMs),
-          maxOutputTokens: text(enhance.maxOutputTokens),
-          minTextLength: text(enhance.minTextLength),
-          reasoningEffort: enhance.reasoningEffort ?? '',
-        },
-        predict: {
-          enabled: predict.enabled === true,
-          provider: predict.provider ?? '',
-          model: predict.model ?? '',
-          maxOutputTokens: text(predict.maxOutputTokens),
-          timeoutMs: text(predict.timeoutMs),
-          maxSuggestions: text(predict.maxSuggestions),
-          reasoningEffort: predict.reasoningEffort ?? '',
-        },
-      }
-    }
-
-    function payloadFromForm(form) {
-      const enhance = form.enhance
-      const predict = form.predict
-      return {
-        enhance: {
-          provider: enhance.provider,
-          model: enhance.model,
-          timeoutMs: Number(enhance.timeoutMs),
-          maxOutputTokens: Number(enhance.maxOutputTokens),
-          minTextLength: Number(enhance.minTextLength),
-          reasoningEffort: enhance.reasoningEffort,
-        },
-        predict: {
-          enabled: predict.enabled === true,
-          provider: predict.provider,
-          model: predict.model,
-          maxOutputTokens: Number(predict.maxOutputTokens),
-          timeoutMs: Number(predict.timeoutMs),
-          maxSuggestions: Number(predict.maxSuggestions),
-          reasoningEffort: predict.reasoningEffort,
-        },
-      }
-    }
-
-    function numberErrors(section, form, ranges) {
-      const errors = {}
-      for (const [field, [min, max]] of Object.entries(ranges)) {
-        const raw = form[section][field]
-        const value = Number(raw)
-        const valid = field === 'timeoutMs' ? Number.isFinite(value) : Number.isInteger(value)
-        if (!valid || value < min || value > max) errors[`${section}.${field}`] = true
-      }
-      return errors
+      const selection = (section) => ({
+        provider: section?.provider ?? '',
+        model: section?.model ?? '',
+        reasoningEffort: section?.reasoningEffort ?? '',
+      })
+      return { enhance: selection(value?.enhance), predict: selection(value?.predict) }
     }
 
     function validateForm(form, settings) {
-      const ranges = settings?.ranges ?? {}
       const efforts = Array.isArray(settings?.efforts) ? settings.efforts : []
-      const errors = {
-        ...numberErrors('enhance', form, ranges.enhance ?? {}),
-        ...numberErrors('predict', form, ranges.predict ?? {}),
-      }
+      const errors = {}
       for (const section of ['enhance', 'predict']) {
         const provider = form[section].provider
         const model = form[section].model
@@ -1548,85 +1432,113 @@ window.__ModuleLoader__.load({
           errors[`${section}.reasoningEffort`] = true
         }
       }
-      for (const field of ['enabled']) {
-        if (typeof form.predict[field] !== 'boolean') errors[`predict.${field}`] = true
-      }
-      return { errors, payload: payloadFromForm(form), valid: Object.keys(errors).length === 0 }
+      return { errors, payload: formFromSettings(form), valid: Object.keys(errors).length === 0 }
     }
 
     function sameSettings(left, right) {
       return JSON.stringify(left) === JSON.stringify(right)
     }
 
-    function Select({ children, ...props }) {
-      return h('span', { className: 'my-dsh-select' }, h('select', props, children))
+    function ChoiceMenu({ id, selectedId, text, items, disabled, invalid, onChange, search }) {
+      const [open, setOpen] = React.useState(false)
+      React.useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+      const close = () => {
+        setOpen(false)
+        search?.onChange('')
+      }
+      return h(Menu, {
+        className: 'my-dsh-choice', portal: true, align: 'end', minWidthFromAnchor: true,
+        open: open && !disabled, onClose: close, autoFocus: true, items, selectedId, search,
+        maxVisibleRows: search ? 8 : undefined,
+        onSelect: (key) => {
+          close()
+          if (!disabled && key !== selectedId) onChange(key)
+        },
+        anchor: h(Button, {
+          id, variant: 'outline', className: 'my-dsh-menu', disabled, title: text,
+          'aria-haspopup': 'menu', 'aria-expanded': open && !disabled,
+          'aria-labelledby': `${id}-label ${id}-value`,
+          'aria-invalid': invalid ? 'true' : undefined,
+          onClick: () => open ? close() : setOpen(true),
+        }, h('span', { id: `${id}-value` }, text)),
+      })
+    }
+
+    function displayNames(entries) {
+      const counts = new Map()
+      for (const entry of entries) {
+        const name = entry.name || entry.id
+        counts.set(name, (counts.get(name) ?? 0) + 1)
+      }
+      return (entry) => {
+        const name = entry.name || entry.id
+        return counts.get(name) > 1 ? `${name} (${entry.id})` : name
+      }
     }
 
     function ModelSelect({ id, value, saved, catalog, disabled, invalid, t, onChange }) {
-      const savedKey = routeKey(saved?.provider ?? '', saved?.model ?? '')
-      const selected = routeKey(value.provider, value.model)
+      const [query, setQuery] = React.useState('')
+      const selectedId = modelKey(value)
+      const savedKey = modelKey(saved)
       const groups = Array.isArray(catalog) ? catalog : []
-      const listed = groups.some((group) => group.models.some((model) => (
-        routeKey(group.id, model.id) === savedKey
-      )))
-      return h(Select, {
-        id,
-        value: selected,
-        'aria-invalid': invalid ? 'true' : undefined,
-        disabled: disabled || catalog === null,
-        onChange: (event) => onChange(splitRouteKey(event.target.value)),
-      },
-      h('option', { value: followSessionKey }, t('followSession')),
-      savedKey !== followSessionKey && !listed
-        ? h('option', { value: savedKey }, `${t('unavailableModel')} (${saved?.model ?? ''})`)
-        : null,
-      groups.map((group) => h('optgroup', { key: group.id, label: group.name },
-        group.models.map((model) => h('option', {
-          key: routeKey(group.id, model.id),
-          value: routeKey(group.id, model.id),
-        }, `${model.name} (${group.name})`)))))
-    }
-
-    function NumberField({ id, value, unit, min, max, disabled, invalid, onChange, t }) {
-      return h('div', { className: 'dep-number' },
-        h('input', {
-          id,
-          className: 'dep-input',
-          type: 'number',
-          inputMode: 'numeric',
-          min,
-          max,
-          step: 1,
-          value,
-          disabled,
-          'aria-invalid': invalid ? 'true' : undefined,
-          'aria-describedby': invalid ? `${id}-range` : undefined,
-          onChange: (event) => onChange(event.target.value),
-        }),
-        h('span', { className: 'dep-number-unit', id: `${id}-range` }, invalid ? `${min}–${max} ${unit}` : unit))
+      const inherit = t('followSession')
+      const words = query.trim().toLowerCase().split(/\s+/)
+      const matches = text => words.every(word => text.toLowerCase().includes(word))
+      const items = matches(inherit) ? [{ id: followSessionKey, label: inherit }] : []
+      let text = inherit
+      let savedListed = false
+      const providerName = displayNames(groups)
+      for (const group of groups) {
+        const provider = providerName(group)
+        const modelName = displayNames(group.models)
+        const rows = []
+        for (const model of group.models) {
+          const key = routeKey(group.id, model.id)
+          const name = modelName(model)
+          const fullName = `${name} · ${provider}`
+          if (key === savedKey) savedListed = true
+          if (key === selectedId) text = fullName
+          if (!matches(`${fullName} ${group.id} ${model.id}`)) continue
+          rows.push({ id: key, label: h('span', { title: fullName },
+            h('span', { 'aria-hidden': true }, name),
+            h('span', { className: 'dep-sr-only' }, fullName)) })
+        }
+        if (rows.length) items.push({ type: 'label', id: `provider:${group.id}`, text: provider }, ...rows)
+      }
+      if (savedKey !== followSessionKey && !savedListed) {
+        const route = `${saved.model} · ${saved.provider}`
+        const label = Array.isArray(catalog) ? `${t('unavailableModel')} · ${route}` : route
+        if (selectedId === savedKey) text = label
+        if (matches(label)) items.push({ id: savedKey, label })
+      }
+      const searchable = groups.reduce((count, group) => count + group.models.length, 0) > 12
+      return h(ChoiceMenu, {
+        id, selectedId, text, items, invalid, disabled: disabled || catalog === null,
+        onChange: key => onChange(splitRouteKey(key)),
+        search: searchable ? {
+          value: query, onChange: setQuery, skipAutoFocusOnTouch: true,
+          label: t('modelSearch'), clearLabel: t('clearSearch'), emptyMessage: t('noMatches'),
+        } : undefined,
+      })
     }
 
     function Field({ id, label, invalid, children }) {
       return h('div', { className: invalid ? 'dep-field dep-field-invalid' : 'dep-field' },
-        h('label', { className: 'dep-field-label', htmlFor: id }, label),
+        h('label', { className: 'dep-field-label', id: `${id}-label`, htmlFor: id }, label),
         children)
     }
 
-    function EffortSelect({ id, value, options, labels = EFFORT_LABELS, disabled, invalid, onChange, t }) {
-      return h(Select, {
-        id,
-        value,
-        disabled,
-        'aria-invalid': invalid ? 'true' : undefined,
-        onChange: (event) => onChange(event.target.value),
-      }, options.map((option) => h('option', { key: option, value: option }, t(labels[option] ?? option))))
+    function EffortSelect({ id, value, options, disabled, invalid, onChange, t }) {
+      const items = options.map(key => ({ id: key, label: t(EFFORT_LABELS[key] ?? key) }))
+      return h(ChoiceMenu, {
+        id, items, selectedId: value, text: t(EFFORT_LABELS[value] ?? value), disabled, invalid, onChange,
+      })
     }
 
     function saveErrorKey(error) {
       if (error?.reason === 'invalid-model') return 'config.error.invalidModel'
       if (error?.reason === 'models-unavailable') return 'config.error.modelsUnavailable'
       if (error?.reason === 'settings-unavailable') return 'config.error.settingsUnavailable'
-      if (error?.reason === 'invalid-settings' || error?.reason === 'invalid-field') return 'config.invalid'
       return 'config.saveFailed'
     }
 
@@ -1646,18 +1558,14 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (notice !== 'invalid' || !panel.current) return
-        const invalid = panel.current.querySelectorAll('.dep-field-invalid')
-        for (const field of invalid) {
-          const details = field.closest('details')
-          if (details) details.open = true
-        }
-        invalid[0]?.querySelector('input,select')?.focus({ preventScroll: true })
-        invalid[0]?.scrollIntoView({ block: 'center' })
+        const invalid = panel.current.querySelector('.dep-field-invalid button')
+        invalid?.focus({ preventScroll: true })
+        invalid?.scrollIntoView({ block: 'center' })
       }, [errors, notice])
 
       React.useEffect(() => {
         if (form === null || saved === null) return
-        dirtyRef.current = !sameSettings(payloadFromForm(form), payloadFromForm(formFromSettings(saved.values)))
+        dirtyRef.current = !sameSettings(form, formFromSettings(saved.values))
       }, [form, saved])
 
       React.useEffect(() => {
@@ -1717,11 +1625,10 @@ window.__ModuleLoader__.load({
       if (phase === 'failed' || form === null || saved === null) {
         return h('div', { className: 'dep-config' },
           h('div', { className: 'dep-config-status', role: 'status' }, t('config.loadFailed'),
-            h('button', { type: 'button', className: 'dep-btn dep-btn-small', onClick: retrySettings }, t('config.retry'))))
+            h(Button, { size: 'sm', variant: 'outline', onClick: retrySettings }, t('config.retry'))))
       }
 
-      const payload = payloadFromForm(form)
-      const dirty = !sameSettings(payload, payloadFromForm(formFromSettings(saved.values)))
+      const dirty = !sameSettings(form, formFromSettings(saved.values))
       const modelsFailed = catalog === false
 
       const update = (section, field, value) => {
@@ -1769,7 +1676,15 @@ window.__ModuleLoader__.load({
               window.localStorage.setItem(SETTINGS_CHANGED_KEY, String(Date.now()))
             } catch {}
           },
-          (error) => setFailure(saveErrorKey(error)),
+          (error) => {
+            const [section, key] = (error.field ?? '').split('.')
+            if (error.reason === 'invalid-settings' && Object.hasOwn(form, section) && Object.hasOwn(form[section], key)) {
+              setErrors({ [error.field]: true })
+              setNotice('invalid')
+            } else {
+              setFailure(saveErrorKey(error))
+            }
+          },
         ).finally(() => setSaving(false))
       }
 
@@ -1805,173 +1720,38 @@ window.__ModuleLoader__.load({
           }))
       }
 
-      const predict = form.predict
-      const enhance = form.enhance
-      const ranges = saved.ranges
-      const efforts = saved.efforts
+      const featureSection = (section) => {
+        const values = form[section]
+        const title = `dep-${section}-title`
+        const id = `dep-${section}-effort`
+        const invalid = errors[`${section}.reasoningEffort`]
+        const custom = (values.provider && values.model) || values.reasoningEffort
+        return h('section', { 'aria-labelledby': title },
+          h('h3', { className: 'dep-config-section-title', id: title }, t(`config.${section}.title`)),
+          modelField(section),
+          h(Field, { id, label: t(`config.${section}.reasoning`), invalid },
+            h(EffortSelect, {
+              id, invalid, t, value: values.reasoningEffort, options: saved.efforts, disabled: saving,
+              onChange: (value) => update(section, 'reasoningEffort', value),
+            })),
+          h('div', { className: 'dep-cache-warning', role: 'status' }, custom ? t('config.cacheWarning') : null))
+      }
 
       return h('div', { className: 'dep-config', ref: panel },
         catalog === null ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsLoading')) : null,
         modelsFailed ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsFailed'),
-          h('button', { type: 'button', className: 'dep-btn dep-btn-small', onClick: retryModels }, t('config.retry'))) : null,
+          h(Button, { size: 'sm', variant: 'outline', onClick: retryModels }, t('config.retry'))) : null,
 
-        h('section', { 'aria-labelledby': 'dep-predict-title' },
-          h('div', { className: 'dep-config-section-head' },
-            h('h3', { className: 'dep-config-section-title', id: 'dep-predict-title' }, t('config.predict.title')),
-            h(Switch, {
-              checked: predict.enabled,
-              label: t('config.predict.enabled'),
-              disabled: saving,
-              onChange: (value) => update('predict', 'enabled', value),
-            })),
-          modelField('predict'),
+        featureSection('predict'),
+        featureSection('enhance'),
 
-          h('details', null,
-            h('summary', { className: 'my-dsh-fold' }, t('config.advanced')),
-            h(React.Fragment, null,
-              h(Field, {
-                id: 'dep-predict-output',
-                label: t('config.predict.maxOutput'),
-                invalid: errors['predict.maxOutputTokens'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-predict-output',
-                value: predict.maxOutputTokens,
-                unit: t('config.unit.tokens'),
-                min: ranges.predict.maxOutputTokens[0],
-                max: ranges.predict.maxOutputTokens[1],
-                disabled: saving,
-                invalid: errors['predict.maxOutputTokens'],
-                onChange: (value) => update('predict', 'maxOutputTokens', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-predict-timeout',
-                label: t('config.predict.timeout'),
-                invalid: errors['predict.timeoutMs'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-predict-timeout',
-                value: predict.timeoutMs,
-                unit: t('config.unit.ms'),
-                min: ranges.predict.timeoutMs[0],
-                max: ranges.predict.timeoutMs[1],
-                disabled: saving,
-                invalid: errors['predict.timeoutMs'],
-                onChange: (value) => update('predict', 'timeoutMs', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-predict-candidates',
-                label: t('config.predict.candidates'),
-                invalid: errors['predict.maxSuggestions'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-predict-candidates',
-                value: predict.maxSuggestions,
-                unit: t('config.unit.items'),
-                min: ranges.predict.maxSuggestions[0],
-                max: ranges.predict.maxSuggestions[1],
-                disabled: saving,
-                invalid: errors['predict.maxSuggestions'],
-                onChange: (value) => update('predict', 'maxSuggestions', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-predict-effort',
-                label: t('config.predict.reasoning'),
-                invalid: errors['predict.reasoningEffort'],
-                t,
-              }, h(EffortSelect, {
-                id: 'dep-predict-effort',
-                value: predict.reasoningEffort,
-                options: efforts,
-                labels: PREDICT_EFFORT_LABELS,
-                disabled: saving,
-                invalid: errors['predict.reasoningEffort'],
-                onChange: (value) => update('predict', 'reasoningEffort', value),
-                t,
-              }))))),
-
-        h('section', { 'aria-labelledby': 'dep-enhance-title' },
-          h('div', { className: 'dep-config-section-head' },
-            h('h3', { className: 'dep-config-section-title', id: 'dep-enhance-title' }, t('config.enhance.title'))),
-          h(React.Fragment, null,
-            modelField('enhance'),
-            h(Field, {
-              id: 'dep-enhance-effort',
-              label: t('config.enhance.reasoning'),
-              invalid: errors['enhance.reasoningEffort'],
-              t,
-            }, h(EffortSelect, {
-              id: 'dep-enhance-effort',
-              value: enhance.reasoningEffort,
-              options: efforts,
-              disabled: saving,
-              invalid: errors['enhance.reasoningEffort'],
-              onChange: (value) => update('enhance', 'reasoningEffort', value),
-              t,
-            }))),
-
-          h('details', null,
-            h('summary', { className: 'my-dsh-fold' }, t('config.advanced')),
-            h(React.Fragment, null,
-              h(Field, {
-                id: 'dep-enhance-timeout',
-                label: t('config.enhance.timeout'),
-                invalid: errors['enhance.timeoutMs'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-enhance-timeout',
-                value: enhance.timeoutMs,
-                unit: t('config.unit.ms'),
-                min: ranges.enhance.timeoutMs[0],
-                max: ranges.enhance.timeoutMs[1],
-                disabled: saving,
-                invalid: errors['enhance.timeoutMs'],
-                onChange: (value) => update('enhance', 'timeoutMs', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-enhance-output',
-                label: t('config.enhance.maxOutput'),
-                invalid: errors['enhance.maxOutputTokens'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-enhance-output',
-                value: enhance.maxOutputTokens,
-                unit: t('config.unit.tokens'),
-                min: ranges.enhance.maxOutputTokens[0],
-                max: ranges.enhance.maxOutputTokens[1],
-                disabled: saving,
-                invalid: errors['enhance.maxOutputTokens'],
-                onChange: (value) => update('enhance', 'maxOutputTokens', value),
-                t,
-              })),
-              h(Field, {
-                id: 'dep-enhance-min',
-                label: t('config.enhance.minLength'),
-                invalid: errors['enhance.minTextLength'],
-                t,
-              }, h(NumberField, {
-                id: 'dep-enhance-min',
-                value: enhance.minTextLength,
-                unit: t('config.unit.chars'),
-                min: ranges.enhance.minTextLength[0],
-                max: ranges.enhance.minTextLength[1],
-                disabled: saving,
-                invalid: errors['enhance.minTextLength'],
-                onChange: (value) => update('enhance', 'minTextLength', value),
-                t,
-              }))))),
-
-        h('div', { className: 'dep-config-footer', 'data-changed': dirty ? '' : undefined },
+        h('div', { className: 'dep-config-footer', 'data-sticky': dirty || notice === 'saved' ? '' : undefined },
           h('div', { className: 'dep-config-status', role: 'status', 'aria-live': 'polite' }, status),
           h('div', { className: 'dep-config-actions' },
-            h('button', { type: 'button', className: 'dep-btn', disabled: saving, onClick: reset }, t('config.reset')),
-            h('button', {
-              type: 'button',
-              className: 'dep-btn dep-btn-primary',
+            h(Button, { size: 'sm', variant: 'outline', disabled: saving, onClick: reset }, t('config.reset')),
+            h(Button, {
+              size: 'sm',
+              variant: 'primary',
               disabled: saving || !dirty,
               onClick: save,
             }, saving ? t('config.saving') : t('config.save')))))
@@ -1991,7 +1771,6 @@ window.__ModuleLoader__.load({
         enhanceParseSseText,
         consumeEnhanceSse,
         formFromSettings,
-        payloadFromForm,
         validateForm,
         sameSettings,
         saveErrorKey,
@@ -2017,7 +1796,7 @@ window.__ModuleLoader__.load({
           if (typeof document === 'undefined') return undefined
           const style = document.createElement('style')
           style.dataset.plugin = PACKAGE_NAME
-          style.textContent = controlsCss + CONFIG_CSS + SWITCH_CSS + ENHANCE_CSS + PREDICTION_CSS
+          style.textContent = controlsCss + CONFIG_CSS + ENHANCE_CSS + PREDICTION_CSS
           document.head.append(style)
           return () => style.remove()
         })

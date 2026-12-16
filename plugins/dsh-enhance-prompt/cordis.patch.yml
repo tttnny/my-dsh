@@ -8,7 +8,7 @@
           timeoutMs: 20000
           maxOutputTokens: 1000
           minTextLength: 1
-          reasoningEffort: "off"
+          reasoningEffort: ""
         predict:
           enabled: true
           provider: ""

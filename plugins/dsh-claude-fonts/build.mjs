@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;
 
 const PLATFORM_MODULES = [
+  '@deepseek-ai/dsh-client-ui-primitives',
   '@deepseek-ai/cordis',
   'react',
   'react/jsx-runtime',

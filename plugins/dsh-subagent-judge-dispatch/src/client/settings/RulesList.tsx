@@ -56,8 +56,6 @@ export const RULES_LIST_CSS = `
 .dsh-judge-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
 .dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .dsh-judge-rule-field-label { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
-.dsh-judge-rule-menu { display: block; min-width: 0; }
-.dsh-judge-rule-menu > .my-dsh-menu { width: 100%; }
 .dsh-judge-rule-effort-input { display: flex; gap: 4px; align-items: center; min-width: 0; }
 .dsh-judge-rule-effort-input > span { flex: 1; min-width: 0; }
 @media (pointer: coarse) { .dsh-judge-rule-editor { font: var(--dsw-font-m-16); } }
@@ -91,7 +89,8 @@ function modelMenuItems(models: readonly ModelOption[], query: string): MenuEntr
     { type: 'label', id: `provider:${provider}`, text: providerLabel(options[0], models) },
     ...options.map(option => ({
       id: routeKey(provider, option.model),
-      label: <span title={`${option.provider}/${option.model}`}>{modelLabel(option, models)}</span>,
+      label: <span aria-label={`${modelLabel(option, models)} · ${providerLabel(option, models)}`}
+        title={`${option.provider}/${option.model}`}>{modelLabel(option, models)}</span>,
     })),
   ]).flat();
 }
@@ -122,6 +121,8 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
     : option === undefined ? [model, provider].filter(Boolean).join(' · ')
       : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
   const effortText = selection.useDefaultEffort === true ? t('rows.effortDefault') : effort;
+  const selectedModel = modelChosen ? routeKey(provider, model) : undefined;
+  const selectedEffort = selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`;
   const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
   const effortMenuOpen = state.writable && openMenu === 'effort';
 
@@ -130,7 +131,7 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
       <div className="dsh-judge-rule-field">
         <span className="dsh-judge-rule-field-label">{modelLabelText}</span>
         <Menu
-          className="dsh-judge-rule-menu"
+          className="my-dsh-choice"
           open={modelMenuOpen}
           anchor={(
             <Button className="my-dsh-menu dsh-judge-rule-model" variant="outline" size="sm"
@@ -145,16 +146,17 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
           )}
           items={modelMenuOpen ? modelMenuItems(state.models, modelQuery) : []}
           footer={modelQuery === '' ? undefined : [{ id: CLEAR_MODEL_SEARCH, label: t('rows.modelSearchClear') }]}
-          selectedId={modelChosen ? routeKey(provider, model) : undefined}
+          selectedId={selectedModel}
           onSelect={(id) => {
             if (id === CLEAR_MODEL_SEARCH) {
               setModelQuery('');
               return;
             }
+            setOpenMenu(null);
+            if (id === selectedModel) return;
             const picked = splitRouteKey(id);
             onModel(picked.provider, picked.model);
             onCommit();
-            setOpenMenu(null);
           }}
           onClose={() => setOpenMenu(null)}
           search={{
@@ -169,7 +171,7 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
       <div className="dsh-judge-rule-field">
         <span className="dsh-judge-rule-field-label">{effortLabelText}</span>
         <Menu
-          className="dsh-judge-rule-menu"
+          className="my-dsh-choice" minWidthFromAnchor
           open={effortMenuOpen}
           anchor={efforts === undefined ? (
             <span className="dsh-judge-rule-effort-input">
@@ -200,11 +202,12 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
             ...(efforts ?? []).map((value) => ({ id: `effort:${value}`, label: value })),
             { id: 'unset', label: t('rows.effortPlaceholder') },
           ]}
-          selectedId={selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`}
+          selectedId={selectedEffort}
           onSelect={(id) => {
+            setOpenMenu(null);
+            if (id === selectedEffort) return;
             onEffort(id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
             onCommit();
-            setOpenMenu(null);
           }}
           onClose={() => setOpenMenu(null)}
           autoFocus

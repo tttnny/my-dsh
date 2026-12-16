@@ -55,7 +55,7 @@ export function TranslationPanel({ panel, t }: { panel: TranslationPanelHandle; 
     {incomplete && !base.invalid && <p role="status" className="dsh-np-alert-text">{label('openAIRequired')}</p>}
     {draft.failed && <p role="alert" className="dsh-np-alert-text">{label('saveFailed')}</p>}
     <div className="dsh-np-actions">
-      <Button variant="primary" disabled={disabled || !draft.dirty || draft.invalid || incomplete} onClick={panel.save}>
+      <Button size="sm" variant="primary" disabled={disabled || !draft.dirty || draft.invalid || incomplete} onClick={panel.save}>
         {label(saving ? 'saving' : 'save')}
       </Button>
       <ProbeButton key={JSON.stringify([base.text, model.text, draft.dirty, saving])} probe={panel.probe}
@@ -98,7 +98,7 @@ function ProbeButton({ disabled, probe, t }: { disabled: boolean; probe: Probe; 
       ? translationFailureMessage(t, failure)
       : status === 'success' ? `${t('translation.success')} · ${elapsedMs} ms` : t('translation.idle');
   return <>
-    <Button variant="outline" disabled={disabled || pending} onClick={test}>{t(pending ? 'translation.pending' : 'translation.test')}</Button>
+    <Button size="sm" variant="outline" disabled={disabled || pending} onClick={test}>{t(pending ? 'translation.pending' : 'translation.test')}</Button>
     <span role="status" data-state={status} data-failure={failure?.reason}>
       {!pending && message}
     </span>

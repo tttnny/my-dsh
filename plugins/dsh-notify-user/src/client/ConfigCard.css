@@ -35,7 +35,7 @@
   min-width: 0;
 }
 
-.dsh-notify-config .my-dsh-select { width: 14em; }
+.dsh-notify-config .my-dsh-choice { width: 14em; }
 
 .dsh-notify-config-field {
   display: flex;
@@ -100,15 +100,6 @@
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 20px;
-}
-
-.dsh-notify-config-reset,
-.dsh-notify-config-override-reset {
-  position: relative;
-  flex: none;
-  padding: 0 6px;
-  font-size: 12px;
-  line-height: 18px;
 }
 
 .dsh-notify-config-preview {

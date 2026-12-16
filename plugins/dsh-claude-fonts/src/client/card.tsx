@@ -1,3 +1,4 @@
+import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import {
   FONT_CONFIG_KEYS, normalizeFontConfig, type FontConfigKey,
@@ -86,10 +87,6 @@ export function FontCard({ t, form }: FontCardProps): ReactElement {
     }
   };
 
-  const toggle = (key: FontConfigKey): void => {
-    write([[key, !current[key]]]);
-  };
-
   const switchRow = (key: FontConfigKey, hintKey?: string): ReactElement => {
     const hintId = hintKey === undefined ? undefined : `${titleId}-${key}-hint`;
     return (
@@ -98,20 +95,14 @@ export function FontCard({ t, form }: FontCardProps): ReactElement {
           <div className="dsh-cf-row-title">{t(`field.${key}`)}</div>
           {hintKey !== undefined && <p className="dsh-cf-row-hint" id={hintId}>{t(hintKey)}</p>}
         </div>
-        <div className="dsh-cf-row-field">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={current[key]}
-            aria-label={t(`field.${key}`)}
-            aria-describedby={hintId}
-            className="dsh-cf-switch"
-            data-config-key={key}
+        <div className="dsh-cf-row-field" data-config-key={key}>
+          <Switch
+            checked={current[key]}
+            label={t(`field.${key}`)}
+            describedBy={hintId}
             disabled={disabled}
-            onClick={() => { toggle(key); }}
-          >
-            <span className="dsh-cf-thumb" />
-          </button>
+            onChange={(next) => { write([[key, next]]); }}
+          />
         </div>
       </div>
     );
@@ -130,14 +121,15 @@ export function FontCard({ t, form }: FontCardProps): ReactElement {
           {failedKeys.length > 0 && (
             <div className="dsh-cf-alert">
               <p role="alert">{t('state.saveFailed')}</p>
-              <button
+              <Button
                 type="button"
-                className="dsh-cf-retry"
+                size="sm"
+                variant="outline"
                 disabled={busy || snapshot.writable === false}
                 onClick={() => { write(failedKeys.map((key) => [key, failed[key] as boolean] as const)); }}
               >
                 {t('action.retry')}
-              </button>
+              </Button>
             </div>
           )}
         </div>

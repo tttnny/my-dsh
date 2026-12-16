@@ -396,6 +396,12 @@ await test('固定模式显示独立模型选择，选中后写入 fixedRoute �
   await click(fixed().querySelector('.dsh-judge-rule-effort'));
   await click(buttonIn(fixed(), 'high'));
   assert.equal(hostForm.getSnapshot().value.fixedRoute.effort, 'high');
+  const unchanged = writes.length;
+  await click(fixed().querySelector('.dsh-judge-rule-model'));
+  await click(buttonIn(fixed(), 'Kimi'));
+  await click(fixed().querySelector('.dsh-judge-rule-effort'));
+  await click(buttonIn(fixed(), 'high'));
+  assert.equal(writes.length, unchanged, '重复选择当前模型或强度不写入');
   assert.equal(container.querySelector('[aria-labelledby="judge-rules-title"]'), null, '固定模式不显示任务类型');
   assert.equal(container.querySelector('[aria-labelledby="judge-sample-title"]'), null, '固定模式不显示试判');
 

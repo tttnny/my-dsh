@@ -141,6 +141,7 @@ function scriptedStreamCall(turns, capturedRequests) {
         streamed = true
         capturedRequests.push({
           system: request.system,
+          reasoningEffort: request.reasoningEffort,
           messages: structuredClone(request.messages),
         })
         const turn = turns[index] ?? turns.at(-1)
@@ -180,7 +181,7 @@ test('non-owner requests are rejected before the model call', async () => {
 test('owner requests stream deltas and a finalized prompt', async () => {
   const capture = {}
   const { handler, prepareCalls } = harness({
-    config: { provider: 'config-p', model: 'config-m', timeoutMs: 2000, maxOutputTokens: 777 },
+    config: { provider: 'config-p', model: 'config-m', timeoutMs: 2000, maxOutputTokens: 777, reasoningEffort: 'off' },
     prepareCall: streamCall([
       { type: 'text-delta', text: '<rewritten_prompt>请帮我优化 UI 的整体表现，让交互和排版更清晰自然。' },
       { type: 'text-delta', text: '保持界面简洁。</rewritten_prompt>' },
@@ -305,7 +306,6 @@ test('enhance reuses main session prefix cache and appends instructions without 
 
   const { handler } = harness({
     session,
-    config: { reasoningEffort: '' },
     prepareCall: scriptedStreamCall([
       [
         { type: 'text-delta', text: '<rewritten_prompt>调整 popup 组件：1. 背景改为不透明。2. 支持拖动。</rewritten_prompt>' },
@@ -319,6 +319,7 @@ test('enhance reuses main session prefix cache and appends instructions without 
   assert.equal(requests.length, 1)
   assert.equal(requests[0].system, undefined)
   assert.deepEqual(requests[0].messages.slice(0, -1), history)
+  assert.equal(requests[0].reasoningEffort, 'high')
   assert.equal(requests[0].messages.at(-1).role, 'user')
   assert.equal(requests[0].messages.at(-1).content[0].text.includes(SYSTEM_TEMPLATE), true)
   assert.match(requests[0].messages.at(-1).content[0].text, /<user_draft>\n弹窗不要透明，要可以拖动\n<\/user_draft>/)
@@ -385,7 +386,7 @@ test('owner requests strip split <rewritten_prompt> wrapper tags while streaming
 
 test('the Session route supplies the model when no pair is configured', async () => {
   const capture = {}
-  const session = { requestHeader: () => ({ config: { provider: 'session-p', model: 'session-m' } }) }
+  const session = { requestHeader: () => ({ config: { provider: 'session-p', model: 'session-m', reasoningEffort: 'low' } }) }
   const { handler, prepareCalls } = harness({
     session,
     prepareCall: streamCall([
@@ -397,6 +398,7 @@ test('the Session route supplies the model when no pair is configured', async ()
   assert.equal(response.status, 200)
   assert.equal(prepareCalls[0][0].provider, 'session-p')
   assert.equal(prepareCalls[0][0].model, 'session-m')
+  assert.equal(capture.request.reasoningEffort, 'low')
 })
 
 test('max-tokens never writes a partial answer', async () => {

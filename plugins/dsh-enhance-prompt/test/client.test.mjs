@@ -40,7 +40,9 @@ const React = {
 await import('../upstream/client.js')
 
 const definition = modules[0]
-function createClientInstance(react, primitives = { HoverCard: HoverCardStub }) {
+const HostButton = Symbol('DSH Button')
+const HostMenu = Symbol('DSH Menu')
+function createClientInstance(react, primitives = { HoverCard: HoverCardStub, Button: HostButton, Menu: HostMenu }) {
   return definition.factory((name) => {
     if (name === 'react') return react
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
@@ -60,7 +62,6 @@ const {
   enhanceParseSseText,
   consumeEnhanceSse,
   formFromSettings,
-  payloadFromForm,
   validateForm,
   sameSettings,
   saveErrorKey,
@@ -231,9 +232,9 @@ function collectText(node) {
   return collectText(node.children)
 }
 
-function renderConfig(form, server = SERVER_DEFAULTS) {
-  const saved = { ...server, values: payloadFromForm(form) }
-  const runtime = createHookRuntime(['ready', saved, form, [], validateForm(form, server).errors])
+function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog = [] } = {}) {
+  const saved = { ...server, values: form }
+  const runtime = createHookRuntime([phase, saved, form, catalog, validateForm(form, server).errors])
   const react = {
     ...runtime.react,
     createElement(type, props, ...children) {
@@ -246,12 +247,16 @@ function renderConfig(form, server = SERVER_DEFAULTS) {
   clientImpl.apply(createCtx(registrations, []))
   const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
   runtime.beginRender()
-  const root = slot.component({})
+  return collectNodes(slot.component({}))
+}
+
+function collectNodes(root) {
   const nodes = []
   function visit(node) {
     if (Array.isArray(node)) return node.forEach(visit)
     if (!node?.type) return
     nodes.push(node)
+    if (node.type === HostMenu) visit(node.props.anchor)
     visit(node.children)
   }
   visit(root)
@@ -302,50 +307,83 @@ test('only the incomplete model selection is reported as invalid', () => {
   assert.deepEqual(label.children, ['config.predict.model'])
 })
 
-test('configuration uses labelled groups, compact fields and independent advanced limits', () => {
+test('config actions use unstyled host buttons in normal and retry states', () => {
+  const form = formFromSettings(SERVER_DEFAULTS.values)
+  const actions = ['config.reset', 'config.save']
+  for (const [state, expected] of [[{}, actions], [{ phase: 'failed' }, ['config.retry']], [{ catalog: false }, ['config.retry', ...actions]]]) {
+    const nodes = renderConfig(form, SERVER_DEFAULTS, state)
+    const buttons = nodes.filter((node) => node.type === HostButton && !node.props['aria-haspopup'])
+    assert.deepEqual(buttons.map(({ children }) => children[0]), expected)
+    for (const { props, children } of buttons) {
+      assert.equal(props.variant, children[0] === 'config.save' ? 'primary' : 'outline')
+      assert.equal(props.size, 'sm')
+      assert.equal(props.className, undefined)
+      assert.equal(props.style, undefined)
+    }
+  }
+})
+
+test('config only exposes model and reasoning effort for each feature', () => {
   const form = formFromSettings(SERVER_DEFAULTS.values)
   const nodes = renderConfig(form)
   const byType = (type) => nodes.filter((node) => node.type === type)
   assert.deepEqual(byType('section').map(({ props }) => props['aria-labelledby']), byType('h3').map(({ props }) => props.id))
   assert.deepEqual(byType('h3').map(({ children }) => children[0]), ['config.predict.title', 'config.enhance.title'])
   assert.equal(nodes.some(({ children }) => children.includes('config.label')), false)
-  assert.equal(byType('details').length, 2)
-  assert.equal(byType('input').length, 6)
-  assert.equal(byType('select').length, 4)
-  for (const { props } of [...byType('input'), ...byType('select')]) {
-    assert.ok(byType('label').some((label) => label.props.htmlFor === props.id))
+  assert.equal(byType('details').length + byType('input').length + byType('button').length, 0)
+  assert.equal(byType(HostMenu).filter(node => collectText(node.props.anchor).includes('config.effort.follow')).length, 2)
+  assert.equal(collectText(nodes).includes('config.cacheWarning'), false)
+  for (const section of ['predict', 'enhance']) {
+    for (const override of [{ provider: 'p', model: 'm' }, { reasoningEffort: 'off' }]) {
+      const changed = renderConfig({ ...form, [section]: { ...form[section], ...override } })
+      assert.equal(changed.filter((node) => node.children.includes('config.cacheWarning')).length, 1)
+    }
   }
-  assert.equal(byType('button').find(({ props }) => props.role === 'switch').props['aria-checked'], String(form.predict.enabled))
-  assert.equal(byType('button').find(({ children }) => children.includes('config.save')).props.disabled, true)
-  const effortNode = byType('select').find(({ props }) => props.id === 'dep-enhance-effort')
-  const effortOptions = effortNode.children.flat(Infinity).filter((node) => node?.type === 'option').map((option) => option.props.value)
+  assert.equal(byType('select').length, 0)
+  assert.equal(byType(HostMenu).length, 4)
+  for (const [index, feature] of ['predict', 'enhance'].entries()) {
+    const controls = collectNodes(byType('section')[index]).filter(({ type }) => type === HostMenu)
+    assert.deepEqual(controls.map(({ props }) => props.anchor.props.id), [`dep-${feature}-model`, `dep-${feature}-effort`])
+  }
+  for (const { props } of byType(HostMenu)) {
+    assert.ok(props.portal && props.minWidthFromAnchor)
+    assert.ok(byType('label').some((label) => label.props.htmlFor === props.anchor.props.id))
+  }
+  assert.equal(byType(HostButton).find(({ children }) => children.includes('config.save')).props.disabled, true)
+  const effortOptions = byType(HostMenu)[3].props.items.map(item => item.id)
   assert.deepEqual(effortOptions, SERVER_DEFAULTS.efforts)
   assert.equal(effortOptions.includes('xhigh'), true)
-  const timeout = byType('input').find(({ props }) => props.id === 'dep-enhance-timeout')
-  assert.equal(timeout.props.min, SERVER_DEFAULTS.ranges.enhance.timeoutMs[0])
-  assert.equal(timeout.props.max, SERVER_DEFAULTS.ranges.enhance.timeoutMs[1])
 })
 
-test('the config card renders the bounds and effort options supplied by the server', () => {
+test('model menus group names, disambiguate routes and retain unavailable selections', () => {
+  const form = formFromSettings(SERVER_DEFAULTS.values)
+  const catalog = ['first', 'second'].map(id => ({ id, name: id, models: [{ id: 'm', name: 'Same model' }] }))
+  const render = (provider, groups) => {
+    const values = { ...form, predict: { ...form.predict, provider, model: 'm' } }
+    return renderConfig(values, SERVER_DEFAULTS, { catalog: groups }).find(node => node.type === HostMenu).props
+  }
+  const menu = render('second', catalog)
+  assert.equal(menu.selectedId, routeKey('second', 'm'))
+  assert.deepEqual(menu.items.map(item => item.id), [
+    routeKey('', ''), 'provider:first', routeKey('first', 'm'), 'provider:second', routeKey('second', 'm'),
+  ])
+  assert.deepEqual(menu.items.filter(item => item.type === 'label').map(item => item.text), ['first', 'second'])
+  assert.deepEqual(collectText(menu.anchor), ['Same model · second'])
+  assert.equal(menu.search, undefined)
+  assert.equal(render('second', null).anchor.props.disabled, true)
+  assert.ok(collectText(render('second', []).anchor).join('').includes('unavailableModel'))
+  assert.ok(render('second', Array.from({ length: 14 }, (_, i) => ({ ...catalog[0], id: String(i) }))).search)
+})
+
+test('the config card uses effort options supplied by the server', () => {
   const server = {
     ...SERVER_DEFAULTS,
-    ranges: {
-      enhance: { ...SERVER_DEFAULTS.ranges.enhance, timeoutMs: [1000, 5000] },
-      predict: { ...SERVER_DEFAULTS.ranges.predict, maxSuggestions: [2, 3] },
-    },
     efforts: ['', 'low', 'xhigh'],
   }
   const form = formFromSettings(SERVER_DEFAULTS.values)
   const nodes = renderConfig(form, server)
-  const input = (id) => nodes.find((node) => node.type === 'input' && node.props.id === id)
-  assert.equal(input('dep-enhance-timeout').props.min, 1000)
-  assert.equal(input('dep-enhance-timeout').props.max, 5000)
-  assert.equal(input('dep-predict-candidates').props.min, 2)
-  assert.equal(input('dep-predict-candidates').props.max, 3)
-  const effort = nodes.find((node) => node.type === 'select' && node.props.id === 'dep-predict-effort')
-  assert.deepEqual(effort.children.flat(Infinity).filter((node) => node?.type === 'option').map((option) => option.props.value), ['', 'low', 'xhigh'])
-  assert.equal(validateForm({ ...form, predict: { ...form.predict, maxSuggestions: '1' } }, server).errors['predict.maxSuggestions'], true)
-  assert.equal(validateForm({ ...form, predict: { ...form.predict, maxSuggestions: '3' } }, server).errors['predict.maxSuggestions'], undefined)
+  const effort = nodes.find(node => node.type === HostMenu && node.props.anchor.props.id === 'dep-predict-effort')
+  assert.deepEqual(effort.props.items.map(item => item.id), ['', 'low', 'xhigh'])
   assert.equal(validateForm({ ...form, enhance: { ...form.enhance, reasoningEffort: 'high' } }, server).errors['enhance.reasoningEffort'], true)
   assert.equal(validateForm({ ...form, enhance: { ...form.enhance, reasoningEffort: 'xhigh' } }, server).errors['enhance.reasoningEffort'], undefined)
 })
@@ -682,31 +720,18 @@ test('the enhancement SSE reader reports an error event and unfinished streams',
   )
 })
 
-test('config forms round-trip settings and validate ranges with server metadata', () => {
+test('config submits only model routes and effort', () => {
   const form = formFromSettings(SERVER_DEFAULTS.values)
-  assert.equal(form.enhance.timeoutMs, '20000')
-  assert.equal(form.predict.enabled, true)
-  assert.equal(Object.hasOwn(form.predict, 'delaySeconds'), false)
-  assert.equal(Object.hasOwn(form.predict, 'nextEnabled'), false)
-  assert.equal(Object.hasOwn(form.predict, 'maxMessages'), false)
-  assert.equal(Object.hasOwn(form.predict, 'maxChars'), false)
-  assert.equal(Object.hasOwn(form.predict, 'maxToolNotes'), false)
-  const payload = payloadFromForm(form)
-  assert.equal(payload.enhance.timeoutMs, 20000)
-  assert.equal(payload.predict.enabled, true)
-  assert.equal(validateForm(form, SERVER_DEFAULTS).valid, true)
-  assert.equal(sameSettings(payload, payloadFromForm(formFromSettings(payload))), true)
-
-  const badCandidates = { ...form, predict: { ...form.predict, maxSuggestions: '9' } }
-  assert.equal(validateForm(badCandidates, SERVER_DEFAULTS).errors['predict.maxSuggestions'], true)
-  assert.equal(validateForm(badCandidates, SERVER_DEFAULTS).valid, false)
+  const { valid, payload } = validateForm(form, SERVER_DEFAULTS)
+  assert.equal(valid, true)
+  for (const section of ['predict', 'enhance']) {
+    assert.deepEqual(Object.keys(payload[section]).sort(), ['model', 'provider', 'reasoningEffort'])
+  }
+  assert.equal(sameSettings(payload, formFromSettings(payload)), true)
 
   const halfPair = { ...form, predict: { ...form.predict, provider: 'mock', model: '' } }
   assert.equal(validateForm(halfPair, SERVER_DEFAULTS).errors['predict.provider'], true)
   assert.equal(validateForm(halfPair, SERVER_DEFAULTS).errors['predict.model'], true)
-
-  const badFlag = { ...form, predict: { ...form.predict, enabled: 'yes' } }
-  assert.equal(validateForm(badFlag, SERVER_DEFAULTS).errors['predict.enabled'], true)
 
   const badEffort = { ...form, enhance: { ...form.enhance, reasoningEffort: 'thinking' } }
   assert.equal(validateForm(badEffort, SERVER_DEFAULTS).errors['enhance.reasoningEffort'], true)
@@ -714,11 +739,11 @@ test('config forms round-trip settings and validate ranges with server metadata'
   const xhighEffort = { ...form, enhance: { ...form.enhance, reasoningEffort: 'xhigh' } }
   assert.equal(validateForm(xhighEffort, SERVER_DEFAULTS).valid, true)
 
-  assert.equal(sameSettings(payload, { ...payload, predict: { ...payload.predict, maxSuggestions: 2 } }), false)
+  assert.equal(sameSettings(payload, { ...payload, predict: { ...payload.predict, reasoningEffort: 'low' } }), false)
   assert.equal(saveErrorKey({ reason: 'invalid-model' }), 'config.error.invalidModel')
   assert.equal(saveErrorKey({ reason: 'models-unavailable' }), 'config.error.modelsUnavailable')
   assert.equal(saveErrorKey({ reason: 'settings-unavailable' }), 'config.error.settingsUnavailable')
-  assert.equal(saveErrorKey({ reason: 'invalid-settings' }), 'config.invalid')
+  assert.equal(saveErrorKey({ reason: 'invalid-settings' }), 'config.saveFailed')
   assert.equal(saveErrorKey({ reason: 'other' }), 'config.saveFailed')
 })
 
@@ -731,7 +756,7 @@ test('model route keys survive a round-trip', () => {
 test('settings store publishes and reads one snapshot', () => {
   const initial = readSettings()
   assert.equal(initial, null)
-  const value = settingsWith(payloadFromForm(formFromSettings(SERVER_DEFAULTS.values)))
+  const value = settingsWith(SERVER_DEFAULTS.values)
   publishSettings(value)
   assert.deepEqual(readSettings(), value)
 })

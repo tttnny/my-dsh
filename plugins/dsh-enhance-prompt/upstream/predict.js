@@ -9,7 +9,7 @@ import {
   webServerOf,
   withWebServices,
 } from './transport.js'
-import { REASONING_FALLBACKS } from './config.js'
+import { REASONING_FALLBACKS, requestedEffort, resolveCallConfig } from './config.js'
 import { createMemoryPredictionStore, openPredictionStore } from './prediction-store.js'
 
 export const PREDICT_STATE_ENDPOINT = '/enhance-prompt/prediction'
@@ -264,7 +264,7 @@ async function predict(ctx, options, session, route, signal) {
       config,
       deadline.signal,
       (controls, model) => {
-        const effort = selectPredictEffort(model, options.reasoningEffort, controls.reasoningEffort)
+        const effort = selectPredictEffort(model, requestedEffort(session, options, model), controls.reasoningEffort)
         return effort === undefined ? controls : { ...controls, reasoningEffort: effort }
       },
     )
@@ -329,21 +329,6 @@ function resolveRoute(ctx, session, options) {
   const fallback = ctx.get('agentDefaultModel')?.currentSelection()
   if (isRoute(fallback)) return fallback
   return undefined
-}
-
-function resolveCallConfig(session, route, options) {
-  const header = session.requestHeader()
-  const followsSession = header?.config?.provider === route.provider && header?.config?.model === route.model
-  if (!followsSession) {
-    return { provider: route.provider, model: route.model, maxTokens: options.maxOutputTokens }
-  }
-  const config = { provider: route.provider, model: route.model }
-  if (typeof header.config.reasoningEffort === 'string' && header.config.reasoningEffort !== '') {
-    config.reasoningEffort = header.config.reasoningEffort
-  }
-  if (Number.isInteger(header.config.maxTokens)) config.maxTokens = header.config.maxTokens
-  if (typeof header.config.temperature === 'number') config.temperature = header.config.temperature
-  return config
 }
 
 function isRoute(value) {

@@ -112,7 +112,7 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
   }
 
   function prepareParser() {
-    if (!install) return;
+    if (!install || parserInstall) return;
     const entry = packages.find(({ rel }) => rel === commentParserPackage);
     if (!entry) throw new Error(`找不到注释解析器所在的包：${commentParserPackage}`);
     parserInstall = run(['pnpm', ...installArgs], entry.dir, !json, pnpmEnvironment());
@@ -173,6 +173,8 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
       if (check.status !== 0) return summarize(results, json);
     }
 
+    prepareParser();
+    runCheck('（插件配置控件）', 'config-controls.test.mjs', ['--test']);
     runCheck('（详情文档与配图）', 'assert-detail.mjs');
     runCheck('（详情配图门禁回归）', 'test-plugin-details.mjs', ['--test']);
     runCheck('（开发软链写入范围）', 'test-dev-link.mjs', ['--test']);
