@@ -6,7 +6,7 @@ import type { ConfigForm } from './binding.ts';
 import {
   INLINE_CODE_CHILDREN, SECTIONS, SWITCHES, defaultConfig, masterOf, normalizeConfig, type Section, type Toggle,
 } from './schema.ts';
-import { projectSettings } from './settings.ts';
+import { FEATURE_ATTRIBUTES, projectSettings } from './settings.ts';
 import { NS, type Translate } from './locales.ts';
 import { TranslationPanel, type TranslationPanelHandle } from './translation-panel.tsx';
 
@@ -18,11 +18,14 @@ const TOP_LEVEL = SWITCHES.filter((field) => field.master !== true && !INLINE_CO
 
 const SECTION_OF = new Map(SWITCHES.map((field) => [field.key, field.section]));
 
+const PREVIEW_IMAGE_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='32'%3E%3Crect width='48' height='32' rx='4' fill='%23c7d2fe'/%3E%3C/svg%3E";
+
 export interface NativePlusCardInjected {
   hooks: {
     configuration: HostObservable<Configuration>;
   };
   setField(field: string, value: boolean): Promise<boolean>;
+  openTranslationSettings?(): void;
 }
 
 type Configuration = ReturnType<ConfigForm['getSnapshot']>;
@@ -72,7 +75,7 @@ export function NativePlusCard(
     panel?: TranslationPanelHandle;
   },
 ): React.ReactElement {
-  const { useConfiguration, setField, preferences, panel } = props;
+  const { useConfiguration, setField, preferences, panel, openTranslationSettings } = props;
   const t: Translate = (key, params) => (props as unknown as {
     t: (k: string, p?: Record<string, unknown>) => string;
   }).t(key, params);
@@ -93,7 +96,7 @@ export function NativePlusCard(
   const disabled = !snapshot.writable || !!preferences?.saving || Object.values(edits).some((edit) => edit.phase === 'saving');
   for (const [key, edit] of Object.entries(edits)) current[key] = edit.value;
   const previewAttributes = Object.fromEntries(Object.entries(projectSettings(current).attributes)
-    .filter(([, value]) => value !== null));
+    .filter(([attribute, value]) => value !== null && attribute !== FEATURE_ATTRIBUTES.headerTabs));
 
   const write = async (changes: [string, boolean][]): Promise<void> => {
     const api = panel?.state.getSnapshot();
@@ -191,6 +194,21 @@ export function NativePlusCard(
           </section>
         );
       })}
+      {!preferences && (
+        <div className="dsh-np-translation-status">
+          <span className="dsh-np-translation-status-label">{t('translationStatus.label')}</span>
+          <span className="dsh-np-translation-status-state">
+            {t(saved.thirdPartyTranslation ? 'translationStatus.on' : 'translationStatus.off')}
+          </span>
+          {openTranslationSettings !== undefined && (
+            <span className="dsh-np-translation-status-open">
+              <Button size="sm" variant="outline" onClick={openTranslationSettings}>
+                {t('translationStatus.open')}
+              </Button>
+            </span>
+          )}
+        </div>
+      )}
       {!preferences && <section className="dsh-np-group" aria-labelledby="dsh-np-group-preview">
         <div className="dsh-np-group-head">
           <h3 className="dsh-np-group-title" id="dsh-np-group-preview">{t('preview.title')}</h3>
@@ -198,6 +216,11 @@ export function NativePlusCard(
         <div className="dsh-np-card">
           <div className="dsh-np-preview" {...previewAttributes}>
             <MarkdownText text={t('preview.markdown')} labels={labels} />
+            <div className="dsh-np-preview-samples">
+              <img className="dsh-np-preview-image" alt={t('preview.imageAlt')} width={48} height={32} src={PREVIEW_IMAGE_SRC} />
+              <span className="dsh-np-preview-sample" data-changed-files="">{t('preview.changedFiles')}</span>
+              <span className="dsh-np-preview-sample" data-presented-file="">{t('preview.presentedFile')}</span>
+            </div>
           </div>
           <div className="dsh-np-preview-actions">
             <Button variant="outline" size="sm" disabled={disabled} onClick={() => { void resetDefaults(); }}>

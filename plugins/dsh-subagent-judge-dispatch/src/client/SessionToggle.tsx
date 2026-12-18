@@ -110,6 +110,8 @@ function RootSessionPane(
   const summary = value === undefined
     ? stateTextOf(snapshot.status, t)
     : policySummary(value, t);
+  const paneDescription = t(value?.takeoverMode === 'fixed'
+    ? 'sessionToggle.paneDescriptionFixed' : 'sessionToggle.paneDescription');
 
   async function select(next: boolean) {
     if (value === undefined || locked || pending || !snapshot.writable) return;
@@ -145,7 +147,7 @@ function RootSessionPane(
         />
       </div>
       <p className="dsh-judge-pane-summary">{summary}</p>
-      <p id={descriptionId} className="dsh-judge-pane-desc">{t('sessionToggle.paneDescription')}</p>
+      <p id={descriptionId} className="dsh-judge-pane-desc">{paneDescription}</p>
       {typeof openBundle === 'function' && (
         <div className="dsh-judge-pane-action">
           <button

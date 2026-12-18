@@ -5,20 +5,29 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { FactsSource } from './facts-source.ts';
 import {
+  FAVORITES_KEY,
   keepKnownFavorites,
   readFavorites,
-  storageOf,
   toggleFavorite,
   writeFavorites,
   type FavoriteModel,
 } from './favorites.ts';
 import {
+  EFFORTS_KEY,
   keepKnownEfforts,
   readEfforts,
   rememberEffort,
   writeEfforts,
   type RememberedEffort,
 } from './effort-memory.ts';
+import {
+  RECENT_KEY,
+  keepKnownRecent,
+  readRecent,
+  writeRecent,
+  type RecentModel,
+} from './recent.ts';
+import { storageOf } from './safe-storage.ts';
 import { modelKey, reasoningOf } from './rows.ts';
 import { commitSelection, currentCatalogModel, selectionOf } from './selection.ts';
 import type { PickerStore } from './picker-state.ts';
@@ -39,6 +48,7 @@ export function ModelPickerHost({
   const state = useSyncExternalStore((listener) => directory.subscribe(listener), () => directory.getSnapshot());
   const [favorites, setFavorites] = useState<readonly FavoriteModel[]>(() => readFavorites(storageOf()));
   const [memory, setMemory] = useState<readonly RememberedEffort[]>(() => readEfforts(storageOf()));
+  const [recent, setRecent] = useState<readonly RecentModel[]>(() => readRecent(storageOf()));
   const [toast, setToast] = useState<{ seq: number; text: string } | null>(null);
   const toastSeq = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -60,16 +70,39 @@ export function ModelPickerHost({
   loadRef.current = load;
 
   useEffect(() => {
-    if (open) loadRef.current();
+    if (!open) return;
+    loadRef.current();
+    const storage = storageOf();
+    setFavorites(readFavorites(storage));
+    setMemory(readEfforts(storage));
+    setRecent(readRecent(storage));
   }, [open]);
 
+  useEffect(() => {
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== null && event.key !== FAVORITES_KEY && event.key !== EFFORTS_KEY && event.key !== RECENT_KEY) return;
+      const storage = storageOf();
+      if (event.key === null || event.key === FAVORITES_KEY) setFavorites(readFavorites(storage));
+      if (event.key === null || event.key === EFFORTS_KEY) setMemory(readEfforts(storage));
+      if (event.key === null || event.key === RECENT_KEY) setRecent(readRecent(storage));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => { window.removeEventListener('storage', onStorage); };
+  }, []);
+
   const current = state.current;
-  const rememberedRef = useRef<string | null>(null);
+  const previousCurrent = useRef<{ provider: string; model: string; effort: string | undefined } | null>(null);
   useEffect(() => {
     if (current === null) return;
-    const key = `${current.provider}/${current.model}/${current.reasoningEffort ?? ''}`;
-    if (rememberedRef.current === key) return;
-    rememberedRef.current = key;
+    const previous = previousCurrent.current;
+    previousCurrent.current = {
+      provider: current.provider,
+      model: current.model,
+      effort: current.reasoningEffort,
+    };
+    if (previous === null) return;
+    if (previous.provider !== current.provider || previous.model !== current.model) return;
+    if (previous.effort === current.reasoningEffort) return;
     setMemory(rememberEffort(storageOf(), current.provider, current.model, current.reasoningEffort));
   }, [current]);
 
@@ -90,15 +123,19 @@ export function ModelPickerHost({
   const staleCount = canCleanup
     ? favorites.length - keepKnownFavorites(favorites, isKnown).length
       + memory.length - keepKnownEfforts(memory, isKnown).length
+      + recent.length - keepKnownRecent(recent, isKnown).length
     : 0;
   const cleanupStale = (): void => {
     const storage = storageOf();
     const nextFavorites = keepKnownFavorites(readFavorites(storage), isKnown);
     const nextMemory = keepKnownEfforts(readEfforts(storage), isKnown);
+    const nextRecent = keepKnownRecent(readRecent(storage), isKnown);
     writeFavorites(storage, nextFavorites);
     writeEfforts(storage, nextMemory);
+    writeRecent(storage, nextRecent);
     setFavorites(nextFavorites);
     setMemory(nextMemory);
+    setRecent(nextRecent);
   };
   const submit = (provider: string, model: string): void => {
     void commitSelection({

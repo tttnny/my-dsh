@@ -1,5 +1,6 @@
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,14 +133,12 @@ test('外形层只用宿主的圆角变量，没有字面 px', () => {
   assert.deepEqual(offenders, [], '圆角写了字面值：' + offenders.join('、'));
 });
 
-test('药丸与整圆的每条规则都配了 corner-shape: round', () => {
-  for (const [file, css] of Object.entries(sheets)) {
-    for (const rule of strip(css).matchAll(/\{([^{}]*)\}/g)) {
-      const body = rule[1];
-      if (!/border-radius:\s*(50%|100%|999px)/.test(body)) continue;
-      assert.match(body, /corner-shape:\s*round/, file + ' 有一条药丸圆角没配 corner-shape: round');
-    }
-  }
+test('引用卡片不覆写引用内标题的字号、字重与边距', () => {
+  const offenders = flattenRules(sheets['markdown.css'])
+    .filter((rule) => rule.selector.includes('blockquote') && /(?:^|[^a-z-])h[1-6](?:[^a-z0-9-]|$)/.test(rule.selector))
+    .filter((rule) => /\b(?:font-size|font-weight|margin(?:-[a-z]+)?)\s*:/.test(rule.body))
+    .map((rule) => rule.selector);
+  assert.deepEqual(offenders, [], '引用卡片不应改引用内标题的字号、字重或边距：' + offenders.join(' | '));
 });
 
 test('拍平头部的规则自己保留宿主窗口让位（macOS 侧边栏收起时标题不压红绿灯）', () => {
@@ -200,6 +199,14 @@ test('文档里写死的数字与实际一致', () => {
   }
 });
 
+test('排版承诺只写一次，其余段落只留链接', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const count = readme.split('行高、段落间距').length - 1;
+  assert.equal(count, 1, 'README 的排版承诺应只在「排版与颜色约定」表出现一次，实际 ' + count + ' 次');
+  assert.ok(readme.includes('### 排版与颜色约定'), 'README 缺少「排版与颜色约定」一节');
+  assert.ok(!readme.includes('字号、字重、间距和符号形态保持宿主原样'), 'README 还留着已合并的旧承诺措辞');
+});
+
 function hostClientRoots(source) {
   const checkout = join(source, 'packages/client');
   if (existsSync(checkout)) return [checkout];
@@ -211,52 +218,90 @@ function hostClientRoots(source) {
   return [];
 }
 
+function hostVersion() {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const match = /(\d+\.\d+\.\d+(?:-[\w.]+)?)/.exec(pkg.engines?.dsh ?? '');
+  assert.ok(match, 'package.json 的 engines.dsh 没有版本号：' + pkg.engines?.dsh);
+  return match[1];
+}
+
+function walkHostFiles(roots) {
+  const files = [];
+  for (const dir of roots) {
+    const stack = [dir];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      for (const entry of readdirSync(current)) {
+        const path = join(current, entry);
+        const stat = statSync(path);
+        if (stat.isDirectory()) {
+          if (entry === 'node_modules' || entry === 'lib' || entry === 'tests') continue;
+          stack.push(path);
+          continue;
+        }
+        if (!/\.(ts|tsx|css)$/.test(entry)) continue;
+        files.push({ path, text: readFileSync(path, 'utf8') });
+      }
+    }
+  }
+  return files;
+}
+
 function findHostSource() {
   const explicit = process.argv.slice(2).find((arg) => arg.startsWith('--source='))?.slice('--source='.length);
   const requested = explicit ?? process.env.DSH_SOURCE;
   if (requested) {
     const roots = hostClientRoots(resolve(requested));
     assert.ok(roots.length, `指定路径缺少宿主客户端源码：${requested}`);
-    return roots;
+    console.log('  宿主源码：DSH_SOURCE ' + resolve(requested) + '（调试源码，未钉版本）');
+    return { files: walkHostFiles(roots) };
   }
+  const ref = 'dsh-v' + hostVersion();
   const candidates = [
     resolve(root, '../../../github/deepseek-harness'),
     resolve(root, '../../../deepseek-harness'),
   ];
-  return candidates.map(hostClientRoots).find(roots => roots.length) ?? [];
-}
-
-function findLiteral(dir, needle) {
-  const stack = [dir];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    for (const entry of readdirSync(current)) {
-      const path = join(current, entry);
-      const stat = statSync(path);
-      if (stat.isDirectory()) {
-        if (entry === 'node_modules' || entry === 'lib' || entry === 'tests') continue;
-        stack.push(path);
-        continue;
-      }
-      if (!/\.(ts|tsx|css)$/.test(entry)) continue;
-      if (readFileSync(path, 'utf8').includes(needle)) return relative(dir, path);
-    }
+  for (const repo of candidates) {
+    if (!existsSync(join(repo, '.git'))) continue;
+    try {
+      execFileSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { stdio: 'ignore' });
+    } catch { continue; }
+    console.log(`  宿主源码：${repo} @ ${ref}`);
+    return { repo, ref };
   }
-  return undefined;
+  assert.fail(`找不到 ${ref} 的宿主源码（相邻 deepseek-harness checkout），用 --source=<path> 指定调试源码`);
 }
 
-const clientDirs = findHostSource();
+const hostSource = findHostSource();
+
+if (hostSource.ref !== undefined) {
+  test('锚点默认钉在 package.json engines.dsh 的 tag 上', () => {
+    assert.equal(hostSource.ref, 'dsh-v' + hostVersion());
+    assert.match(hostSource.ref, /^dsh-v\d+\.\d+\.\d+/);
+  });
+}
+
 function hostFile(needle) {
-  for (const dir of clientDirs) {
-    const hit = findLiteral(dir, needle);
-    if (hit !== undefined) return join(dir, hit);
+  if (hostSource.files !== undefined) {
+    return hostSource.files.find((file) => file.text.includes(needle))?.path;
   }
-  return undefined;
+  try {
+    const output = execFileSync('git', ['-C', hostSource.repo, 'grep', '-l', '-F', '-e', needle, hostSource.ref, '--', 'packages/client'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
+    const line = output.split('\n').find(Boolean);
+    return line === undefined ? undefined : line.slice(hostSource.ref.length + 1);
+  } catch (error) {
+    if (error.status === 1) return undefined;
+    throw error;
+  }
 }
 
-if (clientDirs.length === 0) {
-  console.log('  skip 找不到宿主源码（用 --source=<deepseek-harness 路径> 指定），锚点契约这一条跳过');
-} else {
+function hostText(path) {
+  if (hostSource.files !== undefined) return hostSource.files.find((file) => file.path === path)?.text;
+  return execFileSync('git', ['-C', hostSource.repo, 'show', `${hostSource.ref}:${path}`], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
+}
+
+
+{
   const anchors = new Set(
     [...hostAttributes].filter((name) => !name.startsWith('data-native-plus') && !name.startsWith('data-np-')),
   );
@@ -270,7 +315,7 @@ if (clientDirs.length === 0) {
   test('表格仍被一层 div 直接包住（表格卡片外框挂在这层 div 上）', () => {
     const hit = hostFile('function renderTable');
     assert.notEqual(hit, undefined, '宿主源码里找不到 renderTable，表格结构已变');
-    const text = readFileSync(hit, 'utf8');
+    const text = hostText(hit);
     const start = text.indexOf('function renderTable');
     const end = text.indexOf('function renderTableRow');
     assert.ok(end > start, 'renderTable 与 renderTableRow 的关系变了');
@@ -285,14 +330,14 @@ if (clientDirs.length === 0) {
   });
 
   test('会话根直接承载头部，标题和溢出标签仍在独立的行中', () => {
-    const panel = readFileSync(hostFile('function ConversationMainPanel('), 'utf8');
-    const header = readFileSync(hostFile('function ConversationHeader('), 'utf8');
-    const session = readFileSync(hostFile('function ConversationSessionHeader('), 'utf8');
+    const panel = hostText(hostFile('function ConversationMainPanel('));
+    const header = hostText(hostFile('function ConversationHeader('));
+    const session = hostText(hostFile('function ConversationSessionHeader('));
     assert.match(panel, /data-phase=\{phase\}>\s*\{renderSlot\('conversation\.header'/);
     assert.match(header, /<header[^\n]+\n\s*<div[^\n]+data-conversation-header-leading[^\n]*>[\s\S]+renderSlot\('conversation\.session\.header'/);
     assert.match(session, /<>\s*<div className=\{css\.titleRow\}>\s*\{!hideChrome[\s\S]+<div className=\{css\.headerCorner\} data-conversation-header-corner="">[\s\S]+?\n\s*<\/div>\s*<\/div>\s*\{showTabs[\s\S]+?<div ref=\{tabRow\} className=\{css\.tabs\}>\s*<div[^\n]+data-conversation-tabs=/);
     assert.match(session, /observer\.observe\(row, \{ box: 'border-box' \}\)/);
-    const slots = readFileSync(hostFile('data-plugin={rootModule} data-slot={slotKey}'), 'utf8');
+    const slots = hostText(hostFile('data-plugin={rootModule} data-slot={slotKey}'));
     assert.match(slots, /<Anchor data-plugin=\{rootModule\} data-slot=\{slotKey\} style=\{ANCHOR_STYLE\}>\{content\}<\/Anchor>/);
   });
 }

@@ -89,4 +89,38 @@ export const CARD_CSS = `
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 .dsh-np-readonly { padding-block: 0; }
+.dsh-np-translation-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px var(--np-card-inset);
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-np-translation-status-label { color: var(--dsw-alias-label-primary); }
+.dsh-np-translation-status-open { margin-inline-start: auto; }
+.dsh-np-preview-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.dsh-np-preview-sample {
+  padding: 4px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-np-preview-image { display: block; width: 48px; height: 32px; }
 `;

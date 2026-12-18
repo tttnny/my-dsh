@@ -5,7 +5,7 @@ import {
   DEFAULT_TAKEOVER_MODE, KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
   type LogResult, type SampleResult, type TakeoverMode,
 } from '../../contract.ts';
-import { isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
+import { DESCRIPTION_MAX_CHARS, isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
 import type { LogEntry as LogRow } from '../../server/types.ts';
 import { judgeKeyRef, judgeOrigin, type CredentialsRemoteLike } from '../../server/credentials.ts';
 
@@ -233,21 +233,6 @@ export function planRowsImport(current: readonly TypeRowDraft[], incoming: reado
   return { rows, added, unlisted };
 }
 
-export function describeModel(row: Pick<LogRow, 'model' | 'effort'>): string {
-  return joinRouteParts([row.model, row.effort]);
-}
-
-export function describeChoice(row: Pick<LogRow, 'provider' | 'model' | 'effort'>): string {
-  return joinRouteParts([row.provider, row.model, row.effort]);
-}
-
-function joinRouteParts(parts: readonly string[]): string {
-  return parts
-    .map((part) => part.trim())
-    .filter((part) => part !== '')
-    .join(' · ');
-}
-
 export function routeKey(provider: string, model: string): string {
   return `${provider}\0${model}`;
 }
@@ -306,7 +291,8 @@ export function fixedModelProblem(state: ModelCatalogState, route: FixedRouteDra
 }
 
 export type RowHintKey = 'rows.incomplete' | 'rows.hintNoDescription' | 'rows.hintDuplicateDescription'
-  | 'rows.hintNoModel' | 'rows.hintNoEffort' | 'rows.hintModelUnavailable' | 'rows.hintEffortUnavailable';
+  | 'rows.hintNoModel' | 'rows.hintNoEffort' | 'rows.hintModelUnavailable' | 'rows.hintEffortUnavailable'
+  | 'rows.hintDescriptionTooLong';
 
 export type RowHintKeyTranslator = (key: RowHintKey) => string;
 
@@ -323,6 +309,7 @@ export function rowHints(
   } else if (rows.some((other, at) => at !== index && other.description.trim() === description)) {
     hints.push(t('rows.hintDuplicateDescription'));
   }
+  if (Array.from(row.description).length > DESCRIPTION_MAX_CHARS) hints.push(t('rows.hintDescriptionTooLong'));
   if (row.provider.trim() === '' || row.model.trim() === '') hints.push(t('rows.hintNoModel'));
   if (row.useDefaultEffort !== true && row.effort.trim() === '') hints.push(t('rows.hintNoEffort'));
   if (catalog !== undefined) {

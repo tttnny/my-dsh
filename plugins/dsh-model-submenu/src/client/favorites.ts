@@ -1,33 +1,21 @@
 
 import type { ModelRef } from './rows.ts'
+import { readRows, writeRows, type SafeStorage } from './safe-storage.ts'
 
 export type FavoriteModel = ModelRef
 
 export const FAVORITES_KEY = 'dsh-model-submenu.favorites'
 
-export type FavoritesStorage = Pick<Storage, 'getItem' | 'setItem'>
-
-export function storageOf(): FavoritesStorage | undefined {
-  try {
-    return globalThis.localStorage
-  } catch {
-    return undefined
-  }
-}
+export type FavoritesStorage = SafeStorage
 
 export function readFavorites(storage: FavoritesStorage | undefined): FavoriteModel[] {
-  const raw = getItem(storage)
-  if (raw === null) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  if (!Array.isArray(parsed)) return []
-  return parsed.filter((row): row is FavoriteModel => typeof row === 'object' && row !== null
-    && typeof (row as FavoriteModel).provider === 'string'
-    && typeof (row as FavoriteModel).model === 'string')
+  return readRows(storage, FAVORITES_KEY, isFavoriteModel)
+}
+
+function isFavoriteModel(value: unknown): value is FavoriteModel {
+  return typeof value === 'object' && value !== null
+    && typeof (value as FavoriteModel).provider === 'string'
+    && typeof (value as FavoriteModel).model === 'string'
 }
 
 export function toggleFavorite(
@@ -47,10 +35,7 @@ export function writeFavorites(
   storage: FavoritesStorage | undefined,
   favorites: readonly FavoriteModel[],
 ): void {
-  try {
-    storage?.setItem(FAVORITES_KEY, JSON.stringify(favorites))
-  } catch {
-  }
+  writeRows(storage, FAVORITES_KEY, favorites)
 }
 
 export function keepKnownFavorites(
@@ -75,12 +60,4 @@ export function orderWithFavorites<T>(
   const starred = rows.filter(favorited)
   if (starred.length === 0) return rows
   return [...starred, ...rows.filter((row) => !favorited(row))]
-}
-
-function getItem(storage: FavoritesStorage | undefined): string | null {
-  try {
-    return storage?.getItem(FAVORITES_KEY) ?? null
-  } catch {
-    return null
-  }
 }

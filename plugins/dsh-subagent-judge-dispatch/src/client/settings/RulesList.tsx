@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { JudgeDispatchLocaleKey } from '../locales.ts';
-import { numberTypeRows } from '../../server/judge-prompt.ts';
+import { DESCRIPTION_MAX_CHARS, numberTypeRows } from '../../server/judge-prompt.ts';
 import {
   dispatchCardStore, readModelSelection, routeKey, rowHints, splitRouteKey,
   type ModelOption, type PageState, type TypeRowDraft,
@@ -53,6 +53,7 @@ export const RULES_LIST_CSS = `
 }
 .dsh-judge-rule-editor:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
 .dsh-judge-rule-id { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
+.dsh-judge-rule-count { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
 .dsh-judge-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
 .dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .dsh-judge-rule-field-label { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
@@ -316,6 +317,7 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
             ref={editor}
             className="dsh-judge-rule-editor"
             rows={4}
+            maxLength={DESCRIPTION_MAX_CHARS}
             readOnly={!state.writable}
             value={draft.description}
             placeholder={t('rows.descriptionPlaceholder')}
@@ -323,6 +325,9 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
             onChange={(event) => dispatchCardStore.describeRow(index, event.target.value)}
             onBlur={commitRows}
           />
+          <span className="dsh-judge-rule-count">{t('rows.descriptionCount')
+            .replace('{count}', String(Array.from(draft.description).length))
+            .replace('{max}', String(DESCRIPTION_MAX_CHARS))}</span>
           {draft.stableId && <span className="dsh-judge-rule-id">{t('rows.stableId').replace('{id}', () => draft.stableId ?? '')}</span>}
         </>
       )}

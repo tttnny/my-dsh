@@ -46,8 +46,6 @@ export { JudgeDispatchPanel, injectCardStyles, setupSettingsUi } from './setting
 export {
   buildModelOptions,
   createDispatchRemote,
-  describeChoice,
-  describeModel,
   dispatchCardStore,
   readRow,
   SETTINGS_NAMESPACE,

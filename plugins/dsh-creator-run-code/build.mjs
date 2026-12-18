@@ -3,6 +3,7 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { currentKernel, readJson } from '../../tools/lib/repo.mjs';
 import { findPresetPatchConfig, presetPlugin } from '../../tools/lib/preset-yaml.mjs';
 
@@ -10,6 +11,44 @@ const manifest = readJson(join(import.meta.dirname, 'package.json'));
 export const CARRIER_ROW_ID = 'creator-run-code-bundle';
 export const CARRIER_CONFIG = { carrier: true };
 export const BASELINE_NAME = '@deepseek-ai/dsh-web-app';
+
+const CREATOR_ROW_ALLOWLIST = [
+  'persona',
+  'tool-skill',
+  'tool-plugin-market',
+  'tool-cordis',
+  'delegation/workflow-ptc',
+  'delegation/tool-workflow',
+].sort();
+
+function changedRowIds(source, target) {
+  const targetById = new Map(target.map(item => [item.id, item]));
+  const changed = [];
+  for (const item of source) {
+    const peer = targetById.get(item.id);
+    if (peer === undefined) {
+      changed.push(item.id);
+      continue;
+    }
+    if (item.group === true && peer.group === true) {
+      for (const id of changedRowIds(item.config ?? [], peer.config ?? [])) {
+        changed.push(`${item.id}/${id}`);
+      }
+      continue;
+    }
+    if (!isDeepStrictEqual(item, peer)) changed.push(item.id);
+  }
+  return changed.sort();
+}
+
+function assertAdoptedCreatorRows(creator, ptc) {
+  const changed = changedRowIds(creator.plugins, ptc.plugins);
+  for (const id of changed) {
+    if (!CREATOR_ROW_ALLOWLIST.includes(id)) assert.fail(`unadopted creator row: ${id}`);
+  }
+  const missing = CREATOR_ROW_ALLOWLIST.filter(id => !changed.includes(id));
+  if (missing.length > 0) assert.fail(`creator row missing from the adoption allowlist: ${missing.join(', ')}`);
+}
 
 function row(rows, id) {
   const matches = rows.filter(item => item.id === id);
@@ -40,6 +79,7 @@ export function creatorPatch(ptc, creator) {
     assert.ok(!row(group, id).disabled, `${id} is disabled`);
   }
   assert.ok(!plugins.some(item => item.id === 'tool-cordis' || item.name === manifest.name));
+  assertAdoptedCreatorRows(creator, ptc);
   plugins.push(structuredClone(row(creator.plugins, 'tool-cordis')),
     { id: 'creator-run-code', name: manifest.name });
   return [{ id: 'preset-cordis', name: presetPlugin, config: { ...creator, plugins } }];

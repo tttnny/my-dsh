@@ -31,4 +31,9 @@ assert.throws(() => verifyUpstream(tampered), (error) => (
 const missing = { ...fingerprint, files: { ...fingerprint.files } };
 delete missing.files[key];
 assert.throws(() => verifyUpstream(missing), /missing from the compatibility patch set/);
+const unlisted = { ...fingerprint, files: { ...fingerprint.files, '@deepseek-ai/dsh-experimental-translator/src/new-input.ts': '// newly added upstream input' } };
+assert.throws(() => verifyUpstream(unlisted), (error) => (
+  error.message.includes('not listed in UPSTREAM_SOURCE_HASHES')
+  && error.message.includes('@deepseek-ai/dsh-experimental-translator/src/new-input.ts')
+));
 console.log('upstream-pin: PASS');

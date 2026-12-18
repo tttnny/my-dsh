@@ -67,12 +67,6 @@ await test('the same model id under another provider is a different favorite', (
   assert.equal(isFavorite(readFavorites(storage), 'magpie', 'kimi-k3'), true)
 })
 
-await test('a value that is not a table degrades to empty', () => {
-  assert.deepEqual(readFavorites(fakeStorage('{"not":"a list"}')), [])
-  assert.deepEqual(readFavorites(fakeStorage('not json at all')), [])
-  assert.deepEqual(readFavorites(fakeStorage('null')), [])
-})
-
 await test('a row missing either half is dropped, the rest still read', () => {
   const value = JSON.stringify([
     { provider: 'magpie', model: 'a' },
@@ -82,20 +76,6 @@ await test('a row missing either half is dropped, the rest still read', () => {
     null,
   ])
   assert.deepEqual(readFavorites(fakeStorage(value)), [{ provider: 'magpie', model: 'a' }])
-})
-
-await test('a storage that throws reads as empty and writes nowhere', () => {
-  const hostile = {
-    getItem: () => { throw new Error('blocked') },
-    setItem: () => { throw new Error('blocked') },
-  }
-  assert.deepEqual(readFavorites(hostile), [])
-  assert.deepEqual(toggleFavorite(hostile, 'magpie', 'a'), [{ provider: 'magpie', model: 'a' }])
-})
-
-await test('an absent storage reads as empty', () => {
-  assert.deepEqual(readFavorites(undefined), [])
-  assert.deepEqual(toggleFavorite(undefined, 'magpie', 'a'), [{ provider: 'magpie', model: 'a' }])
 })
 
 await test('favorites float to the front across providers, each list in catalog order', () => {
@@ -142,8 +122,6 @@ await test('writing a filtered table persists exactly that table', () => {
   const storage = fakeStorage()
   writeFavorites(storage, [{ provider: 'magpie', model: 'a' }])
   assert.deepEqual(JSON.parse(storage.read()), [{ provider: 'magpie', model: 'a' }])
-  const hostile = { getItem: () => null, setItem: () => { throw new Error('blocked') } }
-  assert.doesNotThrow(() => writeFavorites(hostile, []))
 })
 
 console.log(passed === total ? `\nfavorites: PASS (${passed}/${total})` : `\nfavorites: FAIL (${total - passed} of ${total})`)

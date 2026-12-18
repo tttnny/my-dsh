@@ -9,7 +9,7 @@ function fixture() {
     plugins: [
       ...['persona', 'tool-skill', 'tool-plugin-market'].map(key => ({ id: key, name: key, config: { source: id } })),
       { id: 'delegation', group: true, config: [
-        { id: 'subagent', name: 'subagent', source: id },
+        { id: 'subagent', name: 'subagent' },
         ...['workflow-ptc', 'tool-workflow'].map(key => ({ id: key, name: key, disabled: id === 'ptc' })),
       ] },
     ],
@@ -45,6 +45,15 @@ test('rejects upstream changes that would lose or duplicate a required tool', ()
   assert.throws(() => creatorPatch(ptc, creator), /tool-registry-ptc/);
 });
 
+test('rejects a creator-only row that the adoption allowlist does not cover', () => {
+  const { ptc, creator } = fixture();
+  creator.plugins.push({ id: 'unexpected-tool', name: '@deepseek-ai/dsh-unexpected' });
+  assert.throws(() => creatorPatch(ptc, creator), /unadopted creator row: unexpected-tool/);
+  const { ptc: ptc2, creator: creator2 } = fixture();
+  creator2.plugins.find(item => item.id === 'delegation').config.push({ id: 'unexpected-delegation-tool', name: 'x' });
+  assert.throws(() => creatorPatch(ptc2, creator2), /unadopted creator row: delegation\/unexpected-delegation-tool/);
+});
+
 test('bundle patch inserts a root carrier row for the browser manifest and keeps the preset override', () => {
   const { ptc, creator } = fixture();
   const patches = bundlePatch(ptc, creator);
@@ -67,6 +76,10 @@ test('generated preset carries the web-app baseline document and root carrier ro
   assert.equal(baselineDocument(record.version), baseline);
   assert.doesNotThrow(() => assertBaselineDocument(baseline, record.version));
   assert.throws(() => assertBaselineDocument(baseline, '0.3.0-rc.1'), /baseline mismatch/);
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const checkScript = readFileSync(new URL('../scripts/check.mjs', import.meta.url), 'utf8');
+  assert.ok(readme.includes(record.version), 'README.md must name the baseline version');
+  assert.ok(checkScript.includes('preset-baseline.json') && checkScript.includes('record.version'), 'check.mjs must read the baseline version');
   assert.ok(text.includes('insert:'));
   assert.ok(text.includes(`id: ${CARRIER_ROW_ID}`));
   assert.ok(text.includes(`name: '@lynn123411/dsh-creator-run-code'`));

@@ -40,7 +40,7 @@ const snapshotStore = (initial) => {
 const hookFor = (source) => (select) => select(useSyncExternalStore(source.subscribe, source.getSnapshot));
 const primitivesStub = {
   SettingsForm: ({ children }) => children,
-  SettingsValueField: ({ label }) => createElement('label', null, label),
+  SettingsValueField: ({ label, hint }) => createElement('label', null, label, hint === undefined ? null : createElement('span', { 'data-test-hint': hint }, hint)),
   SettingsSecretField: ({ label }) => createElement('label', null, label),
   settingsTextField: field => ({ field }),
   SettingsFormModel: class {
@@ -282,6 +282,12 @@ const translate = (key, params) => {
   const template = dictionary.en[key] ?? key;
   return params ? template.replace(/\{(\w+)\}/g, (match, name) => name in params ? String(params[name]) : match) : template;
 };
+const zhTranslate = (key, params) => {
+  const template = dictionary.zh[key] ?? key;
+  return params ? template.replace(/\{(\w+)\}/g, (match, name) => name in params ? String(params[name]) : match) : template;
+};
+check('中文翻译字段名不出现三个英文字面量', ['translation.baseUrl', 'translation.modelId', 'translation.apiKey']
+  .every((key) => zhTranslate(key) !== dictionary.en[key] && !['API Base URL', 'Model ID', 'API Key'].includes(zhTranslate(key))));
 
 const cardHost = document.body.appendChild(document.createElement('div'));
 const cardRoot = createRoot(cardHost);
@@ -321,6 +327,19 @@ check('行说明挂成开关的描述，说明文字只出现在需要的地方'
   && cardHost.querySelectorAll('.dsh-np-row-hint').length === 1);
 check('预览交给宿主的 Markdown 组件渲染', preview.querySelector('[data-test-markdown]')?.dataset.testMarkdown === dictionary.en['preview.markdown']);
 check('预览规则使用与正文相同的加深属性', preview.hasAttribute('data-np-inline-tint') && rootElement.hasAttribute('data-np-inline-tint'));
+check('预览不投影头部属性（预览里没有头部可作用）', !preview.hasAttribute('data-np-header-tabs'));
+check('预览带图片与两类文件卡片样卡', preview.querySelector('img') !== null
+  && preview.querySelector('[data-changed-files]') !== null && preview.querySelector('[data-presented-file]') !== null);
+const previewSamples = { 'data-np-images': 'img', 'data-np-changed-files': '[data-changed-files]', 'data-np-presented-files': '[data-presented-file]' };
+check('每个可预览的开关属性都有可观察元素', Object.entries(previewSamples).every(([attribute, selector]) => preview.hasAttribute(attribute) && preview.querySelector(selector) !== null));
+const statusSummary = cardHost.querySelector('.dsh-np-translation-status');
+check('插件详情页显示第三方 API 翻译只读摘要，不渲染开关', statusSummary !== null
+  && statusSummary.textContent.includes(dictionary.en['translationStatus.label'])
+  && statusSummary.textContent.includes(dictionary.en['translationStatus.on'])
+  && statusSummary.querySelector('[role="switch"]') === null);
+await act(async () => form.push({ thirdPartyTranslation: false }));
+check('翻译状态摘要随快照同步', cardHost.querySelector('.dsh-np-translation-status')?.textContent.includes(dictionary.en['translationStatus.off']) === true);
+await act(async () => form.push({ thirdPartyTranslation: true }));
 form.responses.push(false, new Error('transport unavailable'));
 await act(async () => tint.click());
 check('宿主拒绝时保留草稿预览，正文继续使用已确认配置',
@@ -516,6 +535,7 @@ check('未选择 OpenAI Chat 也能配置和测试，翻译卡位于服务与语
   cardHost.querySelector('select').value === 'google' && cardHost.textContent.indexOf('google') < cardHost.textContent.indexOf('API Base URL')
   && cardHost.textContent.indexOf('API Base URL') < cardHost.textContent.indexOf('targetLanguage')
   && toggle()?.getAttribute('aria-describedby') === 'dsh-np-hint-thirdPartyTranslation' && !cardHost.querySelector('.dsh-np-preview'));
+check('API Base URL 下显示解析后的最终请求地址', cardHost.textContent.includes('→ https://example.test/v1/chat/completions'));
 const prefs = selector.hooks.translationForm;
 const originalPreferences = prefs.getSnapshot();
 const writesBeforeCancel = form.writes.length;

@@ -10,13 +10,8 @@ export interface TypeRow {
   useDefaultEffort?: true;
 }
 
-export type FallbackReason =
-  | 'unreachable'
-  | 'timeout'
-  | 'unmatched'
-  | 'no-match'
-  | 'incomplete'
-  | 'unavailable-route';
+export const FALLBACK_REASONS = ['unreachable', 'timeout', 'unmatched', 'incomplete', 'unavailable-route'] as const;
+export type FallbackReason = typeof FALLBACK_REASONS[number];
 
 export interface JudgeMetrics {
   judgeModel: string;
@@ -28,13 +23,11 @@ export type JudgeOutcome =
   | {
     kind: 'matched';
     row: TypeRow;
-    latencyMs: number;
     metrics: JudgeMetrics;
   }
   | {
     kind: 'fallback';
     reason: FallbackReason;
-    latencyMs: number;
     metrics?: JudgeMetrics;
   };
 
@@ -48,11 +41,17 @@ export type ProbeOutcome =
     httpStatus?: number;
   };
 
-export type DispatchLogStatus = 'skipped' | 'kept' | 'applied';
-export type DispatchLogStage = 'eligibility' | 'task' | 'judge' | 'preflight' | 'apply';
-export type DispatchLogReason = FallbackReason | 'unconfigured' | 'no-authorized-route' | 'catalog-unavailable'
-  | 'unidentified-task' | 'explicit-route' | 'recorded-route' | 'settings-changed' | 'credentials-unavailable'
-  | 'fixed-unconfigured';
+export const DISPATCH_LOG_STATUSES = ['skipped', 'kept', 'applied'] as const;
+export type DispatchLogStatus = typeof DISPATCH_LOG_STATUSES[number];
+export const DISPATCH_LOG_STAGES = ['eligibility', 'task', 'judge', 'preflight', 'apply'] as const;
+export type DispatchLogStage = typeof DISPATCH_LOG_STAGES[number];
+export const DISPATCH_LOG_REASONS = [
+  ...FALLBACK_REASONS,
+  'unconfigured', 'no-authorized-route', 'catalog-unavailable',
+  'unidentified-task', 'explicit-route', 'recorded-route', 'settings-changed', 'credentials-unavailable',
+  'fixed-unconfigured',
+] as const;
+export type DispatchLogReason = typeof DISPATCH_LOG_REASONS[number];
 export type PhaseTimings = Partial<Record<DispatchLogStage, number>>;
 
 export interface LogEntry {

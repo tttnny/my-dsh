@@ -4,6 +4,7 @@ import { Button, CodeBlock, Input, Menu, Modal, SegmentedTabs, Switch, writeClip
 import controlsCss from '../../../../../tools/ui/config-controls.css';
 import { TAKEOVER_MODES } from '../../contract.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
+import { isInsecureHttpEndpoint } from '../../server/endpoint.ts';
 import { en, NS } from '../locales.ts';
 import { LogPanel, LOG_PANEL_CSS } from './LogPanel.tsx';
 import { FixedModelPicker, RulesList, RULES_LIST_CSS } from './RulesList.tsx';
@@ -211,16 +212,19 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const origin = judgeOrigin(state.endpointUrl);
   const savedOrigin = judgeOrigin(state.committed.endpointUrl);
   const keyConfigured = origin === savedOrigin && state.key.configured;
-  const usableCount = state.catalogStatus === 'ready' ? state.committed.rows.filter(row =>
-    dispatchCardStore.rowUsable(row) && ruleModelProblem(state, row) === undefined).length : 0;
+  const usableCount = state.committed.rows.filter(row =>
+    dispatchCardStore.rowUsable(row) && ruleModelProblem(state, row) === undefined).length;
   const fixedMode = state.takeoverMode === 'fixed';
+  const rewriteTitle = t(fixedMode ? 'switch.rewrite.fixedTitle' : 'switch.rewrite.title');
+  const rewriteDesc = t(fixedMode ? 'switch.rewrite.fixedDesc' : 'switch.rewrite.desc');
+  const insecureEndpoint = isInsecureHttpEndpoint(state.endpointUrl);
   const fixedRoute = state.committed.fixedRoute;
   const fixedChosen = fixedRoute.provider.trim() !== '' && fixedRoute.model.trim() !== ''
     && (fixedRoute.useDefaultEffort === true || fixedRoute.effort.trim() !== '');
   const fixedProblem = fixedModelProblem(state, fixedRoute);
   const fixedRouteText = [fixedRoute.provider, fixedRoute.model,
     fixedRoute.useDefaultEffort ? t('rows.effortDefault') : fixedRoute.effort].filter(Boolean).join(' · ');
-  const issues: { text: string; target?: string }[] = [];
+  const issues: { text: string; target?: string; retry?: boolean }[] = [];
   if (!state.available && state.configError !== undefined) {
     issues.push({ text: t('ready.configError').replace('{error}', state.configError === '' ? t('ready.configErrorUnknown') : state.configError) });
   } else if (!state.available) issues.push({ text: t('ready.loading') });
@@ -231,7 +235,9 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   } else {
     if (!savedOrigin) issues.push({ text: t('ready.address'), target: 'judge-service-address' });
     if (!state.committed.judgeModel.trim()) issues.push({ text: t('ready.model'), target: 'judge-service-model' });
-    if (state.catalogStatus === 'ready' && usableCount === 0) issues.push({ text: t('ready.rules'), target: 'judge-rules-title' });
+    if (state.catalogStatus === 'loading') issues.push({ text: t('ready.catalogLoading'), target: 'judge-rules-title' });
+    else if (state.catalogStatus === 'unavailable') issues.push({ text: t('ready.catalogUnavailable'), target: 'judge-rules-title', retry: true });
+    else if (usableCount === 0) issues.push({ text: t('ready.rules'), target: 'judge-rules-title' });
   }
   const focusSetupTarget = (targetId?: string) => {
     if (targetId === undefined) return;
@@ -349,7 +355,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
       <section className="dsh-judge-section" aria-label={t('ready.label')}>
         <div className="dsh-judge-status" data-ready={setupReady && state.committed.enabled}>
           <strong>{t(!setupReady ? 'ready.needsSetup' : state.committed.enabled ? 'ready.ready' : 'ready.off')}</strong>
-          {state.available && state.catalogStatus === 'ready'
+          {state.available
             && <span className="dsh-judge-desc">{fixedMode ? fixedRouteText || t('fixedModel.none') : count}</span>}
         </div>
         {issues.length > 0 && (
@@ -360,6 +366,11 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
                 {issue.target !== undefined && (
                   <Button size="sm" variant="ghost" aria-label={`${t('ready.go')} · ${issue.text}`}
                     onClick={() => focusSetupTarget(issue.target)}>{t('ready.go')}</Button>
+                )}
+                {issue.retry === true && (
+                  <Button size="sm" variant="outline" onClick={() => void dispatchCardStore.loadModels()}>
+                    {t('rows.catalogRetry')}
+                  </Button>
                 )}
               </li>
             ))}
@@ -376,8 +387,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           {!fixedMode && transfer('judge')}
         </div>
         <div className="dsh-judge-switch-row">
-          <div><div className="dsh-judge-field-label">{t('switch.rewrite.title')}</div><p className="dsh-judge-desc">{t('switch.rewrite.desc')}</p></div>
-          <Switch checked={state.enabled} onChange={value => dispatchCardStore.toggle('enabled', value)} label={t('switch.rewrite.title')} disabled={!state.writable} />
+          <div><div className="dsh-judge-field-label">{rewriteTitle}</div><p className="dsh-judge-desc">{rewriteDesc}</p></div>
+          <Switch checked={state.enabled} onChange={value => dispatchCardStore.toggle('enabled', value)} label={rewriteTitle} disabled={!state.writable} />
         </div>
         <div className="dsh-judge-field-group">
           <span id="judge-takeover-label" className="dsh-judge-field-label">{t('takeoverMode.label')}</span>
@@ -437,6 +448,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
               <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : state.key.originChanged && !keyConfigured ? 'judge.keyOriginChanged' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
             </label>
           </div>
+                    {insecureEndpoint && <span className="dsh-judge-note-bad">{t('judge.httpWarning')}</span>}
           {state.key.failed && <div className="dsh-judge-feedback">
             <span className="dsh-judge-note-bad" role="alert">{t('judge.keyFailed').replace('{error}', state.key.error || t('write.invalid'))}</span>
             <Button size="sm" variant="outline" disabled={!state.writable || state.writing !== ''} onClick={commitJudge}>{t('write.retry')}</Button>
@@ -486,6 +498,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         <div className="dsh-judge-head"><h3 className="dsh-judge-title" id="judge-sample-title">{t('sample.title')}</h3></div>
         <div className="dsh-judge-sample-disclosure" id="judge-sample-disclosure">
           <p className="dsh-judge-desc">{origin === undefined ? t('sample.destinationMissing') : t('sample.destination').replace('{origin}', origin)}</p>
+          {insecureEndpoint && <span className="dsh-judge-note-bad" role="alert">{t('judge.httpWarning')}</span>}
           <p className="dsh-judge-desc">{t('sample.desc')}</p>
         </div>
         <label className="dsh-judge-field-group" htmlFor="judge-sample-label">
@@ -506,10 +519,10 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
             onClick={event => { previewButton.current = event.currentTarget; void openPreview(); }}>{t('preview.open')}</Button>
         </div>
         {result && <div className="dsh-judge-sample-result" role="status">
-          <strong>{t(result.ok ? 'sample.valid' : result.reason === 'no-match' ? 'sample.noMatch' : 'sample.failed')}</strong>
+          <strong>{t(result.ok ? 'sample.valid' : 'sample.failed')}</strong>
           {result.route && <span className="dsh-judge-desc">{[result.route.provider, result.route.model, result.route.reasoningEffort ?? t('rows.effortDefault')].join(' · ')}</span>}
           {result.typeId != null && <span className="dsh-judge-desc">{t('sample.matched').replace('{id}', String(result.typeId))}</span>}
-          {!result.ok && result.reason !== 'no-match' && <span className="dsh-judge-desc">{result.reason === 'write' ? t('write.invalid') : reasonText(result.reason)}</span>}
+          {!result.ok && <span className="dsh-judge-desc">{result.reason === 'write' ? t('write.invalid') : reasonText(result.reason)}</span>}
         </div>}
       </section>}
     </div>

@@ -49,6 +49,7 @@ html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFo
 .tabs { grid-column: 1 / -1; position: relative; z-index: 1; display: flex; gap: 16px 20px; width: 100%; min-width: 0; box-sizing: border-box; align-items: flex-start; flex-wrap: wrap; margin-top: 10px; padding-left: 8px; }
 .viewTabs { display: flex; flex-wrap: wrap; gap: 32px; min-width: 0; min-height: 25px; }
 .viewTabs button[role='tab'] { height: 25px; padding: 0; border: 0; background: transparent; font: inherit; white-space: nowrap; }
+.viewsMore { flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; font: inherit; }
 .icon-btn { width: 24px; height: 24px; padding: 0; border: 0; background: transparent; font: inherit; }
 #markdown { width: 700px; }
 `;
@@ -96,6 +97,7 @@ const fixture = `<!doctype html>
               <button role="tab" aria-selected="false">Terminal</button>
               <button role="tab" aria-selected="false">Files</button>
             </div>
+            <button id="views-more" class="viewsMore" aria-label="更多会话视图" aria-haspopup="menu" style="display:none">⋯</button>
           </div>
         </div>
       </header>
@@ -215,16 +217,72 @@ try {
     await setImmediate();
   };
 
+  const setTabCount = async (count) => {
+    await evaluate(`(() => {
+      const strip = document.querySelector('[data-conversation-tabs]');
+      const names = ['Conversation', 'Terminal', 'Files', 'Changes', 'History', 'Logs'];
+      strip.replaceChildren(...Array.from({ length: ${count} }, (_, i) => {
+        const button = document.createElement('button');
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
+        button.textContent = names[i % names.length];
+        return button;
+      }));
+    })()`);
+    await setImmediate();
+  };
+  const pressTab = async () => {
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 }, sessionId);
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 }, sessionId);
+    await setImmediate();
+    return evaluate(`(() => { const el = document.activeElement; return { id: el.id || el.getAttribute('aria-label') || (el.textContent || '').trim(), left: el.getBoundingClientRect().left }; })()`);
+  };
+
   await test('宽列单行头部：高度约 50px，标签与标题同一行并靠右', async () => {
     await setConvWidth(900);
     await setClearance(undefined);
     const m = await metrics();
     assert.ok(m.header.height >= 40 && m.header.height <= 58, '头部高度 ' + m.header.height);
     assert.ok(Math.abs((m.tabStrip.top + m.tabStrip.bottom) / 2 - (m.title.bottom + m.title.top) / 2) < 12, '标签与标题不在同一行');
-    assert.ok(m.titleCluster.left < m.more.left && m.more.right <= m.tabs.left + 1 && m.tabs.right <= m.utility.left + 1 && m.utility.right <= m.corner.left + 1,
-      '单行顺序不是 标题 → 更多 → 标签 → 工具栏 → 角落: ' + JSON.stringify({ title: m.titleCluster.left, more: m.more.left, tabsL: m.tabs.left, tabsR: m.tabs.right, utility: m.utility.left, corner: m.corner.left }));
+    assert.ok(m.titleCluster.left < m.utility.left && m.utility.right <= m.more.left + 1 && m.more.right <= m.corner.left + 1 && m.corner.left <= m.tabs.left + 1,
+      '单行视觉顺序应跟随 DOM 顺序 标题 → 工具栏 → 更多 → 角落 → 标签: ' + JSON.stringify({ title: m.titleCluster.left, utility: m.utility.left, more: m.more.left, corner: m.corner.left, tabsL: m.tabs.left }));
     assert.ok(m.tabs.right >= m.header.right - 130, '标签没有靠右');
     assert.equal(m.errors.length, 0, m.errors.join('; '));
+  });
+
+  await test('连续 Tab 的焦点落点单调不降（视觉顺序跟随 DOM 焦点顺序）', async () => {
+    await setConvWidth(900);
+    await setClearance(undefined);
+    await evaluate('document.activeElement?.blur?.(); document.body.focus();');
+    const sequence = [];
+    for (let i = 0; i < 6; i += 1) sequence.push(await pressTab());
+    assert.deepEqual(sequence.map((stop) => stop.id), ['utility-btn', 'more-btn', 'corner-btn', 'Conversation', 'Terminal', 'Files'], JSON.stringify(sequence));
+    for (let i = 1; i < sequence.length; i += 1) {
+      assert.ok(sequence[i].left >= sequence[i - 1].left, 'Tab 落点从左到右应单调不降: ' + JSON.stringify(sequence));
+    }
+  });
+
+  await test('520px 阈值：519px 不拍平、520px 拍平；6 个标签折叠后仍单行且无横向溢出', async () => {
+    await setClearance(undefined);
+    await setConvWidth(519);
+    const narrow = await evaluate(`getComputedStyle(document.querySelector('header.header')).display`);
+    assert.equal(narrow, 'grid', '519px 不应拍平：' + narrow);
+    await setConvWidth(520);
+    const wide = await evaluate(`getComputedStyle(document.querySelector('header.header')).display`);
+    assert.equal(wide, 'flex', '520px 应拍平：' + wide);
+    await setTabCount(6);
+    await evaluate(`document.querySelector('#views-more').style.display = 'inline-flex'; for (const [i, tab] of [...document.querySelectorAll('[data-conversation-tabs] > button')].entries()) { if (i >= 1) tab.style.display = 'none'; }`);
+    await setImmediate();
+    const m = await metrics();
+    assert.ok(m.header.height >= 40 && m.header.height <= 58, '6 个标签折叠后头部应为单行: ' + m.header.height);
+    assert.ok(await evaluate(`getComputedStyle(document.querySelector('#views-more')).display !== 'none'`), '「更多会话视图」应出现');
+    assert.ok(await evaluate(`document.querySelector('#conv').scrollWidth <= document.querySelector('#conv').clientWidth`), '6 个标签不应把会话列撑出横向滚动');
+    assert.ok(Math.abs((m.tabStrip.top + m.tabStrip.bottom) / 2 - (m.title.top + m.title.bottom) / 2) < 12, '折叠后的标签仍应在同一行');
+    await evaluate(`document.querySelector('#title').textContent = 'An extremely long conversation title that should be clipped and never overflow the conversation column width at five hundred twenty pixels'`);
+    await setImmediate();
+    assert.ok(await evaluate(`document.querySelector('#conv').scrollWidth <= document.querySelector('#conv').clientWidth`), '长标题不应撑出横向溢出');
+    await evaluate(`document.querySelector('#views-more').style.display = 'none'; document.querySelector('#title').textContent = 'Refactor the plugin settings header layout'`);
+    await setTabCount(3);
   });
 
   await test('macOS 窗口让位变量把标题起点推到交通灯之后（96px）', async () => {

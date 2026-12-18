@@ -49,12 +49,12 @@ html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > butt
   }
 
   html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div > div:has(+ [data-conversation-header-corner]) > [data-slot-factory='contextMenu.button'] > [data-context-menu-trigger] {
-    order: 2;
+    order: 3;
     margin-inline-start: 6px;
   }
 
   html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header'] > div:has(> [data-conversation-tabs]) {
-    order: 3;
+    order: 5;
     flex: 1 1 auto;
     min-width: 130px;
     width: auto;
@@ -68,7 +68,7 @@ html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > butt
   }
 
   html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) [data-slot='conversation.session.header.utilities'] > [data-slot-item] > * {
-    order: 4;
+    order: 2;
   }
 
   html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) [data-slot='conversation.session.header.utilities'] > [data-slot-item] > button {
@@ -76,7 +76,7 @@ html[data-native-plus='on'][data-np-header-tabs] [data-conversation-tabs] > butt
   }
 
   html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header']:has(> div > [data-conversation-tabs]) > div > [data-conversation-header-corner] {
-    order: 5;
+    order: 4;
   }
 
   html[data-native-plus='on'][data-np-header-tabs] [data-slot='conversation.session.header'] > div > [data-conversation-tabs] {

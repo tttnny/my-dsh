@@ -33,12 +33,6 @@
     background: var(--np-quote-bar);
   }
 
-  & :where(blockquote) :where(h1, h2, h3, h4, h5, h6) {
-    font-size: var(--dsh-content-font-size, 14px);
-    font-weight: 600;
-    margin: 6px 0;
-  }
-
   & :where(blockquote blockquote) {
     margin-inline-end: 0;
     background: color-mix(in srgb, var(--np-quote-fill) 70%, var(--dsw-alias-bg-base));

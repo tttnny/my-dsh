@@ -67,9 +67,10 @@ function plan(entry) {
   if (engine !== dshRange) changes.push({ path: 'engines.dsh', from: engine, to: dshRange });
   for (const field of ['dependencies', 'peerDependencies', 'devDependencies']) {
     for (const [name, range] of Object.entries(entry.pkg[field] ?? {})) {
-      if (name.startsWith('@deepseek-ai/dsh-') && range !== dshRange) {
-        const exactPinned = field === 'devDependencies' && range === target.dsh && SOURCE_PATCHED_DEV_DEPENDENCIES.has(name);
-        if (!exactPinned) changes.push({ path: `${field}.${name}`, from: range, to: dshRange });
+      if (name.startsWith('@deepseek-ai/dsh-')) {
+        const exactPinned = field === 'devDependencies' && SOURCE_PATCHED_DEV_DEPENDENCIES.has(name);
+        const expected = exactPinned ? target.dsh : dshRange;
+        if (range !== expected) changes.push({ path: `${field}.${name}`, from: range, to: expected });
       }
       if (name === '@deepseek-ai/cordis' && target.cordis !== undefined && range !== target.cordis) {
         changes.push({ path: `${field}.${name}`, from: range, to: target.cordis });

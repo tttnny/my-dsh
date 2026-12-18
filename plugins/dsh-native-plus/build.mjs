@@ -69,38 +69,12 @@ await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `export * from './src/client/index.ts';
-      import { createElement } from 'react';
-      import { apply as nativePlus, NativePlusCard, NS, readSettings, SETTINGS_NAMESPACE } from './src/client/index.ts';
+      import { apply as nativePlus } from './src/client/index.ts';
+      import { applyTranslation } from './src/client/translation-extension.ts';
       import * as translation from './lib/cot-translation/client.js';
       export function apply(ctx) {
         nativePlus(ctx);
-        const forms = ctx.configForms;
-        ctx.effect(() => forms.whileServed(['native-plus-cot-translation'], () =>
-          forms.whileServed(['cot-translation'], () => {
-            const form = forms.get(SETTINGS_NAMESPACE);
-            let mounted, enabled;
-            const sync = () => {
-              const next = readSettings(form)?.thirdPartyTranslation;
-              if (next === enabled) return;
-              enabled = next;
-              void mounted?.dispose();
-              if (next === undefined) return;
-              mounted = ctx.inject(next ? translation.inject : translation.officialInject, child => {
-                const t = child.locale.bind(NS);
-                const extension = {
-                  enabled: next, configuration: form,
-                  render: (useConfiguration, preferences, panel) => createElement(NativePlusCard, {
-                    preferences, panel, t, useConfiguration,
-                    setField: (key, value) => form.set(key, value),
-                  }),
-                };
-                return translation.apply(child, extension);
-              });
-            };
-            const off = form.subscribe(sync);
-            sync();
-            return () => { off(); void mounted?.dispose(); };
-          })));
+        applyTranslation(ctx, translation);
       }`,
   },
   outfile: 'lib/client.js',

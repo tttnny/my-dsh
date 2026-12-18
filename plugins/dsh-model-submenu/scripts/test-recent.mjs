@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import {
   RECENT_KEY,
   RECENT_LIMIT,
+  keepKnownRecent,
   readRecent,
   rememberRecent,
+  writeRecent,
 } from '../src/client/recent.ts'
 
 let passed = 0
@@ -32,13 +34,6 @@ function fakeStorage(seed) {
 await test('the recent list lives under one browser-wide key and caps at five', () => {
   assert.equal(RECENT_KEY, 'dsh-model-submenu.recent')
   assert.equal(RECENT_LIMIT, 5)
-})
-
-await test('an absent or malformed value reads as empty', () => {
-  assert.deepEqual(readRecent(fakeStorage()), [])
-  assert.deepEqual(readRecent(fakeStorage('not json')), [])
-  assert.deepEqual(readRecent(fakeStorage('{"not":"a list"}')), [])
-  assert.deepEqual(readRecent(fakeStorage('null')), [])
 })
 
 await test('a successful switch moves the model to the front', () => {
@@ -78,15 +73,19 @@ await test('bad rows are dropped, duplicates collapse, and the rest read in orde
   ])
 })
 
-await test('a storage that throws reads as empty and writes nowhere', () => {
-  const hostile = {
-    getItem: () => { throw new Error('blocked') },
-    setItem: () => { throw new Error('blocked') },
-  }
-  assert.deepEqual(readRecent(hostile), [])
-  assert.deepEqual(rememberRecent(hostile, 'magpie', 'a'), [{ provider: 'magpie', model: 'a' }])
-  assert.deepEqual(readRecent(undefined), [])
-  assert.deepEqual(rememberRecent(undefined, 'magpie', 'a'), [{ provider: 'magpie', model: 'a' }])
+await test('stale recent entries are filtered against the loaded catalog and written back', () => {
+  const recent = [
+    { provider: 'magpie', model: 'a' },
+    { provider: 'offline', model: 'gone' },
+    { provider: 'a6api', model: 'kimi' },
+  ]
+  assert.deepEqual(
+    keepKnownRecent(recent, (provider, model) => provider === 'magpie' && model === 'a'),
+    [{ provider: 'magpie', model: 'a' }],
+  )
+  const storage = fakeStorage()
+  writeRecent(storage, [{ provider: 'magpie', model: 'a' }])
+  assert.equal(storage.getItem(RECENT_KEY), JSON.stringify([{ provider: 'magpie', model: 'a' }]))
 })
 
 console.log(passed === total ? `\nrecent: PASS (${passed}/${total})` : `\nrecent: FAIL (${total - passed} of ${total})`)

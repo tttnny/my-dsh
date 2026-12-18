@@ -158,7 +158,7 @@ const table = {
   'picker.searchEmpty': '没有匹配的模型。',
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'picker.recent': '最近使用',
-  'picker.cleanupStale': '清理失效收藏（{count}）',
+  'picker.cleanupStale': '清理失效记录（{count}）',
   'meta.effort': '思考',
   'meta.images': '图片输入',
 }
@@ -244,7 +244,6 @@ globalThis.localStorage.clear()
 
 const menuProps = {
   ...face,
-  useProjection: () => undefined,
   locked: false,
   dismiss: () => { dismissals.push('dismiss') },
   openPane: (pane) => { panes.push(pane) },
@@ -264,20 +263,6 @@ function nativeRow(name, label, onClick) {
     : 'Current'),
   createElement('svg', { className: '_host_cellChevron' }))
 }
-
-await test('团队状态标记仅在当前会话已开启协作时出现', () => {
-  for (const enabled of [true, false, undefined]) {
-    const useProjection = (key, select) => {
-      assert.equal(key, 'agentTeam')
-      return select(enabled === undefined ? undefined : { enabled })
-    }
-    mount(createElement('div', { role: 'menu', 'data-model-menu': '' },
-      nativeRow('model', '模型', () => {}),
-      createElement(optionEntry.component, { ...menuProps, useProjection })))
-    assert.equal(!!container.querySelector('[data-agent-team-enabled]'), enabled === true)
-    unmount()
-  }
-})
 
 await test('默认接管原生模型行：点击进入快捷选择，追加浏览全部触发，推理行保留原生动作', () => {
   panes.length = 0
@@ -910,7 +895,7 @@ await test('当前模型缺失时工具栏入口打开同一个弹窗', async ()
   assert.equal(fallback(), null)
 })
 
-await test('目录成功加载后才显示清理失效收藏（N），点击才写回过滤后的记录', async () => {
+await test('目录成功加载后才显示清理失效记录（N），点击才写回过滤后的记录（含最近使用）', async () => {
   localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([
     { provider: 'magpie', model: 'a' },
     { provider: 'offline', model: 'missing' },
@@ -919,7 +904,10 @@ await test('目录成功加载后才显示清理失效收藏（N），点击才�
     { provider: 'magpie', model: 'b', effort: 'high' },
     { provider: 'ghost', model: 'x', effort: 'max' },
   ]))
-  localStorage.removeItem('dsh-model-submenu.recent')
+  localStorage.setItem('dsh-model-submenu.recent', JSON.stringify([
+    { provider: 'magpie', model: 'a' },
+    { provider: 'offline', model: 'gone' },
+  ]))
   unmount()
   closePicker()
   try {
@@ -928,7 +916,7 @@ await test('目录成功加载后才显示清理失效收藏（N），点击才�
     openPicker()
     await flush()
     const cleanup = () => [...(dialog()?.querySelector('[class*="pickerFooter"]')?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent.includes('清理失效收藏'))
+      .find((button) => button.textContent.includes('清理失效记录'))
     assert.equal(cleanup(), undefined)
     setState(snapshot({ status: 'error', error: 'offline' }))
     assert.equal(cleanup(), undefined)
@@ -936,9 +924,10 @@ await test('目录成功加载后才显示清理失效收藏（N），点击才�
     assert.equal(cleanup(), undefined)
     assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2, '加载失败或局部失败时不删除')
     setState(snapshot())
-    assert.equal(cleanup()?.textContent, '清理失效收藏（2）')
+    assert.equal(cleanup()?.textContent, '清理失效记录（3）')
     assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2)
-    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')).length, 3)
+    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')).length, 2)
+    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')).length, 2)
     click(cleanup())
     await flush()
     assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')), [
@@ -946,7 +935,9 @@ await test('目录成功加载后才显示清理失效收藏（N），点击才�
     ])
     assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')), [
       { provider: 'magpie', model: 'b', effort: 'high' },
-      { provider: 'magpie', model: 'a', effort: 'high' },
+    ])
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
+      { provider: 'magpie', model: 'a' },
     ])
     assert.equal(cleanup(), undefined)
   } finally {
@@ -988,6 +979,125 @@ await test('最近使用分组过滤当前、收藏和目录外记录，且不�
     localStorage.removeItem('dsh-model-submenu.efforts')
     setState(snapshot())
   }
+})
+
+await test('切换供应商标签或搜索后，模型列表滚动位置回到顶部', async () => {
+  unmount()
+  closePicker()
+  setState(snapshot())
+  mount(createElement(hostEntry.component, face))
+  openPicker()
+  await flush()
+  const list = dialog().querySelector('[class*="pickerList"]')
+  list.scrollTop = 180
+  click(tab('A6api'))
+  assert.equal(list.scrollTop, 0)
+  list.scrollTop = 90
+  const input = search()
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+    setter.call(input, 'kimi')
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+  assert.equal(list.scrollTop, 0)
+  closePicker()
+  unmount()
+  setState(snapshot())
+})
+
+await test('浏览的供应商标签从目录中消失后回退到「全部」标签', async () => {
+  unmount()
+  closePicker()
+  setState(snapshot())
+  mount(createElement(hostEntry.component, face))
+  openPicker()
+  await flush()
+  click(tab('A6api'))
+  assert.deepEqual(rowButtons().map((row) => row.getAttribute('title')), ['Kimi K3'])
+  setState(snapshot({ groups: [snapshot().groups[0]] }))
+  assert.deepEqual(tabs().map((button) => button.textContent), ['全部', 'Magpie'])
+  assert.equal(tab('全部').getAttribute('aria-selected'), 'true')
+  assert.deepEqual(tabs().map((button) => button.tabIndex), [0, -1])
+  assert.deepEqual(rowButtons().map((row) => row.getAttribute('title')), ['Model A', 'Model B', 'Model C'])
+  const panel = dialog().querySelector('[role="tabpanel"]')
+  assert.equal(panel.getAttribute('aria-labelledby'), tab('全部').id)
+  assert.ok(document.getElementById(panel.getAttribute('aria-labelledby')))
+  setState(snapshot({ status: 'loading', groups: [] }))
+  assert.deepEqual(tabs().map((button) => button.textContent), ['全部'])
+  assert.equal(tab('全部').getAttribute('aria-selected'), 'true')
+  closePicker()
+  unmount()
+  setState(snapshot())
+})
+
+await test('宿主原生入口切回已记忆 max 的模型后，记忆仍是 max', async () => {
+  localStorage.setItem('dsh-model-submenu.efforts', JSON.stringify([{ provider: 'magpie', model: 'b', effort: 'max' }]))
+  unmount()
+  closePicker()
+  setState(snapshot())
+  mount(createElement(hostEntry.component, face))
+  await flush()
+  setState(snapshot({ current: { provider: 'magpie', model: 'b', reasoningEffort: 'high' } }))
+  await flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')), [
+    { provider: 'magpie', model: 'b', effort: 'max' },
+  ])
+  setState(snapshot({ current: { provider: 'magpie', model: 'b', reasoningEffort: 'max' } }))
+  await flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')), [
+    { provider: 'magpie', model: 'b', effort: 'max' },
+  ])
+  unmount()
+  localStorage.removeItem('dsh-model-submenu.efforts')
+  setState(snapshot())
+})
+
+await test('会话 A 收藏后，早已挂载的会话 B 打开弹窗能重新读到收藏', async () => {
+  localStorage.removeItem('dsh-model-submenu.favorites')
+  unmount()
+  closePicker()
+  setState(snapshot())
+  const faceB = { ...face, sessionId: 'session-2' }
+  mount([
+    createElement(hostEntry.component, { ...face, key: 'host-a' }),
+    createElement(hostEntry.component, { ...faceB, key: 'host-b' }),
+  ])
+  openPicker()
+  await flush()
+  click(starOf(rowByName('Model A')))
+  await flush()
+  assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 1)
+  closePicker()
+  act(() => { picker.open('session-2') })
+  await flush()
+  assert.equal(starOf(rowByName('Model A')).getAttribute('aria-pressed'), 'true')
+  closePicker()
+  unmount()
+  localStorage.removeItem('dsh-model-submenu.favorites')
+  setState(snapshot())
+})
+
+await test('window storage 事件把另一个标签页的收藏变化同步进当前弹窗', async () => {
+  localStorage.removeItem('dsh-model-submenu.favorites')
+  unmount()
+  closePicker()
+  setState(snapshot())
+  mount(createElement(hostEntry.component, face))
+  openPicker()
+  await flush()
+  assert.equal(starOf(rowByName('Model A')).getAttribute('aria-pressed'), 'false')
+  localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([{ provider: 'magpie', model: 'a' }]))
+  act(() => { dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dsh-model-submenu.favorites' })) })
+  assert.equal(starOf(rowByName('Model A')).getAttribute('aria-pressed'), 'true')
+  localStorage.setItem('dsh-model-submenu.favorites', '[]')
+  act(() => { dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'unrelated-key' })) })
+  assert.equal(starOf(rowByName('Model A')).getAttribute('aria-pressed'), 'true')
+  act(() => { dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dsh-model-submenu.favorites' })) })
+  assert.equal(starOf(rowByName('Model A')).getAttribute('aria-pressed'), 'false')
+  closePicker()
+  unmount()
+  localStorage.removeItem('dsh-model-submenu.favorites')
+  setState(snapshot())
 })
 
 await test('样式随客户端启用和停用，清理仅移除该次启用的样式', () => {

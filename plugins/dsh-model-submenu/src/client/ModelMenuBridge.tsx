@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { IconChevronRightOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type {} from '@deepseek-ai/dsh-agent-team/client'
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { QUICK_MODELS_PANE, QuickModelsOption } from './QuickModels.tsx'
@@ -25,7 +24,6 @@ type ModelMenuBridgeProps = PropsRuntime<'conversation.input.model.options'>
 export function ModelMenuBridge(props: ModelMenuBridgeProps) {
   const { available, directory, dismiss, locked, openPane, picker, sessionId, t } = props
   const marker = useRef<HTMLSpanElement>(null)
-  const teamEnabled = props.useProjection('agentTeam', mode => mode?.enabled === true)
   const activate = useRef<() => void>(() => {})
   const [override, setOverride] = useState<HTMLSpanElement | 'fallback' | null>(null)
   const pending = useSyncExternalStore((listener) => directory.subscribe(listener), () => directory.getSnapshot().pending)
@@ -147,7 +145,7 @@ export function ModelMenuBridge(props: ModelMenuBridgeProps) {
 
   if (!available) return null
   return <>
-    <span ref={marker} hidden data-agent-team-enabled={teamEnabled || undefined} />
+    <span ref={marker} hidden />
     {override === 'fallback' ? <QuickModelsOption {...props} /> : override !== null && createPortal(
       <Tooltip label={t('picker.browseAll')} delayMs={300} disabled={busy} portal>
         <button

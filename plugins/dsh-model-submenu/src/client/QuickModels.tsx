@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { IconCheckOutlineRegular, IconChevronRightOutlineRegular, MenuGroup, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelDirectoryState, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { isFavorite, readFavorites, storageOf } from './favorites.ts'
-import { readRecent } from './recent.ts'
+import { FAVORITES_KEY, isFavorite, readFavorites } from './favorites.ts'
+import { RECENT_KEY, readRecent } from './recent.ts'
+import { storageOf } from './safe-storage.ts'
 import type { PickerStore } from './picker-state.ts'
 import { flattenGroups, modelKey, type CatalogModel } from './rows.ts'
 import { commitSelection, sameModel, selectionOf } from './selection.ts'
@@ -55,12 +56,22 @@ type QuickModelsProps = PropsRuntime<'conversation.input.model.pane'>
 
 export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure, directory, resolveText, select, load, t }: QuickModelsProps) {
   const state = useSyncExternalStore<ModelDirectoryState>((listener) => directory.subscribe(listener), () => directory.getSnapshot())
-  const [favorites] = useState(() => readFavorites(storageOf()))
-  const [recent] = useState(() => readRecent(storageOf()))
+  const [favorites, setFavorites] = useState(() => readFavorites(storageOf()))
+  const [recent, setRecent] = useState(() => readRecent(storageOf()))
   const open = useRef(false)
   useLayoutEffect(() => {
     open.current = true
     return () => { open.current = false }
+  }, [])
+  useEffect(() => {
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== null && event.key !== FAVORITES_KEY && event.key !== RECENT_KEY) return
+      const storage = storageOf()
+      if (event.key === null || event.key === FAVORITES_KEY) setFavorites(readFavorites(storage))
+      if (event.key === null || event.key === RECENT_KEY) setRecent(readRecent(storage))
+    }
+    window.addEventListener('storage', onStorage)
+    return () => { window.removeEventListener('storage', onStorage) }
   }, [])
 
   const live = selectionOf(state)

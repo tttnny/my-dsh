@@ -26,6 +26,8 @@ export const name = '@lynn123411/dsh-native-plus';
 
 export const inject = ['configForms', 'slots', 'locale'];
 
+export const COT_TRANSLATION_BUNDLE = '@deepseek-ai/dsh-experimental-cot-translation-bundle';
+
 const SHEETS: readonly (readonly [string, string])[] = [
   ['tokens.css', tokens],
   ['markdown.css', markdown],
@@ -87,6 +89,11 @@ export function apply(ctx: ClientContext): void {
           return {
             hooks: { configuration: form },
             setField: (field, value) => form.set(field, value),
+            openTranslationSettings: () => {
+              const navigation = (ctx as unknown as { get?(name: string): unknown }).get?.('pluginNavigation') as
+                { openBundle?(name: string): void } | undefined;
+              navigation?.openBundle?.(COT_TRANSLATION_BUNDLE);
+            },
           };
         },
       }, NativePlusCard),

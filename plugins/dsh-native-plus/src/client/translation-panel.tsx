@@ -35,7 +35,8 @@ export function TranslationPanel({ panel, t }: { panel: TranslationPanelHandle; 
   const draft = useSyncExternalStore<ReturnType<typeof state.getSnapshot>>(state.subscribe, state.getSnapshot);
   const { base, model, saving } = draft;
   const disabled = !draft.writable || saving;
-  const ready = !!openAIEndpoint(base.text) && !!model.text.trim();
+  const endpoint = openAIEndpoint(base.text);
+  const ready = !!endpoint && !!model.text.trim();
   const incomplete = !ready && !!(base.text.trim() || model.text.trim() || draft.key.text.trim());
   const common = { disabled, overriddenLabel: label('overridden'), resetLabel: label('reset') };
   useEffect(() => () => panel.discard(), [panel]);
@@ -45,13 +46,14 @@ export function TranslationPanel({ panel, t }: { panel: TranslationPanelHandle; 
   return <div className="dsh-np-translation">
     {!draft.writable && <p className="dsh-np-state">{label('readOnly')}</p>}
     <div className="dsh-np-endpoint">
-      <SettingsValueField {...common} {...base} id={id + '-base'} label="API Base URL" invalidLabel={label('openAIRequired')}
+      <SettingsValueField {...common} {...base} id={id + '-base'} label={t('translation.baseUrl')} invalidLabel={label('openAIRequired')}
+        hint={endpoint ? `→ ${endpoint}` : undefined}
         onEdit={value => edit('openAIBaseUrl', value)} onReset={() => resetField('openAIBaseUrl')} />
-      <SettingsValueField {...common} {...model} id={id + '-model'} label="Model ID" invalidLabel={label('openAIRequired')}
+      <SettingsValueField {...common} {...model} id={id + '-model'} label={t('translation.modelId')} invalidLabel={label('openAIRequired')}
         onEdit={value => edit('openAIModel', value)} onReset={() => resetField('openAIModel')} />
     </div>
     <TranslationKeyField id={id + '-key'} base={base.text} text={draft.key.text} removing={!!draft.removing.text}
-      disabled={disabled} saving={saving} describe={panel.describeKey} edit={edit} t={label} />
+      disabled={disabled} saving={saving} describe={panel.describeKey} edit={edit} t={label} fieldLabel={t('translation.apiKey')} />
     {incomplete && !base.invalid && <p role="status" className="dsh-np-alert-text">{label('openAIRequired')}</p>}
     {draft.failed && <p role="alert" className="dsh-np-alert-text">{label('saveFailed')}</p>}
     <div className="dsh-np-actions">

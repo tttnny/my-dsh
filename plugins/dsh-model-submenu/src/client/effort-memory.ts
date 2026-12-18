@@ -1,4 +1,6 @@
 
+import { readRows, writeRows, type SafeStorage } from './safe-storage.ts'
+
 export interface RememberedEffort {
   readonly provider: string
   readonly model: string
@@ -7,23 +9,18 @@ export interface RememberedEffort {
 
 export const EFFORTS_KEY = 'dsh-model-submenu.efforts'
 
-export type EffortStorage = Pick<Storage, 'getItem' | 'setItem'>
+export type EffortStorage = SafeStorage
+
+function isRememberedEffort(value: unknown): value is RememberedEffort {
+  return typeof value === 'object' && value !== null
+    && typeof (value as RememberedEffort).provider === 'string'
+    && typeof (value as RememberedEffort).model === 'string'
+    && typeof (value as RememberedEffort).effort === 'string'
+    && (value as RememberedEffort).effort !== ''
+}
 
 export function readEfforts(storage: EffortStorage | undefined): RememberedEffort[] {
-  const raw = getItem(storage)
-  if (raw === null) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  if (!Array.isArray(parsed)) return []
-  return parsed.filter((row): row is RememberedEffort => typeof row === 'object' && row !== null
-    && typeof (row as RememberedEffort).provider === 'string'
-    && typeof (row as RememberedEffort).model === 'string'
-    && typeof (row as RememberedEffort).effort === 'string'
-    && (row as RememberedEffort).effort !== '')
+  return readRows(storage, EFFORTS_KEY, isRememberedEffort)
 }
 
 export function effortFor(
@@ -50,10 +47,7 @@ export function writeEfforts(
   storage: EffortStorage | undefined,
   memory: readonly RememberedEffort[],
 ): void {
-  try {
-    storage?.setItem(EFFORTS_KEY, JSON.stringify(memory))
-  } catch {
-  }
+  writeRows(storage, EFFORTS_KEY, memory)
 }
 
 export function keepKnownEfforts(
@@ -61,12 +55,4 @@ export function keepKnownEfforts(
   isKnown: (provider: string, model: string) => boolean,
 ): RememberedEffort[] {
   return memory.filter((row) => isKnown(row.provider, row.model))
-}
-
-function getItem(storage: EffortStorage | undefined): string | null {
-  try {
-    return storage?.getItem(EFFORTS_KEY) ?? null
-  } catch {
-    return null
-  }
 }

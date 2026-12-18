@@ -2,7 +2,7 @@
 import type { ModelReasoning } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { effortFor, readEfforts, rememberEffort } from './effort-memory.ts'
-import { storageOf } from './favorites.ts'
+import { storageOf } from './safe-storage.ts'
 import { rememberRecent } from './recent.ts'
 
 export interface Selection {

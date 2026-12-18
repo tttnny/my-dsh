@@ -53,9 +53,10 @@ export function ModelPicker({
   const [tab, setTab] = useState(ALL_TAB)
 
   const tabs = useMemo(() => pickerTabs(state.groups, t('picker.all')), [state.groups, t])
+  const activeTab = tabs.some((entry) => entry.id === tab) ? tab : ALL_TAB
   const search = useMemo(
-    () => createModelSearch(rowsForTab(flattenGroups(state.groups), tab)),
-    [state.groups, tab],
+    () => createModelSearch(rowsForTab(flattenGroups(state.groups), activeTab)),
+    [state.groups, activeTab],
   )
   const visible = useMemo(() => orderWithFavorites(
     search.search(query),
@@ -69,11 +70,21 @@ export function ModelPicker({
     if (listRef.current !== null) listRef.current.scrollTop = 0
   }, [open])
 
+  useEffect(() => {
+    if (listRef.current !== null) listRef.current.scrollTop = 0
+  }, [activeTab, query])
+
+  useEffect(() => {
+    if (activeTab === tab) return
+    setTab(ALL_TAB)
+    if (listRef.current !== null) listRef.current.scrollTop = 0
+  }, [activeTab, tab])
+
   if (!open) return null
 
   const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.nativeEvent.isComposing) return
-    const index = tabs.findIndex((entry) => entry.id === tab)
+    const index = tabs.findIndex((entry) => entry.id === activeTab)
     if (index < 0) return
     let next: number
     switch (event.key) {
@@ -93,7 +104,7 @@ export function ModelPicker({
   const pick = (row: CatalogRow) => {
     onPick(row.provider, row.model)
   }
-  const failures = state.failures.filter((failure) => tab === ALL_TAB || failure.id === tab)
+  const failures = state.failures.filter((failure) => activeTab === ALL_TAB || failure.id === activeTab)
   const failed = state.error !== null && state.status === 'error'
   const loading = state.status === 'loading'
   return (
@@ -129,9 +140,9 @@ export function ModelPicker({
               role="tab"
               id={`${id}-tab-${entry.id}`}
               ref={(element) => { tabRefs.current[index] = element }}
-              aria-selected={entry.id === tab}
+              aria-selected={entry.id === activeTab}
               aria-controls={`${id}-list`}
-              tabIndex={entry.id === tab ? 0 : -1}
+              tabIndex={entry.id === activeTab ? 0 : -1}
               className={css.pickerTab}
               onClick={() => { setTab(entry.id) }}
             >
@@ -143,7 +154,7 @@ export function ModelPicker({
           ref={listRef}
           id={`${id}-list`}
           role="tabpanel"
-          aria-labelledby={`${id}-tab-${tab}`}
+          aria-labelledby={`${id}-tab-${activeTab}`}
           className={css.pickerList}
         >
           <LoadNotices state={state} failures={failures} onReload={onReload} t={t} />
@@ -165,7 +176,7 @@ export function ModelPicker({
               meta={metaLine({
                 row,
                 facts: modelFacts,
-                providerName: tab === ALL_TAB ? row.providerName : undefined,
+                providerName: activeTab === ALL_TAB ? row.providerName : undefined,
                 thinks: row.entry.reasoning !== undefined,
                 effortLabel: t('meta.effort'),
                 imageLabel: t('meta.images'),

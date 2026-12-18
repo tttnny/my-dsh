@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildModelOptions,
-  describeChoice,
-  describeModel,
   DispatchCardStore,
   createDispatchRemote,
   exportJudgeJson,
@@ -19,6 +17,7 @@ import {
   SETTINGS_NAMESPACE,
 } from '../src/client/settings/store.ts';
 import { judgeKeyRef } from '../src/server/credentials.ts';
+import { DESCRIPTION_MAX_CHARS } from '../src/server/judge-prompt.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -681,6 +680,14 @@ await test('行提示只有一个来源，也标出目录里缺模型和不支�
   assert.deepEqual(rowHints(rows, 1, t, catalog), ['rows.hintEffortUnavailable']);
 });
 
+await test('行提示：描述超过 2000 字会给提示', () => {
+  const t = (key) => key;
+  const rows = [{ description: '甲'.repeat(DESCRIPTION_MAX_CHARS + 1), provider: 'p', model: 'm', effort: 'low' }];
+  assert.ok(rowHints(rows, 0, t).includes('rows.hintDescriptionTooLong'));
+  const exact = [{ description: '甲'.repeat(DESCRIPTION_MAX_CHARS), provider: 'p', model: 'm', effort: 'low' }];
+  assert.equal(rowHints(exact, 0, t).includes('rows.hintDescriptionTooLong'), false);
+});
+
 await test('路由键能原样拆回来（分隔符不会撞进 id）', () => {
   assert.deepEqual(splitRouteKey(routeKey('d1api', 'deepseek-v4.1-flash')), {
     provider: 'd1api', model: 'deepseek-v4.1-flash',
@@ -704,20 +711,6 @@ await test('存下来的行读得回来，缺字段当空串', () => {
     description: 'a', provider: 'p', model: '', effort: '', enabled: true,
   });
   assert.deepEqual(readRow(null), { description: '', provider: '', model: '', effort: '', enabled: true });
-});
-
-await test('「选择」一列写模型与强度，供应商留给悬停的整段路', () => {
-  const row = { provider: 'magpie', model: 'deepseek/deepseek-flash', effort: 'high', enabled: true };
-  assert.equal(describeModel(row), 'deepseek/deepseek-flash · high');
-  assert.equal(describeChoice(row), 'magpie · deepseek/deepseek-flash · high');
-});
-
-await test('两条路都不留下悬空的分隔点', () => {
-  assert.equal(describeModel({ model: 'm', effort: '', enabled: true }), 'm');
-  assert.equal(describeChoice({ provider: 'magpie', model: 'm', effort: '', enabled: true }), 'magpie · m');
-  assert.equal(describeChoice({ provider: '', model: 'm', effort: 'low', enabled: true }), 'm · low');
-  assert.equal(describeChoice({ provider: '  ', model: '  ', effort: '  ', enabled: true }), '');
-  assert.equal(describeModel({ model: '  ', effort: '  ', enabled: true }), '');
 });
 
 await test('带一条没填完的行也能读了再粘回来（导出与导入往返）', () => {

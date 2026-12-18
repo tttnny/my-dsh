@@ -2,7 +2,6 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -11,7 +10,7 @@ import { ModelMenuBridge } from './ModelMenuBridge.tsx'
 import { ModelPickerFallback, ModelPickerHost } from './ModelPickerHost.tsx'
 import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
 import { createPickerStore } from './picker-state.ts'
-import { createFactsSource, readAccountModels, type DescribeFace } from './facts-source.ts'
+import { createFactsSource, readModelFacts } from './facts-source.ts'
 import { NS, en, zh } from './locales.ts'
 import { stylesheet } from './ModelOptions.module.css'
 
@@ -19,12 +18,9 @@ export { ModelPickerHost } from './ModelPickerHost.tsx'
 export { createPickerStore } from './picker-state.ts'
 
 export const inject = [
-  'configForms',
   'locale',
   'modelDirectories',
   'remote',
-  'remote.llm',
-  'remote.session',
   'sessions',
   'slots',
 ]
@@ -41,14 +37,12 @@ export function apply(ctx: ClientContext): void {
     }, 'dsh-model-submenu: styles')
   }
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-model-submenu: dictionaries')
-  ctx.inject(['slots', 'modelDirectories', 'configForms', 'remote'], (scope) => {
+  ctx.inject(['slots', 'modelDirectories', 'remote'], (scope) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
     const picker = createPickerStore()
     const facts = createFactsSource({
-      describe: scope.configForms.describe() as DescribeFace,
-      listProviders: () => scope.remote.llm.listConfigurableProviders(),
-      loadAccountModels: readAccountModels,
+      loadFacts: readModelFacts,
       subscribeInvalidation: (listener) => {
         const off = [
           scope.on('connection/reset', listener),

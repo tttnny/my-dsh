@@ -139,11 +139,19 @@ function makeCtx(label, declared = []) {
   })
 }
 
+const factsRequests = []
+globalThis.fetch = async (path) => {
+  factsRequests.push(String(path))
+  return new Response(JSON.stringify([
+    { provider: 'magpie', model: 'any', contextWindow: 262144, inputModalities: ['text', 'image'] },
+  ]), { status: 200 })
+}
+
 await import(`${join(root, 'lib/client.js')}?smoke=${Date.now()}`)
 
 check('bundle registers under its package id', requires[0] === '@lynn123411/dsh-model-submenu')
 check('apply/inject exported', typeof exported?.apply === 'function' && Array.isArray(exported?.inject))
-check('declares exactly the services its halves read', JSON.stringify(exported?.inject) === '["configForms","locale","modelDirectories","remote","remote.llm","remote.session","sessions","slots"]')
+check('declares exactly the services its halves read', JSON.stringify(exported?.inject) === '["locale","modelDirectories","remote","sessions","slots"]')
 
 const clientBundle = await readFile(join(root, 'lib/client.js'), 'utf8')
 check('the picker renders through the shared Modal', clientBundle.includes('Modal'))
@@ -213,7 +221,7 @@ check('inject face carries the shared directory store', face?.directory === dire
 check('inject face names its session', face?.sessionId === 'session-1')
 check('inject face carries the live metadata source', typeof face?.factsSource?.getSnapshot === 'function')
 check('the metadata source subscribes and rebuilds', typeof face?.factsSource?.subscribe === 'function')
-check('the settings mirror is the metadata source', describeCalls.length > 0)
+check('the metadata source does not read the settings mirror', describeCalls.length === 0)
 check('a plain session may select', face?.available === true)
 face?.load()
 check('load() reaches the shared directory', directoryCalls.includes('load'))
@@ -228,10 +236,11 @@ check('an unavailable session does not load the catalog', directoryCalls.length 
 check('an unavailable session resolves no selection', await addressed?.select({ provider: 'aliyun', model: 'deepseek-v4.1-flash' }) === undefined)
 
 await new Promise((resolve) => setTimeout(resolve, 0))
-check('the provider directory is asked which settings namespace holds each profile', providerDirectoryCalls.length > 0)
+check('the metadata source reads the host model-facts route', factsRequests.length > 0 && factsRequests[0] === '/api/dsh-model-submenu/model-facts')
 const facts = face?.factsSource?.getSnapshot()
 check('the metadata lookup answers per model', typeof facts === 'function')
-check('an unanswered settings document answers unknown instead of guessing', JSON.stringify(facts?.('magpie', 'any')) === JSON.stringify({ contextWindow: undefined, images: 'unknown' }))
+check('the metadata lookup answers per model from the host route', JSON.stringify(facts?.('magpie', 'any')) === JSON.stringify({ contextWindow: 262144, images: 'yes' }))
+check('an unknown model answers unknown instead of guessing', JSON.stringify(facts?.('unknown', 'any')) === JSON.stringify({ contextWindow: undefined, images: 'unknown' }))
 
 check('no wiring error during apply', errors.length === 0)
 for (const error of errors) console.log(`       ${error}`)

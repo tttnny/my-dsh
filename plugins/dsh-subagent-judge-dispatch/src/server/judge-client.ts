@@ -87,18 +87,17 @@ export async function judgeTaskType(
   try {
     const offered = selectableRows(rows);
     if (endpoint.url.trim() === '' || model === '' || offered.length === 0) {
-      return { kind: 'fallback', reason: 'unreachable', latencyMs: budget.elapsed() };
+      return { kind: 'fallback', reason: 'unreachable' };
     }
     budget.check();
     metrics = { judgeModel: model, optionCount: offered.length, subjectLength: subject.length };
     const { payload } = await requestJudge(budget, endpoint, buildJudgeRequest(offered, model, subject), fetchImpl);
     const decision = readJudgeAnswer(payload, offered);
-    const latencyMs = budget.elapsed();
-    if (decision.kind === 'row') return { kind: 'matched', row: decision.row, latencyMs, metrics };
-    return { kind: 'fallback', reason: 'unmatched', latencyMs, metrics };
+    if (decision.kind === 'row') return { kind: 'matched', row: decision.row, metrics };
+    return { kind: 'fallback', reason: 'unmatched', metrics };
   } catch {
     const reason = budget.expired() ? 'timeout' : 'unreachable';
-    return { kind: 'fallback', reason, latencyMs: budget.elapsed(), metrics };
+    return { kind: 'fallback', reason, metrics };
   } finally {
     if (sharedBudget === undefined) budget.dispose();
   }

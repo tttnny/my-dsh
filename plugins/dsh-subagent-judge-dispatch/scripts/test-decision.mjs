@@ -15,7 +15,9 @@ import {
   buildJudgeRequest,
   buildPreview,
   buildProbeRequest,
+  clipRuleDescription,
   composeJudgeSubject,
+  DESCRIPTION_MAX_CHARS,
   isRowEnabled,
   numberTypeRows,
   readChoice,
@@ -28,8 +30,8 @@ import { judgeTaskType, probeJudge } from '../src/server/judge-client.ts';
 import {
   LogStore, LOG_KEEP, LOG_PAGE_LIMIT, LOG_FILE_MAX_BYTES, LOG_TASK_MAX_BYTES, LOG_DESCRIPTION_MAX_BYTES,
 } from '../src/server/log-store.ts';
-import { readPluginConfig, isJudgeUsable } from '../src/server/config.ts';
-import { resolveEndpointUrl } from '../src/server/endpoint.ts';
+import { readConfigRows, readConfigState } from '../src/server/config.ts';
+import { isInsecureHttpEndpoint, resolveEndpointUrl } from '../src/server/endpoint.ts';
 import {
   createFetchRoutes,
   LOG_ROUTE_PATH,
@@ -300,6 +302,22 @@ await test('判断请求只要求选一个已列出的类型编号', () => {
   assert.doesNotMatch(question.instructions, /\bnone\b|catch-all/i);
 });
 
+await test('判断请求：超长描述按码点截断并写明省掉多少字', () => {
+  const exact = '甲'.repeat(DESCRIPTION_MAX_CHARS);
+  assert.equal(clipRuleDescription(exact), exact, '刚好到上限不截断');
+  const over = exact + '乙'.repeat(5);
+  const clipped = clipRuleDescription(over);
+  assert.ok(clipped.startsWith(exact));
+  assert.match(clipped, /5 characters omitted/);
+  assert.equal(clipped.includes('乙'), false);
+  const request = buildJudgeRequest([row({ id: 1, description: over })], 'judge-x', '任务正文');
+  assert.equal(request.questions.task_type.criteria['1'], clipped);
+  const emoji = '😀'.repeat(DESCRIPTION_MAX_CHARS + 1);
+  const emojiClipped = clipRuleDescription(emoji);
+  assert.ok(emojiClipped.startsWith('😀'.repeat(DESCRIPTION_MAX_CHARS)), '不切开代理对');
+  assert.match(emojiClipped, /1 characters omitted/);
+});
+
 await test('判断模型的输入：标签在前、任务正文在后', () => {
   assert.equal(
     composeJudgeSubject('评审一处改动', '评审 src 下这一组改动，只看不写'),
@@ -359,7 +377,7 @@ await test('答复读取：三种形状都认', () => {
   assert.equal(readChoice({ task_type: { choice: '3' } }), '3');
   assert.equal(readChoice({ task_type: '3' }), '3');
   assert.equal(readChoice({ answers: { task_type: { choice: 3 } } }), '3');
-  assert.equal(readChoice({ answers: { task_type: { choice: '  2  ' } } }), '  2  ');
+  assert.equal(readChoice({ answers: { task_type: { choice: '  2  ' } } }), '2', '首尾空白要剪掉');
 });
 
 await test('答复读取：空值和无效形状算没有答复', () => {
@@ -384,7 +402,12 @@ await test('答复匹配：编号对上清单才算选中', () => {
   for (const choice of ['3', 3]) {
     assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice } } }, rows), { kind: 'row', row: selected });
   }
-  for (const choice of ['03', '+3', ' 3 ', '3.0', '3e0', '0x3', '0b11', 'none', ' none ']) {
+  for (const choice of [' 3 ', '\n3', '\t3\n']) {
+    assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice } } }, rows), { kind: 'row', row: selected }, `带空白的 ${JSON.stringify(choice)} 也是这个编号`);
+  }
+  assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice: ' 1 ' } } }, rows), { kind: 'row', row: rows[0] });
+  assert.deepEqual(readJudgeAnswer({ answers: { task_type: { choice: '\n1' } } }, rows), { kind: 'row', row: rows[0] });
+  for (const choice of ['03', '+3', '3.0', '3e0', '0x3', '0b11', 'none', ' none ', 'Option 3']) {
     assert.equal(readJudgeAnswer({ task_type: choice }, rows).kind, 'unmatched', `不能把 ${JSON.stringify(choice)} 当成规范编号`);
   }
   assert.equal(readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, rows).kind, 'unmatched');
@@ -463,7 +486,7 @@ await test('判断调用：成功时带回选中的行与耗时', async () => {
   );
   assert.equal(outcome.kind, 'matched');
   assert.equal(outcome.row.description, '评审代码');
-  assert.ok(Number.isFinite(outcome.latencyMs));
+  assert.equal(Object.hasOwn(outcome, 'latencyMs'), false, '耗时只从 PhaseTimings 读，不再另带一份');
   assert.deepEqual(outcome.metrics, { judgeModel: 'judge-x', optionCount: 1, subjectLength: 4 });
   assert.equal(Object.hasOwn(outcome, 'prompt'), false);
 });
@@ -607,7 +630,7 @@ await test('日志：新详情可跨进程读取，旧记录继续兼容，无�
     requestSummary: 'task text', childLabel: 'task label', parentTitle: 'title text',
     metrics: { ...entryAt(id).metrics, extra: 'private criteria' },
   });
-  const legacyFallback = { ...entryAt(1), typeId: null, reason: 'no-match' };
+  const legacyFallback = { ...entryAt(1), typeId: null, reason: 'unmatched' };
   await fs.writeFile(file, JSON.stringify([withText(1), withText(1), legacyFallback]), 'utf8');
   const store = new LogStore(file);
   assert.deepEqual(await store.readLatest(), [entryAt(1), entryAt(1), legacyFallback]);
@@ -959,6 +982,15 @@ await test('端点地址：只补路径，保留查询参数和片段', () => {
   assert.equal(resolveEndpointUrl('http://v1'), 'http://v1/v1/systemone');
 });
 
+await test('明文 http 地址：只有本机地址不算明文风险', () => {
+  assert.equal(isInsecureHttpEndpoint('https://judge.invalid'), false);
+  assert.equal(isInsecureHttpEndpoint('http://localhost:9000'), false);
+  assert.equal(isInsecureHttpEndpoint('http://127.0.0.1:9000'), false);
+  assert.equal(isInsecureHttpEndpoint('http://[::1]:9000'), false);
+  assert.equal(isInsecureHttpEndpoint('http://judge.invalid'), true);
+  assert.equal(isInsecureHttpEndpoint(''), false);
+});
+
 await test('配置读取：编号按清单顺序给，永远从 1 连着', () => {
   const refs = {
     enabled: { get: () => true },
@@ -975,13 +1007,14 @@ await test('配置读取：编号按清单顺序给，永远从 1 连着', () =>
       ],
     },
   };
-  const config = readPluginConfig(refs);
-  assert.deepEqual(config.rows.map((r) => r.id), [1, 2]);
-  assert.deepEqual(config.rows.map((r) => r.enabled), [true, true], '存储里没写 enabled 的行当作打开');
-  assert.equal(config.rows[1].description, 'b');
+  const config = readConfigState(refs);
+  const rows = numberTypeRows(readConfigRows(refs.rows.get()));
+  assert.deepEqual(rows.map((r) => r.id), [1, 2]);
+  assert.deepEqual(rows.map((r) => r.enabled), [true, true], '存储里没写 enabled 的行当作打开');
+  assert.equal(rows[1].description, 'b');
   assert.equal(config.endpointUrl, 'http://judge.invalid/v1/systemone', '读出来的是拼好的完整地址');
   assert.equal(config.logDetails, true);
-  assert.equal(readPluginConfig({ ...refs, logDetails: { get: () => false } }).logDetails, false);
+  assert.equal(readConfigState({ ...refs, logDetails: { get: () => false } }).logDetails, false);
 });
 
 await test('配置读取：关掉的行留在清单里但不占编号', () => {
@@ -1001,27 +1034,12 @@ await test('配置读取：关掉的行留在清单里但不占编号', () => {
       ],
     },
   };
-  const config = readPluginConfig(refs);
-  assert.deepEqual(config.rows.map((r) => [r.id, r.enabled]), [[1, true], [0, false], [2, true]]);
-  assert.deepEqual(config.rows.map((r) => r.description), ['a', 'b', 'c'], '顺序就是清单顺序');
+  const rows = numberTypeRows(readConfigRows(refs.rows.get()));
+  assert.deepEqual(rows.map((r) => [r.id, r.enabled]), [[1, true], [0, false], [2, true]]);
+  assert.deepEqual(rows.map((r) => r.description), ['a', 'b', 'c'], '顺序就是清单顺序');
 });
 
-await test('配置读取：判断可用要求开关开、端点与模型都在、且有一行填全', () => {
-  const base = {
-    enabled: true, logEnabled: true, endpointUrl: 'http://judge.invalid',
-    judgeModel: 'judge-x',
-    rows: [row({ id: 1 })],
-  };
-  assert.equal(isJudgeUsable(base), true);
-  assert.equal(isJudgeUsable({ ...base, enabled: false }), false);
-  assert.equal(isJudgeUsable({ ...base, endpointUrl: '  ' }), false);
-  assert.equal(isJudgeUsable({ ...base, judgeModel: '' }), false);
-  assert.equal(isJudgeUsable({ ...base, rows: [row({ id: 1, model: '' })] }), false);
-  assert.equal(isJudgeUsable({ ...base, rows: [] }), false);
-  assert.equal(isJudgeUsable({ ...base, rows: [row({ id: 0, enabled: false })] }), false);
-});
-
-await test('配置读取：固定模式只要求固定模型填好，不看判断服务和任务类型', () => {
+await test('配置读取：固定模式的固定模型原样读回', () => {
   const refs = {
     enabled: { get: () => true },
     takeoverMode: { get: () => 'fixed' },
@@ -1032,12 +1050,9 @@ await test('配置读取：固定模式只要求固定模型填好，不看判�
     fixedRoute: { get: () => ({ provider: 'a6api', model: 'kimi-k3', effort: 'high' }) },
     rows: { get: () => [] },
   };
-  const config = readPluginConfig(refs);
+  const config = readConfigState(refs);
   assert.deepEqual(config.fixedRoute, { provider: 'a6api', model: 'kimi-k3', effort: 'high' });
-  assert.equal(isJudgeUsable(config), true);
-
-  const missingModel = { ...config, fixedRoute: { ...config.fixedRoute, model: '' } };
-  assert.equal(isJudgeUsable(missingModel), false);
+  assert.equal(config.takeoverMode, 'fixed');
 });
 
 await test('连通性检查：一条类型都没有，照样能测出这个模型可用', async () => {

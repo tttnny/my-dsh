@@ -1,6 +1,16 @@
 
 const ENDPOINT_PATHS = ['/v1/systemone', '/systemone'] as const;
 
+export function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+}
+
+export function isInsecureHttpEndpoint(endpoint: string): boolean {
+  const url = URL.parse(endpoint.trim());
+  return url !== null && url.protocol === 'http:' && !isLoopbackHostname(url.hostname);
+}
+
 export function resolveEndpointUrl(input: unknown): string {
   const trimmed = typeof input === 'string' ? input.trim() : '';
   const url = URL.parse(trimmed);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,26 +24,29 @@ const testFiles = readdirSync(join(root, 'test'))
   .filter(name => name.endsWith('.test.js'))
   .sort()
   .map(name => join('test', name));
-const syntaxFiles = [
-  'index.js',
-  'workflow.js',
-  'build.mjs',
-  'scripts/check.mjs',
-  'test/runtime.mjs',
-  ...testFiles,
-];
-for (const file of syntaxFiles) {
+function listSyntaxFiles(dir = root) {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...listSyntaxFiles(path));
+    else if (/\.(?:js|mjs)$/.test(entry.name)) files.push(relative(root, path));
+  }
+  return files.sort();
+}
+for (const file of listSyntaxFiles()) {
   if (!run(`syntax ${file}`, ['--check', file])) process.exit(1);
 }
 if (!run('unit tests', ['--test', ...testFiles])) process.exit(1);
 
+const record = JSON.parse(readFileSync(new URL('../preset-baseline.json', import.meta.url), 'utf8'));
 let kernelAvailable = true;
 try {
   const { kernelAnchor } = await import('../build.mjs');
   kernelAnchor();
 } catch (error) {
   kernelAvailable = false;
-  console.log(`\n== skip upstream preset check ==\nNo DSH kernel available (${error.message}). Set DSH_INSTALL_DIR or install DSH >=0.3.0-rc.3 and retry`);
+  console.log(`\n== skip upstream preset check ==\nNo DSH kernel available (${error.message}). Set DSH_INSTALL_DIR or install DSH >=${record.version} and retry`);
   console.log('\n== skip runtime check ==\nNo DSH kernel available; skipped test/runtime.mjs.');
 }
 

@@ -12,6 +12,7 @@ import { TranslationKey } from '../src/client/translation-key.ts';
 import { translationScope } from '../src/client/translation-scope.ts';
 import { probeFailure, translationFailureMessage } from '../src/client/translation-failure.ts';
 import { translateOpenAI } from '../src/openai-translation.ts';
+import { openAIEndpoint } from '../src/openai-endpoint.ts';
 
 const writes = [];
 const scopeFor = (revision, value, user) => ({
@@ -29,6 +30,16 @@ const combined = translationScope(
 const snapshot = combined.getSnapshot();
 assert.deepEqual(snapshot.value, { provider: 'openai-chat', targetLanguage: 'auto' });
 assert.equal(Object.hasOwn(snapshot.user, 'targetLanguage'), false);
+assert.equal(openAIEndpoint('https://api.example.com/v1'), 'https://api.example.com/v1/chat/completions');
+assert.equal(openAIEndpoint('https://api.example.com/v1/'), 'https://api.example.com/v1/chat/completions');
+assert.equal(openAIEndpoint('https://api.example.com/v1/chat/completions'), 'https://api.example.com/v1/chat/completions');
+assert.equal(openAIEndpoint('https://api.example.com/v1/chat/completions/'), 'https://api.example.com/v1/chat/completions');
+assert.equal(openAIEndpoint('http://example.com/v1'), undefined, '非回环 http 地址不应被接受');
+assert.equal(openAIEndpoint('http://127.0.0.1:8080/v1'), 'http://127.0.0.1:8080/v1/chat/completions');
+assert.equal(openAIEndpoint('http://localhost:8080/v1'), 'http://localhost:8080/v1/chat/completions');
+assert.equal(openAIEndpoint('http://[::1]:8080/v1'), 'http://[::1]:8080/v1/chat/completions');
+assert.equal(openAIEndpoint('https://api.example.com/v1?x=1'), undefined);
+
 const t = (key, params) => key + (params?.status === undefined ? '' : ':' + params.status);
 assert.equal(translationFailureMessage(t, undefined), 'translation.failed');
 assert.equal(translationFailureMessage(t, { reason: 'http', status: 401 }), 'translation.failedHttp:401');

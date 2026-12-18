@@ -3,7 +3,10 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
-import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings } from './types.ts';
+import {
+  DISPATCH_LOG_REASONS, DISPATCH_LOG_STAGES, DISPATCH_LOG_STATUSES,
+  type JudgeMetrics, type LogEntry, type PhaseTimings,
+} from './types.ts';
 
 export const LOG_KEEP = 200;
 export const LOG_PAGE_LIMIT = 10;
@@ -12,13 +15,9 @@ export const LOG_TASK_MAX_BYTES = 4096;
 export const LOG_DESCRIPTION_MAX_BYTES = 1024;
 export const LOG_WRITE_BATCH_MS = 10;
 
-const REASONS: readonly DispatchLogReason[] = [
-  'unreachable', 'timeout', 'no-match', 'unmatched', 'incomplete', 'unavailable-route',
-  'unconfigured', 'no-authorized-route', 'catalog-unavailable', 'unidentified-task', 'explicit-route',
-  'recorded-route', 'settings-changed', 'credentials-unavailable', 'fixed-unconfigured',
-];
-const STATUSES: readonly DispatchLogStatus[] = ['skipped', 'kept', 'applied'];
-const STAGES: readonly DispatchLogStage[] = ['eligibility', 'task', 'judge', 'preflight', 'apply'];
+const REASONS = DISPATCH_LOG_REASONS;
+const STATUSES = DISPATCH_LOG_STATUSES;
+const STAGES = DISPATCH_LOG_STAGES;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BACKUP_HASH = /^[0-9a-f]{64}$/;
 const LOG_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

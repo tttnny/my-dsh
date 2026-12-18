@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { build } from 'esbuild';
 
 const require = createRequire(import.meta.url);
@@ -17,20 +17,28 @@ const translationGate = 'nativePlusTranslation';
 const root = (name) => dirname(require.resolve(`${name}/package.json`));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
-export const PINNED_UPSTREAM_VERSION = '0.3.0-rc.3';
+export const PINNED_UPSTREAM_VERSION = '0.3.0-rc.4';
 
 export const UPSTREAM_SOURCE_HASHES = {
-  '@deepseek-ai/dsh-experimental-translator/src/index.ts': '195be853258f1a20f2b6cdfdb8bd9915cf4c8256b725fcda9125fb20b0b1a291',
-  '@deepseek-ai/dsh-experimental-translator/src/storage.ts': 'e734e58ebdc7d7a8673ad98336071c2069e9b33964fc71c090f23e43e836d9c1',
-  '@deepseek-ai/dsh-experimental-translator/src/deepseek.ts': '86b2a51cd31c60392be6c312c46ffbef32f364073f30403e4c0ef8943afa76ed',
-  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/preferences.ts': '5422dc2f9dbada4c87f7c4d3d7ea4de36754bd009b34ca0fa88f34f108586145',
-  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/locales.ts': '372868854e61a9ff0ce342450eef9d2f6b3f9b785655fd9817f868d57b0c1933',
-  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/index.ts': '4bb291d8d1c8b72a2c5080f7f3114ccc660594d0252fa59f43df6815a24ad585',
-  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/mount.ts': 'e2db0fb8e3aac85e00ba509be763f89d9cc30ab4ec1f0209c4390c17d3ad9428',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/lib/typert.host.js': '93af90604d06043cc3ca6f9c411dd402a5d477b8db496712905e93540bca59f6',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/lib/typert.remote-client.js': 'd1e919b88d0d62f2aad4bfae7684d10c0384e7f3589a390e7fc18a523c304387',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/Translation.module.css': 'f14c9e930223868be340e44d31bc6140a772efba0bc986b701e70dd00d7ad412',
   '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/TranslationBody.tsx': '8cbb0dec09859a88a6318597d3b28a2541b6359e954325d245d7af612ab6d550',
   '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/TranslationSettings.tsx': 'bb84f4b0901a24ab0f39c203cece9fecd7708894ac013435f407560d60a3dd53',
-  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/lib/typert.remote-client.js': 'd1e919b88d0d62f2aad4bfae7684d10c0384e7f3589a390e7fc18a523c304387',
-  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/lib/typert.host.js': '93af90604d06043cc3ca6f9c411dd402a5d477b8db496712905e93540bca59f6',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/index.ts': '78ae896a3f75061b40f280da25baa3a57ec5d6c6c32d0f26534d3cf500fb1732',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/locales.ts': '372868854e61a9ff0ce342450eef9d2f6b3f9b785655fd9817f868d57b0c1933',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/mount.ts': 'e2db0fb8e3aac85e00ba509be763f89d9cc30ab4ec1f0209c4390c17d3ad9428',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/preferences-form.ts': 'd4e3cc93c213423c905e1f51b7a378a770d09e0892cf91ebf3a2d2feabfa147c',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/client/translation.ts': '8cec529394bd29f7306d0679abb8b405e3780b6c6a00f81e3b23393028d319c1',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/index.ts': '4bb291d8d1c8b72a2c5080f7f3114ccc660594d0252fa59f43df6815a24ad585',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/preferences.ts': '5422dc2f9dbada4c87f7c4d3d7ea4de36754bd009b34ca0fa88f34f108586145',
+  '@deepseek-ai/dsh-experimental-client-ui-cot-translation/src/types.ts': 'cd8f123d96a40564c705352b090e287ecec10e6bfd40e44d707a960173c12d15',
+  '@deepseek-ai/dsh-experimental-translator/src/deepseek.ts': '86b2a51cd31c60392be6c312c46ffbef32f364073f30403e4c0ef8943afa76ed',
+  '@deepseek-ai/dsh-experimental-translator/src/error.ts': '8b0d131bd375f9a57a0eb26ea5c22874ab068682809d04a945697e1dba4269b8',
+  '@deepseek-ai/dsh-experimental-translator/src/index.ts': '195be853258f1a20f2b6cdfdb8bd9915cf4c8256b725fcda9125fb20b0b1a291',
+  '@deepseek-ai/dsh-experimental-translator/src/provider.ts': '0d71278dfedf9c33d8e04cc0cd56f303e506790cbb8d9bf6dab9a27989d3c05f',
+  '@deepseek-ai/dsh-experimental-translator/src/storage.ts': 'e734e58ebdc7d7a8673ad98336071c2069e9b33964fc71c090f23e43e836d9c1',
+  '@deepseek-ai/dsh-experimental-translator/src/types.ts': '3fb41bf69bb00d443c8821a0f6474423aaf0080280b995659fe167104e940dd5',
 };
 
 const hostManifest = (name) => `${JSON.stringify({
@@ -127,8 +135,8 @@ async function sessionWriter(ctx: Context, sessions: unknown): Promise<typeof ap
   [join(root(controller), 'src/preferences.ts'), (source) => replace(source, "'deepseek-official',", `'deepseek-official', '${provider}',`)],
   [join(root(controller), 'src/client/locales.ts'), (source) => {
     source = replace(source, "export const NS = 'cotTranslation'", `export const NS = '${remoteNamespace}'`);
-    source = replace(source, "  provider: 'Translation service'", "  keyStored: 'Saved', keyEmpty: 'No saved key', keyUnknown: 'Optional', keyRemoving: 'Removal pending', keyPending: 'Unsaved', keyRemove: 'Remove saved key', keyUndo: 'Undo removal', keyHint: 'Saved for this API Base URL only. Leave blank to keep the key. A matching environment key is used if no key is saved.', openAIRequired: 'Enter an HTTP(S) API base URL and a model ID.', openAIKeyHint: 'A Host API key can only be used with its configured API base URL.',\n  provider: 'Translation service'");
-    return replace(source, "  provider: '翻译服务'", "  keyStored: '已保存', keyEmpty: '未保存', keyUnknown: '选填', keyRemoving: '待移除', keyPending: '待保存', keyRemove: '移除密钥', keyUndo: '撤销移除', keyHint: '密钥绑定当前地址。留空保留原密钥，未保存时使用匹配的环境变量。', openAIRequired: '请填写 HTTP(S) API 基础地址和模型 ID。', openAIKeyHint: '宿主 API Key 只用于与它绑定的 API 基础地址。',\n  provider: '翻译服务'");
+    source = replace(source, "  provider: 'Translation service'", "  keyStored: 'Saved', keyEmpty: 'No saved key', keyUnknown: 'Optional', keyRemoving: 'Removal pending', keyPending: 'Unsaved', keyRemove: 'Remove saved key', keyUndo: 'Undo removal', keyHint: 'Saved for this API Base URL only. Leave blank to keep the key. A matching environment key is used if no key is saved.', openAIRequired: 'Enter an HTTPS API base URL and a model ID.', openAIKeyHint: 'A Host API key can only be used with its configured API base URL.',\n  provider: 'Translation service'");
+    return replace(source, "  provider: '翻译服务'", "  keyStored: '已保存', keyEmpty: '未保存', keyUnknown: '选填', keyRemoving: '待移除', keyPending: '待保存', keyRemove: '移除密钥', keyUndo: '撤销移除', keyHint: '密钥绑定当前地址。留空保留原密钥，未保存时使用匹配的环境变量。', openAIRequired: '请填写 HTTPS API 基础地址和模型 ID。', openAIKeyHint: '宿主 API Key 只用于与它绑定的 API 基础地址。',\n  provider: '翻译服务'");
   }],
   [join(root(controller), 'src/index.ts'), (source) => {
     source = replace(source, "'cotTranslation'", `'${remoteNamespace}'`, 2);
@@ -246,13 +254,27 @@ function sourceKey(file) {
   throw new Error(`Official translation source is outside the pinned packages: ${file}`);
 }
 
+function upstreamSourceFiles() {
+  const files = [];
+  const visit = (directory) => {
+    for (const entry of readdirSync(directory)) {
+      const path = join(directory, entry);
+      if (statSync(path).isDirectory()) visit(path);
+      else if (/\.(ts|tsx|css)$/.test(entry) && !entry.endsWith('.d.ts')) files.push(path);
+    }
+  };
+  for (const name of [translator, controller]) visit(join(root(name), 'src'));
+  for (const name of ['lib/typert.remote-client.js', 'lib/typert.host.js']) files.push(join(root(controller), name));
+  return files;
+}
+
 export function readUpstreamFingerprint() {
   const versions = {};
   for (const name of [translator, controller]) {
     versions[name] = JSON.parse(readFileSync(join(root(name), 'package.json'), 'utf8')).version;
   }
   const files = {};
-  for (const file of patches.keys()) files[sourceKey(file)] = readFileSync(file, 'utf8');
+  for (const file of upstreamSourceFiles()) files[sourceKey(file)] = readFileSync(file, 'utf8');
   return { versions, files };
 }
 
@@ -268,15 +290,35 @@ export function verifyUpstream(
     }
   }
   for (const [key, content] of Object.entries(files)) {
+    if (!Object.hasOwn(hashes, key)) {
+      throw new Error(`Official translation source is not listed in UPSTREAM_SOURCE_HASHES: ${key}. Add the upstream file and its sha256 hash, then retry.`);
+    }
     const digest = createHash('sha256').update(content).digest('hex');
     const expected = hashes[key];
     if (expected !== digest) {
-      throw new Error(`Official translation source changed for ${key}: expected sha256 ${expected ?? '(unlisted file)'}, found ${digest}. Review the upstream diff, update the compatibility patches and UPSTREAM_SOURCE_HASHES, then retry.`);
+      throw new Error(`Official translation source changed for ${key}: expected sha256 ${expected}, found ${digest}. Review the upstream diff, update the compatibility patches and UPSTREAM_SOURCE_HASHES, then retry.`);
     }
   }
   for (const key of Object.keys(hashes)) {
     if (!Object.hasOwn(files, key)) throw new Error(`Official translation source is missing from the compatibility patch set: ${key}`);
   }
+}
+
+export function verifyBundledInputs(metafiles, hashes = UPSTREAM_SOURCE_HASHES) {
+  const keys = new Set();
+  for (const metafile of metafiles) {
+    for (const input of Object.keys(metafile.inputs)) {
+      let key;
+      try { key = sourceKey(resolve(input)); } catch { continue; }
+      keys.add(key);
+    }
+  }
+  for (const key of keys) {
+    if (!Object.hasOwn(hashes, key)) {
+      throw new Error(`Official translation source is not listed in UPSTREAM_SOURCE_HASHES: ${key}. Add the upstream file and its sha256 hash, then retry.`);
+    }
+  }
+  return keys;
 }
 
 const compatibility = {
@@ -298,11 +340,12 @@ export async function buildTranslation() {
   const translateDir = 'lib/translator';
   const hostOptions = {
     bundle: true, format: 'esm', platform: 'node', target: 'node22', plugins: [compatibility],
-    external: ['@deepseek-ai/*', 'zod'],
+    external: ['@deepseek-ai/*', 'zod'], metafile: true,
   };
-  await build({ ...hostOptions, entryPoints: [join(root(translator), 'src/index.ts')], outfile: `${translateDir}/index.js` });
-  await build({ ...hostOptions, entryPoints: [join(root(controller), 'src/index.ts')], outfile: `${output}/index.js` });
-  await build({ ...hostOptions, entryPoints: [require.resolve(`${controller}/typert`)], outfile: 'lib/translation-typert.js' });
+  const metafiles = [];
+  metafiles.push((await build({ ...hostOptions, entryPoints: [join(root(translator), 'src/index.ts')], outfile: `${translateDir}/index.js` })).metafile);
+  metafiles.push((await build({ ...hostOptions, entryPoints: [join(root(controller), 'src/index.ts')], outfile: `${output}/index.js` })).metafile);
+  metafiles.push((await build({ ...hostOptions, entryPoints: [require.resolve(`${controller}/typert`)], outfile: 'lib/translation-typert.js' })).metafile);
   const browser = await build({
     stdin: {
       contents: `import { mountTranslation, registerUi, inject } from './mount.ts';
@@ -338,8 +381,10 @@ export async function buildTranslation() {
     },
     bundle: true, format: 'esm', platform: 'browser', target: 'es2022', jsx: 'automatic',
     external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives/client', 'zod'],
-    outfile: `${output}/client.js`, plugins: [compatibility], write: false,
+    outfile: `${output}/client.js`, plugins: [compatibility], write: false, metafile: true,
   });
+  metafiles.push(browser.metafile);
+  verifyBundledInputs(metafiles);
   const css = browser.outputFiles.find((file) => file.path.endsWith('.css')).text;
   const client = browser.outputFiles.find((file) => file.path.endsWith('.js')).text;
   writeFileSync(`${output}/client.js`, replace(client, '__TRANSLATION_CSS__', JSON.stringify(css)));

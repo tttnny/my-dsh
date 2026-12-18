@@ -65,6 +65,8 @@ export const SUBJECT_HEAD_CHARS = 1400;
 
 export const SUBJECT_TAIL_CHARS = 400;
 
+export const DESCRIPTION_MAX_CHARS = 2000;
+
 const LABEL_PREFIX = 'Delegation label: ';
 
 export function composeJudgeSubject(label: string, taskText: string): string {
@@ -82,13 +84,20 @@ function clipTaskText(text: string): string {
   return `${head}\n… (${dropped} characters omitted) …\n${tail}`;
 }
 
+export function clipRuleDescription(text: string): string {
+  const chars = Array.from(text);
+  if (chars.length <= DESCRIPTION_MAX_CHARS) return text;
+  const dropped = chars.length - DESCRIPTION_MAX_CHARS;
+  return `${chars.slice(0, DESCRIPTION_MAX_CHARS).join('')}\n… (${dropped} characters omitted) …`;
+}
+
 export function buildJudgeRequest(
   rows: readonly TypeRow[],
   model: string,
   subject: string,
 ): JudgeRequest {
   const criteria: Record<string, string> = {};
-  for (const row of selectableRows(rows)) criteria[String(row.id)] = row.description;
+  for (const row of selectableRows(rows)) criteria[String(row.id)] = clipRuleDescription(row.description);
   return {
     model,
     state: { message: subject },
@@ -142,7 +151,7 @@ export function readChoice(payload: unknown): string | undefined {
   const candidate = fromAnswers ?? body[QUESTION_KEY];
   const choice = typeof candidate === 'object' && candidate !== null
     ? (candidate as Record<string, unknown>).choice : candidate;
-  if (typeof choice === 'string' && choice.trim() !== '') return choice;
+  if (typeof choice === 'string' && choice.trim() !== '') return choice.trim();
   if (typeof choice === 'number' && Number.isFinite(choice)) return String(choice);
   return undefined;
 }
@@ -150,6 +159,6 @@ export function readChoice(payload: unknown): string | undefined {
 export function readJudgeAnswer(payload: unknown, rows: readonly TypeRow[]): JudgeDecision {
   const choice = readChoice(payload);
   if (choice === undefined) return { kind: 'empty' };
-  const row = rows.find((candidate) => String(candidate.id) === choice && isOfferedRow(candidate));
+  const row = rows.find((candidate) => String(candidate.id) === choice.trim() && isOfferedRow(candidate));
   return row === undefined ? { kind: 'unmatched' } : { kind: 'row', row };
 }

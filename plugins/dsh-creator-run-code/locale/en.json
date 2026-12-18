@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Run code in Creator mode",
-    "description": "Start a new Creator session to batch tool calls with run_code and follow workflow progress in chat.",
+    "description": "After enabling, start a new Creator mode session, call workflow from run_code, and expand the collapsed card to see its members. No run_code? Check the profile preset-cordis override first.",
     "detail": "docs/DETAIL.md"
   }
 }

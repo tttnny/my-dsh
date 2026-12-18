@@ -52,6 +52,14 @@ if (sourceDir) {
   sourceGit = { head: head.status === 0 ? head.stdout.trim() : null, tag: found.status === 0 ? tag : null, ahead };
 }
 
+let sourceGuideExtra = [];
+if (sourceDir && sourceGit.tag) {
+  const guideDirs = (rev) => git(sourceDir, ['ls-tree', '--name-only', rev + ':docs/upgrade-guide']).stdout
+    .split('\n').filter(Boolean);
+  const inTag = guideDirs(sourceGit.tag);
+  sourceGuideExtra = guideDirs('HEAD').filter((name) => !inTag.includes(name));
+}
+
 function newestMtime(dir) {
   let newest = 0;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -102,6 +110,7 @@ const report = {
   sourceHead: sourceGit.head,
   sourceTag: sourceGit.tag,
   sourceAhead: sourceGit.ahead,
+  sourceGuideExtra,
   running: running.map((instance) => ({
     url: instanceOrigin(instance.url),
     log: instance.logPath,
@@ -127,6 +136,7 @@ if (args.json === true) {
     ['启动器', report.launcherDir ?? '（找不到）'],
     ['DSH 源码', report.sourceDir ?? '（找不到：默认找仓库同级的 ../github/deepseek-harness，或设 DSH_SOURCE）'],
     ['DSH 源码状态', !report.sourceDir ? '（源码目录不存在）' : report.sourceTag ? (report.sourceHead + (report.sourceAhead > 0 ? '；HEAD 比 ' + report.sourceTag + ' 多 ' + report.sourceAhead + ' 个提交——读运行版本用 git show ' + report.sourceTag + ':<路径> 或已安装内核' : '；HEAD 与 ' + report.sourceTag + ' 对齐')) : 'HEAD ' + report.sourceHead + '；找不到 dsh-v' + report.kernelVersion + ' tag——不能当该版本源码读'],
+    ['源码指南', !report.sourceTag ? '（没有源码 tag，不比较）' : report.sourceGuideExtra.length > 0 ? 'HEAD 比 ' + report.sourceTag + ' 多 ' + report.sourceGuideExtra.join('、') + ' —— post-tag 指南，不当本次升级依据；按 tag 的 docs/upgrade-guide 读' : '与 ' + report.sourceTag + ' 的 docs/upgrade-guide 对齐'],
   ];
   for (const instance of report.running) {
     lines.push(['运行中实例', `${instance.url ?? '（没有 HTTP 地址）'}\n${' '.repeat(16)}实例日志 ${instance.log}`]);

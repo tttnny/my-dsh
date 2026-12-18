@@ -63,7 +63,7 @@ function detailType(entry: LogRow, t: Translate): string {
   if (type !== undefined) return t('log.historicalType').replace('{id}', String(type));
   if (outcome(entry) === 'applied') return t('log.fixedModel');
   if (entry.typeDescription?.trim()) return t('log.typeNumberMissing');
-  if (outcome(entry) === 'skipped' || entry.reason === 'no-match' || entry.reason === 'unmatched') {
+  if (outcome(entry) === 'skipped' || entry.reason === 'unmatched') {
     return t('log.detailUnmatched');
   }
   return t('log.detailMissing');

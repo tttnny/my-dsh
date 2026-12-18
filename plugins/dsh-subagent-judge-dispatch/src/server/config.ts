@@ -3,9 +3,9 @@ import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import type Schema from '@deepseek-ai/schemastery';
 import { resolveEndpointUrl } from './endpoint.ts';
-import { isSelectableRow, numberTypeRows, selectableRows } from './judge-prompt.ts';
+import { numberTypeRows } from './judge-prompt.ts';
 import type { TypeRow } from './types.ts';
-import { DEFAULT_ENABLED, enabledFor, type SessionOverrides } from '../enablement.ts';
+import { DEFAULT_ENABLED, type SessionOverrides } from '../enablement.ts';
 import { DEFAULT_TAKEOVER_MODE, TAKEOVER_MODES, type TakeoverMode } from '../contract.ts';
 
 const TypeRowSchema = z.object({
@@ -78,10 +78,6 @@ export interface ResolvedConfig {
   rows: TypeRow[];
 }
 
-export function readPluginConfig(refs: PluginConfigRefs): ResolvedConfig {
-  return { ...readConfigState(refs), rows: readConfigRows(refs.rows.get()) };
-}
-
 export function readConfigRows(stored: readonly StoredRow[]): TypeRow[] {
   return numberTypeRows((Array.isArray(stored) ? stored : []).map((row) => ({
     stableId: typeof row?.stableId === 'string' ? row.stableId : '',
@@ -119,11 +115,4 @@ export function readFixedRoute(value: FixedRouteConfig | undefined): FixedRouteC
     effort: text('effort'),
     ...(record.useDefaultEffort === true ? { useDefaultEffort: true as const } : {}),
   };
-}
-
-export function isJudgeUsable(config: ResolvedConfig, rootSessionId?: string): boolean {
-  if (!enabledFor(config.sessionOverrides, config.enabled, rootSessionId)) return false;
-  if (config.takeoverMode === 'fixed') return isSelectableRow(config.fixedRoute);
-  if (config.endpointUrl.trim() === '' || config.judgeModel.trim() === '') return false;
-  return selectableRows(config.rows).length > 0;
 }

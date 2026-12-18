@@ -68,12 +68,6 @@ await test('remembering the provider default forgets the model instead', () => {
   assert.equal(effortFor(readEfforts(storage), 'magpie', 'a'), undefined)
 })
 
-await test('a value that is not a table degrades to empty', () => {
-  const storage = fakeStorage()
-  storage.setItem(EFFORTS_KEY, 'not json')
-  assert.deepEqual(readEfforts(storage), [])
-})
-
 await test('a row missing any half is dropped, the rest still read', () => {
   const storage = fakeStorage()
   storage.setItem(EFFORTS_KEY, JSON.stringify([
@@ -83,15 +77,6 @@ await test('a row missing any half is dropped, the rest still read', () => {
     null,
   ]))
   assert.deepEqual(readEfforts(storage), [{ provider: 'magpie', model: 'a', effort: 'high' }])
-})
-
-await test('a storage that throws reads empty and writes nowhere', () => {
-  const hostile = {
-    getItem: () => { throw new Error('blocked') },
-    setItem: () => { throw new Error('blocked') },
-  }
-  assert.deepEqual(readEfforts(hostile), [])
-  assert.deepEqual(rememberEffort(hostile, 'magpie', 'a', 'high'), [{ provider: 'magpie', model: 'a', effort: 'high' }])
 })
 
 await test('stale remembered efforts are filtered against the loaded catalog, keeping order', () => {
@@ -115,8 +100,6 @@ await test('writing a filtered memory persists exactly that table', () => {
   assert.deepEqual(JSON.parse(storage.getItem(EFFORTS_KEY)), [
     { provider: 'magpie', model: 'a', effort: 'high' },
   ])
-  const hostile = { getItem: () => null, setItem: () => { throw new Error('blocked') } }
-  assert.doesNotThrow(() => writeEfforts(hostile, []))
 })
 
 console.log(passed === total ? `\neffort-memory: PASS (${passed}/${total})` : `\neffort-memory: FAIL (${total - passed} of ${total})`)
