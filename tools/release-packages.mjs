@@ -6,6 +6,7 @@ import { basename, join, resolve } from 'node:path';
 import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
 import { pluginDetails } from './lib/plugin-details.mjs';
 import { startTimer } from './lib/release-timing.mjs';
+import { checkArchive } from '../scripts/check/leaks.mjs';
 
 const [command, input, destination] = process.argv.slice(2);
 
@@ -83,6 +84,7 @@ function pack(planFile, outputDir) {
       throw new Error('压缩包与计划不一致：' + rel);
     }
     assertPackedFiles(entry, archive.files);
+    checkArchive(join(outputDir, archive.filename));
     const digest = sha256(join(outputDir, archive.filename));
     console.log(archive.filename + ' · ' + archive.files.length + ' 个文件 · SHA-256 ' + digest);
     return { name, version, filename: archive.filename, sha256: digest };

@@ -129,6 +129,19 @@ if (dir === undefined) {
   process.exit(2)
 }
 
+if (args.includes('--stats')) {
+  if (!wanted || !/^(?:session-)?[a-z0-9-]+$/i.test(wanted)) throw Error('请指定目标会话 ID');
+  if (!Number.isFinite(since) || since < 0) throw Error('--since 需要毫秒时间戳');
+  const id = wanted.startsWith('session-') ? wanted : `session-${wanted}`;
+  const path = join(dir,id,'session.v4.jsonl.zstd');
+  if (!existsSync(path)) throw Error('工作区内没有该会话日志');
+  const { toolSummary } = await import('./agent-inspect.mjs');
+  const events = parseEvents(decodeLog(readFileSync(path)));
+  if (!events.length || events[0].id !== id) throw Error('无法验证会话日志');
+  console.log(JSON.stringify(toolSummary(events,since),null,2));
+  process.exit(0);
+}
+
 const sessions = readdirSync(dir)
   .map((name) => join(dir, name, 'session.v4.jsonl.zstd'))
   .filter((file) => existsSync(file))

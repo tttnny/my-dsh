@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-theme",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "界面与主题：浅色暖白蓝黑配色与内置 Claude 字体、对话头部与 Markdown 增强（含第三方思考过程翻译），以及左侧边栏悬停预览与工作区运行标记。",
   "type": "module",
   "main": "lib/index.js",

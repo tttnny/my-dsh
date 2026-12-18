@@ -21,7 +21,7 @@ test('finds quoted workspace paths and retains tracked files in lib directories'
     writeFileSync(destination, content);
   };
   put('AGENTS.md');
-  for (const path of ['tools/session-changes.mjs', 'tools/lib/repo.mjs']) {
+  for (const path of ['tools/session-changes.mjs', 'tools/lib/repo.mjs', 'tools/agent-inspect.mjs']) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(join(repo, path), join(root, path));
   }
@@ -58,11 +58,17 @@ test('finds quoted workspace paths and retains tracked files in lib directories'
     ].join('\n') }),
     tool('bash', { command: "use 'src/inside here.ts'", workdir: join(root, plugin) }),
     tool('edit', { file_path: generatedFile }),
+    { type:'tool/result', time:now, data:{message:{isError:true,content:[{type:'text',text:'grep pattern rejected: private-fixture'}]}} },
   ].map((entry) => JSON.stringify(entry)).join('\n');
   const dir = join(home, '.dsh/sessions', `--${root.slice(1).replaceAll('/', '-')}--`, session);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'session.v4.jsonl.zstd'), zstdCompressSync(log));
 
+  const stats = execFileSync(process.execPath, ['tools/session-changes.mjs', session, '--stats'], {
+    cwd:root, encoding:'utf8', env:{ ...process.env, HOME:home },
+  });
+  assert.deepEqual(JSON.parse(stats).errors, {'invalid-pattern':1});
+  assert.doesNotMatch(stats, /private-fixture|command-executed/);
   const stdout = execFileSync(process.execPath, ['tools/session-changes.mjs', session, '--json'], {
     cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home },
   });

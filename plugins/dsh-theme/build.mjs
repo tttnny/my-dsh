@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
+import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { buildTranslation } from './scripts/build-translation.mjs';
@@ -30,11 +31,11 @@ const inlineCss = {
   name: 'dsh-inline-css',
   setup(buildInstance) {
     buildInstance.onResolve({ filter: /\?inline$/ }, (args) => ({
-      path: fileURLToPath(new URL(args.path.replace(/\?inline$/, ''), pathToFileURL(args.importer))),
+      path: relative(process.cwd(), fileURLToPath(new URL(args.path.replace(/\?inline$/, ''), pathToFileURL(args.importer)))).split(sep).join('/'),
       namespace: 'inline-css',
     }));
     buildInstance.onLoad({ filter: /.*/, namespace: 'inline-css' }, (args) => ({
-      contents: readFileSync(args.path, 'utf8'),
+      contents: readFileSync(resolve(args.path), 'utf8'),
       loader: 'text',
     }));
   },

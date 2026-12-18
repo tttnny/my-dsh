@@ -64,13 +64,11 @@
 
 ### 快速回归
 
-在插件开发目录运行 `pnpm test:restart`。第一进程写入合成会话并退出，第二进程加载同一事件日志，逐字节比较 DSH 模型适配器收到的消息。`same`、`preview`、`mapped` 和 `stableAppend` 均应为 `true`，并验证分叉隔离和篡改回退。默认使用独立的文件型测试存储与本地模型替身，不请求在线模型。
+先在开发目录运行 `pnpm test:fast`。该命令对照锁文件中的 agy-tui 真实组装逻辑，检查错误重试、工具别名、字节边界、提前压缩和取消。512K、640K、768K 只验证策略，不代表在线模型的可用容量。
 
-完整 `pnpm check` 还检查配置关闭、预算变化、损坏索引及摘要刚提交就退出的恢复。可选环境变量 `DSH_JSON_DRIVER` 和 `DSH_COMPACTION` 分别指向可信的宿主 JSON 驱动与基础压缩模块入口，`AGY_TUI_DIR` 指向本机 agy-tui 目录。启用后者时，`upstreamMatch` 应为 `true`，未经恢复的 `control` 应为 `false`。
+运行 `pnpm test:restart`。第一进程通过真实 DSH 压缩模块提交摘要，使用 JSON 存储保存恢复索引。第二进程重建同一份合成会话，并比对模型适配器收到的消息。`same`、`preview`、`mapped`、`stableAppend` 和 `upstreamMatch` 应为 `true`，未恢复对照 `control` 应为 `false`。使用固定模型输出，无在线调用。
 
-在开发目录执行 `pnpm test:fast`。无需启动网关或模型，直接验证已知的错误重试、工具别名冲突、字节边界、提前压缩和取消路径。测试中的 512K、640K、768K 仅验证阈值数学和触发行为，不代表在线模型的可用容量。
-
-需要逐字节对照本机实现时，显式指定可信的已安装插件目录并运行 `AGY_TUI_DIR=/path/to/agy-tui pnpm test:fast`。该选项加载本机模块并调用其组装函数，不发模型请求。
+完整 `pnpm check` 也验证配置关闭、预算变化、损坏索引及摘要刚提交就退出的恢复。缺少必需的开发依赖时检查失败。需要对照其他可信版本时，可用 `DSH_JSON_DRIVER` 和 `DSH_COMPACTION` 指向两个模块入口，用 `AGY_TUI_DIR` 指向上游安装目录。
 
 ### 最短 Web 验收
 

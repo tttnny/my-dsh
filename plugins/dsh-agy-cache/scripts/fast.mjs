@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { resolve,join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { upstream } from './native-modules.mjs';
 import { test } from 'node:test';
 import { toolNames, continuationBytes, INPUT_BYTES } from '../src/wire.ts';
 import { compactBeforeInput, pressureLimits } from '../src/pressure.ts';
 import { diagnose } from './diagnose.mjs';
 
-const agy = process.env.AGY_TUI_DIR;
-const ref = name => import(pathToFileURL(resolve(join(agy, name))).href);
 const text = text => ({type:'text',text});
 const user = value => ({role:'user',content:[text(value)]});
 const tool = {role:'assistant',content:[{type:'tool-call',id:'call-A',name:'mcp_tools_run_code',arguments:'{"task":"🧪"}'}]};
@@ -89,9 +86,9 @@ test('原始生成回归，两次调用时识别先命中随后归零的上报',
   assert.throws(()=>diagnose([z],[{...z,read:-1}]),/Invalid/);
 });
 
-if (agy) test('与本机 agy-tui 的真实组装函数和重名规则逐项对照', async () => {
-  const {turnOf,INPUT_BUDGET}=await ref('index.mjs');
-  const {shortenTools}=await ref('tool-names.mjs');
+test('真实 agy-tui 组装函数和重名规则逐项对照', async () => {
+  const {turnOf,INPUT_BUDGET}=await upstream('index.mjs');
+  const {shortenTools}=await upstream('tool-names.mjs');
   assert.equal(INPUT_BYTES,INPUT_BUDGET);
   const all=[...list,{name:toolNames(list).get(longName).slice(10)}];
   assert.deepEqual([...toolNames(all).values()],shortenTools(all).map(x=>'mcp_tools_'+x.name));

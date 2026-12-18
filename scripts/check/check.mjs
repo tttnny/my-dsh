@@ -174,6 +174,8 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     }
 
     prepareParser();
+    runCheck('（敏感信息与临时产物）', 'leaks.mjs');
+    runCheck('（泄漏检查回归）', 'test-leaks.mjs', ['--test']);
     runCheck('（插件配置控件）', 'config-controls.test.mjs', ['--test']);
     runCheck('（详情文档与配图）', 'assert-detail.mjs');
     runCheck('（详情配图门禁回归）', 'test-plugin-details.mjs', ['--test']);
@@ -187,6 +189,7 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     runCheck('（仓库台账不变量回归）', 'test-ledger-invariants.mjs', ['--test']);
     runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);
     runCheck('（会话改动回顾）', 'test-session-changes.mjs', ['--test']);
+    runCheck('（取证与代理工具）', 'test-agent-tools.mjs', ['--test']);
     if (installedKernels().length === 0) {
       if (!json) console.log('check: 本机没有已安装的 DSH 内核，跳过内核基线检查');
     } else if (selected.length > 0) {
@@ -221,6 +224,9 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     if (!scoped || selected.length > 0) {
       const args = scoped ? ['--packages', packagePaths] : [];
       runCheck('（产物新鲜度）', 'assert-artifacts.mjs', [], args);
+      if (results.every(result => result.status === 0)) {
+        runCheck('（生产归档检查）', 'leaks.mjs', [], scoped ? ['--pack', packagePaths] : ['--pack']);
+      }
     }
     return summarize(results, json);
   } finally {

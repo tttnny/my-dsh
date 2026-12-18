@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { nativeModule, upstream } from './native-modules.mjs';
 import { Context } from '@deepseek-ai/cordis';
 import { LlmAdapter, LlmRuntime } from '@deepseek-ai/dsh-llm';
 import { buildSessionHeader } from '@deepseek-ai/dsh-session';
@@ -16,7 +17,7 @@ const hash = o => createHash('sha256').update(JSON.stringify(o)).digest('hex');
 const text = text => ({type:'text',text});
 const route = {provider:'magpie',model:'agy-tui/gemini-4-hydrogen',reasoningEffort:'low'};
 const tools = [{name:'run_code',parameters:{type:'object'},description:'test'}];
-const instruction = {role:'user',content:[text("You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work.\n\n- Output only the checkpoint text: do not call any tool.\n- If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.\n")]};
+const instruction = {role:'user',content:[text('summarize the selected history')]};
 const sentinel = 'PRIVATE_TEST_VALUE_机密正文';
 const [mode,root] = process.argv.slice(2);
 const path = name => join(root,name+'.json');
@@ -24,18 +25,10 @@ const read = name => JSON.parse(readFileSync(path(name),'utf8'));
 const save = (name,record) => writeFileSync(path(name),JSON.stringify(record));
 
 async function backend() {
-  if (process.env.DSH_JSON_DRIVER) {
-    const { JsonStorageBackend } = await import(pathToFileURL(resolve(process.env.DSH_JSON_DRIVER)).href);
-    return new JsonStorageBackend(join(root,'store'));
-  }
-  return { kv:{async open({name,tables}) {
-    const table = tables[0];
-    const contents = readdirSync(root).includes(name+'.json') ? read(name) : {};
-    return {async loadAll(){return {tables:{[table]:contents}}},
-      async putRecord(_,k,v){ contents[k]=v; save(name,contents); },
-      async deleteRecord(_,k){delete contents[k];save(name,contents)}, async close(){} };
-  }}};
+  const { JsonStorageBackend } = await nativeModule('@deepseek-ai/dsh-storage-json', process.env.DSH_JSON_DRIVER);
+  return new JsonStorageBackend(join(root, 'store'));
 }
+
 
 function session(id, events=[]) {
   const header = {config:route,tools};
@@ -57,7 +50,9 @@ async function child() {
   let projected;
   const runtime=new LlmRuntime(ctx);
   runtime.registerAdapter(['magpie'],new class extends LlmAdapter {
-    async resolveModel(provider,id) { return {provider,id,name:id,reasoning:{efforts:[{id:'low',name:'Low'}]}}; }
+    async resolveModel(provider,id) {
+      return {provider,id,name:id,context:{contextWindow:512000},reasoning:{efforts:[{id:'low',name:'Low'}]}};
+    }
 
     async *stream(opts) {
       projected=opts.messages;
@@ -97,33 +92,39 @@ async function child() {
     append(s,user('request','verify the current requirement'));
     append(s,assistant('asked',[{type:'tool-call',id:'call-1',name:'run_code',arguments:'{}'}]));
     event(s,'tool/result',{turn:1,step:1,message:{id:'tool1',role:'tool',source:{kind:'tool',callId:'call-1'},toolCallId:'call-1',content:[text('original result')]}},{surfaceOp:'append'});
-    if (process.env.DSH_COMPACTION) {
-      const {default: Engine}=await import(pathToFileURL(resolve(process.env.DSH_COMPACTION)).href);
-      ctx.provide('sessionProjections',{register: async () => ({stateOf:()=>route})});
-      ctx.provide('tokenMeter',{estimateMessage:()=>5,measure:()=>({nodes:s.surface.nodes.map(seq=>({seq,tokens:100,heuristicTokens:100}))})});
-      if(!ctx.get('llm'))ctx.provide('llm',runtime);
-      s.toolHistory=()=>({tools,updates:[]});
-      const native=new Engine(ctx,{auto:false});
-
-      const original=s.append.bind(s);
-      s.append=(...args)=>{const record=original(...args);ctx.emit(s,'session/event',s,record);return record};
-      try {
-        s.append('turn/start',{ turn:2 });
-        await native.compactRegion(old.seq,end.seq,{session:s,options:route},new AbortController().signal);
-        assert.match(projected[1].content[0].text,/Archived excerpts/);
-        assert.deepEqual(projected.at(-1),instruction);
-        s.append('turn/end',{turn:2,reason:'completed'});
-      } finally { s.append=original; }
-    } else {
-      const key={compactionId:'cp-fresh-1',turn:2};
-      const begin=event(s,'compaction/start',key);
-      const sum=await ask(s,[...s.deriveMessages().slice(0,3),instruction],{purpose:'compaction'});
-      assert.match(sum[1].content[0].text,/Archived excerpts/);
-      const summary=[text('Resume with verified facts')];
-      const se=event(s,'compaction/summary',{...key,provider:route.provider,model:route.model,summary,rawOutput:summary,llmStreamCall:true,shadowedSeqs:[old.seq,end.seq],shadowedRange:{start:old.seq,end:end.seq},shadowedTokenCount:200});
-      event(s,'user/message',{id:'checkpoint',source:{kind:'compact-checkpoint',compactionId:key.compactionId},role:'user',content:[text('checkpoint'),...summary,text('</compacted-summary>')]},{surfaceOp:{op:'replace',startSeq:old.seq,endSeq:end.seq},sourceEventSeqs:[begin.seq,se.seq,old.seq,end.seq]});
-      event(s,'compaction/end',key);
-    }
+    append(s,assistant('complete',[text('prior turn complete')]));
+    const { default: Engine } = await nativeModule('@deepseek-ai/dsh-compaction-basic', process.env.DSH_COMPACTION);
+    ctx.provide('sessionProjections',{register: async () => ({stateOf:()=>route})});
+    ctx.provide('tokenMeter',{
+      estimateMessage: m => m.id === 'pending' ? 48000 : 5,
+      measure: () => ({totalTokens:373861, nodes:s.surface.nodes.map(seq=>({seq,tokens:40000,heuristicTokens:40000}))}),
+    });
+    if (!ctx.get('llm')) ctx.provide('llm',runtime);
+    s.toolHistory = () => ({tools,updates:[]});
+    const native = new Engine(ctx, {auto:true});
+    const agent = {session:s,options:route,ctx};
+    let lookups = 0;
+    ctx.provide('agentPresets',{serviceFor(owner,key) {
+      assert.equal(owner,agent);
+      assert.equal(key,'compaction');
+      lookups++;
+      return native;
+    }});
+    const original=s.append.bind(s);
+    s.append=(...args)=>{const record=original(...args);ctx.emit(s,'session/event',s,record);return record};
+    try {
+      s.append('turn/start',{ turn:2 });
+      const messages = [user('pending','verify the next reference')];
+      const signal = new AbortController().signal;
+      await ctx.waterfall({}, 'agent/pre-step', {agent,modelSelection:route,turn:2,step:1,messages,signal},
+        async () => ({kind:'enter',messages,startsRequestSeries:true}));
+      assert.equal(lookups,1,'首步应读取当前预设的压缩引擎');
+      const summaries=(await s.readEvents()).filter(e=>e.type==='compaction/summary');
+      assert.equal(summaries.length,1,'待提交输入越界时应在主请求前压缩一次');
+      assert.deepEqual(summaries[0].data.shadowedSeqs,[old.seq,end.seq]);
+      assert.match(projected[1].content[0].text,/Archived excerpts/);
+      s.append('turn/end',{turn:2,reason:'completed'});
+    } finally { s.append=original; }
     if(mode==='commit'){
       save('events',await s.readEvents());save('preview',await previews.readEvents());
       await ctx.parallel('session/flush',s);
@@ -182,8 +183,8 @@ async function child() {
     const messages=[...altered.deriveMessages(),instruction];
     assert.deepEqual(await ask(altered,messages,{purpose:'compaction',tools:undefined}),messages);
     result.guards=10;
-    if(process.env.AGY_TUI_DIR){
-      const {parkedPrefixMatches}=await import(pathToFileURL(resolve(process.env.AGY_TUI_DIR,'index.mjs')).href);
+    {
+      const {parkedPrefixMatches}=await upstream('index.mjs');
       const wire=messages=>messages.map(m=>({role:m.role,content:m.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'),tool_call_id:m.toolCallId,tool_calls:m.content.filter(b=>b.type==='tool-call').map(b=>({id:b.id,function:{name:b.name,arguments:b.arguments}}))}));
       result.agy=parkedPrefixMatches(wire(prior),wire(follow));
       result.agyControl=parkedPrefixMatches(wire(prior),wire([...raw,assistant('again',[text('ok')])]));
@@ -206,16 +207,17 @@ else {
       .filter(f=>f.isFile()&&!['events.json','preview.json','outbound.json'].includes(f.name))
       .map(f=>join(f.parentPath,f.name));
     const bytes=stored.map(x=>readFileSync(x,'utf8')).join('');
-    assert.ok(bytes.includes('checkpoint')&&bytes.length<4096);
+    assert.ok(bytes.includes('checkpoint'), '原生摘要未生成恢复索引，请检查模板、提交顺序和预设绑定');
+    assert.ok(bytes.length<4096, '恢复索引大小异常');
     for(const s of [sentinel,'old facts','Resume with verified facts','original result','Stable system','check archive'])assert.ok(!bytes.includes(s));
     const b=run('restore');
     console.log({producer:a.pid,consumer:b.pid,bytes:[a.bytes,b.bytes],same:b.equal,preview:b.previewIndexed,
-      mapped:b.mapped,stableAppend:b.append,...(process.env.AGY_TUI_DIR?{upstreamMatch:b.agy,control:b.agyControl}:{})});
+      mapped:b.mapped,stableAppend:b.append,upstreamMatch:b.agy,control:b.agyControl});
 
     assert.notEqual(a.pid,b.pid);assert.equal(a.canonical,b.canonical);
     assert.equal(b.equal,true);assert.equal(a.digest,b.digest);assert.ok(a.previewIndexed&&b.previewIndexed);
     assert.equal(a.preview,b.preview);assert.ok(b.append&&b.mapped&&b.note===1);
-    if(process.env.AGY_TUI_DIR)assert.ok(b.agy&&!b.agyControl);
+    assert.ok(b.agy && !b.agyControl, 'agy-tui must accept the restored prefix and reject the control');
     assert.equal(b.guards,10);
     if(!process.argv.includes('--quick')) {
       run('disabled');run('different');

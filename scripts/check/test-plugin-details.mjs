@@ -133,7 +133,9 @@ test('出图检查直接读取待写入内容，不受磁盘旧图影响', t => 
 
 test('提交钩子只检查暂存的详情图版本', t => {
   const { root, put, artwork } = fixture(t);
-  copyFileSync(join(repo, 'scripts/check/hooks.mjs'), join(root, 'scripts/check/hooks.mjs'));
+  for (const path of ['scripts/check/hooks.mjs','scripts/check/leaks.mjs','scripts/check/check-scope.mjs']) {
+    copyFileSync(join(repo, path), join(root, path));
+  }
   put('scripts/check/comments.mjs', 'export const checkComments = () => 0, commentError = String;');
   put('scripts/check/assert-ledger.mjs', '');
   put('tools/dsh-baseline.mjs', '');
@@ -153,4 +155,11 @@ test('提交钩子只检查暂存的详情图版本', t => {
   assert.equal(run('git', 'add', '--', join(plugin, image)).status, 0);
   artwork(wrong);
   assert.equal(check().status, 0);
+  const debug = join(plugin,'src','entry.ts');
+  put(debug, 'debugger;');
+  assert.equal(run('git','add','--',debug).status,0);
+  put(debug,'export {}');
+  const rejected=check();
+  assert.equal(rejected.status,1);
+  assert.match(rejected.stderr,/临时诊断/);
 });

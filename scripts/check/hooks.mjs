@@ -59,6 +59,7 @@ export function checkStaged(root) {
     }
   }
 
+  check('敏感信息', 'scripts/check/leaks.mjs', ['--staged']);
   const previews = paths.filter(path => /^plugins\/[^/]+\/docs\/preview(?:\.[^/]+)?\.svg$/iu.test(path));
   if (previews.length) {
     const staged = execFileSync('git', ['ls-files', '--cached', '-z', '--', ...previews], { cwd: root, encoding: 'utf8' });
