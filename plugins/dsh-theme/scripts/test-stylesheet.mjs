@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { buildStylesheet, parseFontList, preloadFiles, resolveFontStacks, WARM_THEME } from '../src/client/stylesheet.ts';
 import { DEFAULT_THEME_CONFIG, normalizeThemeConfig } from '../src/shared/config.ts';
@@ -168,5 +169,21 @@ for (const block of WARM_THEME.split('}').map((s) => s.trim()).filter(Boolean)) 
   const selector = block.slice(0, block.indexOf('{')).trim();
   assert.ok(selector.includes('body:not([data-ds-dark-theme])'), `warm rule must exclude dark mode: ${selector}`);
 }
+
+const headerCss = readFileSync(new URL('../src/client/conversation/styles/header.css', import.meta.url), 'utf8');
+const orderOf = (marker) => {
+  const idx = headerCss.indexOf(marker);
+  assert.notEqual(idx, -1, `missing header rule: ${marker}`);
+  const match = headerCss.slice(idx, headerCss.indexOf('}', idx)).match(/order:\s*(\d+);/);
+  assert.ok(match, `missing order in rule: ${marker}`);
+  return Number(match[1]);
+};
+assert.deepEqual([
+  orderOf('> div:has(> nav)'),
+  orderOf("[data-slot-factory='contextMenu.button'] > [data-context-menu-trigger]"),
+  orderOf('> div:has(> [data-conversation-tabs])'),
+  orderOf("[data-slot='conversation.session.header.utilities'] > [data-slot-item] > *"),
+  orderOf('> div > [data-conversation-header-corner]'),
+], [1, 2, 3, 4, 5], 'header order must be title -> more -> tabs -> utilities -> corner');
 
 console.log('test-stylesheet: PASS');

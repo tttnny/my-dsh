@@ -12,7 +12,7 @@ import { TranslationKey } from '../src/client/conversation/translation-key.ts';
 import { translationScope } from '../src/client/conversation/translation-scope.ts';
 import { probeFailure, translationFailureMessage } from '../src/client/conversation/translation-failure.ts';
 import { translateOpenAI } from '../src/openai-translation.ts';
-import { openAIEndpoint } from '../src/openai-endpoint.ts';
+import { OPENAI_BASE_URL_PATTERN, openAIEndpoint } from '../src/openai-endpoint.ts';
 
 const writes = [];
 const scopeFor = (revision, value, user) => ({
@@ -34,11 +34,22 @@ assert.equal(openAIEndpoint('https://api.example.com/v1'), 'https://api.example.
 assert.equal(openAIEndpoint('https://api.example.com/v1/'), 'https://api.example.com/v1/chat/completions');
 assert.equal(openAIEndpoint('https://api.example.com/v1/chat/completions'), 'https://api.example.com/v1/chat/completions');
 assert.equal(openAIEndpoint('https://api.example.com/v1/chat/completions/'), 'https://api.example.com/v1/chat/completions');
-assert.equal(openAIEndpoint('http://example.com/v1'), undefined, '非回环 http 地址不应被接受');
+assert.equal(openAIEndpoint('http://example.com/v1'), 'http://example.com/v1/chat/completions');
+assert.equal(openAIEndpoint('http://192.168.1.10:18081/v1'), 'http://192.168.1.10:18081/v1/chat/completions');
 assert.equal(openAIEndpoint('http://127.0.0.1:8080/v1'), 'http://127.0.0.1:8080/v1/chat/completions');
 assert.equal(openAIEndpoint('http://localhost:8080/v1'), 'http://localhost:8080/v1/chat/completions');
 assert.equal(openAIEndpoint('http://[::1]:8080/v1'), 'http://[::1]:8080/v1/chat/completions');
+assert.equal(openAIEndpoint('ftp://example.com/v1'), undefined);
+assert.equal(openAIEndpoint('http://user:pass@example.com/v1'), undefined);
+assert.equal(openAIEndpoint('http://example.com/v1?x=1'), undefined);
 assert.equal(openAIEndpoint('https://api.example.com/v1?x=1'), undefined);
+assert.equal(OPENAI_BASE_URL_PATTERN.test('http://example.com/v1'), true);
+assert.equal(OPENAI_BASE_URL_PATTERN.test('http://192.168.1.10:18081/v1'), true);
+assert.equal(OPENAI_BASE_URL_PATTERN.test('https://api.example.com/v1'), true);
+assert.equal(OPENAI_BASE_URL_PATTERN.test(''), true);
+assert.equal(OPENAI_BASE_URL_PATTERN.test('ftp://example.com/v1'), false);
+assert.equal(OPENAI_BASE_URL_PATTERN.test('http://user:pass@example.com/v1'), false);
+assert.equal(OPENAI_BASE_URL_PATTERN.test('http://example.com/v1?x=1'), false);
 
 const t = (key, params) => key + (params?.status === undefined ? '' : ':' + params.status);
 assert.equal(translationFailureMessage(t, undefined), 'translation.failed');
