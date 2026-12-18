@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "主题与字体",
-    "description": "在插件详情页切换 Grok 暖白与 DSH 默认配色。暖白仅在浅色模式生效。可独立启用 Claude 字体，分别设置回复、界面、代码字体和首屏预加载。",
+    "title": "界面与主题",
+    "description": "浅色暖白蓝黑配色与内置 Claude 字体、会话头部与 Markdown 增强（含第三方思考过程翻译），以及左侧边栏悬停预览与工作区运行标记。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

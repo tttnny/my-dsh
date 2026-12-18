@@ -132,11 +132,22 @@ assert.equal(plugin.name, 'dsh-theme');
 assert.deepEqual(plugin.inject, []);
 assert.equal(typeof plugin.Config, 'function');
 const configDefaults = plugin.Config({});
-assert.deepEqual(Object.keys(configDefaults).sort(), ['fonts', 'mono', 'preload', 'sans', 'serif', 'warm']);
+const expectedKeys = [
+  'changedFiles', 'codeBlocks', 'fonts', 'headerTabs', 'headingList',
+  'hoverCloseDelayMs', 'hoverOpenDelayMs', 'hoverPreview', 'images',
+  'inlineCode', 'inlineCodeStroke', 'inlineCodeTint', 'markdown', 'mono',
+  'preload', 'presentedFiles', 'quotes', 'rememberCollapsed', 'rules',
+  'sans', 'serif', 'tables', 'thirdPartyTranslation', 'warm', 'workspaceActivity',
+];
+assert.deepEqual(Object.keys(configDefaults).sort(), expectedKeys);
 for (const [key, value] of Object.entries(configDefaults)) {
   assert.equal(typeof value.get, 'function', `${key} is a volatile field`);
-  assert.equal(value.get(), key !== 'fonts', `${key} default`);
 }
+assert.equal(configDefaults.warm.get(), true);
+assert.equal(configDefaults.fonts.get(), false);
+assert.equal(configDefaults.thirdPartyTranslation.get(), true);
+assert.equal(configDefaults.hoverOpenDelayMs.get(), 80);
+assert.equal(configDefaults.hoverCloseDelayMs.get(), 220);
 
 const routes = [];
 const warnings = [];
@@ -199,11 +210,16 @@ assert.equal(typeof effectCleanups[0], 'function');
 
 const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8');
 const parsed = parseEntryYaml(patch);
-assert.deepEqual(parsed, [{ insert: [{ id: plugin.name, name: pkgName }] }]);
+const expectedEntries = [
+  { id: plugin.name, name: pkgName },
+  { id: 'native-plus-translator', name: `${pkgName}/translator` },
+  { id: 'native-plus-cot-translation', name: `${pkgName}/cot-translation` },
+];
+assert.deepEqual(parsed, [{ insert: expectedEntries }]);
 const base = parseEntryYaml('- id: fixture\n  name: test-plugin\n');
 assert.deepEqual(applyEntryPatches(base, parsed).data, [
   { id: 'fixture', name: 'test-plugin' },
-  { id: plugin.name, name: pkgName },
+  ...expectedEntries,
 ]);
 
 

@@ -26,7 +26,7 @@ return (
 - `ConfigPage` 统一内容宽度和组间距。每个 `ConfigGroup` 自带标题、可选说明和圆角卡片，直接放入多行就有分隔线。
 - 布尔项用 `ConfigSwitch`。其他控件用 `ConfigRow`，通过子函数接收 `label` 和 `describedBy`，将它们传给控件的无障碍属性。菜单和折叠项继续用 [config-controls.css](../../tools/ui/config-controls.css)。
 - 保存状态由插件维护。失败时将 `ConfigError` 放在对应卡片末尾，传入 `message`、`retryLabel` 和 `onRetry`。
-- 已有插件可参考[主题与字体](../../plugins/dsh-theme/src/client/card.tsx)及其 [TypeScript 配置](../../plugins/dsh-theme/tsconfig.json)。圆角、卡片底色和分隔线跟随宿主主题。修改通用布局时统一改共享组件，并重新构建使用它的插件。
+- 已有插件可参考[界面与主题](../../plugins/dsh-theme/src/client/card.tsx)及其 [TypeScript 配置](../../plugins/dsh-theme/tsconfig.json)。圆角、卡片底色和分隔线跟随宿主主题。修改通用布局时统一改共享组件，并重新构建使用它的插件。
 
 ## 交互与取材
 

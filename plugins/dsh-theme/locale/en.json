@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Theme and fonts",
-    "description": "Switch between Grok warm white and the default DSH colors on the plugin page. Warm white applies in light mode only. Optionally enable Claude fonts and customize replies, controls, code and preloading.",
+    "title": "Interface & Theme",
+    "description": "Warm light palette with Claude fonts, session header and Markdown enhancements (including third-party reasoning translation), plus left sidebar hover preview and workspace activity badges.",
     "detail": "docs/DETAIL.md"
   }
 }

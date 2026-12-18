@@ -1,3 +1,7 @@
 - insert:
     - id: dsh-theme
       name: '@lynn123411/dsh-theme'
+    - id: native-plus-translator
+      name: '@lynn123411/dsh-theme/translator'
+    - id: native-plus-cot-translation
+      name: '@lynn123411/dsh-theme/cot-translation'

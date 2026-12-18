@@ -152,13 +152,16 @@ assert.ok(WARM_THEME.includes('html[data-dsh-theme] body:not([data-ds-dark-theme
 assert.ok(WARM_THEME.includes('--dsw-alias-bg-base: #f9f8f7;'));
 assert.ok(WARM_THEME.includes('--dsw-specific-sidebar-fill: #f4f3f1;'));
 assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-1: #fefefd;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-2: #f7f6f4;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-2: #f6f5f2;'));
 assert.ok(WARM_THEME.includes('--dsw-alias-brand-primary: #3b6fde;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-button-primary-fill: #242321;'));
 assert.ok(WARM_THEME.includes('--dsw-alias-state-business-primary: #4176e6;'));
 assert.ok(WARM_THEME.includes('--dsw-alias-link: #3263d1;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block: #f4f3f0;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block-banner: #eeece8;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-markdown-inline-code: #efeeeb;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block: #f4f2ee;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block-banner: #ece9e3;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-inline-code: #eeece7;'));
+assert.ok(WARM_THEME.includes('--np-panel-fill: #f2f0ec;'));
+assert.ok(WARM_THEME.includes('--np-quote-bar: #4176e6;'));
 assert.ok(WARM_THEME.includes('--dsw-specific-bubble: #e2ecfc;'));
 assert.ok(WARM_THEME.includes("html[data-dsh-theme][data-platform='darwin'] body:not([data-ds-dark-theme])"));
 for (const block of WARM_THEME.split('}').map((s) => s.trim()).filter(Boolean)) {

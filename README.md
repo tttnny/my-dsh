@@ -28,20 +28,9 @@
   </thead>
   <tbody>
     <tr>
-      <td rowspan="2"><b>🎨 界面增强</b><br><i>对话正文与左侧边栏</i></td>
-      <td><a href="./plugins/dsh-native-plus"><code>@lynn123411/dsh-native-plus</code></a></td>
-      <td><b>对话界面增强</b><br>宽窗口将对话 / 轨迹 / 统计放到头部右侧，窄窗口沿用原生会话头部，并整理 Markdown 正文的标题、引用、表格与卡片。详情页可恢复默认设置，有只读说明与高对比回退。</td>
-      <td><code>dsh plugin --profile web add @lynn123411/dsh-native-plus</code></td>
-    </tr>
-    <tr>
-      <td><a href="./plugins/dsh-sidebar-plus"><code>@lynn123411/dsh-sidebar-plus</code></a></td>
-      <td><b>左侧边栏增强</b><br>悬停或 Alt+↓ 预览左侧边栏，点击图钉固定；工作区行尾显示运行圆点或数量。可调悬停延迟，并记住折叠状态。</td>
-      <td><code>dsh plugin --profile web add @lynn123411/dsh-sidebar-plus</code></td>
-    </tr>
-    <tr>
-      <td><b>🎨 外观</b><br><i>配色和字体</i></td>
+      <td><b>🎨 界面与主题</b><br><i>配色、字体、对话与侧边栏</i></td>
       <td><a href="./plugins/dsh-theme"><code>@lynn123411/dsh-theme</code></a></td>
-      <td><b>主题与字体</b><br>浅色模式可用 Grok 暖白。独立开关 Claude 字体，按回复、界面和代码设置字体，支持首屏预加载和实时样张。</td>
+      <td><b>界面与主题</b><br>整合浅色暖白蓝黑配色与内置 Claude 字体、单行会话头部与 Markdown 正文增强（含第三方 OpenAI Chat 思考过程翻译），以及左侧边栏悬停预览与工作区运行标记；详情页按「外观 / 对话 / 侧边栏」滑块分页配置。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-theme</code></td>
     </tr>
     <tr>

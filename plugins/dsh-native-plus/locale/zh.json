@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "对话界面增强",
-    "description": "宽屏下将会话头部排成一行，可单独调整 Markdown 样式。也可为思考翻译添加 OpenAI Chat，使用时会将待翻译内容发送给所选服务商。",
-    "detail": "docs/DETAIL.zh.md"
-  }
-}

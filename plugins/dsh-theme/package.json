@@ -1,12 +1,17 @@
 {
   "name": "@lynn123411/dsh-theme",
-  "version": "0.1.0",
-  "description": "在插件详情页切换 Grok 暖白与 DSH 默认配色。暖白仅在浅色模式生效。可独立启用 Claude 字体，分别设置回复、界面、代码字体和首屏预加载。",
+  "version": "0.2.0",
+  "description": "界面与主题：浅色暖白蓝黑配色与内置 Claude 字体、对话头部与 Markdown 增强（含第三方思考过程翻译），以及左侧边栏悬停预览与工作区运行标记。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./typert": "./lib/translation-typert.js",
+    "./translator": "./lib/translator/index.js",
+    "./translator/locale/*.json": "./locale/translator/*.json",
+    "./cot-translation": "./lib/cot-translation/index.js",
+    "./cot-translation/locale/*.json": "./locale/cot-translation/*.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/en.json": "./locale/en.json",
     "./locale/zh.json": "./locale/zh.json",
@@ -30,7 +35,9 @@
     "typeface",
     "anthropic",
     "claude",
-    "theme"
+    "theme",
+    "markdown",
+    "sidebar"
   ],
   "repository": {
     "type": "git",
@@ -41,7 +48,7 @@
     "build": "node build.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-stylesheet.mjs && node scripts/smoke-client.mjs && node scripts/test-fonts.mjs",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-stylesheet.mjs && node scripts/test-fonts.mjs && node scripts/test-upstream-pin.mjs && node scripts/test-translation.mjs && node scripts/test-projection.mjs && node scripts/test-sidebar.mjs && node scripts/smoke-client.mjs && node scripts/assert-host-manifests.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
   },
@@ -52,14 +59,35 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-primitives"
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
       ],
       "immediately": true
     }
   },
+  "dependencies": {
+    "@deepseek-ai/dsh-brand": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-session-persistence": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-session-store": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-timeout": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.4",
+    "zod": "4.6.6"
+  },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.1",
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.4",
     "@deepseek-ai/schemastery": "^3.20.1",
     "react": "^19.3.1"
   },
@@ -67,7 +95,16 @@
     "@deepseek-ai/cordis": "^4.2.1",
     "@deepseek-ai/cordis-plugin-include": "1.2.1",
     "@deepseek-ai/cordis-plugin-loader": "1.2.1",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-layout": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.3.0-rc.4",
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-theme": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-experimental-client-ui-cot-translation": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-experimental-translator": "0.3.0-rc.4",
     "@deepseek-ai/schemastery": "^3.20.1",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.3",

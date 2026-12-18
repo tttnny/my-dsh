@@ -6,6 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
+import * as ReactDOM from 'react-dom';
+import * as zod from 'zod';
 
 import { FONT_SPECS } from '../src/shared/fonts.ts';
 
@@ -83,6 +85,22 @@ const primitives = {
     assert.equal(variant, 'outline');
     return React.createElement('button', { ...props, 'data-primitive': 'Button' });
   },
+  SegmentedTabs({ items, value, onChange, label }) {
+    return React.createElement(
+      'div',
+      { role: 'tablist', 'aria-label': label, 'data-primitive': 'SegmentedTabs' },
+      items.map((item) => React.createElement('button', {
+        key: item.value, id: item.id, role: 'tab', 'aria-selected': item.value === value,
+        'aria-controls': item.panelId, onClick: () => onChange(item.value),
+      }, item.label)),
+    );
+  },
+  Input({ className, ...props }) {
+    return React.createElement('span', { className, 'data-primitive': 'Input' }, React.createElement('input', props));
+  },
+  MarkdownText({ text }) {
+    return React.createElement('div', { 'data-primitive': 'MarkdownText' }, text);
+  },
 };
 const loaded = [];
 window.__ModuleLoader__ = {
@@ -91,7 +109,10 @@ window.__ModuleLoader__ = {
     exported = factory((spec) => {
       if (spec === 'react') return React;
       if (spec === 'react/jsx-runtime') return jsxRuntime;
-      if (spec === primitivesId) return primitives;
+      if (spec === 'react-dom') return ReactDOM;
+      if (spec === 'zod') return zod;
+      if (spec === primitivesId || spec === `${primitivesId}/client`) return primitives;
+      if (spec === '@deepseek-ai/dsh-client-store') return { useSnapshot: () => ({}) };
       throw new Error(`unexpected require: ${spec}`);
     });
   },
@@ -150,17 +171,19 @@ const services = {
       return form;
     },
     whileServed(namespaces, register) {
-      assert.deepEqual(namespaces, ['dsh-theme']);
-      const dispose = register(new Set(namespaces));
-      return () => {
-        serviceState.whileServedDisposed = true;
-        dispose?.();
-      };
+      if (namespaces.includes('dsh-theme')) {
+        const dispose = register(new Set(namespaces));
+        return () => {
+          serviceState.whileServedDisposed = true;
+          dispose?.();
+        };
+      }
+      return () => {};
     },
   },
   slots: {
     inject(slot, register) {
-      assert.equal(slot, 'plugins.bundle.config');
+      assert.ok(['plugins.bundle.config', 'shell.overlay'].includes(slot), `unexpected slot ${slot}`);
       return register();
     },
     register(options, component) {
@@ -183,6 +206,11 @@ const ctx = new Proxy({
     const cleanup = callback();
     if (typeof cleanup === 'function') cleanups.push(cleanup);
     return () => { cleanup?.(); };
+  },
+  inject(deps, setup) {
+    assert.ok(Array.isArray(deps));
+    assert.equal(typeof setup, 'function');
+    return { dispose() {} };
   },
 }, {
   get(target, property) {
@@ -246,15 +274,16 @@ for (const link of preloads()) {
 
 assert.equal(localeRegistrations.length, 1);
 assert.equal(localeRegistrations[0].namespace, 'dshTheme');
-assert.equal(localeRegistrations[0].dictionaries.zh.title, '字体角色');
-assert.equal(localeRegistrations[0].dictionaries.en.title, 'Font roles');
+assert.equal(localeRegistrations[0].dictionaries.zh['tab.appearance'], '外观');
+assert.equal(localeRegistrations[0].dictionaries.en['tab.appearance'], 'Appearance');
 assert.deepEqual(
   Object.keys(localeRegistrations[0].dictionaries.zh).sort(),
   Object.keys(localeRegistrations[0].dictionaries.en).sort(),
 );
-assert.equal(slotRegistrations.length, 1);
-const { options, component: FontCard } = slotRegistrations[0];
-assert.equal(options.name, 'plugins.bundle.config');
+const configSlot = slotRegistrations.find((entry) => entry.options.name === 'plugins.bundle.config');
+assert.ok(configSlot, 'bundle config slot registered');
+assert.ok(slotRegistrations.some((entry) => entry.options.name === 'shell.overlay'), 'sidebar pin hint registered');
+const { options, component: FontCard } = configSlot;
 assert.equal(options.key, pkgName);
 assert.equal(options.locale, 'dshTheme');
 const injected = options.inject();
@@ -354,7 +383,8 @@ const pageCss = cardHost.querySelector('style').textContent;
 assert.ok(pageCss.includes('border-radius: var(--dsw-radius-xl)'));
 assert.match(pageCss, /padding: 12px 16px/);
 assert.match(pageCss, /--dsw-alias-settings-card-fill/);
-assert.ok(cardText().includes('字体角色'));
+assert.equal(cardHost.querySelectorAll('[role="tab"]').length, 3);
+assert.ok(cardText().includes('Claude 字体'));
 assert.equal(cardHost.querySelectorAll('[role="switch"]').length, 6);
 for (const key of ['serif', 'sans', 'mono', 'preload']) {
   assert.ok(switchOf(key), `switch ${key} exists`);
@@ -501,8 +531,27 @@ css = getCss();
 assert.ok(css.includes("--dsh-claude-font-prose: 'Anthropic Serif Web Text', 'Noto Serif SC', var(--dsh-font-family-text-default, serif);"));
 
 
+await act(async () => {
+  cardHost.querySelector('#dsh-theme-tab-conversation').click();
+  await flush();
+});
+assert.ok(cardHost.querySelector('#dsh-theme-panel-conversation'));
+assert.ok(cardHost.querySelector('.dsh-theme-grid'));
+assert.ok(cardHost.querySelector('.dsh-np-preview'));
+assert.equal(document.documentElement.getAttribute('data-native-plus'), 'on');
+await click('headerTabs');
+assert.equal(document.documentElement.getAttribute('data-np-header-tabs'), null);
+await click('headerTabs');
+assert.equal(document.documentElement.getAttribute('data-np-header-tabs'), 'on');
+await act(async () => {
+  cardHost.querySelector('#dsh-theme-tab-sidebar').click();
+  await flush();
+});
+assert.ok(cardHost.querySelector('#dsh-theme-panel-sidebar'));
+assert.equal(cardHost.querySelectorAll('[role="switch"]').length, 3);
+assert.equal(cardHost.querySelectorAll('.dsh-sbp-delay-input input').length, 2);
 await act(async () => { cardRoot.unmount(); });
-assert.equal(form.listenerCount(), 1, 'plugin projection subscribed to config changes');
+assert.equal(form.listenerCount(), 2, 'theme and conversation projections subscribed to config changes');
 assert.ok(cleanups.length > 0);
 for (const cleanup of cleanups.splice(0)) cleanup();
 assert.equal(form.listenerCount(), 0);

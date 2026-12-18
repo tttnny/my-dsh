@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Context } from '@deepseek-ai/cordis';
+import type { Context, Volatile } from '@deepseek-ai/cordis';
 
 import { FONT_FILES, FONTS_PATH, FONT_SPECS, ROUTE_PREFIX } from './shared/fonts.ts';
 import type { FontFile } from './shared/fonts.ts';
@@ -36,6 +36,15 @@ interface WebServerHandle {
 
 interface SettingsHandle {
   configure(presentation: { auto?: boolean }, owner?: unknown): () => void;
+}
+
+interface TranslationHostContext {
+  on(event: 'loader/volatile-update', listener: () => void): () => void;
+  provide(name: string, signal: AbortSignal): () => void;
+}
+
+interface HostConfig {
+  thirdPartyTranslation?: Volatile<boolean>;
 }
 
 const FONT_DIRECTORY = fileURLToPath(new URL('../assets/fonts/', import.meta.url));
@@ -77,7 +86,6 @@ function headerValue(headers: RouteRequest['headers'], name: string): string | u
   return undefined;
 }
 
-
 function matchesIfNoneMatch(header: string, etag: string): boolean {
   const normalize = (value: string): string => value.trim().replace(/^W\//, '');
   const expected = normalize(etag);
@@ -86,7 +94,6 @@ function matchesIfNoneMatch(header: string, etag: string): boolean {
     return value === '*' || normalize(value) === expected;
   });
 }
-
 
 export function createFontService(options: FontServiceOptions = {}): FontService {
   const directory = options.directory ?? FONT_DIRECTORY;
@@ -166,8 +173,7 @@ export function createFontService(options: FontServiceOptions = {}): FontService
   return { handler, preload };
 }
 
-export function apply(ctx: Context): void {
-
+export function apply(ctx: Context, config?: HostConfig): void {
   const service = createFontService();
   ctx.inject(['webServer'], (injected) => {
     const server = (injected as Context & { webServer: WebServerHandle }).webServer;
@@ -187,4 +193,32 @@ export function apply(ctx: Context): void {
       `${SETTINGS_NAMESPACE}: settings page policy`,
     );
   });
+  const host = ctx as unknown as Partial<TranslationHostContext>;
+  if (config?.thirdPartyTranslation !== undefined && typeof host.provide === 'function' && typeof host.on === 'function') {
+    const thirdParty = config.thirdPartyTranslation;
+    const provide = host.provide.bind(host);
+    const on = host.on.bind(host);
+    ctx.effect(() => {
+      let disable: (() => void) | undefined;
+      const sync = (): void => {
+        if (!thirdParty.get()) {
+          disable?.();
+          disable = undefined;
+        } else if (disable === undefined) {
+          const lifetime = new AbortController();
+          const unregister = provide('nativePlusTranslation', lifetime.signal);
+          disable = () => {
+            lifetime.abort(new Error('Third-party translation disabled'));
+            unregister();
+          };
+        }
+      };
+      sync();
+      const unsubscribe = on('loader/volatile-update', sync);
+      return () => {
+        unsubscribe();
+        disable?.();
+      };
+    }, `${SETTINGS_NAMESPACE}: third-party translation`);
+  }
 }

@@ -1,13 +1,24 @@
 import { mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { buildTranslation } from './scripts/build-translation.mjs';
 
-const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+const pkgName = pkg.name;
+const pkgVersion = pkg.version;
 
 const PLATFORM_MODULES = [
-  '@deepseek-ai/dsh-client-ui-primitives',
-  '@deepseek-ai/cordis',
   'react',
   'react/jsx-runtime',
+  'react-dom',
+  'react-dom/client',
+  '@deepseek-ai/cordis',
+  '@deepseek-ai/dsh-client-store',
+  '@deepseek-ai/dsh-client-ui-slots',
+  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
+  '@deepseek-ai/dsh-client-locale',
+  'zod',
 ];
 
 const KERNEL_MODULES = [
@@ -15,10 +26,24 @@ const KERNEL_MODULES = [
   '@deepseek-ai/schemastery',
 ];
 
+const inlineCss = {
+  name: 'dsh-inline-css',
+  setup(buildInstance) {
+    buildInstance.onResolve({ filter: /\?inline$/ }, (args) => ({
+      path: fileURLToPath(new URL(args.path.replace(/\?inline$/, ''), pathToFileURL(args.importer))),
+      namespace: 'inline-css',
+    }));
+    buildInstance.onLoad({ filter: /.*/, namespace: 'inline-css' }, (args) => ({
+      contents: readFileSync(args.path, 'utf8'),
+      loader: 'text',
+    }));
+  },
+};
+
 const clientPurity = {
   name: 'dsh-client-bundle-purity',
-  setup(build) {
-    build.onResolve({ filter: /^@deepseek-ai\// }, (args) => {
+  setup(buildInstance) {
+    buildInstance.onResolve({ filter: /^@deepseek-ai\// }, (args) => {
       if (PLATFORM_MODULES.includes(args.path)) return null;
       throw new Error(`client bundle purity: "${args.path}" is not a platform module`);
     });
@@ -39,16 +64,30 @@ await build({
   logLevel: 'info',
 });
 
+await buildTranslation();
+
 await build({
-  entryPoints: ['src/client/index.ts'],
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `export * from './src/client/index.ts';
+      import { apply as themeApply } from './src/client/index.ts';
+      import { applyTranslation } from './src/client/conversation/translation-extension.ts';
+      import * as translation from './lib/cot-translation/client.js';
+      export function apply(ctx) {
+        themeApply(ctx);
+        applyTranslation(ctx, translation);
+      }`,
+  },
   outfile: 'lib/client.js',
   bundle: true,
   format: 'cjs',
   platform: 'browser',
   target: ['es2022'],
   jsx: 'automatic',
+  define: { __DSH_THEME_VERSION__: JSON.stringify(pkgVersion) },
+  loader: { '.css': 'text' },
   external: PLATFORM_MODULES,
-  plugins: [clientPurity],
+  plugins: [inlineCss, clientPurity],
   sourcemap: true,
   banner: {
     js: `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkgName)}, factory: (require) => { var module = { exports: {} }; var exports = module.exports;`,
