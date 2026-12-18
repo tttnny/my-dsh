@@ -46,7 +46,12 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-enhance-prompt</code></td>
     </tr>
     <tr>
-      <td rowspan="3"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
+      <td rowspan="4"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
+      <td><a href="./plugins/dsh-agy-cache"><code>@lynn123411/dsh-agy-cache</code></a></td>
+      <td><b>agy-tui 缓存优化</b><br>仅针对 Magpie 的 agy-tui 模型，重启后重建请求前缀、预判回合压力、处理摘要续接和历史工具名、合并连续工具截图、预览大段材料和工具输出、精简定期报告并补齐可核实的零命中读数。原文按事件号回查。</td>
+      <td><code>dsh plugin --profile web add @lynn123411/dsh-agy-cache</code></td>
+    </tr>
+    <tr>
       <td><a href="./plugins/dsh-subagent-judge-dispatch"><code>@lynn123411/dsh-subagent-judge-dispatch</code></a></td>
       <td><b>判断式子代理指派</b><br>派工时把任务文字交给一个判断模型，让它在你自己写的任务类型清单里挑一个编号，据此改写这个子代理使用的模型与思考强度。模型菜单里可直接配置并看当前策略。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-subagent-judge-dispatch</code></td>

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "agy-tui 缓存优化",
+    "description": "仅对 Magpie agy-tui 生效。重启后重建已验证的摘要和资料预览，优化工具调用、截图与时间线报告。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "agy-tui cache optimization",
+    "description": "For Magpie agy-tui, rebuild verified checkpoint and reference previews across restarts and optimize tool calls, screenshots and Timeline reports.",
+    "detail": "docs/DETAIL.md"
+  }
+}
