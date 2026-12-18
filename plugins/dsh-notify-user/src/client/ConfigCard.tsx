@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
 import { Button, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import type {} from '@deepseek-ai/dsh-client-ui-session/client';
 import {
   DEFAULT_NUDGE_AFTER,
   MAX_NUDGE_AFTER,
@@ -250,12 +249,11 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
 }
 
 export function ConfigCard(props: ConfigCardProps): ReactElement {
-  const { form, t, useSessions } = props;
+  const { form, t } = props;
   const [snapshot, setSnapshot] = useState<ConfigSnapshot>(() => form.getSnapshot());
   const [config, setConfig] = useState(() => readConfig(snapshot));
   const [error, setError] = useState<string | null>(null);
   const [bodyModeDraft, setBodyModeDraft] = useState<{ mode: BodyMode }>();
-  const sessionById = useSessions(state => state.byId);
 
   const enqueue = async (operation: () => Promise<boolean>): Promise<void> => {
     const accepted = await enqueueConfigWrite(form, () => {
@@ -304,26 +302,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     });
   };
 
-  const resetOverride = (sessionId: string): void => {
-    setConfig((current) => {
-      if (current === undefined) return current;
-      const sessionOverrides = { ...current.sessionOverrides };
-      delete sessionOverrides[sessionId];
-      return { ...current, sessionOverrides };
-    });
-    void enqueue(() => form.mutate([{ op: 'unset', path: ['sessionOverrides', sessionId] }]));
-  };
-
-  const sessionLabel = (sessionId: string): string => {
-    const row = sessionById?.[sessionId];
-    const title = row?.displayTitle?.trim() || row?.title?.trim() || '';
-    if (title.length > 0 && title !== sessionId) return title;
-    return sessionId.length > 16 ? `…${sessionId.slice(-8)}` : sessionId;
-  };
-
-  const overrideIds = Object.keys(config.sessionOverrides)
-    .sort((left, right) => sessionLabel(left).localeCompare(sessionLabel(right)) || left.localeCompare(right));
-
   const reportModeLabel = t(config.summaryOnly ? 'config.reportMode.summary' : 'config.reportMode.structured');
   const displayLabel = config.summaryOnly
     ? t(SUMMARY_RENDER_LABELS[config.summaryRender])
@@ -350,36 +328,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
               }}
             />
           </SettingRow>
-          <div className="dsh-notify-config-overrides">
-            <div className="dsh-notify-config-subhead">{t('config.overrides.title')}</div>
-            {overrideIds.length === 0 ? (
-              <div className="dsh-notify-config-hint">{t('config.overrides.empty')}</div>
-            ) : (
-              <ul className="dsh-notify-config-override-list">
-                {overrideIds.map((sessionId) => {
-                  const label = sessionLabel(sessionId);
-                  const enabled = config.sessionOverrides[sessionId] === true;
-                  return (
-                    <li key={sessionId} className="dsh-notify-config-override" data-session-id={sessionId}>
-                      <span className="dsh-notify-config-override-title">{label}</span>
-                      <span className="dsh-notify-config-override-value">
-                        {t(enabled ? 'config.overrides.on' : 'config.overrides.off')}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={!snapshot.writable}
-                        aria-label={t('config.overrides.resetLabel', { session: label })}
-                        onClick={() => { resetOverride(sessionId); }}
-                      >
-                        {t('config.overrides.reset')}
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
           <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
           <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
           <SettingRow label={t('config.resetOnProse.label')} hint={t('config.resetOnProse.hint')}>

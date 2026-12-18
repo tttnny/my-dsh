@@ -17,8 +17,7 @@
   padding: 12px 16px;
 }
 
-.dsh-notify-config-row + .dsh-notify-config-row,
-.dsh-notify-config-overrides + .dsh-notify-config-row {
+.dsh-notify-config-row + .dsh-notify-config-row {
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -52,46 +51,6 @@
 
 .dsh-notify-config-error {
   color: var(--dsw-alias-state-error-primary);
-}
-
-.dsh-notify-config-subhead {
-  margin: 2px 0 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.dsh-notify-config-overrides {
-  padding: 0 16px 12px;
-}
-
-.dsh-notify-config-override-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dsh-notify-config-override {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  min-height: 28px;
-  padding: 2px 0;
-}
-
-.dsh-notify-config-override-title {
-  flex: 1 1 140px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.dsh-notify-config-override-value {
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
 }
 
 .dsh-notify-config-preview {

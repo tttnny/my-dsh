@@ -73,7 +73,6 @@ let hostRevision = 0;
 let rejectMutation = false;
 let mutationGate;
 let thresholdWrite;
-let sessionById = {};
 const bodyFields = ({ collapsible, bodyExpandedByDefault }) => [collapsible, bodyExpandedByDefault];
 const bodyOps = (collapsible, bodyExpandedByDefault) => [
   { op: 'set', path: ['collapsible'], value: collapsible },
@@ -121,12 +120,7 @@ const form = {
       }
       const next = { ...configValue };
       for (const { op, path, value } of ops) {
-        if (path[0] === 'sessionOverrides' && path.length === 2) {
-          const overrides = { ...(next.sessionOverrides ?? {}) };
-          if (op === 'unset') delete overrides[path[1]];
-          else overrides[path[1]] = value;
-          next.sessionOverrides = overrides;
-        } else if (op === 'set') {
+        if (op === 'set') {
           next[path[0]] = value;
         } else if (op === 'unset') {
           delete next[path[0]];
@@ -213,7 +207,6 @@ function reset(value = {}) {
   rejectMutation = false;
   mutationGate = undefined;
   thresholdWrite = undefined;
-  sessionById = {};
 }
 
 function nodeHooks() {
@@ -245,7 +238,6 @@ function renderConfigCard() {
   mount(createElement(configCard.component, {
     ...configCard.options.inject(),
     t,
-    useSessions: selector => selector({ byId: sessionById }),
   }));
 }
 
@@ -293,7 +285,7 @@ await test('配置卡：按提醒和显示分组，不再有汇报位置选择',
   assert.equal(container.querySelectorAll('.my-dsh-config-group > .my-dsh-config-card').length, 2);
   assert.equal(groups.length, 2);
   assert.ok(groups[0].contains(thresholdInput()));
-  assert.ok(groups[0].contains(container.querySelector('.dsh-notify-config-overrides')));
+  assert.doesNotMatch(groups[0].textContent, /按会话覆盖|没有单独设置的会话/);
   assert.ok(groups[1].contains(triggerOf('汇报形态')));
   assert.ok(groups[1].contains(preview()));
   assert.equal(triggerOf('汇报位置'), undefined);
@@ -876,56 +868,15 @@ await test('配置卡：写入排成一条队列，不并行', async () => {
   assert.equal(maxInFlight, 1, '写入不该并行');
 });
 
-await test('配置卡：按会话覆盖列表显示标题、状态与 id 尾部，并可恢复继承', async () => {
-  reset({ sessionOverrides: { 'session-a': false, 'session-very-long-identifier-12345678': true } });
-  sessionById = { 'session-a': { displayTitle: '发布排查' } };
+await test('配置卡：不展示会话列表，修改默认值保留单独设置', async () => {
+  const overrides = { 'session-a': false, 'session-b': true };
+  reset({ defaultEnabled: true, sessionOverrides: { ...overrides } });
   renderConfigCard();
-  const items = [...container.querySelectorAll('.dsh-notify-config-override')];
-  assert.equal(items.length, 2);
-  const first = items.find((item) => item.dataset.sessionId === 'session-a');
-  const second = items.find((item) => item.dataset.sessionId === 'session-very-long-identifier-12345678');
-  assert.match(first.textContent, /发布排查/);
-  assert.match(first.textContent, /关闭/);
-  assert.match(second.textContent, /…12345678/);
-  assert.match(second.textContent, /开启/);
-  const button = first.querySelector('button');
-  assert.equal(button.textContent, '恢复继承');
-  assert.equal(button.getAttribute('aria-label'), '让 发布排查 恢复继承');
-  click(button);
+  assert.doesNotMatch(container.textContent, /按会话覆盖|恢复继承|session-a|session-b/);
+  click(switchOf('新会话默认开启'));
   await flush();
-  assert.deepEqual(configValue.sessionOverrides, { 'session-very-long-identifier-12345678': true });
-  assert.equal(container.querySelector('.dsh-notify-config-override[data-session-id="session-a"]'), null);
-  assert.equal(writes.length, 1);
-  assert.deepEqual(writes[0].ops, [{ op: 'unset', path: ['sessionOverrides', 'session-a'] }]);
-});
-
-await test('配置卡：没有按会话覆盖时显示空说明', () => {
-  reset();
-  renderConfigCard();
-  assert.match(container.textContent, /没有单独设置的会话/);
-  assert.equal(container.querySelectorAll('.dsh-notify-config-override').length, 0);
-});
-
-await test('配置卡：恢复继承被拒时保留原记录并提示失败', async () => {
-  reset({ sessionOverrides: { 'session-a': false } });
-  rejectMutation = true;
-  renderConfigCard();
-  click(container.querySelector('.dsh-notify-config-override button'));
-  await flush();
-  assert.deepEqual(configValue.sessionOverrides, { 'session-a': false });
-  assert.ok(container.querySelector('.dsh-notify-config-override[data-session-id="session-a"]') !== null);
-  assert.equal(alertOf().textContent, table['config.write.failed']);
-});
-
-await test('配置卡：只读时恢复继承按钮禁用且不写入', async () => {
-  reset({ sessionOverrides: { 'session-a': false } });
-  configWritable = false;
-  renderConfigCard();
-  const button = container.querySelector('.dsh-notify-config-override button');
-  assert.equal(button.disabled, true);
-  click(button);
-  await flush();
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, [['defaultEnabled', false]]);
+  assert.deepEqual(configValue.sessionOverrides, overrides);
 });
 
 await test('配置晚到：默认展开在配置就绪后生效', () => {
