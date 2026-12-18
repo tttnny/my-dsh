@@ -48,14 +48,23 @@ export function checkStaged(root) {
     failures.push('代码注释');
   }
 
-  function check(label, script, args, { skipMissingKernel = false, tail = 40 } = {}) {
-    const output = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' });
+  function check(label, script, args, { skipMissingKernel = false, tail = 40, input } = {}) {
+    const output = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', input });
     if (skipMissingKernel && output.status === 2) {
       console.log('pre-commit: 读不到在用内核，跳过基线检查');
     } else if (output.status !== 0) {
       const details = (output.stdout ?? '') + (output.stderr ?? '') + (output.error?.message ?? '');
       console.error(details.trimEnd().split('\n').slice(-tail).join('\n'));
       failures.push(label);
+    }
+  }
+
+  const previews = paths.filter(path => /^plugins\/[^/]+\/docs\/preview(?:\.[^/]+)?\.svg$/iu.test(path));
+  if (previews.length) {
+    const staged = execFileSync('git', ['ls-files', '--cached', '-z', '--', ...previews], { cwd: root, encoding: 'utf8' });
+    for (const path of staged.split('\0').filter(Boolean)) {
+      const input = execFileSync('git', ['show', `:${path}`], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+      check('详情图', 'scripts/check/assert-detail.mjs', ['--stdin', path], { input });
     }
   }
 

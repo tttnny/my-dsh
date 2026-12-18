@@ -5,6 +5,7 @@
 """
 import argparse
 import json
+import subprocess
 from pathlib import Path
 from runpy import run_path
 
@@ -12,6 +13,9 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 
 from ui import ROOT, RULE, WHITE, glyphs, rect
+
+
+CANVAS_FILL = "#F2F5FA"
 
 
 def text_path(element, directory):
@@ -92,7 +96,7 @@ def render(element, directory=None):
     raise SystemExit(f"preview-svg: 不认识的元素类型 {kind!r}")
 
 
-def write_svg(scene, target, directory=None):
+def render_svg(scene, directory=None):
     width = scene.get("width", 640)
     height = scene.get("height", 300)
     canvas = scene.get("canvas")
@@ -112,44 +116,58 @@ def write_svg(scene, target, directory=None):
     out.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{out_width}" height="{out_height}" viewBox="0 0 {out_width} {out_height}" fill="none">')
     if defs:
         out.append("<defs>" + "".join(defs) + "</defs>")
+    out.append(f'<rect width="{out_width}" height="{out_height}" fill="{CANVAS_FILL}"/>')
     if (scale_x, scale_y) != (1, 1):
         out.append(f'<g transform="scale({scale_x:.6f} {scale_y:.6f})">')
-    out.append(f'<rect width="{width}" height="{height}" fill="{scene.get("background", "#FFFFFF")}"/>')
     for element in scene["elements"]:
         out.append(render(element, directory))
     if (scale_x, scale_y) != (1, 1):
         out.append("</g>")
     out.append("</svg>")
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("\n".join(out) + "\n", encoding="utf-8")
-    print(f"preview-svg: {target}")
+    return "\n".join(out) + "\n"
 
 
-def generate():
+def write_checked(images):
+    checker = ROOT / "scripts/check/assert-detail.mjs"
+    for target, svg in images.items():
+        result = subprocess.run(["node", checker, "--stdin", target], input=svg, encoding="utf-8")
+        if result.returncode:
+            raise SystemExit(result.returncode)
+    for target, svg in images.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(svg, encoding="utf-8")
+        print(f"preview-svg: {target}")
+
+
+def generate(only=None):
     examples = Path(__file__).resolve().parent / "examples"
+    images = {}
     for plugin in sorted((ROOT / "plugins").iterdir()):
         source = examples / f"{plugin.name}.py"
-        if not source.is_file():
+        if not source.is_file() or (only and plugin.name != only):
             continue
-        draw = run_path(str(source))["scene"]
+        example = run_path(str(source))
+        draw = example["scene"]
+        frame = rect(32, 22, 576, 256, 20, example.get("PANEL_FILL", WHITE), RULE)
         for zh in (False, True):
             target = plugin / "docs" / ("preview.zh.svg" if zh else "preview.svg")
-            write_svg({
-                "background": "#F2F5FA",
-                "elements": [rect(32, 22, 576, 256, 20, WHITE, RULE), *draw(zh)],
-            }, target)
+            images[target] = render_svg({"elements": [frame, *draw(zh)]})
+    if only and not images:
+        raise SystemExit(f"preview-svg: 找不到插件或绘图脚本 {only}")
+    write_checked(images)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", help="只生成指定插件的双语详情图")
     parser.add_argument("--scene", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--fonts", type=Path, help="单份场景可指定 Noto Sans SC OTF 目录")
     args = parser.parse_args()
     if args.scene and args.out:
-        write_svg(json.loads(args.scene.read_text(encoding="utf-8")), args.out, args.fonts)
+        write_checked({args.out: render_svg(json.loads(args.scene.read_text(encoding="utf-8")), args.fonts)})
     elif args.scene or args.out or args.fonts:
         parser.error("单份场景需同时提供 --scene 和 --out")
     else:
-        generate()
+        generate(args.only)

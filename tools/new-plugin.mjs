@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
 import { DEV_PROFILE, currentKernel, kernelBaselines, listPackages, repoRoot } from './lib/repo.mjs';
 
@@ -23,7 +23,7 @@ const args = parseArgs(process.argv.slice(2));
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const dirName = args._[0];
 if (dirName === undefined || !/^dsh-[a-z0-9][a-z0-9-]*$/.test(dirName)) {
-  console.error(`用法：node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only] [--no-install] [--link [--profile ${DEV_PROFILE}]] [--out 目录]`);
+  console.error(`用法：node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only | --config-ui] [--no-install] [--link [--profile ${DEV_PROFILE}]] [--out 目录]`);
   console.error('  目录名要写成 dsh-<name>（小写字母、数字、连字符）');
   process.exit(2);
 }
@@ -50,6 +50,11 @@ const toolName = typeof args.tool === 'string' ? args.tool : short.replaceAll('-
 const title = typeof args.title === 'string' ? args.title : short;
 const description = typeof args.description === 'string' ? args.description : 'TODO 一句话说这个插件干什么。';
 const withClient = args['host-only'] !== true;
+const configUI = args['config-ui'] === true;
+if (configUI && !withClient) {
+  console.error('new-plugin: --config-ui 需要浏览器半边，不能与 --host-only 同用');
+  process.exit(2);
+}
 const existingPackageManager = listPackages(root).map((entry) => entry.pkg.packageManager).find((pin) => typeof pin === 'string' && /^pnpm@\d+\.\d+\.\d+$/.test(pin)) ?? 'pnpm@11.7.0';
 const outRoot = typeof args.out === 'string' ? resolve(args.out) : join(root, 'plugins');
 const dir = join(outRoot, dirName);
@@ -90,13 +95,15 @@ const pkg = {
   },
   dsh: {
     bundle: { patch: './cordis.patch.yml' },
-    ...(withClient ? { client: { platform: 'web', inject: ['@deepseek-ai/dsh-client-locale'] } } : {}),
+    ...(withClient ? { client: { platform: 'web', inject: ['@deepseek-ai/dsh-client-locale', ...(configUI ? ['@deepseek-ai/dsh-client-ui-primitives'] : [])] } } : {}),
   },
   peerDependencies: {
+    ...(configUI ? { '@deepseek-ai/dsh-client-ui-primitives': dshRange, react: '^19.3.1' } : {}),
     '@deepseek-ai/cordis': cordisRange,
     '@deepseek-ai/dsh-tools': dshRange,
   },
   devDependencies: {
+    ...(configUI ? { '@deepseek-ai/dsh-client-ui-primitives': dshRange, react: '^19.3.1', '@types/react': '~19.3.3' } : {}),
     '@deepseek-ai/cordis': cordisRange,
     '@deepseek-ai/dsh-system-prompt': dshRange,
     '@deepseek-ai/dsh-tools': dshRange,
@@ -136,6 +143,11 @@ const files = {
       module: 'NodeNext',
       moduleResolution: 'NodeNext',
       jsx: 'react-jsx',
+      ...(configUI ? { paths: {
+        'react': ['./node_modules/@types/react/index.d.ts'],
+        'react/jsx-runtime': ['./node_modules/@types/react/jsx-runtime.d.ts'],
+        '@deepseek-ai/dsh-client-ui-primitives': ['./node_modules/@deepseek-ai/dsh-client-ui-primitives'],
+      } } : {}),
       noEmit: true,
       skipLibCheck: true,
       forceConsistentCasingInFileNames: true,
@@ -297,7 +309,7 @@ const files = {
     '',
     'const ctx = host();',
     'plugin.apply(ctx);',
-    `const tool = ctx.tools.get('${toolName}');`,
+    `const tool = ctx.tools.registered('${toolName}');`,
     '',
     `await test('导出的行身份与包内 cordis.patch.yml 那条装配行同名', () => {`,
     `  assert.equal(plugin.name, '${rowId}');`,
@@ -403,6 +415,11 @@ const files = {
   ].join('\n'),
 };
 
+if (configUI) {
+  const path = relative(join(dir, 'src/client'), join(root, 'tools/ui/config-page.js')).replaceAll('\\', '/');
+  files['src/client/config-ui.ts'] = `export * from '${path.startsWith('.') ? path : './' + path}';\n`;
+}
+
 if (withClient) {
   files['src/client/locales.ts'] = [
     `export const NS = '${short.replaceAll('-', '')}';`,
@@ -455,6 +472,7 @@ if (withClient) {
     '        if (spec === \'react\') return require(\'react\');',
     '        if (spec === \'react/jsx-runtime\') return require(\'react/jsx-runtime\');',
     '        if (spec === \'react-dom\') return require(\'react-dom\');',
+    ...(configUI ? ["        if (spec === '@deepseek-ai/dsh-client-ui-primitives') return { Button: 'button', Switch: 'button' };"] : []),
     '        throw new Error(`module table miss: ${spec}`);',
     '      });',
     '    },',
@@ -572,6 +590,7 @@ if (link) {
 }
 
 console.log('');
+if (configUI) console.log('配置页从 ./config-ui.js 引入 ConfigPage、ConfigGroup、ConfigRow、ConfigSwitch 和 ConfigError，示例见 docs/subsystem/plugin-pages.md');
 console.log('new-plugin: 还差两步收尾');
 console.log(`  1. 根 README.md 的插件表加一行（同域行相邻并同步更新 rowspan，npm run check 会校验）：`);
 console.log(`     <td><a href="./plugins/${dirName}"><code>${pkgName}</code></a></td>`);

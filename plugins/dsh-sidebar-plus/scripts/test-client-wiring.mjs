@@ -338,6 +338,7 @@ async function verifySettingsSave() {
     const switches = [...container.querySelectorAll('button[role="switch"]')];
     const states = () => switches.map(input => input.getAttribute('aria-checked'));
     const switchFields = ['workspaceActivity', 'hoverPreview', 'rememberCollapsed'];
+    assert.equal(container.querySelectorAll('.my-dsh-config-group > .my-dsh-config-card').length, 2);
     assert.equal(switches.length, 3);
     assert.deepEqual(states(), ['true', 'true', 'true']);
     assert.ok(switches.every(input => input.hasAttribute('data-host-switch')), 'settings use the host Switch primitive');
@@ -346,10 +347,10 @@ async function verifySettingsSave() {
     assert.equal(container.querySelector('form, button:not([role="switch"])'), null, 'no separate save control');
     for (const [index, field] of switchFields.entries()) {
       const input = switches[index];
-      const label = input.closest('.dsh-sbp-setting-row').querySelector('.dsh-sbp-setting-label');
+      const label = input.closest('.my-dsh-config-row').querySelector('.my-dsh-config-row-title');
       const hint = document.getElementById(input.getAttribute('aria-describedby'));
       assert.equal(label.textContent, input.getAttribute('aria-label'));
-      assert.equal(window.getComputedStyle(label).fontSize, '13px');
+      assert.equal(window.getComputedStyle(label).fontSize, '14px');
       assert.equal(window.getComputedStyle(hint).fontSize, '12px');
       assert.equal(input.getAttribute('aria-label'), t(`${field}.label`));
       assert.equal(hint?.textContent, t(`${field}.hint`));
@@ -360,8 +361,8 @@ async function verifySettingsSave() {
     assert.deepEqual(inputs.map(input => input.value), ['80', '220']);
     for (const [index, field] of delayFields.entries()) {
       const input = inputs[index];
-      const row = input.closest('.dsh-sbp-setting-row');
-      const label = row.querySelector('.dsh-sbp-setting-label');
+      const row = input.closest('.my-dsh-config-row');
+      const label = row.querySelector('.my-dsh-config-row-title');
       const hint = document.getElementById(input.getAttribute('aria-describedby'));
       assert.equal(label.textContent, input.getAttribute('aria-label'));
       assert.equal(input.getAttribute('aria-label'), t(`${field}.label`));

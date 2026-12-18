@@ -1,0 +1,89 @@
+{
+  "name": "@lynn123411/dsh-theme",
+  "version": "0.1.0",
+  "description": "在插件详情页切换 Grok 暖白与 DSH 默认配色。暖白仅在浅色模式生效。可独立启用 Claude 字体，分别设置回复、界面、代码字体和首屏预加载。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "docs",
+    "locale",
+    "assets"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "font",
+    "typeface",
+    "anthropic",
+    "claude",
+    "theme"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tttnny/my-dsh.git",
+    "directory": "plugins/dsh-theme"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-stylesheet.mjs && node scripts/smoke-client.mjs && node scripts/test-fonts.mjs",
+    "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
+    "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "immediately": true
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/cordis-plugin-include": "1.2.1",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "@types/node": "^22.20.0",
+    "@types/react": "~19.3.3",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^6.0.0"
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4",
+    "node": "^22.19 || >=24"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "icon": "./assets/icon.svg"
+}

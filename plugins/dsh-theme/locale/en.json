@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Theme and fonts",
+    "description": "Switch between Grok warm white and the default DSH colors on the plugin page. Warm white applies in light mode only. Optionally enable Claude fonts and customize replies, controls, code and preloading.",
+    "detail": "docs/DETAIL.md"
+  }
+}

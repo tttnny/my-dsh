@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "Claude 字体",
-    "description": "回复用衬线体，界面和输入框用无衬线体，代码用等宽体；可在详情页分别开关三种角色与首屏预加载。随包提供 Anthropic 字体和 Noto 中文字体，停用后恢复 DSH 字体。",
-    "detail": "docs/DETAIL.zh.md"
-  }
-}

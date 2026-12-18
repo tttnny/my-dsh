@@ -1,20 +1,3 @@
-.dsh-sbp-settings {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.dsh-sbp-setting-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-}
-
-.dsh-sbp-setting-row + .dsh-sbp-setting-row {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-}
-
 .dsh-sbp-setting-label {
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
@@ -57,7 +40,6 @@
 }
 
 .dsh-sbp-settings-degraded {
-  margin-top: 12px;
   padding-top: 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }

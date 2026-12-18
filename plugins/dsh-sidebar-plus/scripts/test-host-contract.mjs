@@ -143,7 +143,8 @@ if (switchControl !== undefined) {
     assert.match(switchControl, /onChange: \(next: boolean\) => void/);
     assert.match(switchControl, /describedBy\?: string/);
     const settings = pluginRead('src/client/settings.tsx');
-    assert.match(settings, /import \{ Input, Switch \} from '@deepseek-ai\/dsh-client-ui-primitives'/);
+    assert.match(settings, /<ConfigSwitch/);
+    assert.match(pluginRead('../../tools/ui/config-page.tsx'), /import \{ Button, Switch \} from '@deepseek-ai\/dsh-client-ui-primitives'/);
     assert.doesNotMatch(settings, /role="switch"/);
     assert.doesNotMatch(pluginRead('src/client/settings.css'), /\.dsh-sbp-switch\b/);
   });

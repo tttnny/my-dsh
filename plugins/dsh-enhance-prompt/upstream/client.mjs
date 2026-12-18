@@ -12,17 +12,18 @@ window.__ModuleLoader__.load({
     const Menu = primitives?.Menu
 
     const CONFIG_CSS = [
-      '.dep-config{--dep-delta:var(--dsh-content-font-delta,0px);container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0;color:var(--dsw-alias-label-primary);font-size:calc(13px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));overflow-wrap:anywhere}',
+      '.dep-config{--dep-delta:var(--dsh-content-font-delta,0px);container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:680px;padding:8px 0;min-width:0;color:var(--dsw-alias-label-primary);font-size:calc(14px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));overflow-wrap:anywhere}',
       '.dep-config-status,.dep-config-actions,.dep-config-footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}',
       '.dep-config-status{font-size:calc(12px + var(--dep-delta));line-height:calc(18px + var(--dep-delta));color:var(--dsw-alias-label-secondary)}',
       '.dep-config-actions{margin-inline-start:auto}',
       '.dep-config-footer[data-sticky]{position:sticky;bottom:0;z-index:1;padding-block:10px;border-top:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}',
       '.dep-config section{min-width:0}',
-      '.dep-config section+section{padding-top:20px;border-top:var(--dsh-hairline-width,.5px) solid var(--dsw-alias-border-l2)}',
-      '.dep-field{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0;scroll-margin-block:80px;min-height:32px;padding-block:6px}',
-      '.dep-config-section-title{margin:0 0 6px;font:inherit;font-weight:600}',
+      '.dep-config-card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}',
+      '.dep-field{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0;scroll-margin-block:80px;min-height:32px;padding:12px 16px}',
+      '.dep-field+.dep-field{border-top:.5px solid var(--dsw-alias-border-l2)}',
+      '.dep-config-section-title{margin:0 0 8px;font-size:calc(13px + var(--dep-delta));line-height:22px;font-weight:500}',
       '.dep-field-label{flex:1}',
-      '.dep-cache-warning:not(:empty){margin:2px 0 6px;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary));color:var(--dsw-alias-label-secondary);font-size:calc(12px + var(--dep-delta))}',
+      '.dep-cache-warning:not(:empty){margin:0 16px 12px;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary));color:var(--dsw-alias-label-secondary);font-size:calc(12px + var(--dep-delta))}',
       '.dep-field .my-dsh-choice{width:min(64%,300px)}',
       '@container (max-width:360px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-field .my-dsh-choice{width:100%}}',
       '.dep-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
@@ -1728,13 +1729,14 @@ window.__ModuleLoader__.load({
         const custom = (values.provider && values.model) || values.reasoningEffort
         return h('section', { 'aria-labelledby': title },
           h('h3', { className: 'dep-config-section-title', id: title }, t(`config.${section}.title`)),
-          modelField(section),
-          h(Field, { id, label: t(`config.${section}.reasoning`), invalid },
-            h(EffortSelect, {
-              id, invalid, t, value: values.reasoningEffort, options: saved.efforts, disabled: saving,
-              onChange: (value) => update(section, 'reasoningEffort', value),
-            })),
-          h('div', { className: 'dep-cache-warning', role: 'status' }, custom ? t('config.cacheWarning') : null))
+          h('div', { className: 'dep-config-card' },
+            modelField(section),
+            h(Field, { id, label: t(`config.${section}.reasoning`), invalid },
+              h(EffortSelect, {
+                id, invalid, t, value: values.reasoningEffort, options: saved.efforts, disabled: saving,
+                onChange: (value) => update(section, 'reasoningEffort', value),
+              })),
+            h('div', { className: 'dep-cache-warning', role: 'status' }, custom ? t('config.cacheWarning') : null)))
       }
 
       return h('div', { className: 'dep-config', ref: panel },

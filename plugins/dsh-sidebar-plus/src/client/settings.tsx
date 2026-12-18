@@ -1,5 +1,6 @@
-import { Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
-import { useId, useState, useSyncExternalStore } from 'react';
+import { Input } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useState, useSyncExternalStore } from 'react';
+import { ConfigPage, ConfigGroup, ConfigSwitch, ConfigRow } from '../../../../tools/ui/config-page.js';
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client';
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client';
@@ -46,7 +47,6 @@ export function SidebarPlusSettings({ settingsForm, preview, t }: Pick<PluginCon
   preview: SnapshotSource<PreviewStatus>;
   t: TranslateNS<typeof NS>;
 }) {
-  const hintId = useId();
   const formState = useSyncExternalStore(listener => settingsForm.subscribe(listener), () => settingsForm.getSnapshot());
   const previewStatus = useSyncExternalStore(preview.subscribe, preview.getSnapshot);
   const [pending, setPending] = useState<Partial<SidebarPreferences>>({});
@@ -100,63 +100,59 @@ export function SidebarPlusSettings({ settingsForm, preview, t }: Pick<PluginCon
     void save(field, value);
   }
 
-  return <div className="dsh-sbp-settings">
-    {switches.map(field => <div key={field} className="dsh-sbp-setting-row">
-      <div>
-        <div className="dsh-sbp-setting-label">{t(`${field}.label`)}</div>
-        <div id={`${hintId}-${field}`} className="dsh-sbp-setting-hint">{t(`${field}.hint`)}</div>
-      </div>
-      <Switch
+  return <ConfigPage>
+    <ConfigGroup title={t('settings.sidebar')}>
+      {switches.map(field => <ConfigSwitch
+        key={field} field={field}
+        label={t(`${field}.label`)} hint={t(`${field}.hint`)}
         checked={pending[field] ?? preferences[field]}
-        label={t(`${field}.label`)}
-        describedBy={`${hintId}-${field}`}
         disabled={!editable || field in pending}
         onChange={next => { void save(field, next); }}
-      />
-    </div>)}
-    {delays.map(field => <div key={field} className="dsh-sbp-setting-row">
-      <div>
-        <div className="dsh-sbp-setting-label">{t(`${field}.label`)}</div>
-        <div id={`${hintId}-${field}`} className="dsh-sbp-setting-hint">{t(`${field}.hint`)}</div>
-      </div>
-      <span className="dsh-sbp-delay-field">
-        <Input
-          className="dsh-sbp-delay-input"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={MAX_HOVER_DELAY_MS}
-          step={1}
-          value={drafts[field] ?? String(preferences[field])}
-          aria-label={t(`${field}.label`)}
-          aria-describedby={`${hintId}-${field}`}
-          aria-invalid={invalid === field || undefined}
-          disabled={!editable || field in pending}
-          onChange={event => {
-            if (invalid === field) setInvalid(null);
-            setDrafts(previous => ({ ...previous, [field]: event.target.value }));
-          }}
-          onBlur={event => { commitDelay(field, event.currentTarget.value); }}
-          onKeyDown={event => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-            if (event.key === 'Escape') {
-              setDrafts(previous => {
-                const next = { ...previous };
-                delete next[field];
-                return next;
-              });
-              setInvalid(null);
-            }
-          }}
-        />
-        <span className="dsh-sbp-delay-unit">ms</span>
-      </span>
-    </div>)}
+      />)}
+    </ConfigGroup>
+    <ConfigGroup title={t('settings.delays')}>
+      {delays.map(field => <ConfigRow key={field} field={field} label={t(`${field}.label`)} hint={t(`${field}.hint`)}>
+        {({ label, describedBy }) => (
+          <span className="dsh-sbp-delay-field">
+            <Input
+              className="dsh-sbp-delay-input"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={MAX_HOVER_DELAY_MS}
+              step={1}
+              value={drafts[field] ?? String(preferences[field])}
+              aria-label={label}
+              aria-describedby={describedBy}
+              aria-invalid={invalid === field || undefined}
+              disabled={!editable || field in pending}
+              onChange={event => {
+                if (invalid === field) setInvalid(null);
+                setDrafts(previous => ({ ...previous, [field]: event.target.value }));
+              }}
+              onBlur={event => { commitDelay(field, event.currentTarget.value); }}
+              onKeyDown={event => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+                if (event.key === 'Escape') {
+                  setDrafts(previous => {
+                    const next = { ...previous };
+                    delete next[field];
+                    return next;
+                  });
+                  setInvalid(null);
+                }
+              }}
+            />
+            <span className="dsh-sbp-delay-unit">ms</span>
+          </span>
+        )}
+      </ConfigRow>)}
+    </ConfigGroup>
     {failed && <div role="status" className="dsh-sbp-settings-status">{t('settings.failed')}</div>}
     {invalid !== null && <div role="status" className="dsh-sbp-settings-status">{t('delay.invalid')}</div>}
     {previewStatus.state === 'degraded' && <div role="status" className="dsh-sbp-settings-degraded">
       <div className="dsh-sbp-setting-label">{t('preview.degraded')}</div>
       <div className="dsh-sbp-setting-hint">{degradeMessage(previewStatus.reason, t)}</div>
     </div>}
-  </div>;
+  </ConfigPage>;
 }

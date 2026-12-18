@@ -290,6 +290,7 @@ await test('配置卡：按提醒和显示分组，不再有汇报位置选择',
   reset();
   renderConfigCard();
   const groups = container.querySelectorAll('section');
+  assert.equal(container.querySelectorAll('.my-dsh-config-group > .my-dsh-config-card').length, 2);
   assert.equal(groups.length, 2);
   assert.ok(groups[0].contains(thresholdInput()));
   assert.ok(groups[0].contains(container.querySelector('.dsh-notify-config-overrides')));

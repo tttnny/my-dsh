@@ -9,7 +9,8 @@ const checker = 'scripts/check/assert-detail.mjs';
 const plugin = join('plugins', 'dsh-probe');
 const image = 'docs/preview.svg';
 const canvas = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">';
-const svg = `${canvas}<rect width="640" height="300"/></svg>`;
+const background = '<rect width="640" height="300" fill="#F2F5FA"/>';
+const svg = `${canvas}${background}</svg>`;
 
 function fixture(t) {
   const tmp = join(repo, 'tmp');
@@ -35,7 +36,7 @@ function fixture(t) {
     assert.equal(result.status, expected, result.stdout + result.stderr);
     return result;
   };
-  return { put, locale, document, artwork, run };
+  return { root, put, locale, document, artwork, run };
 }
 
 test('an empty default detail prevents README fallback in every language', (t) => {
@@ -75,7 +76,7 @@ test('checks the actual SVG root and closed element structure', (t) => {
   assert.match(run(1).stderr, /根元素应为 SVG/u);
   artwork(`${canvas}<rect></svg>`);
   assert.match(run(1).stderr, /闭合标签/u);
-  artwork(`${canvas}<path fill="url(#gradient)"/></svg>`);
+  artwork(`${canvas}${background}<path fill="url(#gradient)"/></svg>`);
   run(0);
 });
 
@@ -83,7 +84,7 @@ test('warns when a valid image exceeds the configurable Host default', (t) => {
   const { locale, document, artwork, run } = fixture(t);
   locale('en', 'docs/DETAIL.md');
   document('docs/DETAIL.md');
-  artwork(`${canvas}<!-- ${'a'.repeat(5 * 1024 * 1024)} --></svg>`);
+  artwork(`${canvas}${background}<!-- ${'a'.repeat(5 * 1024 * 1024)} --></svg>`);
   assert.match(run(0).stderr, /默认的单图 5 MiB/u);
 });
 
@@ -102,4 +103,54 @@ fs.readFileSync = (path, ...args) => {
 };
 syncBuiltinESMExports();`;
   assert.match(run(2, '--import', `data:text/javascript,${encodeURIComponent(preload)}`).stderr, /simulated EACCES/u);
+});
+
+test('详情图首层为整幅浅蓝底，内容卡片可用主题色', (t) => {
+  const { locale, document, artwork, run } = fixture(t);
+  locale('en', 'docs/DETAIL.md');
+  document('docs/DETAIL.md');
+  const warm = background.replace("#F2F5FA", "#F9F8F7");
+  for (const body of ['', warm, warm + background, `<defs>${background}</defs>${warm}`, background.replace('640', '540'), background.replace('<rect', '<rect x="10"')]) {
+    artwork(`${canvas}${body}</svg>`);
+    assert.match(run(1).stderr, /浅蓝底/u);
+  }
+  artwork(`${canvas}<defs/>${background}<rect width="576" height="256" fill="#F9F8F7"/></svg>`);
+  run(0);
+});
+
+test('出图检查直接读取待写入内容，不受磁盘旧图影响', t => {
+  const { root, locale, document, artwork } = fixture(t);
+  locale('en', 'docs/DETAIL.md');
+  document('docs/DETAIL.md');
+  artwork(svg);
+  const validate = input => spawnSync(process.execPath, [checker, '--stdin', image], { cwd: root, encoding: 'utf8', input });
+  const invalid = validate(svg.replace('#F2F5FA', '#F9F8F7'));
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /preview[.]svg.*浅蓝底/u);
+  artwork('broken');
+  assert.equal(validate(svg).status, 0);
+});
+
+test('提交钩子只检查暂存的详情图版本', t => {
+  const { root, put, artwork } = fixture(t);
+  copyFileSync(join(repo, 'scripts/check/hooks.mjs'), join(root, 'scripts/check/hooks.mjs'));
+  put('scripts/check/comments.mjs', 'export const checkComments = () => 0, commentError = String;');
+  put('scripts/check/assert-ledger.mjs', '');
+  put('tools/dsh-baseline.mjs', '');
+  const env = { ...process.env, SKIP_CHECK: '0' };
+  for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
+  const run = (cmd, ...args) => spawnSync(cmd, args, { cwd: root, env, encoding: 'utf8' });
+  const check = () => run(process.execPath, '--input-type=module', '-e',
+    "import { checkStaged } from './scripts/check/hooks.mjs'; process.exitCode = checkStaged(process.cwd());");
+  assert.equal(run('git', 'init', '-q').status, 0);
+  const wrong = svg.replace('#F2F5FA', '#F9F8F7');
+  artwork(wrong);
+  assert.equal(run('git', 'add', '--', join(plugin, image)).status, 0);
+  artwork(svg);
+  const invalid = check();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /浅蓝底/u);
+  assert.equal(run('git', 'add', '--', join(plugin, image)).status, 0);
+  artwork(wrong);
+  assert.equal(check().status, 0);
 });

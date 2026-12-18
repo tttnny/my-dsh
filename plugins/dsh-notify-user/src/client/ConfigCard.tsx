@@ -1,3 +1,4 @@
+import { ConfigPage, ConfigGroup } from '../../../../tools/ui/config-page.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
 import { Button, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -250,8 +251,6 @@ function ThresholdRow({ form, t, mode, value, writable }: ConfigCardProps & {
 
 export function ConfigCard(props: ConfigCardProps): ReactElement {
   const { form, t, useSessions } = props;
-  const remindersId = useId();
-  const displayId = useId();
   const [snapshot, setSnapshot] = useState<ConfigSnapshot>(() => form.getSnapshot());
   const [config, setConfig] = useState(() => readConfig(snapshot));
   const [error, setError] = useState<string | null>(null);
@@ -338,133 +337,133 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
 
   return (
     <fieldset className="dsh-notify-config" disabled={!snapshot.writable}>
-      {snapshot.writable ? null : <div className="dsh-notify-config-note">{t('toggle.readOnly')}</div>}
-      <section aria-labelledby={remindersId}>
-        <h3 id={remindersId}>{t('config.reminders')}</h3>
-        <SettingRow label={t('config.defaultEnabled.label')} hint={t('config.defaultEnabled.hint')}>
-          <Switch
-            checked={config.defaultEnabled}
-            label={t('config.defaultEnabled.label')}
-            onChange={(next: boolean) => {
-              setConfig({ ...config, defaultEnabled: next });
-              write('defaultEnabled', next);
-            }}
-          />
-        </SettingRow>
-        <div className="dsh-notify-config-overrides">
-          <div className="dsh-notify-config-subhead">{t('config.overrides.title')}</div>
-          {overrideIds.length === 0 ? (
-            <div className="dsh-notify-config-hint">{t('config.overrides.empty')}</div>
-          ) : (
-            <ul className="dsh-notify-config-override-list">
-              {overrideIds.map((sessionId) => {
-                const label = sessionLabel(sessionId);
-                const enabled = config.sessionOverrides[sessionId] === true;
-                return (
-                  <li key={sessionId} className="dsh-notify-config-override" data-session-id={sessionId}>
-                    <span className="dsh-notify-config-override-title">{label}</span>
-                    <span className="dsh-notify-config-override-value">
-                      {t(enabled ? 'config.overrides.on' : 'config.overrides.off')}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={!snapshot.writable}
-                      aria-label={t('config.overrides.resetLabel', { session: label })}
-                      onClick={() => { resetOverride(sessionId); }}
-                    >
-                      {t('config.overrides.reset')}
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-        <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
-        <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
-        <SettingRow label={t('config.resetOnProse.label')} hint={t('config.resetOnProse.hint')}>
-          <Switch
-            checked={config.resetOnProse}
-            label={t('config.resetOnProse.label')}
-            onChange={(next: boolean) => {
-              setConfig({ ...config, resetOnProse: next });
-              write('resetOnProse', next);
-            }}
-          />
-        </SettingRow>
-      </section>
-      <section aria-labelledby={displayId}>
-        <h3 id={displayId}>{t('config.display')}</h3>
-        <SettingRow label={t('config.reportMode.label')}>
-          <ChoiceSelect
-            disabled={!snapshot.writable}
-            label={t('config.reportMode.label')}
-            value={config.summaryOnly ? 'summary' : 'structured'}
-            options={REPORT_MODES.map((id) => ({ id, label: t(REPORT_MODE_LABELS[id]) }))}
-            onSelect={(id) => {
-              const summary = id === 'summary';
-              setConfig({ ...config, summaryOnly: summary });
-              write('summaryOnly', summary);
-            }}
-          />
-        </SettingRow>
-        {config.summaryOnly ? (
-          <SettingRow label={t('config.summaryRender.label')}>
-            <ChoiceSelect
-              disabled={!snapshot.writable}
-              label={t('config.summaryRender.label')}
-              value={config.summaryRender}
-              options={SUMMARY_RENDERS.map((id) => ({ id, label: t(SUMMARY_RENDER_LABELS[id]) }))}
-              onSelect={(id) => {
-                setConfig({ ...config, summaryRender: id });
-                write('summaryRender', id);
-              }}
-            />
-          </SettingRow>
-        ) : (
-          <SettingRow label={t('config.bodyMode.label')}>
-            <ChoiceSelect
-              disabled={!snapshot.writable}
-              label={t('config.bodyMode.label')}
-              value={bodyMode}
-              options={BODY_MODES.map((id) => ({ id, label: t(BODY_MODE_LABELS[id]) }))}
-              onSelect={(id) => { chooseBodyMode(id); }}
-            />
-          </SettingRow>
-        )}
-        {drawsCard ? (
-          <SettingRow label={t('config.showTime.label')}>
+      <ConfigPage>
+        {snapshot.writable ? null : <div className="dsh-notify-config-note">{t('toggle.readOnly')}</div>}
+        <ConfigGroup title={t('config.reminders')}>
+          <SettingRow label={t('config.defaultEnabled.label')} hint={t('config.defaultEnabled.hint')}>
             <Switch
-              checked={config.showTime}
-              label={t('config.showTime.label')}
+              checked={config.defaultEnabled}
+              label={t('config.defaultEnabled.label')}
               onChange={(next: boolean) => {
-                setConfig({ ...config, showTime: next });
-                write('showTime', next);
+                setConfig({ ...config, defaultEnabled: next });
+                write('defaultEnabled', next);
               }}
             />
           </SettingRow>
-        ) : null}
-        <div className="dsh-notify-config-preview" role="group" aria-label={t('config.preview.label')}>
-          <div className="dsh-notify-config-preview-label">{t('config.preview.label')}</div>
-          <span className="dsh-notify-sr-only" aria-live="polite">
-            {t('config.preview.description', { mode: reportModeLabel, display: displayLabel })}
-          </span>
-          <NotifyCardView
-            data={previewData}
-            openFile={() => {}}
-            t={t}
-            presentation={{
-              collapsible: bodyMode !== 'always',
-              summaryOnly: config.summaryOnly,
-              summaryRender: config.summaryRender,
-              bodyExpandedByDefault: bodyMode === 'expanded',
-              showTime: config.showTime,
-            }}
-          />
-        </div>
-      </section>
-      {error === null ? null : <div className="dsh-notify-config-error" role="alert">{error}</div>}
+          <div className="dsh-notify-config-overrides">
+            <div className="dsh-notify-config-subhead">{t('config.overrides.title')}</div>
+            {overrideIds.length === 0 ? (
+              <div className="dsh-notify-config-hint">{t('config.overrides.empty')}</div>
+            ) : (
+              <ul className="dsh-notify-config-override-list">
+                {overrideIds.map((sessionId) => {
+                  const label = sessionLabel(sessionId);
+                  const enabled = config.sessionOverrides[sessionId] === true;
+                  return (
+                    <li key={sessionId} className="dsh-notify-config-override" data-session-id={sessionId}>
+                      <span className="dsh-notify-config-override-title">{label}</span>
+                      <span className="dsh-notify-config-override-value">
+                        {t(enabled ? 'config.overrides.on' : 'config.overrides.off')}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!snapshot.writable}
+                        aria-label={t('config.overrides.resetLabel', { session: label })}
+                        onClick={() => { resetOverride(sessionId); }}
+                      >
+                        {t('config.overrides.reset')}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+          <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
+          <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
+          <SettingRow label={t('config.resetOnProse.label')} hint={t('config.resetOnProse.hint')}>
+            <Switch
+              checked={config.resetOnProse}
+              label={t('config.resetOnProse.label')}
+              onChange={(next: boolean) => {
+                setConfig({ ...config, resetOnProse: next });
+                write('resetOnProse', next);
+              }}
+            />
+          </SettingRow>
+        </ConfigGroup>
+        <ConfigGroup title={t('config.display')}>
+          <SettingRow label={t('config.reportMode.label')}>
+            <ChoiceSelect
+              disabled={!snapshot.writable}
+              label={t('config.reportMode.label')}
+              value={config.summaryOnly ? 'summary' : 'structured'}
+              options={REPORT_MODES.map((id) => ({ id, label: t(REPORT_MODE_LABELS[id]) }))}
+              onSelect={(id) => {
+                const summary = id === 'summary';
+                setConfig({ ...config, summaryOnly: summary });
+                write('summaryOnly', summary);
+              }}
+            />
+          </SettingRow>
+          {config.summaryOnly ? (
+            <SettingRow label={t('config.summaryRender.label')}>
+              <ChoiceSelect
+                disabled={!snapshot.writable}
+                label={t('config.summaryRender.label')}
+                value={config.summaryRender}
+                options={SUMMARY_RENDERS.map((id) => ({ id, label: t(SUMMARY_RENDER_LABELS[id]) }))}
+                onSelect={(id) => {
+                  setConfig({ ...config, summaryRender: id });
+                  write('summaryRender', id);
+                }}
+              />
+            </SettingRow>
+          ) : (
+            <SettingRow label={t('config.bodyMode.label')}>
+              <ChoiceSelect
+                disabled={!snapshot.writable}
+                label={t('config.bodyMode.label')}
+                value={bodyMode}
+                options={BODY_MODES.map((id) => ({ id, label: t(BODY_MODE_LABELS[id]) }))}
+                onSelect={(id) => { chooseBodyMode(id); }}
+              />
+            </SettingRow>
+          )}
+          {drawsCard ? (
+            <SettingRow label={t('config.showTime.label')}>
+              <Switch
+                checked={config.showTime}
+                label={t('config.showTime.label')}
+                onChange={(next: boolean) => {
+                  setConfig({ ...config, showTime: next });
+                  write('showTime', next);
+                }}
+              />
+            </SettingRow>
+          ) : null}
+          <div className="dsh-notify-config-preview" role="group" aria-label={t('config.preview.label')}>
+            <div className="dsh-notify-config-preview-label">{t('config.preview.label')}</div>
+            <span className="dsh-notify-sr-only" aria-live="polite">
+              {t('config.preview.description', { mode: reportModeLabel, display: displayLabel })}
+            </span>
+            <NotifyCardView
+              data={previewData}
+              openFile={() => {}}
+              t={t}
+              presentation={{
+                collapsible: bodyMode !== 'always',
+                summaryOnly: config.summaryOnly,
+                summaryRender: config.summaryRender,
+                bodyExpandedByDefault: bodyMode === 'expanded',
+                showTime: config.showTime,
+              }}
+            />
+          </div>
+        </ConfigGroup>
+        {error === null ? null : <div className="dsh-notify-config-error" role="alert">{error}</div>}
+      </ConfigPage>
     </fieldset>
   );
 }

@@ -39,10 +39,10 @@
       <td><code>dsh plugin --profile web add @lynn123411/dsh-sidebar-plus</code></td>
     </tr>
     <tr>
-      <td><b>🔤 字体</b><br><i>对话与界面的字体分工</i></td>
-      <td><a href="./plugins/dsh-claude-fonts"><code>@lynn123411/dsh-claude-fonts</code></a></td>
-      <td><b>Claude 字体</b><br>正文和代码优先使用用户在宿主设置的字体，未自定义时使用随包字体。详情页可分别开关衬线回复、无衬线界面、等宽代码与首屏预加载，并查看实时样张。</td>
-      <td><code>dsh plugin --profile web add @lynn123411/dsh-claude-fonts</code></td>
+      <td><b>🎨 外观</b><br><i>配色和字体</i></td>
+      <td><a href="./plugins/dsh-theme"><code>@lynn123411/dsh-theme</code></a></td>
+      <td><b>主题与字体</b><br>浅色模式可用 Grok 暖白。独立开关 Claude 字体，按回复、界面和代码设置字体，支持首屏预加载和实时样张。</td>
+      <td><code>dsh plugin --profile web add @lynn123411/dsh-theme</code></td>
     </tr>
     <tr>
       <td><b>🎛️ 模型选择</b><br><i>输入框里模型选择器的形态</i></td>

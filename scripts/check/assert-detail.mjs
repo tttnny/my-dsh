@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, resolve, relative } from 'node:path'
 import { DetailValidationError, pluginDetails } from '../../tools/lib/plugin-details.mjs'
 
@@ -51,7 +51,7 @@ function svgElements(source) {
     if (!ancestors.length && elements.length) throw new DetailValidationError('SVG 包含多个根元素')
     const selfClosing = raw.endsWith('/')
     const attributes = elementAttributes(selfClosing ? raw.slice(0, -1) : raw)
-    elements.push({ name, attributes })
+    elements.push({ name, attributes, depth: ancestors.length })
     if (!selfClosing) ancestors.push(name)
   }
   if (end !== markup.length || ancestors.length || !elements.length) throw new DetailValidationError('SVG 文档格式无效')
@@ -62,10 +62,13 @@ function checkImage(pkg, image) {
   const path = join(PLUGINS, pkg, image)
   const label = relative(ROOT, path)
   if (!/\.svg$/i.test(image)) throw new DetailValidationError(`${label} 应为 SVG 文件`)
-  if (statSync(path).size > DEFAULT_MAX_IMAGE_BYTES) {
+  validateSvg(pkg, label, readFileSync(path, 'utf8'))
+}
+
+function validateSvg(pkg, label, svg) {
+  if (Buffer.byteLength(svg) > DEFAULT_MAX_IMAGE_BYTES) {
     console.warn(`! ${label} 超过 DSH 默认的单图 5 MiB 上限，请核对目标实例的配图上限`)
   }
-  const svg = readFileSync(path, 'utf8')
   let elements
   try {
     elements = svgElements(svg)
@@ -83,6 +86,15 @@ function checkImage(pkg, image) {
   if (canvas.get('width') !== '640' || canvas.get('height') !== '300'
       || !/^0\s+0\s+640\s+300$/.test(canvas.get('viewBox')?.trim() ?? '')) {
     fail(pkg, `${label} 不是 640×300 SVG 画布`)
+  }
+  const first = elements.find(({ name, depth }) => depth === 1 && !['defs', 'title', 'desc', 'metadata'].includes(name.split(':').at(-1)))
+  const bg = first?.attributes
+  if (first?.name.split(':').at(-1) !== 'rect' || bg.get('fill')?.toUpperCase() !== '#F2F5FA'
+      || bg.get('width') !== '640' || bg.get('height') !== '300'
+      || ['x', 'y', 'rx', 'ry'].some(key => Number(bg.get(key) ?? 0) !== 0)
+      || ['transform', 'style', 'mask', 'clip-path', 'filter', 'display', 'visibility'].some(key => bg.has(key))
+      || ['opacity', 'fill-opacity'].some(key => Number(bg.get(key) ?? 1) !== 1)) {
+    fail(pkg, `${label} 首个绘制元素应为覆盖 640×300 画布的 #F2F5FA 浅蓝底矩形`)
   }
   for (const { name, attributes } of elements) {
     const element = name.split(':').at(-1)
@@ -112,13 +124,11 @@ function checkPackage(dir) {
   for (const image of images) checkImage(dir, image)
 }
 
-let packageCount = 0
-try {
+function checkAll() {
   const packages = readdirSync(PLUGINS, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && existsSync(join(PLUGINS, entry.name, 'package.json')))
     .map(entry => entry.name)
     .sort()
-  packageCount = packages.length
   for (const dir of packages) {
     try {
       checkPackage(dir)
@@ -131,8 +141,16 @@ try {
       }
     }
   }
+  return packages.length
+}
+
+const stdin = process.argv[2] === '--stdin'
+let packageCount
+try {
+  if (stdin) validateSvg('详情图', process.argv[3], readFileSync(0, 'utf8'))
+  else packageCount = checkAll()
 } catch (error) {
-  console.error(`读不了 plugins/：${error.message}`)
+  console.error(`读取详情图失败：${error.message}`)
   process.exitCode = 2
 }
 
@@ -141,4 +159,4 @@ if (failures.length > 0) {
   console.error(`\n${String(failures.length)} 条不通过`)
   process.exitCode ??= 1
 }
-if (!process.exitCode) console.log(`✓ ${String(packageCount)} 个包的详情文档与配图`)
+if (!stdin && !process.exitCode) console.log(`✓ ${String(packageCount)} 个包的详情文档与配图`)

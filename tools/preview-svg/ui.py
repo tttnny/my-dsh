@@ -8,7 +8,7 @@ from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / "plugins/dsh-claude-fonts/assets/fonts"
+ASSETS = ROOT / "plugins/dsh-theme/assets/fonts"
 INK, SECONDARY, MUTED = "#0F1115", "#505862", "#646E7C"
 BLUE, RULE, FILL = "#3569D8", "#DAE0E9", "#F2F4F8"
 WHITE = "#FFFFFF"

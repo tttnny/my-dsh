@@ -17,7 +17,18 @@
     "forceConsistentCasingInFileNames": true,
     "types": [
       "node"
-    ]
+    ],
+    "paths": {
+      "react": [
+        "./node_modules/@types/react/index.d.ts"
+      ],
+      "react/jsx-runtime": [
+        "./node_modules/@types/react/jsx-runtime.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-primitives": [
+        "./node_modules/@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
   },
   "include": [
     "src"

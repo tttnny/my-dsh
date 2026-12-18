@@ -145,7 +145,7 @@ function inspectControls(files) {
 }
 
 test('插件配置页统一使用宿主按钮、开关和菜单', () => {
-  const paths = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', 'plugins'], { cwd: root, encoding: 'utf8' }).split('\0')
+  const paths = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', 'plugins', 'tools/ui'], { cwd: root, encoding: 'utf8' }).split('\0')
     .filter(path => existsSync(resolve(root, path)) && /\.[cm]?[jt]sx?$/u.test(path) && !/\/(?:tests?|scripts|dist|lib|node_modules)\//u.test(path));
   const { pages, controls, errors } = inspectControls(Object.fromEntries(paths.map(path => [path, readFileSync(resolve(root, path), 'utf8')])));
   console.log(`${pages.length} 个配置入口，${controls.length} 个宿主控件`);

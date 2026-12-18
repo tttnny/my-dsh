@@ -1,6 +1,8 @@
 export const NS = 'sidebarPlus';
 
 export const zh = {
+  'settings.sidebar': '侧边栏行为',
+  'settings.delays': '悬停预览延迟',
   'pin': '固定左侧边栏',
   'workspaceActivity.label': '工作区运行标记',
   'workspaceActivity.hint': '工作区内有会话或子代理运行时，显示圆点或运行数量。',
@@ -26,6 +28,8 @@ export const zh = {
 };
 
 export const en = {
+  'settings.sidebar': 'Sidebar behavior',
+  'settings.delays': 'Hover preview delays',
   'pin': 'Pin left sidebar',
   'workspaceActivity.label': 'Workspace activity indicator',
   'workspaceActivity.hint': 'Shows a dot or a running count on workspace rows with running sessions or subagents.',
