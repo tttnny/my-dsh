@@ -133,7 +133,7 @@ assert.deepEqual(plugin.inject, []);
 assert.equal(typeof plugin.Config, 'function');
 const configDefaults = plugin.Config({});
 const expectedKeys = [
-  'changedFiles', 'codeBlocks', 'fonts', 'headerTabs', 'headingList',
+  'changedFiles', 'codeBlocks', 'fonts', 'headerTabs',
   'hoverCloseDelayMs', 'hoverOpenDelayMs', 'hoverPreview', 'images',
   'inlineCode', 'inlineCodeStroke', 'inlineCodeTint', 'markdown', 'mono',
   'preload', 'presentedFiles', 'quotes', 'rememberCollapsed', 'rules',

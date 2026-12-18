@@ -119,8 +119,6 @@ export const WARM_THEME = `html[${ROOT_ATTRIBUTE}] body:not([data-ds-dark-theme]
   --np-inline-tint: #eeece7;
   --np-hairline: color-mix(in srgb, #4176e6 16%, #e4e1db);
   --np-rule: color-mix(in srgb, #4176e6 32%, transparent);
-  --np-heading-color: color-mix(in srgb, #3263d1 82%, #262523);
-  --np-list-marker: color-mix(in srgb, #3263d1 82%, #262523);
   --np-inline-code-glow: 0 1px 2px rgb(42 38 32 / 11%), 0 2px 6px rgb(42 38 32 / 6%);
 
   --dsw-alias-state-success-primary: #1e9e54;

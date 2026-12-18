@@ -1,17 +1,3 @@
-:is(html[data-native-plus='on'][data-np-heading-list] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-heading-list]) {
-  & :where(h1, h2, h3, h4, h5, h6) {
-    color: var(--np-heading-color);
-  }
-
-  & :where(li)::marker {
-    color: var(--np-list-marker);
-  }
-
-  & :where(input[type='checkbox']) {
-    accent-color: var(--np-list-marker);
-  }
-}
-
 :is(html[data-native-plus='on'][data-np-quotes] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][data-np-quotes]) {
   & :where(blockquote) {
     position: relative;

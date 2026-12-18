@@ -28,8 +28,8 @@ test('空配置落到出厂值', () => {
 });
 
 test('不是布尔值的脏值退回出厂值', () => {
-  const dirty = normalizeSettings({ headingList: 'false', inlineCodeStroke: null });
-  assert.equal(dirty.headingList, DEFAULT_SETTINGS.headingList);
+  const dirty = normalizeSettings({ quotes: 'false', inlineCodeStroke: null });
+  assert.equal(dirty.quotes, DEFAULT_SETTINGS.quotes);
   assert.equal(dirty.inlineCodeStroke, DEFAULT_SETTINGS.inlineCodeStroke);
 });
 
@@ -143,7 +143,7 @@ test('重复投影是幂等的，不会叠出第二份', () => {
 });
 
 test('配置项保持精简：开关数在预期内', () => {
-  assert.equal(SWITCHES.length, 14, `开关表长到了 ${SWITCHES.length} 条`);
+  assert.equal(SWITCHES.length, 13, `开关表长到了 ${SWITCHES.length} 条`);
 });
 
 console.log(`${passed}/${total} passed`);
