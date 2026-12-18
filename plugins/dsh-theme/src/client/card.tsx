@@ -333,8 +333,23 @@ export function ThemeSettingsCard({ t, form, preview, openTranslationSettings }:
               <MarkdownText text={t('preview.markdown')} labels={markdownLabels} />
               <div className="dsh-np-preview-samples">
                 <img className="dsh-np-preview-image" alt={t('preview.imageAlt')} width={48} height={32} src={PREVIEW_IMAGE_SRC} />
-                <span className="dsh-np-preview-sample" data-changed-files="">{t('preview.changedFiles')}</span>
-                <span className="dsh-np-preview-sample" data-presented-file="">{t('preview.presentedFile')}</span>
+                <div className="dsh-np-preview-file" data-changed-files="true">
+                  <span className="dsh-np-preview-tile" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                      <path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 13h8m-8 4h5" />
+                    </svg>
+                  </span>
+                  <span className="dsh-np-preview-name">{t('preview.changedFiles')}</span>
+                </div>
+                <div className="dsh-np-preview-file" data-presented-file="true">
+                  <span className="dsh-np-preview-tile" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                      <rect x="2" y="5" width="20" height="14" rx="2" />
+                      <path d="M6 15V9l3 4 3-4v6m5-6v6m-2-2 2 2 2-2" />
+                    </svg>
+                  </span>
+                  <span className="dsh-np-preview-name">{t('preview.presentedFile')}</span>
+                </div>
               </div>
             </div>
             <div className="dsh-np-preview-actions">

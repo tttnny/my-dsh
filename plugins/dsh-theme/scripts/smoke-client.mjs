@@ -409,19 +409,19 @@ async function click(key) {
 
 
 assert.match(getCss(), /body:not\(\[data-ds-dark-theme\]\)/);
-assert.match(getCss(), /--dsw-alias-bg-base: #f9f8f7/);
+assert.match(getCss(), /--dsw-alias-bg-base: #faf9f6/);
 await click('fonts');
 assert.doesNotMatch(getCss(), /@font-face/);
 assert.deepEqual(preloadFiles(), []);
-assert.match(getCss(), /#f9f8f7/);
-assert.ok(getCss().includes("body:not([data-ds-dark-theme]) [data-chat-flow-kind='user'] {\n  --dsw-specific-bubble: #e2ecfc;"));
-assert.ok(getCss().includes('--dsw-specific-sidebar-fill: #f4f3f1;'));
-assert.ok(getCss().includes('--dsw-alias-brand-primary: #3b6fde;'));
-assert.ok(getCss().includes('--dsw-alias-state-business-primary: #4176e6;'));
+assert.match(getCss(), /#faf9f6/);
+assert.ok(getCss().includes(":is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']) .ve6bba_bubble {"));
+assert.ok(getCss().includes('--dsw-specific-sidebar-fill: #f2f0ea;'));
+assert.ok(getCss().includes('--dsw-alias-brand-primary: #1d4bb3;'));
+assert.ok(getCss().includes('--dsw-alias-state-business-primary: #1d4bb3;'));
 await click('warm');
 assert.equal(getCss(), '');
 await click('fonts');
-assert.doesNotMatch(getCss(), /#f9f8f7/);
+assert.doesNotMatch(getCss(), /#faf9f6/);
 assert.doesNotMatch(getCss(), /--dsw-specific-bubble/);
 assert.equal(preloadFiles().length, 3);
 await click('serif');
@@ -538,6 +538,49 @@ await act(async () => {
 assert.ok(cardHost.querySelector('#dsh-theme-panel-conversation'));
 assert.ok(cardHost.querySelector('.dsh-theme-grid'));
 assert.ok(cardHost.querySelector('.dsh-np-preview'));
+const previewPanel = cardHost.querySelector('.dsh-np-preview');
+function checkInlineFlags(markdown, inline, tint, stroke) {
+  for (const target of [document.documentElement, previewPanel]) {
+    for (const [attr, expected] of Object.entries({
+      'data-np-markdown': markdown, 'data-np-inline-code': inline,
+      'data-np-inline-tint': tint, 'data-np-inline-stroke': stroke,
+    })) assert.equal(target.hasAttribute(attr), expected, attr);
+  }
+}
+checkInlineFlags(true, true, true, false);
+await click('inlineCodeStroke');
+checkInlineFlags(true, true, true, true);
+await click('inlineCodeTint');
+for (const warm of [false, true]) {
+  await act(async () => { await form.set('warm', warm); await flush(); });
+  assert.equal(getCss().includes('--np-inline-tint: #c6c4bf;'), warm);
+  checkInlineFlags(true, true, false, true);
+}
+await click('inlineCode');
+checkInlineFlags(true, false, false, false);
+await click('inlineCode');
+checkInlineFlags(true, true, false, true);
+await click('markdown');
+checkInlineFlags(false, false, false, false);
+await click('markdown');
+checkInlineFlags(true, true, false, true);
+await click('inlineCodeStroke');
+checkInlineFlags(true, true, false, false);
+await click('inlineCodeTint');
+checkInlineFlags(true, true, true, false);
+for (const [key, flag, selector] of [
+  ['changedFiles', 'data-np-changed-files', '[data-changed-files]'],
+  ['presentedFiles', 'data-np-presented-files', '[data-presented-file]'],
+]) {
+  const sample = previewPanel.querySelector(selector);
+  assert.ok(sample.querySelector('svg'), `${key} preview includes its file icon`);
+  assert.ok(previewPanel.hasAttribute(flag));
+  await click(key);
+  assert.ok(!previewPanel.hasAttribute(flag));
+  assert.ok(previewPanel.contains(sample), 'disabled enhancement keeps the base card visible');
+  await click(key);
+  assert.ok(previewPanel.hasAttribute(flag));
+}
 assert.equal(document.documentElement.getAttribute('data-native-plus'), 'on');
 await click('headerTabs');
 assert.equal(document.documentElement.getAttribute('data-np-header-tabs'), null);

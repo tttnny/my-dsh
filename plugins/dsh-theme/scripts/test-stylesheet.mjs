@@ -150,21 +150,72 @@ assert.deepEqual(preloadFiles({ mono: false }), ['AnthropicSerifWebText.ttf', 'A
 assert.deepEqual(preloadFiles({ serif: false, sans: false, mono: false }), []);
 
 assert.ok(WARM_THEME.includes('html[data-dsh-theme] body:not([data-ds-dark-theme]) {'));
-assert.ok(WARM_THEME.includes('--dsw-alias-bg-base: #f9f8f7;'));
-assert.ok(WARM_THEME.includes('--dsw-specific-sidebar-fill: #f4f3f1;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-1: #fefefd;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-2: #f6f5f2;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-brand-primary: #3b6fde;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-base: #faf9f6;'));
+assert.ok(WARM_THEME.includes('--dsw-specific-sidebar-fill: #f2f0ea;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-1: #ffffff;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-2: #f6f4ef;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-brand-primary: #1d4bb3;'));
 assert.ok(WARM_THEME.includes('--dsw-alias-button-primary-fill: #242321;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-state-business-primary: #4176e6;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-link: #3263d1;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block: #f4f2ee;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block-banner: #ece9e3;'));
-assert.ok(WARM_THEME.includes('--dsw-alias-markdown-inline-code: #eeece7;'));
-assert.ok(WARM_THEME.includes('--np-panel-fill: #f2f0ec;'));
-assert.ok(WARM_THEME.includes('--np-quote-bar: #4176e6;'));
-assert.ok(WARM_THEME.includes('--dsw-specific-bubble: #e2ecfc;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-state-business-primary: #1d4bb3;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-link: #1d4bb3;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block: #f1eee8;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block-banner: #f1eee8;'));
+assert.ok(WARM_THEME.includes('--dsh-warm-inline-fill: #eeedea;'));
+assert.ok(WARM_THEME.includes('--np-inline-tint: #c6c4bf;'));
+assert.ok(WARM_THEME.includes('background-color: var(--dsh-warm-inline-fill);'));
+assert.ok(WARM_THEME.includes('--np-panel-fill: #f1eee8;'));
+assert.ok(WARM_THEME.includes('--np-quote-bar: #1d4bb3;'));
+assert.ok(WARM_THEME.includes('--dsw-specific-bubble: #e2ebfb;'));
+assert.ok(WARM_THEME.includes("[data-shortcut-modal='settings'] nav button[aria-current='true'] {\n  box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border);"));
+assert.match(WARM_THEME, /\[role='switch'\]\[aria-checked='true'\] { background-color: #000000; }/);
+assert.match(WARM_THEME, /code:not\(pre code\) \{[^}]*padding: 0 6px;/);
+for (const [target, flag] of [
+  ['code:not(pre code)', 'inline-code'], ['.md-code-block', 'code'],
+  [':is(h1, h2)', 'markdown'], ['blockquote', 'quotes'],
+  ['.hz8-rW_title', 'changed-files'], ['[data-conversation-tabs]', 'header-tabs'],
+]) {
+  const selectors = WARM_THEME.split('}').map(rule => rule.split('{')[0]).filter(s => s.includes(target));
+  assert.ok(selectors.length, target);
+  for (const selector of selectors) assert.ok(selector.includes(`[data-np-${flag}]`), selector);
+}
+assert.ok(WARM_THEME.includes('[data-process-activity] { font-size: var(--dsh-content-font-size-secondary, 13px); }'));
+assert.ok(WARM_THEME.includes('--dsw-alias-label-tertiary: var(--dsh-warm-process-ink);'));
+assert.ok(WARM_THEME.includes('color: var(--dsh-warm-prose-ink);'));
 assert.ok(WARM_THEME.includes("html[data-dsh-theme][data-platform='darwin'] body:not([data-ds-dark-theme])"));
+
+function luminance(token) {
+  const hex = WARM_THEME.match(new RegExp(`--${token}: #([a-f0-9]{6});`))?.[1];
+  assert.ok(hex, token);
+  const [r, g, b] = hex.match(/../g).map(pair => {
+    const v = parseInt(pair, 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+for (const [ink, min, paper = 'dsw-alias-bg-base'] of [
+  ['dsw-alias-label-primary', 17],
+  ['dsh-warm-prose-ink', 18],
+  ['dsh-warm-prose-ink', 6, 'dsh-warm-process-ink'],
+  ['dsh-warm-process-ink', 3],
+  ['dsw-alias-label-secondary', 10],
+  ['dsw-alias-label-tertiary', 7],
+  ['dsw-alias-label-caption', 5],
+  ['dsw-alias-link', 7],
+  ['dsh-warm-inline-ink', 9, 'dsh-warm-inline-fill'],
+  ['dsw-alias-label-primary', 9, 'np-inline-tint'],
+  ['dsh-warm-code-ink', 16, 'dsw-alias-markdown-code-block'],
+  ['dsw-alias-label-primary', 15, 'np-table-head'],
+  ['dsh-warm-bubble-ink', 12, 'dsw-specific-bubble'],
+  ['dsw-alias-button-primary-fill', 7.5, 'dsw-alias-label-primary-inverted'],
+  ['dsw-alias-button-info-fill', 7.5, 'dsw-alias-label-primary-inverted'],
+  ['dsh-warm-added-ink', 6, 'dsw-alias-bg-layer-1'],
+  ['dsw-alias-state-error-primary', 6, 'dsw-alias-bg-layer-1'],
+]) {
+  const ratio = (luminance(paper) + 0.05) / (luminance(ink) + 0.05);
+  assert.ok(ratio >= min, `${ink} on ${paper}: ${ratio} < ${min}`);
+}
+
 for (const block of WARM_THEME.split('}').map((s) => s.trim()).filter(Boolean)) {
   const selector = block.slice(0, block.indexOf('{')).trim();
   assert.ok(selector.includes('body:not([data-ds-dark-theme])'), `warm rule must exclude dark mode: ${selector}`);

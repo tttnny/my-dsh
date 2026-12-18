@@ -4,11 +4,13 @@ import {
 } from '../../shared/conversation-schema.ts';
 
 export const ROOT_ATTRIBUTE = 'data-native-plus';
+export const MARKDOWN_ATTRIBUTE = 'data-np-markdown';
 export const INLINE_TINT_ATTRIBUTE = 'data-np-inline-tint';
 export const INLINE_STROKE_ATTRIBUTE = 'data-np-inline-stroke';
 
 export const FEATURE_ATTRIBUTES: Readonly<Record<string, string>> = {
   headerTabs: 'data-np-header-tabs',
+  inlineCode: 'data-np-inline-code',
   quotes: 'data-np-quotes',
   tables: 'data-np-tables',
   codeBlocks: 'data-np-code',
@@ -19,7 +21,7 @@ export const FEATURE_ATTRIBUTES: Readonly<Record<string, string>> = {
 };
 
 export const PROJECTED_ATTRIBUTES: readonly string[] = [
-  ROOT_ATTRIBUTE,
+  ROOT_ATTRIBUTE, MARKDOWN_ATTRIBUTE,
   ...Object.values(FEATURE_ATTRIBUTES),
   INLINE_TINT_ATTRIBUTE,
   INLINE_STROKE_ATTRIBUTE,
@@ -52,6 +54,7 @@ export function projectSettings(settings: ConversationSettings, enabled = true):
   attributes[ROOT_ATTRIBUTE] = enabled ? 'on' : null;
   const live = (key: string): boolean =>
     enabled && settings[key] === true && sectionEnabled(settings, SECTION_OF[key]);
+  attributes[MARKDOWN_ATTRIBUTE] = live('markdown') ? 'on' : null;
   for (const [key, attribute] of Object.entries(FEATURE_ATTRIBUTES)) {
     attributes[attribute] = live(key) ? 'on' : null;
   }

@@ -129,18 +129,12 @@
   }
 }
 
-html[data-native-plus='on'][data-np-changed-files] {
-  & [data-changed-files] {
-    border-color: transparent;
-    box-shadow: var(--dsw-elevation-panel);
-  }
-}
-
-html[data-native-plus='on'][data-np-presented-files] {
-  & [data-presented-file] {
-    border-color: transparent;
-    box-shadow: var(--dsw-elevation-panel);
-  }
+html[data-native-plus='on'][data-np-changed-files] [data-changed-files]:where(:not(.dsh-np-preview *)),
+html[data-native-plus='on'][data-np-presented-files] [data-presented-file]:where(:not(.dsh-np-preview *)),
+.dsh-np-preview[data-np-changed-files] [data-changed-files],
+.dsh-np-preview[data-np-presented-files] [data-presented-file] {
+  border-color: transparent;
+  box-shadow: var(--dsw-elevation-panel);
 }
 
 @media (forced-colors: active) {
