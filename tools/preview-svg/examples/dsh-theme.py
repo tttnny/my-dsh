@@ -1,7 +1,7 @@
 from ui import rect, text, text_width
 
 PANEL_FILL = "#F9F8F7"
-INK = "#2C2C2B"
+INK = "#262523"
 
 
 def scene(zh):
@@ -10,10 +10,10 @@ def scene(zh):
     sans = 500 if zh else "sans"
     width = round(text_width(question, 18, sans) + 36, 2)
     return [
-        rect(568 - width, 50, width, 48, 16, "#DCE7F8"),
+        rect(568 - width, 50, width, 48, 16, "#E2ECFC"),
         text(question, 550, 81, 18, INK, sans, anchor="end"),
         text(response, 72, 151, 23, INK, "cjk-serif" if zh else "serif"),
-        rect(72, 175, 496, 70, 12, "#F0F1F4"),
+        rect(72, 175, 496, 70, 12, "#F4F3F0"),
         text("body", 94, 217, 20, "#A24538", "mono"),
         text("{", 154, 217, 20, INK, "mono"),
         text("background:", 178, 217, 20, "#375DA4", "mono"),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { buildStylesheet, parseFontList, preloadFiles, resolveFontStacks } from '../src/client/stylesheet.ts';
+import { buildStylesheet, parseFontList, preloadFiles, resolveFontStacks, WARM_THEME } from '../src/client/stylesheet.ts';
 import { DEFAULT_THEME_CONFIG, normalizeThemeConfig } from '../src/shared/config.ts';
 import { FONT_FAMILY, FONT_SPECS, FONTS_PATH } from '../src/shared/fonts.ts';
 
@@ -147,5 +147,23 @@ assert.deepEqual(preloadFiles({ serif: false }), ['AnthropicSansWebText.ttf', 'A
 assert.deepEqual(preloadFiles({ sans: false }), ['AnthropicSerifWebText.ttf', 'AnthropicMonoWeb.ttf']);
 assert.deepEqual(preloadFiles({ mono: false }), ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf']);
 assert.deepEqual(preloadFiles({ serif: false, sans: false, mono: false }), []);
+
+assert.ok(WARM_THEME.includes('html[data-dsh-theme] body:not([data-ds-dark-theme]) {'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-base: #f9f8f7;'));
+assert.ok(WARM_THEME.includes('--dsw-specific-sidebar-fill: #f4f3f1;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-1: #fefefd;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-bg-layer-2: #f7f6f4;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-brand-primary: #3b6fde;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-state-business-primary: #4176e6;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-link: #3263d1;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block: #f4f3f0;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-code-block-banner: #eeece8;'));
+assert.ok(WARM_THEME.includes('--dsw-alias-markdown-inline-code: #efeeeb;'));
+assert.ok(WARM_THEME.includes('--dsw-specific-bubble: #e2ecfc;'));
+assert.ok(WARM_THEME.includes("html[data-dsh-theme][data-platform='darwin'] body:not([data-ds-dark-theme])"));
+for (const block of WARM_THEME.split('}').map((s) => s.trim()).filter(Boolean)) {
+  const selector = block.slice(0, block.indexOf('{')).trim();
+  assert.ok(selector.includes('body:not([data-ds-dark-theme])'), `warm rule must exclude dark mode: ${selector}`);
+}
 
 console.log('test-stylesheet: PASS');
