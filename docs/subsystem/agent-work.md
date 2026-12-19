@@ -12,14 +12,13 @@
 | 第一步才发现压力超过阈值 | `agent/pre-step` 的待提交消息、当前窗口和预设策略 |
 | 重启或分叉后消息不同 | `session.readEvents`、`deriveEventMessage`、`isOwnSeq` 与插件 KV 索引，核实 `session/flush` |
 | 报告与主请求相互影响 | `llm/stream` 的 `purpose`，按开始时间和耗时区分重叠请求 |
-| 网关单笔读数归零 | 用户授权范围内对照网关账单和 agy 逐次生成计量，见[诊断说明](../../plugins/dsh-agy-cache/README.md#本地计量核对) |
+| 网关单笔读数归零 | 用户授权范围内对照网关账单与上游逐次生成计量 |
 
 ## 最短验证路径
 
 1. 从可复现的失败开始。单测注入平台差异，保留可失败的对照。涉及外部服务时优先用脱敏样本，避免读取其他会话。
-2. 在缓存插件目录先跑 `pnpm test:fast` 验证计量、工具别名与字节边界，再跑 `pnpm test:restart`。锁定的原生压缩、存储和上游匹配模块随开发依赖安装。双进程消息应逐字节相同，恢复组匹配且对照组失败。
-3. 需要验证真实命中率或费用时，使用[单条消息验收](../../plugins/dsh-agy-cache/README.md#最短-web-验收)。固定母会话、模型、推理等级、输入和版本。隔离测试分支，记录服务端重试和后台调用。
-4. 复用的查询和夹具写入仓库测试或工具。大体积原始输出只留在根目录 `tmp/`。跨轮记录样本来源、时间窗、测试命令和期望值，避免依赖临时 REPL 变量。
+2. 需要验证真实命中率或费用时，固定母会话、模型、推理等级、输入和版本。隔离测试分支，记录服务端重试和后台调用。
+3. 复用的查询和夹具写入仓库测试或工具。大体积原始输出只留在根目录 `tmp/`。跨轮记录样本来源、时间窗、测试命令和期望值，避免依赖临时 REPL 变量。
 
 ### 账单核对
 
@@ -35,7 +34,7 @@
 
 ```js
 const audit = await import('./tools/agent-inspect.mjs')
-inspect(await audit.search(tools, 'serviceFor(', {path:'plugins/dsh-agy-cache/src',limit:5}))
+inspect(await audit.search(tools, 'serviceFor(', {path:'plugins/dsh-notify-user/src',limit:5}))
 inspect(await audit.ranges(tools, 'AGENTS.md', [[1,2],[5,7]]))
 const result = await tools.bash({description:'检查当前工作树和分支状态',command:'git status --short --branch'})
 inspect(audit.commandSummary(result))
