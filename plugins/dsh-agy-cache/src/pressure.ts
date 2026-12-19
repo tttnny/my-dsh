@@ -42,7 +42,7 @@ export async function compactBeforeInput(ctx: Context, agent: CompactionAgentCon
   if (!limits) return;
   const { threshold, retain } = limits;
   const { totalTokens, nodes } = meter.measure(session, header);
-  if (totalTokens < threshold * 0.8 || totalTokens >= threshold || totalTokens + pending < threshold) return;
+  if (totalTokens <= retain || totalTokens >= threshold || totalTokens + pending < threshold) return;
   const messages = session.deriveMessages();
   if (messages.length !== nodes.length || nodes.some((n, i) => n.seq !== session.surface.nodes[i])) return;
   const last = messages.at(-1);

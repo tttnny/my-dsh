@@ -1,6 +1,9 @@
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment';
 import type { ContentBlock, ImageBlock } from '@deepseek-ai/dsh-llm';
 
+let sharpModule: Promise<typeof import('sharp')> | undefined;
+const loadSharp = () => sharpModule ??= import('sharp');
+
 function layout(run: ImageBlock[], edge: number, pixels: number) {
   const { width, height } = run[0].attachment;
   for (let count = run.length; count >= 2; count--) {
@@ -13,13 +16,12 @@ function layout(run: ImageBlock[], edge: number, pixels: number) {
         fits.push({ count, cols, w, h });
       }
     }
-    if (fits.length) return fits.sort((a, b) => Math.max(a.w, a.h) - Math.max(b.w, b.h))[0];
+    if (fits.length) return fits.sort((a, b) => Math.max(a.w, a.h) - Math.max(b.w, b.h) || a.w * a.h - b.w * b.h)[0];
   }
-  return undefined;
 }
 
 export async function groupScreenshots(
-  blocks: readonly ContentBlock[], store: AttachmentStore, seq: number, signal: AbortSignal,
+  blocks: readonly ContentBlock[], store: AttachmentStore | undefined, seq: number, signal: AbortSignal,
   warn: (error: unknown) => void,
 ): Promise<ContentBlock[] | undefined> {
   const out: ContentBlock[] = [];
@@ -41,13 +43,16 @@ export async function groupScreenshots(
       const plan = layout(run, Math.min(2048, maxImageDimension), Math.min(2048 ** 2, maxImagePixels));
       if (!plan) { out.push(first); i++; continue; }
       const { count, cols, w, h } = plan;
-      const { default: sharp } = await import('sharp');
-      const layers = [];
-      for (let j = 0; j < count; j++) {
-        const { data } = await store.readImage(run[j].attachment, signal);
-        if (signal.aborted) return;
-        layers.push({ input: Buffer.from(data), left: (j % cols) * (width + 4), top: Math.floor(j / cols) * (height + 4) });
-      }
+      const [{ default: sharp }, loaded] = await Promise.all([
+        loadSharp(),
+        Promise.all(run.slice(0, count).map(item => store.readImage(item.attachment, signal))),
+      ]);
+      if (signal.aborted) return;
+      const layers = loaded.map(({ data }, j) => ({
+        input: Buffer.from(data),
+        left: (j % cols) * (width + 4),
+        top: Math.floor(j / cols) * (height + 4),
+      }));
       const data = await sharp({ create: { width: w, height: h, channels: 4, background: '#808080' } })
         .composite(layers).png().toBuffer();
       if (signal.aborted) return;

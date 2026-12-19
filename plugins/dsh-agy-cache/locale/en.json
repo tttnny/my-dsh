@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "agy-tui cache optimization",
-    "description": "For Magpie agy-tui, rebuild verified checkpoint and reference previews across restarts and optimize tool calls, screenshots and Timeline reports.",
+    "description": "Targets Magpie agy-tui only. Scopes main and background sessions, keeps auto-compaction warm on existing cache, sends compact chained digests for Timeline reports, and stabilizes tool and reference prefixes.",
     "detail": "docs/DETAIL.md"
   }
 }

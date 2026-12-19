@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "agy-tui 缓存优化",
-    "description": "仅对 Magpie agy-tui 生效。重启后重建已验证的摘要和资料预览，优化工具调用、截图与时间线报告。",
+    "description": "仅对 Magpie agy-tui 生效。注入主会话隔离头、让自动摘要命中现有热缓存、为定期报告生成紧凑摘要并增量续接，同时保持工具结果与超大资料前缀稳定。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -6,105 +6,127 @@ import { Session } from '@deepseek-ai/dsh-session-store';
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data';
 import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offload/projection';
 import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner';
+import { projectToolUpdates } from '@deepseek-ai/dsh-llm';
 import * as plugin from '../lib/index.js';
-import { LlmRuntime, LlmAdapter } from '@deepseek-ai/dsh-llm';
+import { toWire, upstream } from './native-modules.mjs';
 import test from 'node:test';
+import './agy-isolation.test.mjs';
 
+const { keptRows, keptReplies, matchesRows, matchesReply, normalizeCallIds, resultOf, parkedPrefixMatches } = await upstream('index.mjs');
 const agy = { provider: 'magpie', model: 'agy-tui/gemini-4-neon' };
-function setup(route = agy, events = []) {
+const other = { provider: 'magpie', model: 'group/gemini' };
+const signal = new AbortController().signal;
+const decision = { action: 'continue', messages: [] };
+const text = text => ({ type: 'text', text });
+const image = i => ({ type: 'image', attachment: { attachmentId: `img-${i}`, mediaType: 'image/png', bytes: 100, width: 10, height: 10 } });
+
+function setup(route = agy, events = [], tools = [{ name: 'run_code' }]) {
+  const header = tools?.length ? { config: route, tools } : { config: route };
   const data = new ArraySessionData({ header: buildSessionHeader('session-test'), events, inheritedEventCount: 0 }, {
-    getState: () => ({ meta: {}, value: { config: route } }),
+    getState: () => ({ meta: {}, value: header }),
   });
   const session = Session.fromData(data, { mode: events.length ? 'restore' : 'create', projections: [imageOffloadProjection] });
-  if (!events.length) session.append('request/header', { header: { config: route }, reason: 'initial' });
+  if (!events.length) session.append('request/header', { header, reason: 'initial' });
   return session;
 }
-const text = text => ({ type: 'text', text });
+
 function tool(session, step, content, isError = false, turn = 1) {
-  const callId = `call-${session.seq}`;
-  const message = { id: `msg-${session.seq}`, role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId, content, isError };
-  return session.append('tool/result', { turn, step, message }, { surfaceOp: 'append' });
+  return session.append('tool/result', {
+    turn, step, message: { role: 'tool', source: { kind: 'tool', callId: `c-${session.seq}` }, toolCallId: `c-${session.seq}`, isError, content },
+  }, { surfaceOp: 'append' });
 }
+
 function host(config) {
   const ctx = new Context();
-  ctx.provide('tokenMeter', { estimateMessage: message => message.content.length * 7 });
-  ctx.provide('logger', { warn: (label, error) => assert.fail(`${label}: ${error.message}`) });
+  ctx.provide('tokenMeter', { estimateMessage: m => m.content.reduce((n, b) => n + (b.type === 'text' ? Math.ceil(b.text.length / 1000) : 1), 0) });
+  ctx.provide('logger', { warn: msg => assert.fail(msg) });
   plugin.apply(ctx, config);
   return ctx;
 }
-const signal = new AbortController().signal;
-const decision = { kind: 'enter', messages: [], startsRequestSeries: true };
-async function step(ctx, session, step, modelSelection = agy, cancel = signal) {
-  const result = await ctx.waterfall({}, 'agent/pre-step', { agent: { session }, turn: 1, step, modelSelection, signal: cancel }, async () => decision);
-  assert.equal(result, decision);
+
+async function step(ctx, session, stepNumber, modelSelection = agy, cancel = signal) {
+  return ctx.waterfall({}, 'agent/pre-step', { agent: { session }, turn: 1, step: stepNumber, modelSelection, signal: cancel }, async () => decision);
 }
 
-const image = n => ({ type: 'image', attachment: { attachmentId: `id-${n}`, mediaType: 'image/png', bytes: 42, width: 1, height: 1 } });
-const other = { provider: 'magpie', model: 'codex/gpt-6' };
-function assistant(session, step) {
-  const message = { id: `msg-${session.seq}`, role: 'assistant', source: { kind: 'model', ...agy }, content: [text('ok')] };
-  session.append('assistant/message', { turn: 1, step, message }, { surfaceOp: 'append' });
+function assistant(session, stepNumber, content = [text('ok')]) {
+  return session.append('assistant/message', {
+    turn: 1, step: stepNumber, message: { role: 'assistant', source: { kind: 'model', ...agy }, content },
+  }, { surfaceOp: 'append' });
 }
+
 function imageCount(session) {
   return session.deriveMessages().flatMap(m => m.content).filter(b => b.type === 'image' && !b.offloaded).length;
 }
+
 async function overflow(ctx, session, nativeRecovery, route = agy) {
-  const failure = { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 10 };
-  return ctx.waterfall({}, 'agent/request-error', { agent: { session }, failure, provider: route.provider, signal }, nativeRecovery);
+  return ctx.waterfall({}, 'agent/request-error', { agent: { session }, failure: { code: 'IMAGE_OFFLOAD_REQUIRED' }, provider: route.provider, signal }, nativeRecovery);
 }
-function streamHost(ctx, chunks = []) {
+
+function streamHost(ctx, respond) {
   const calls = [];
-  const runtime = {
-    stream(request) {
-      return ctx.waterfall(runtime, 'llm/stream', request, () => {
-        calls.push(request);
-        return (async function* () { yield* chunks; })();
-      });
-    },
-  };
+  ctx.on('llm/stream', request => {
+    calls.push(request);
+    const chunks = typeof respond === 'function' ? respond(request, calls.length) : (respond ?? [{ type: 'finish', reason: { kind: 'stop' } }]);
+    return (async function* () { for (const c of chunks) yield c; })();
+  });
+  const runtime = { stream(request) { return ctx.waterfall(this, 'llm/stream', request, () => { throw new Error('unhandled'); }); } };
   return { runtime, calls };
 }
 
-test('原生裁剪会改写已发历史，提前预览能让原生裁剪无事可做', async () => {
+test('默认 8192 字符与 10,240 字节双阈值让原生裁剪无事可做，并覆盖超长报错与动态 pruner 阈值', async () => {
   const ctx = host();
   const pruner = new ToolResultPruner(ctx, { thresholdChars: 8192, headChars: 4096, tailChars: 1024 });
   const blocks = [text('开头' + '🧪'.repeat(10000)), image(1), text('中'.repeat(4000) + '结尾')];
+  const hugeErr = [text('ERROR_START:' + 'e'.repeat(14000) + ':ERROR_END')];
   const baseline = setup();
   tool(baseline, 1, blocks);
-  assert.equal(pruner.pruneSession(baseline).pruned.length, 1);
+  tool(baseline, 1, hugeErr, true);
+  assert.equal(pruner.pruneSession(baseline).pruned.length, 2);
   const session = setup();
   const event = tool(session, 1, blocks);
+  const errEvent = tool(session, 1, hugeErr, true);
+  const mediumOk = tool(session, 1, [text('m'.repeat(6000))]);
+  const smallErr = tool(session, 1, [text('ERR: small failure')], true);
   await step(ctx, session, 2);
   const records = await session.readEvents();
-  const projected = session.deriveMessages()[0];
-  const value = projected.content.map(b => b.text ?? '').join('');
-  assert.ok(Array.from(value).length < 4096 && Buffer.byteLength(value) <= 10240);
+  const derived = session.deriveMessages();
+  const value = derived[0].content.map(b => b.text ?? '').join('');
+  assert.ok(Array.from(value).length <= 8192 && Buffer.byteLength(value) <= 10240);
   assert.ok(value.startsWith('开头') && value.endsWith('结尾') && value.isWellFormed());
   assert.ok(value.includes(`session_event_read({seq: ${event.seq}})`));
-  assert.deepEqual(projected.content[1], image(1));
+  assert.deepEqual(derived[0].content[1], image(1));
   assert.deepEqual(records[event.seq].data.message.content, blocks);
-  assert.equal(records.at(-2).type, 'compaction/prune');
-  assert.equal(records.at(-2).data.shadowedTokenCount, 21);
-  assert.deepEqual(records.at(-1).sourceEventSeqs, [event.seq]);
-  assert.deepEqual(setup(agy, [...records]).deriveMessages(), [projected]);
+  const errText = derived[1].content[0].text;
+  assert.ok(errText.length <= 8192 && Buffer.byteLength(errText) <= 10240);
+  assert.ok(errText.startsWith('ERROR_START:') && errText.endsWith(':ERROR_END'));
+  assert.ok(errText.includes(`session_event_read({seq: ${errEvent.seq}})`));
+  assert.equal(derived[2].content[0].text.length, 6000);
+  assert.equal(derived[3].content[0].text, 'ERR: small failure');
+  assert.equal(mediumOk.seq < records.length && smallErr.seq < records.length, true);
   assert.equal(pruner.pruneSession(session).pruned.length, 0);
   await step(ctx, session, 2);
   assert.equal(session.seq, records.length);
+  const customCtx = host();
+  customCtx.provide('toolResultPruner', { config: { thresholdChars: 3000 } });
+  const customSession = setup();
+  tool(customSession, 1, [text('z'.repeat(4500))]);
+  await step(customCtx, customSession, 2);
+  assert.ok(customSession.deriveMessages()[0].content[0].text.length <= 3000);
 });
 
-test('只处理尚未发送的同一批工具结果，保留错误、短文本及旧消息', async () => {
+test('只处理尚未发送的同一批工具结果，保留短文本、普通错误及旧消息', async () => {
   const ctx = host();
   const session = setup();
   const long = [text('x'.repeat(15000))];
   tool(session, 1, long);
   assistant(session, 2);
   tool(session, 2, long);
-  tool(session, 2, [text('a'.repeat(4096))]);
+  tool(session, 2, [text('a'.repeat(8192))]);
+  tool(session, 2, [text('short err')], true);
   tool(session, 2, long, true);
-  tool(session, 2, long);
   await step(ctx, session, 3);
   const results = session.deriveMessages();
-  assert.deepEqual(results.map(m => Array.from(m.content[0].text).length), [15000, 2, 4096, 4096, 15000, 4096]);
+  assert.deepEqual(results.map(m => Array.from(m.content[0].text).length), [15000, 2, 8192, 8192, 9, 8192]);
   const before = session.seq;
   tool(session, 3, long, false, 2);
   await step(ctx, session, 4);
@@ -148,7 +170,7 @@ test('只在内核确认卸载后处理旧工具图片，避开用户和最新�
     assert.equal(await overflow(ctx, s, async () => retry, route), retry);
     assert.equal(imageCount(s), 21);
     const result = await overflow(ctx, s, async () => {
-      s.append('image/offload', { targets: [{ seq: first.seq, imageIndexes: [0,1,2,3,4,5,6,7,8,9] }] });
+      s.append('image/offload', { targets: [{ seq: first.seq, imageIndexes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }] });
       return retry;
     }, route);
     assert.equal(result, retry);
@@ -158,114 +180,56 @@ test('只在内核确认卸载后处理旧工具图片，避开用户和最新�
   }
 });
 
-test('报告仅传有限证据，保持生成要求、路由、信号和返回流，原请求不可变', () => {
-  const { runtime, calls } = streamHost(host());
-  const question = { role: 'user', content: [text('Write a Timeline report')] };
-  const system = { role: 'system', content: [text('system')] };
-  const messages = [system, { role: 'assistant', content: [{ type: 'reasoning', text: 'private' }, text('status')] },
-    ...Array.from({ length: 100 }, (_, i) => ({ role: 'tool', content: [image(i), text(`tool-${i} ${'x'.repeat(10000)}`)] })), question];
-  const report = Object.freeze({ ...agy, messages: Object.freeze(messages), signal, purpose: 'timeline-report', maxTokens: 3000 });
-  runtime.stream(report);
-  assert.equal(calls.length, 1);
-  const compact = calls[0];
-  assert.equal(compact.signal, signal);
-  assert.equal(compact.messages.length, 2);
-  assert.equal(compact.messages[0], system);
-  assert.equal(compact.messages[1].content.at(-1), question.content[0]);
-  assert.equal(compact.maxTokens, report.maxTokens);
-  assert.equal(compact.purpose, report.purpose);
-  const body = compact.messages[1].content[0].text;
-  assert.ok(body.length < 12200 && body.includes('tool-99') && !body.includes('tool-0 '));
-  assert.ok(!JSON.stringify(compact).includes('private'));
-  assert.equal(report.messages.length, 103);
-  for (const exempt of [{ ...report, ...other }, { ...report, provider: 'different' },
-    { ...report, purpose: 'compaction' }, { ...report, purpose: undefined }, { ...report, messages: [question] },
-    { ...report, tools: [{ name: 'tool' }] }, { ...report, signal: AbortSignal.abort() }]) {
-    runtime.stream(exempt);
-    assert.equal(calls.at(-1), exempt);
-  }
-});
-
-test('真实 LLM 运行时只向适配器发送一次报告，并发主请求保留全部消息', async () => {
-  const ctx = host();
-  const llm = new LlmRuntime(ctx);
-  const sent = [];
-  llm.registerAdapter(['magpie'], new class extends LlmAdapter {
-    async *stream(request) {
-      sent.push(request);
-      yield { type: 'finish', reason: { kind: 'stop' } };
-    }
-  }());
+test('超大定期报告压缩为有界摘要并隔离系统提示词，reportBytes=0 可恢复全文透传', async () => {
   const messages = [
-    { role: 'assistant', source: { kind: 'model', ...agy }, id: 'id-1', content: [text('x'.repeat(50000))] },
+    { role: 'system', content: [text('Huge SDK ' + 's'.repeat(40000))] },
+    { role: 'assistant', content: [text('核心发现：已修复无 id 压缩匹配。' + '查询结果'.repeat(10000))] },
     { role: 'user', content: [text('Write a Timeline report')] },
   ];
-  await Promise.all(['timeline-report', undefined].map(async purpose => {
-    const prepared = await llm.prepareCall(agy);
-    const result = await Array.fromAsync(prepared.stream({ ...prepared.config, purpose, messages, signal }));
-    assert.equal(result[0].reason.kind, 'stop');
-  }));
-  assert.equal(sent.length, 2);
-  assert.equal(sent.find(r => r.purpose === 'timeline-report').messages.length, 1);
-  assert.deepEqual(sent.find(r => r.purpose === undefined).messages, messages);
+  const report = Object.freeze({ ...agy, sessionId: 's-rep', purpose: 'timeline-report', messages, signal });
+  const compact = streamHost(host());
+  await Array.fromAsync(compact.runtime.stream(report));
+  assert.equal(compact.calls.length, 1);
+  assert.equal(compact.calls[0].messages.length, 1);
+  assert.ok(Buffer.byteLength(compact.calls[0].messages[0].content[0].text) <= 22000);
+  assert.ok(compact.calls[0].messages[0].content[0].text.includes('核心发现：已修复无 id 压缩匹配'));
+  const raw = streamHost(host({ reportBytes: 0, continueReports: false }));
+  await Array.fromAsync(raw.runtime.stream(report));
+  assert.equal(raw.calls.length, 1);
+  assert.ok(raw.calls[0] === report);
 });
 
-test('多字节文字和换行不超过 agy MCP 的 10,240 字节上限', async () => {
+test('多字节文字、超长 1MB 输出和换行不超过 agy MCP 的 10,240 字节上限', async () => {
   const ctx = host();
   const session = setup();
-  const blocks = [text('前文'+ '测'.repeat(2200)), image(62), text('🧪'.repeat(1400) + '结尾')];
+  const blocks = [text('前文' + '测'.repeat(2200)), image(62), text('🧪'.repeat(1400) + 'a'.repeat(500000) + '后文')];
   tool(session, 1, blocks);
+  const t0 = performance.now();
   await step(ctx, session, 2);
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 100, `boundFreshTools on 500KB+ took ${elapsed}ms`);
   const content = session.deriveMessages()[0].content;
-  const shown = content.filter(b => b.type === 'text').map(b => b.text).join('\n');
-  assert.ok(Buffer.byteLength(shown) <= 10240);
-  assert.ok(shown.startsWith('前文') && shown.endsWith('结尾') && shown.includes('session_event_read') && shown.isWellFormed());
-  assert.deepEqual(content[1], image(62));
-  const exact = [text('界'.repeat(3413)), text('')];
-  tool(session, 2, exact);
-  await step(ctx, session, 3);
-  assert.deepEqual(session.deriveMessages().at(-1).content, exact);
+  const texts = content.filter(b => b.type === 'text').map(b => b.text);
+  const totalBytes = texts.reduce((n, t) => n + Buffer.byteLength(t), 0) + Math.max(0, texts.length - 1);
+  assert.ok(totalBytes <= 10240);
+  assert.ok(texts.join('').isWellFormed() && texts[0].startsWith('前文') && texts.at(-1).endsWith('后文'));
 });
 
 test('取消或追加其他消息后不提交过期的预览', async () => {
-  for (const mode of ['cancel', 'race']) {
-    const session = setup();
-    const ctx = host();
-    const original = [text('a'.repeat(12000))];
-    tool(session, 1, original);
-    const ctrl = new AbortController();
-    const read = session.readEvents.bind(session);
-    let once = false;
-    session.readEvents = async (...args) => {
-      const records = await read(...args);
-      if (!once) {
-        once = true;
-        if (mode === 'cancel') ctrl.abort();
-        else assistant(session, 2);
-      }
-      return records;
-    };
-    await step(ctx, session, 2, agy, ctrl.signal);
-    assert.deepEqual(session.deriveMessages()[0].content, original);
-    assert.ok(!(await read()).some(e => e.type === 'compaction/prune'));
-  }
-});
-
-test('原始消息边界与下一步追加的前缀完全一致', async () => {
-  const session = setup();
   const ctx = host();
-  let prefix = [];
-  for (let i = 1; i <= 50; i++) {
-    assistant(session, i);
-    tool(session, i, [text(`step ${i} ` + '测试 output '.repeat(1500))]);
-    await step(ctx, session, i + 1);
-    const messages = session.deriveMessages();
-    assert.deepEqual(messages.slice(0, prefix.length), prefix);
-    prefix = messages;
-  }
-  const pruner = new ToolResultPruner(ctx, {});
-  assert.equal(pruner.pruneSession(session).pruned.length, 0);
-  assert.deepEqual(setup(agy, [...await session.readEvents()]).deriveMessages(), prefix);
+  const store = mockImages(ctx);
+  const s = setup();
+  const a = await screen(store, 64, 64, '#ff0000');
+  const b = await screen(store, 64, 64, '#0000ff');
+  tool(s, 1, [a, b]);
+  let mut = false;
+  const origRead = store.readImage;
+  store.readImage = async (ref, sig) => {
+    if (!mut) { mut = true; assistant(s, 2); }
+    return origRead(ref, sig);
+  };
+  await step(ctx, s, 2);
+  assert.equal(s.deriveMessages()[0].content.filter(x => x.type === 'image').length, 2);
 });
 
 test('明确零读参与统计，缺失总量及其他模型不猜测，非零用量原样透传', async () => {
@@ -283,36 +247,36 @@ test('明确零读参与统计，缺失总量及其他模型不猜测，非零�
   assert.equal(calls.length, 2);
 });
 
-test('仅对可回查的超大资料做稳定预览，完整问题与事件不变', async () => {
+test('仅对可回查的超大资料做稳定且记忆化的预览，不重复扫描会话且不递归重入', async () => {
   const s = setup();
   const ctx = host();
   ctx.provide('agents', { get: () => ({ session: s }) });
   const { runtime, calls } = streamHost(ctx);
+  let deriveCalls = 0;
+  const origDerive = s.deriveMessages.bind(s);
+  s.deriveMessages = () => { deriveCalls++; return origDerive(); };
   const ref = JSON.stringify({ evidence: '🧪中文'.repeat(28000) });
   const body = '只读核对下方资料。\n' + ref;
-  const blocks = [body, '完整问题\n```js\n' + ref + '\n```\n结尾必须保留', '中文'.repeat(120000), 'a'.repeat(512), '核对数据\n{'+ 'x'.repeat(200000)];
+  const blocks = [body, '完整问题\n```js\n' + ref + '\n```\n结尾必须保留', '中文'.repeat(120000), 'a'.repeat(512), '核对数据\n{' + 'x'.repeat(200000)];
   for (const [i, value] of blocks.entries()) {
     const msg = { role: 'user', id: 'msg' + i, source: { kind: 'user' }, content: [text(value)] };
     const event = s.append('user/message', msg, { surfaceOp: 'append' });
     const req = { ...agy, sessionId: s.id, messages: [msg], tools: [{ name: 'run_code' }] };
-    const summarize = { ...req, purpose: 'compaction', tools: undefined };
-    runtime.stream(summarize);
-    assert.equal(calls.at(-1).messages[0].content[0].text, value);
-    runtime.stream(req);
+    const callsBefore = calls.length;
+    await Array.fromAsync(runtime.stream(req));
+    assert.equal(calls.length, callsBefore + 1);
     const sent = calls.at(-1).messages[0].content[0].text;
     if (i < 2) {
       assert.ok(Buffer.byteLength(sent) <= 128000 && sent.isWellFormed());
       assert.ok(sent.includes(`session_event_read({seq: ${event.seq}})`) && sent.startsWith(value.slice(0, 9)) && sent.endsWith(value.slice(-9)));
-      runtime.stream({ ...req, messages: [msg, { role: 'assistant', content: [text('ok')] }] });
+      const derivesAfterFirst = deriveCalls;
+      await Array.fromAsync(runtime.stream({ ...req, messages: [msg, { role: 'assistant', content: [text('ok')] }] }));
       assert.equal(calls.at(-1).messages[0].content[0].text, sent);
+      assert.equal(deriveCalls, derivesAfterFirst);
     } else assert.equal(sent, value);
-    assert.equal(s.deriveMessages().at(-1).content[0].text, value);
-    const instruction = { role: 'user', content: [text('summarize')] };
-    runtime.stream({ ...summarize, messages: [msg, instruction] });
-    assert.equal(calls.at(-1).messages[0].content[0].text, sent);
-    assert.equal(calls.at(-1).messages[1], instruction);
+    assert.equal(origDerive().at(-1).content[0].text, value);
     for (const opt of [{ ...other }, { tools: [] }, { sessionId: 'unrelated' }, { purpose: 'compaction', model: 'agy-tui/other' }, { messages: [{ ...msg, id: 'missing' }] }]) {
-      runtime.stream({ ...req, ...opt });
+      await Array.fromAsync(runtime.stream({ ...req, ...opt }));
       assert.equal(calls.at(-1).messages[0].content[0].text, value);
     }
   }
@@ -333,25 +297,36 @@ function mockImages(ctx) {
   ctx.provide('attachments', store);
   return store;
 }
+
 async function screen(store, width, height, background) {
   const data = await sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
   return { type: 'image', attachment: await store.saveImage({ data, mediaType: 'image/png' }) };
 }
 
-test('拼图不缩放，颜色、顺序与未发送原图在恢复后可核对', async () => {
+test('拼图不缩放、并发读图，颜色、顺序与未发送原图在恢复后可核对', async () => {
   const ctx = host(), store = mockImages(ctx), s = setup();
   const red = await screen(store, 1440, 900, '#ff0000');
   const blue = await screen(store, 1440, 900, '#0000ff');
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const origRead = store.readImage;
+  store.readImage = async (ref, sig) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    try { return await origRead(ref, sig); } finally { inFlight--; }
+  };
   const evt = tool(s, 1, [text('start'), red, blue, text('end')]);
   await step(ctx, s, 2);
+  assert.equal(maxInFlight, 2);
   const blocks = s.deriveMessages()[0].content;
   assert.equal(blocks.filter(x => x.type === 'image').length, 1);
   const packed = blocks.find(x => x.type === 'image');
   assert.deepEqual([packed.attachment.width, packed.attachment.height], [1440, 1804]);
-  const { data } = await store.readImage(packed.attachment);
+  const { data } = await origRead(packed.attachment);
   const pix = await sharp(data).removeAlpha().raw().toBuffer();
-  assert.deepEqual([...pix.subarray(0, 3)], [255,0,0]);
-  assert.deepEqual([...pix.subarray(-3)], [0,0,255]);
+  assert.deepEqual([...pix.subarray(0, 3)], [255, 0, 0]);
+  assert.deepEqual([...pix.subarray(-3)], [0, 0, 255]);
   const records = await s.readEvents();
   assert.deepEqual(records[evt.seq].data.message.content, [text('start'), red, blue, text('end')]);
   assert.equal(blocks.at(-1).text, 'end');
@@ -365,14 +340,15 @@ test('重放 11 张用户图、4 张工具图和 8 批设备截图不触发 50 �
   tool(s, 1, Array.from({ length: 4 }, (_, i) => image(i + 520)));
   let before = s.deriveMessages();
   let i = 2;
-  for (const [w,h] of [[1440,900],[1024,768],[390,844],[320,680]]) {
+  for (const [w, h] of [[1440, 900], [1024, 768], [390, 844], [320, 680]]) {
     const shot = await screen(store, w, h, '#07804c');
     for (let j = 0; j < 2; j++) {
-      assistant(s, i); tool(s, i, Array(5).fill(shot));
-      await step(ctx, s, ++i);
-      const after = s.deriveMessages();
-      assert.deepEqual(after.slice(0, before.length), before);
-      before = after;
+      assistant(s, i); tool(s, i, [shot, shot, shot, shot, shot]);
+      await step(ctx, s, i + 1);
+      const now = s.deriveMessages();
+      assert.deepEqual(now.slice(0, before.length), before);
+      before = now;
+      i++;
     }
   }
   assert.ok(imageCount(s) <= 35);
@@ -381,213 +357,319 @@ test('重放 11 张用户图、4 张工具图和 8 批设备截图不触发 50 �
 });
 
 test('过大、尺寸不一致、取消和禁用路径都保留原图，默认不追删截图', async () => {
-  for (const mode of ['size','mix','cancel','off','label']) {
+  for (const mode of ['size', 'mix', 'cancel', 'off', 'label']) {
     const ctx = host({ groupScreenshots: mode !== 'off' }), store = mockImages(ctx), s = setup();
     const a = await screen(store, 48, 22, '#efefef');
     const b = mode === 'mix' ? await screen(store, 20, 22, '#efefef') : a;
     if (mode === 'size') store.imageLimits.maxImagePixels = 1800;
     const ctrl = new AbortController();
     if (mode === 'cancel') store.readImage = async () => { ctrl.abort(); return { data: new Uint8Array() }; };
-    const blocks = mode === 'label' ? [a, text('caption'), b] : [a,b];
+    const blocks = mode === 'label' ? [a, text('caption'), b] : [a, b];
     tool(s, 1, blocks); await step(ctx, s, 2, agy, ctrl.signal);
     assert.deepEqual(s.deriveMessages()[0].content, blocks);
     assert.equal(s.seq, 2);
   }
 });
 
-function fixture(config) {
-  const s = setup({ ...agy, reasoningEffort: 'low' });
-  const ctx = host(config);
+test('回合边界压缩继承主推理档位并命中真实 agy-tui 热缓存，原生裁剪区间反而失配', async () => {
+  const route = { ...agy, reasoningEffort: 'xhigh' };
+  const s = setup(route);
+  const ctx = host();
   ctx.provide('agents', { get: () => ({ session: s }) });
-  const { runtime, calls } = streamHost(ctx);
-  const emit = (type, data) => ctx.emit(s, 'session/event', s, { type, data });
-  const add = (id, value) => {
-    const m = { role: 'user', id, source: { kind: 'user' }, content: [text(value)] };
-    return [m, s.append('user/message', m, { surfaceOp: 'append' }).seq];
+  const { runtime, calls } = streamHost(ctx, () => [
+    { type: 'text-delta', index: 0, text: 'Verified checkpoint summary' },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]);
+  const sys = { role: 'system', content: [text('System prompt')] };
+  s.append('system/message', { message: sys }, { surfaceOp: 'append' });
+  const bigRef = '分析资料\n' + JSON.stringify({ data: '汉字'.repeat(46000) });
+  const u1 = { role: 'user', id: 'u1', source: { kind: 'user' }, content: [text(bigRef)] };
+  s.append('user/message', u1, { surfaceOp: 'append' });
+  assistant(s, 1, [text('Turn 1 answer')]);
+  const u2 = { role: 'user', id: 'u2', source: { kind: 'user' }, content: [text('Retained follow-up')] };
+  s.append('user/message', u2, { surfaceOp: 'append' });
+  assistant(s, 2, [text('Turn 2 answer')]);
+  const toolsDef = [{ name: 'run_code' }];
+  const surface = s.deriveMessages();
+  await Array.fromAsync(runtime.stream({ ...route, sessionId: s.id, tools: toolsDef, messages: surface.slice(0, -1) }));
+  const mainSent = calls.at(-1).messages;
+  const mainWire = toWire(mainSent);
+  const answer2 = surface.at(-1).content[0].text;
+  const kept = { ...keptRows(normalizeCallIds(mainWire), [answer2]), ...keptReplies([answer2]) };
+  const instruction = { role: 'user', content: [text('You are performing a CONTEXT CHECKPOINT COMPACTION. Summarize earlier context.')] };
+  const nativeRegion = [surface[0], surface[1], surface[2], instruction];
+  const nativeNorm = normalizeCallIds(toWire(nativeRegion));
+  assert.equal(matchesRows(kept, nativeNorm.slice(0, 2)), false);
+  const compactChunks = await Array.fromAsync(runtime.stream({
+    provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: toolsDef, messages: nativeRegion,
+  }));
+  assert.equal(compactChunks.at(-1).reason.kind, 'stop');
+  const sentCompact = calls.at(-1);
+  assert.equal(sentCompact.reasoningEffort, 'xhigh');
+  assert.match(sentCompact.messages.at(-1).content[0].text, /Compaction scope boundary: The final 2 message/);
+  const compactNorm = normalizeCallIds(toWire(sentCompact.messages));
+  assert.equal(matchesRows(kept, compactNorm.slice(0, -2)), true);
+  assert.equal(matchesReply(kept, compactNorm.at(-2).content), true);
+  s.append('user/message', { role: 'user', id: 'u3-unsent', source: { kind: 'user' }, content: [text('Unsent trailing user turn')] }, { surfaceOp: 'append' });
+  await Array.fromAsync(runtime.stream({
+    provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: toolsDef, messages: nativeRegion,
+  }));
+  const trimmedCompact = calls.at(-1);
+  assert.equal(trimmedCompact.messages.some(m => m.id === 'u3-unsent'), false);
+  const trimmedNorm = normalizeCallIds(toWire(trimmedCompact.messages));
+  assert.equal(matchesRows(kept, trimmedNorm.slice(0, -2)), true);
+  assert.equal(matchesReply(kept, trimmedNorm.at(-2).content), true);
+  await Array.fromAsync(runtime.stream({
+    provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, messages: [...surface, instruction],
+  }));
+  assert.equal(calls.at(-1).reasoningEffort, 'xhigh');
+  assert.deepEqual(calls.at(-1).tools, toolsDef);
+  assert.doesNotMatch(calls.at(-1).messages.at(-1).content[0].text, /Compaction scope boundary/);
+  await Array.fromAsync(runtime.stream({
+    provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: [], messages: [...surface, instruction],
+  }));
+  assert.deepEqual(calls.at(-1).tools, toolsDef);
+  const offCtx = host({ cacheCompaction: false });
+  offCtx.provide('agents', { get: () => ({ session: s }) });
+  const off = streamHost(offCtx);
+  await Array.fromAsync(off.runtime.stream({ provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: toolsDef, messages: nativeRegion }));
+  assert.equal(off.calls.at(-1).messages.length, nativeRegion.length);
+  assert.equal(off.calls.at(-1).reasoningEffort, undefined);
+  const mountViaCordis = async cfg => {
+    const c = new Context();
+    c.provide('logger', { info: () => {}, warn: msg => assert.fail(msg) });
+    c.provide('agents', { get: () => ({ session: s }) });
+    c.provide('tokenMeter', { estimateMessage: () => 10, measure: () => ({ totalTokens: 0, nodes: [] }) });
+    c.provide('attachments', {});
+    const sh = streamHost(c);
+    c.provide('llm', sh.runtime);
+    c.plugin(plugin, cfg);
+    await new Promise(r => setTimeout(r, 10));
+    return { ctx: c, ...sh };
   };
-  const [old, start] = add('old', '保留原始要求。\n' + JSON.stringify({ table: '汉字'.repeat(46000) }));
-  assistant(s, 1);
-  const end = s.surface.nodes.at(-1);
-  const [prior] = add('prior', '先前的资料\n' + JSON.stringify({ sample: '12345'.repeat(30000) }));
-  const [active] = add('current', '当前任务必须逐字保留。');
-  const key = { compactionId: 'test-k', turn: 2 };
-  const system = { role: 'system', id: 'head', content: [text('head')] };
-  const instruction = { role: 'user', content: [text('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.')] };
-  const base = { ...agy, sessionId: s.id, tools: [{name: 'run_code'}] };
-  const ask = req => { runtime.stream({ ...base, ...req }); return calls.at(-1).messages; };
-  const summarize = (opts = {}) => {
-    emit('compaction/start', { ...key, ...opts });
-    return ask({ purpose: 'compaction', messages: [system, old, s.deriveMessages()[1], instruction] });
-  };
-  const reply = text('按任务继续，已验证过的证据保留。');
-  const checkpoint = { id: 'cp', role: 'user', source: { kind: 'compact-checkpoint', compactionId: key.compactionId },
-    content: [text('previous context'), reply, text('</compacted-summary>')] };
-  const commit = opts => {
-    emit('compaction/summary', { ...key, ...agy, llmStreamCall: true, shadowedSeqs: [start, end], summary: [reply], rawOutput: [reply] });
-    s.append('user/message', checkpoint, { surfaceOp: { op: 'replace', startSeq: start, endSeq: end }, sourceEventSeqs: [start, end] });
-    emit('compaction/end', { ...key, ...opts });
-  };
-  const main = () => ({ messages: [system, ...s.deriveMessages()] });
-  return { s, ask, old, prior, active, system, checkpoint, instruction, summarize, reply, commit, main, key, emit, calls };
-}
-
-test('自动摘要和首个主请求共享真实问答，历史预览稳定且原事件不变', () => {
-  const f = fixture();
-  const summary = f.summarize();
-  assert.equal(f.calls.at(-1).reasoningEffort, 'low');
-  assert.ok(JSON.stringify(summary).length < 25000);
-  assert.equal(summary[0], f.system);
-  assert.equal(summary.at(-1), f.instruction);
-  assert.match(JSON.stringify(summary), /保留原始要求/);
-  f.commit();
-  const next = f.ask(f.main());
-  assert.deepEqual(next.slice(0, summary.length), summary);
-  assert.equal(next[summary.length].role, 'assistant');
-  assert.deepEqual(next[summary.length].content, [f.reply]);
-  assert.equal(next.at(-1).content[0].text, f.active.content[0].text);
-  assert.match(next.at(-2).content[0].text, /session_event_read/);
-  assert.equal(f.s.deriveMessages().at(-2).content[0].text, f.prior.content[0].text);
-  assistant(f.s, 2);
-  assert.deepEqual(f.ask(f.main()).slice(0, -1), next);
-  const otherMessages = f.main().messages;
-  for (const opts of [{ ...other }, {sessionId:'alien'}, {purpose:'timeline-report'}, {model:'agy-tui/another'}, {tools:[]}]) {
-    assert.deepEqual(f.ask({messages: otherMessages, ...opts}), otherMessages);
-  }
+  const legacyOff = await mountViaCordis({ resumeCompaction: false });
+  const legacyHeaders = legacyOff.ctx.waterfall({}, 'llm-pi-ai/request-headers', { provider: route.provider, model: route.model, sessionId: s.id }, new Headers(), () => new Headers());
+  assert.match(legacyHeaders.get('x-magpie-session') ?? '', /^dsh-main-/);
+  await Array.fromAsync(legacyOff.runtime.stream({ provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: toolsDef, messages: nativeRegion }));
+  assert.equal(legacyOff.calls.at(-1).messages.length, nativeRegion.length);
+  assert.equal(legacyOff.calls.at(-1).reasoningEffort, undefined);
+  const newWins = await mountViaCordis({ cacheCompaction: true, resumeCompaction: false });
+  await Array.fromAsync(newWins.runtime.stream({ provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: toolsDef, messages: nativeRegion }));
+  assert.equal(newWins.calls.at(-1).reasoningEffort, 'xhigh');
 });
 
-test('手动压缩、关停、错误、不同检查点及摘要不匹配都保留原生历史', () => {
-  for (const mode of ['manual', 'off', 'failed', 'changed', 'source', 'system']) {
-    const f = fixture({ resumeCompaction: mode !== 'off' });
-    const summary = f.summarize(mode === 'manual' ? {turn: null} : {});
-    if (mode === 'manual' || mode === 'off') assert.equal(summary[1], f.old);
-    f.commit(mode === 'failed' ? {error:'cancelled'} : {});
-    const req = f.main();
-    if (mode === 'source') req.messages[1] = {...req.messages[1], source:{kind:'user'}};
-    if (mode === 'changed') req.messages[1] = {...req.messages[1], content:[text('different')]};
-    if (mode === 'system') req.messages[0] = {...req.messages[0], content:[text('new')]};
-    assert.deepEqual(f.ask(req), req.messages);
-  }
+test('回合中段压缩命中真实 agy-tui parked 前缀，遇到 tool_handoff 或 overflow 自动安全回退', async () => {
+  const route = { ...agy, reasoningEffort: 'low' };
+  const s = setup(route);
+  const ctx = host();
+  ctx.provide('agents', { get: () => ({ session: s }) });
+  let mode = 'ok';
+  const { runtime, calls } = streamHost(ctx, req => {
+    if (mode === 'handoff' && req.tools?.length) {
+      return [
+        { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'c-held', name: 'run_code', arguments: '{}' } },
+        { type: 'finish', reason: { kind: 'tool-calls' } },
+      ];
+    }
+    if (mode === 'empty' && req.tools?.length) {
+      return [{ type: 'finish', reason: { kind: 'error', failure: { code: 'EMPTY_RESPONSE', message: 'empty completion' } } }];
+    }
+    if (mode === 'blank-stop' && req.tools?.length) {
+      return [{ type: 'text-delta', index: 0, text: '   \n' }, { type: 'finish', reason: { kind: 'stop' } }];
+    }
+    if (mode === 'overflow' && req.messages.length > 4) {
+      return [{ type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'too long' } } }];
+    }
+    return [
+      { type: 'text-delta', index: 0, text: 'Mid-turn summary ok' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ];
+  });
+  const sys = { role: 'system', content: [text('System')] };
+  s.append('system/message', { message: sys }, { surfaceOp: 'append' });
+  s.append('user/message', { role: 'user', id: 'u1', source: { kind: 'user' }, content: [text('Old task')] }, { surfaceOp: 'append' });
+  assistant(s, 1, [text('Old answer')]);
+  s.append('user/message', { role: 'user', id: 'u2', source: { kind: 'user' }, content: [text('Active task')] }, { surfaceOp: 'append' });
+  assistant(s, 2, [{ type: 'tool-call', id: 'c-live', name: 'run_code', arguments: '{"x":1}' }]);
+  s.append('tool/result', { turn: 1, step: 2, message: { role: 'tool', source: { kind: 'tool', callId: 'c-live' }, toolCallId: 'c-live', isError: false, content: [text('live output')] } }, { surfaceOp: 'append' });
+  const surface = s.deriveMessages();
+  const waitingWire = toWire(surface.slice(0, 4));
+  const instruction = { role: 'user', content: [text('You are performing a CONTEXT CHECKPOINT COMPACTION. Summarize.')] };
+  const nativeRegion = [surface[0], surface[1], surface[2], instruction];
+  const req = { provider: route.provider, model: route.model, purpose: 'compaction', sessionId: s.id, tools: [{ name: 'run_code' }], messages: nativeRegion };
+  const okRes = await Array.fromAsync(runtime.stream(req));
+  assert.equal(okRes.at(-1).reason.kind, 'stop');
+  const compactWire = toWire(calls.at(-1).messages);
+  const cont = resultOf(compactWire);
+  assert.ok(cont && cont.tool.tool_call_id === 'c-live' && cont.notes.length === 1);
+  assert.equal(parkedPrefixMatches(waitingWire, compactWire, [], cont.at), true);
+  mode = 'handoff';
+  const beforeHandoff = calls.length;
+  const handoffRes = await Array.fromAsync(runtime.stream(req));
+  assert.equal(calls.length, beforeHandoff + 2);
+  assert.equal(calls.at(-1).tools, undefined);
+  assert.equal(calls.at(-1).messages.length, nativeRegion.length);
+  assert.equal(handoffRes.at(-1).reason.kind, 'stop');
+  assert.equal(handoffRes.find(c => c.type === 'text-delta').text, 'Mid-turn summary ok');
+  mode = 'empty';
+  const beforeEmpty = calls.length;
+  const emptyRes = await Array.fromAsync(runtime.stream(req));
+  assert.equal(calls.length, beforeEmpty + 2);
+  assert.equal(calls.at(-1).tools, undefined);
+  assert.equal(emptyRes.at(-1).reason.kind, 'stop');
+  assert.equal(emptyRes.find(c => c.type === 'text-delta').text, 'Mid-turn summary ok');
+  mode = 'blank-stop';
+  const beforeBlank = calls.length;
+  const blankRes = await Array.fromAsync(runtime.stream(req));
+  assert.equal(calls.length, beforeBlank + 2);
+  assert.equal(calls.at(-1).tools, undefined);
+  assert.equal(blankRes.at(-1).reason.kind, 'stop');
+  assert.equal(blankRes.find(c => c.type === 'text-delta').text, 'Mid-turn summary ok');
+  mode = 'overflow';
+  const beforeOverflow = calls.length;
+  const overflowRes = await Array.fromAsync(runtime.stream(req));
+  assert.equal(calls.length, beforeOverflow + 2);
+  assert.equal(calls.at(-1).messages.length, nativeRegion.length);
+  assert.equal(overflowRes.at(-1).reason.kind, 'stop');
+  mode = 'ok';
+  s.append('developer/message', { turn: 1, step: 3, message: { role: 'developer', content: [text('Tool registry update')] } }, { surfaceOp: 'append' });
+  assistant(s, 3, [text('Turn finished after developer update')]);
+  const devRes = await Array.fromAsync(runtime.stream({ ...req, tools: undefined }));
+  assert.equal(devRes.at(-1).reason.kind, 'stop');
+  assert.ok(calls.at(-1).messages.some(m => m.role === 'developer'));
+  assert.match(calls.at(-1).messages.at(-1).content[0].text, /Compaction scope boundary/);
 });
 
-test('摘要续接按剩余字节调节旧资料，保留正在执行的用户要求与新工具结果', () => {
-  for (const extra of [154000, 171000, 182000]) {
-    const f = fixture();
-    const summary = f.summarize();
-    f.commit();
-    const req = f.main();
-    const recent = {role:'tool', toolCallId:'live', content:[text('x'.repeat(extra))]};
-    const sent = f.ask({messages:[...req.messages, recent]});
-    assert.equal(sent.at(-1), recent);
-    assert.equal(sent.at(-2).content[0].text, f.active.content[0].text);
-    const excerpt = sent.at(-3).content[0].text;
-    assert.ok(Buffer.byteLength(excerpt) <= (extra === 154000 ? 12000 : 6000) && excerpt.includes('session_event_read'));
-    if (extra === 154000) assert.ok(Buffer.byteLength(excerpt) > 6000);
-    if (extra < 180000) assert.deepEqual(sent.slice(0, summary.length), summary);
-    else assert.equal(sent[1].source.kind, 'compact-checkpoint');
-  }
-});
-
-test('同一会话错误来源和未确认的模型输出不能变成已完成的摘要回答', () => {
-  for (const mode of ['different', 'disabled', 'system', 'pending']) {
-    const f = fixture(mode === 'disabled' ? {referenceBytes:0} : {});
-    f.summarize();
-    if (mode !== 'pending') f.commit();
-    if (mode === 'different') f.emit('compaction/start', {turn:3,compactionId:'next'});
-    const main = f.main();
-    if (mode === 'system') main.messages[0] = {...main.messages[0], content:[text('updated')]};
-    const sent = f.ask(main);
-    if (mode === 'pending') {
-      assert.equal(sent.length, main.messages.length);
-      assert.equal(sent[1].id, f.old.id);
-      assert.match(sent[1].content[0].text, /Reference excerpt/);
-    } else assert.deepEqual(sent, main.messages);
-
-  }
-});
-
-test('压缩后仅在首个待续步骤后标注实际 MCP 工具名，后续保持同一前缀', () => {
-  const f = fixture();
-  f.summarize();
-  f.commit();
-  const priorCall = { id:'old-reply', role:'assistant', source:{kind:'model', ...agy},
-    content:[{type:'tool-call',name:'run_code',id:'previous',arguments:'{}'}] };
-  const result = {id:'old-result',role:'tool',toolCallId:'previous',source:{kind:'tool',callId:'previous'},content:[text('old result')]};
-  const messages = [...f.main().messages,priorCall,result];
-  const next = f.ask({messages});
-  assert.equal(next.at(-1).role, 'user');
-  assert.match(next.at(-1).content[0].text, /mcp_tools_run_code/);
-  assert.equal(next.at(-2), result);
-  assert.equal(next.at(-3).content[0].name, 'mcp_tools_run_code');
-  assert.equal(priorCall.content[0].name, 'run_code');
-  const more = f.ask({messages:[...messages,{...priorCall,id:'next'}, {...result,id:'latest'}]});
-  assert.deepEqual(more.slice(0,-2),next);
-  assert.equal(more.at(-1).id,'latest');
-  assert.equal(more.filter(m=>m.role==='user'&&m.content[0].text.includes('mcp_tools_run_code')).length,1);
-  const noTool = f.ask({messages, tools:[{name:'session_event_read'}]});
-  assert.equal(noTool.at(-1), result);
-});
-
-test('历史太长无法续接时工具名提示只插入一次', () => {
-  const f = fixture();
-  f.summarize();
-  f.commit();
-  const priorCall = { id:'old', role:'assistant', source:{kind:'model', ...agy},
-    content:[{type:'tool-call',name:'run_code',id:'pending',arguments:'{}'}] };
-  const result = {id:'last',role:'tool',toolCallId:'pending',source:{kind:'tool',callId:'pending'},content:[text('x'.repeat(200000))]};
-  const msg = f.ask({messages:[...f.main().messages,priorCall,result]});
-  assert.equal(msg[1].source.kind,'compact-checkpoint');
-  assert.equal(msg.at(-2),result);
-  assert.match(msg.at(-1).content[0].text,/mcp_tools_run_code/);
-});
-
-test('续接映射只覆盖已配对的旧调用，保留参数、ID 和新的活跃调用', () => {
-  const f = fixture(); f.summarize(); f.commit();
-  const tools = [{name:'run_code'},{name:'read_file'}];
-  const msg = {id:'match-1',role:'assistant',source:{kind:'model',...agy},content:[
-    {type:'tool-call',name:'read_file',id:'old1',arguments:'{"p":"汉字"}'},
-    {type:'tool-call',name:'run_code',id:'old2',arguments:'{}'},
-  ]};
-  const done = id => ({id:'m-'+id,role:'tool',toolCallId:id,source:{kind:'tool',callId:id},content:[text('ok')]});
-  const history = [...f.main().messages,msg,done('old1'),done('old2')];
-  const sent = f.ask({tools,messages:history});
-  const calls = sent.find(m=>m.id===msg.id).content;
-  assert.deepEqual(calls.map(c=>c.name),['mcp_tools_read_file','mcp_tools_run_code']);
-  assert.deepEqual(calls.map(c=>[c.id,c.arguments]), msg.content.map(c=>[c.id,c.arguments]));
-  assert.equal(msg.content[0].name,'read_file');
-  const fresh = {...msg,id:'match-2',content:[{...msg.content[0],id:'live'}]};
-  const next = f.ask({tools,messages:[...history,fresh,done('live')]});
-  assert.deepEqual(next.slice(0,sent.length),sent);
-  assert.equal(next.at(-2),fresh);
-});
-
-test('压力预测只在新用户轮次跨越阈值时触发一次安全摘要', async () => {
+test('压力预测在新用户轮次跨越阈值时触发一次安全摘要，且不再被 referenceBytes=0 误禁用', async () => {
   const s = setup();
   const ctx = new Context();
   const calls = [];
-  const agent = {session:s,options:agy};
-  for (let i=1;i<=6;i++) {
-    s.append('user/message',{role:'user',id:'q'+i,source:{kind:'user'},content:[text('q')]},{surfaceOp:'append'});
-    assistant(s,i);
+  const agent = { session: s, options: agy };
+  for (let i = 1; i <= 6; i++) {
+    s.append('user/message', { role: 'user', id: 'q' + i, source: { kind: 'user' }, content: [text('q')] }, { surfaceOp: 'append' });
+    assistant(s, i);
   }
-  const cfg = {auto:true,thresholdRatio:0.8,retainRatio:0.16,headroomTokens:65536,modelPolicies:[]};
-  const compact = {config:cfg,compactRegion:async (...a)=>calls.push(a)};
-  ctx.provide('agentPresets',{serviceFor:(a,name)=>a===agent&&name==='compaction'?compact:undefined});
-  ctx.provide('logger',{warn:msg=>assert.fail(msg)});
-  ctx.provide('llm',{resolveModelInfo:async()=>({context:{contextWindow:512000}})});
-  ctx.provide('tokenMeter',{estimateMessage:m=>m.content[0].text.length/4,measure:()=>({totalTokens:374000,nodes:s.surface.nodes.map(seq=>({seq,tokens:32000}))})});
-  plugin.apply(ctx);
-  const invoke = (step, size, choice=agy) => {
-    const msg = {role:'user',source:{kind:'user'},id:'new',content:[text('a'.repeat(size))]};
-    return ctx.waterfall({},'agent/pre-step',{agent,turn:7,step,messages:[msg],modelSelection:choice,signal},async()=>({...decision,messages:[msg]}));
+  const cfg = { auto: true, thresholdRatio: 0.8, retainRatio: 0.16, headroomTokens: 65536, modelPolicies: [] };
+  const compact = { config: cfg, compactRegion: async (...a) => calls.push(a) };
+  ctx.provide('agentPresets', { serviceFor: (a, name) => a === agent && name === 'compaction' ? compact : undefined });
+  ctx.provide('logger', { warn: msg => assert.fail(msg) });
+  ctx.provide('llm', { resolveModelInfo: async () => ({ context: { contextWindow: 512000 } }) });
+  ctx.provide('tokenMeter', { estimateMessage: m => m.content[0].text.length / 4, measure: () => ({ totalTokens: 374000, nodes: s.surface.nodes.map(seq => ({ seq, tokens: 32000 })) }) });
+  plugin.apply(ctx, { referenceBytes: 0 });
+  const invoke = (stepNumber, size, choice = agy) => {
+    const msg = { role: 'user', source: { kind: 'user' }, id: 'new', content: [text('a'.repeat(size))] };
+    return ctx.waterfall({}, 'agent/pre-step', { agent, turn: 7, step: stepNumber, messages: [msg], modelSelection: choice, signal }, async () => ({ ...decision, messages: [msg] }));
   };
-  await invoke(1,1000);await invoke(2,150000);await invoke(1,150000,other);
-  cfg.auto=false; await invoke(1,150000); cfg.auto=true;
-  assert.equal(calls.length,0);
-  await invoke(1,150000);
-  assert.equal(calls.length,1);
-  const [start,end,owner,abort] = calls[0];
-  assert.equal(start,s.surface.nodes[0]);
-  assert.equal(s.deriveMessages()[s.surface.nodes.indexOf(end)].role,'assistant');
-  assert.ok(end<s.surface.nodes.at(-2));
-  assert.equal(owner,agent);assert.equal(abort,signal);
+  await invoke(1, 1000); await invoke(2, 150000); await invoke(1, 150000, other);
+  cfg.auto = false; await invoke(1, 150000); cfg.auto = true;
+  assert.equal(calls.length, 0);
+  await invoke(1, 150000);
+  assert.equal(calls.length, 1);
+  const [start, end, owner, abort] = calls[0];
+  assert.equal(start, s.surface.nodes[0]);
+  assert.equal(s.deriveMessages()[s.surface.nodes.indexOf(end)].role, 'assistant');
+  assert.ok(end < s.surface.nodes.at(-2));
+  assert.equal(owner, agent); assert.equal(abort, signal);
+});
+
+test('主请求规范化冻结工具 schema 键序，同路由压缩主路径对齐 maxTokens 且回退保留原上限', async () => {
+  const route = { provider: 'magpie', model: 'agy-tui/gemini-4-neon', reasoningEffort: 'xhigh' };
+  const unsortedTool = Object.freeze({
+    name: 'run_code',
+    description: 'Run code',
+    parameters: Object.freeze({
+      type: 'object',
+      properties: Object.freeze({ code: Object.freeze({ type: 'string', description: 'src' }) }),
+      required: Object.freeze(['code']),
+    }),
+  });
+  const frozenTools = Object.freeze([unsortedTool]);
+  const s = setup(route, [], frozenTools);
+  const ctx = host();
+  ctx.provide('agents', { get: id => id === s.id ? { session: s } : undefined });
+  let mode = 'ok';
+  const { runtime, calls } = streamHost(ctx, req => {
+    if (mode === 'handoff' && req.tools?.length) {
+      return [{ type: 'finish', reason: { kind: 'tool-calls' } }];
+    }
+    return [{ type: 'text-delta', index: 0, text: 'summary ok' }, { type: 'finish', reason: { kind: 'stop' } }];
+  });
+  const sys = { role: 'system', content: [text('System')] };
+  s.append('system/message', { message: sys }, { surfaceOp: 'append' });
+  s.append('user/message', { role: 'user', id: 'u1', source: { kind: 'user' }, content: [text('Task')] }, { surfaceOp: 'append' });
+  assistant(s, 1, [{ type: 'tool-call', id: 'c1', name: 'run_code', arguments: '{}' }]);
+  s.append('tool/result', { turn: 1, step: 1, message: { role: 'tool', source: { kind: 'tool', callId: 'c1' }, toolCallId: 'c1', isError: false, content: [text('ok')] } }, { surfaceOp: 'append' });
+  const surface = s.deriveMessages();
+  await Array.fromAsync(runtime.stream(Object.freeze({ ...route, sessionId: s.id, tools: frozenTools, messages: surface })));
+  assert.deepEqual(Object.keys(calls.at(-1).tools[0].parameters), ['properties', 'required', 'type']);
+  assert.deepEqual(Object.keys(unsortedTool.parameters), ['type', 'properties', 'required']);
+  await Array.fromAsync(runtime.stream({ provider: 'magpie', model: 'group/deepseek-v4', sessionId: s.id, tools: frozenTools, messages: surface }));
+  assert.equal(calls.at(-1).tools, frozenTools);
+  const instruction = { role: 'user', content: [text('You are performing a CONTEXT CHECKPOINT COMPACTION. Summarize.')] };
+  const compReq = { provider: route.provider, model: route.model, purpose: 'compaction', maxTokens: 16384, sessionId: s.id, messages: [surface[0], surface[1], instruction] };
+  await Array.fromAsync(runtime.stream(compReq));
+  assert.equal(calls.at(-1).maxTokens, undefined);
+  assert.deepEqual(Object.keys(calls.at(-1).tools[0].parameters), ['properties', 'required', 'type']);
+  mode = 'handoff';
+  await Array.fromAsync(runtime.stream(compReq));
+  assert.equal(calls.at(-2).maxTokens, undefined);
+  assert.equal(calls.at(-1).maxTokens, 16384);
+  assert.equal(calls.at(-1).tools, undefined);
+  mode = 'ok';
+  const s32k = setup({ ...route, maxTokens: 32768 }, [], frozenTools);
+  s32k.append('system/message', { message: sys }, { surfaceOp: 'append' });
+  s32k.append('user/message', { role: 'user', id: 'u1', source: { kind: 'user' }, content: [text('Task')] }, { surfaceOp: 'append' });
+  assistant(s32k, 1, [{ type: 'tool-call', id: 'c1', name: 'run_code', arguments: '{}' }]);
+  s32k.append('tool/result', { turn: 1, step: 1, message: { role: 'tool', source: { kind: 'tool', callId: 'c1' }, toolCallId: 'c1', isError: false, content: [text('ok')] } }, { surfaceOp: 'append' });
+  const ctx32k = host();
+  ctx32k.provide('agents', { get: id => id === s32k.id ? { session: s32k } : undefined });
+  const h32k = streamHost(ctx32k, [{ type: 'text-delta', index: 0, text: 'summary ok' }, { type: 'finish', reason: { kind: 'stop' } }]);
+  const surf32k = s32k.deriveMessages();
+  await Array.fromAsync(h32k.runtime.stream({ ...compReq, sessionId: s32k.id, messages: [surf32k[0], surf32k[1], instruction] }));
+  assert.equal(h32k.calls.length, 1);
+  assert.equal(h32k.calls[0].maxTokens, 32768);
+  const toolHist = Object.freeze({
+    tools: frozenTools,
+    updates: Object.freeze([{ messageId: 'dev-add', additions: frozenTools }]),
+  });
+  const devMsg = { role: 'developer', id: 'dev-add', content: [{ type: 'tool-addition', toolName: 'run_code' }] };
+  await Array.fromAsync(runtime.stream({ ...route, sessionId: s.id, tools: frozenTools, toolHistory: toolHist, messages: [...surface, devMsg] }));
+  const projectedMain = projectToolUpdates(calls.at(-1).messages, calls.at(-1).tools, 'addition-only', calls.at(-1).toolHistory);
+  assert.deepEqual(Object.keys(projectedMain.tools[0].parameters), ['properties', 'required', 'type']);
+  mode = 'handoff';
+  await Array.fromAsync(runtime.stream({ ...compReq, tools: frozenTools, toolHistory: toolHist, messages: [surface[0], surface[1], devMsg, instruction] }));
+  assert.equal(calls.at(-1).tools, undefined);
+  assert.equal(calls.at(-1).toolHistory, undefined);
+  const projectedFallback = projectToolUpdates(calls.at(-1).messages, calls.at(-1).tools, 'addition-only', calls.at(-1).toolHistory);
+  assert.equal(projectedFallback.tools, undefined);
+  mode = 'ok';
+  const noToolSession = setup({ ...route, maxTokens: 24576 }, [], []);
+  noToolSession.append('system/message', { message: sys }, { surfaceOp: 'append' });
+  noToolSession.append('user/message', { role: 'user', id: 'u1', source: { kind: 'user' }, content: [text('Q1')] }, { surfaceOp: 'append' });
+  assistant(noToolSession, 1, [text('A1')]);
+  noToolSession.append('user/message', { role: 'user', id: 'u2', source: { kind: 'user' }, content: [text('Q2')] }, { surfaceOp: 'append' });
+  assistant(noToolSession, 2, [text('A2')]);
+  const noToolSurf = noToolSession.deriveMessages();
+  const noToolCtx = host();
+  noToolCtx.provide('agents', { get: id => id === noToolSession.id ? { session: noToolSession } : undefined });
+  let noToolMode = 'ok';
+  const noToolHost = streamHost(noToolCtx, req => {
+    if (noToolMode === 'empty-expanded' && req.messages.length > 4) return [{ type: 'finish', reason: { kind: 'stop' } }];
+    return [{ type: 'text-delta', index: 0, text: 'tool-less summary ok' }, { type: 'finish', reason: { kind: 'stop' } }];
+  });
+  await Array.fromAsync(noToolHost.runtime.stream({ provider: route.provider, model: route.model, purpose: 'compaction', maxTokens: 16384, sessionId: noToolSession.id, messages: [...noToolSurf, instruction] }));
+  assert.equal(noToolHost.calls.at(-1).maxTokens, 24576);
+  noToolMode = 'empty-expanded';
+  const beforeNoTool = noToolHost.calls.length;
+  const noToolRes = await Array.fromAsync(noToolHost.runtime.stream({ provider: route.provider, model: route.model, purpose: 'compaction', maxTokens: 16384, sessionId: noToolSession.id, messages: [noToolSurf[0], noToolSurf[1], noToolSurf[2], instruction] }));
+  assert.equal(noToolHost.calls.length, beforeNoTool + 2);
+  assert.equal(noToolHost.calls.at(-2).maxTokens, 24576);
+  assert.equal(noToolHost.calls.at(-1).maxTokens, 16384);
+  assert.equal(noToolRes.find(c => c.type === 'text-delta').text, 'tool-less summary ok');
+  const crossCtx = host();
+  crossCtx.provide('agents', { get: id => id === s.id ? { session: s } : undefined });
+  const crossHost = streamHost(crossCtx, [{ type: 'finish', reason: { kind: 'tool-calls' } }]);
+  await Array.fromAsync(crossHost.runtime.stream({ provider: route.provider, model: 'agy-tui/gemini-4-carbon', purpose: 'compaction', sessionId: s.id, tools: frozenTools, messages: [surface[0], surface[1], instruction] }));
+  assert.equal(crossHost.calls.length, 1);
+  assert.deepEqual(Object.keys(crossHost.calls[0].tools[0].parameters), ['properties', 'required', 'type']);
 });

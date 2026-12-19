@@ -9,6 +9,7 @@
     ],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "noEmit": true,
     "skipLibCheck": true,

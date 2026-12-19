@@ -48,7 +48,7 @@
     <tr>
       <td rowspan="4"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
       <td><a href="./plugins/dsh-agy-cache"><code>@lynn123411/dsh-agy-cache</code></a></td>
-      <td><b>agy-tui 缓存优化</b><br>仅针对 Magpie 的 agy-tui 模型，重启后重建请求前缀、预判回合压力、处理摘要续接和历史工具名、合并连续工具截图、预览大段材料和工具输出、精简定期报告并补齐可核实的零命中读数。原文按事件号回查。</td>
+      <td><b>agy-tui 缓存优化</b><br>仅针对 Magpie 的 agy-tui 模型，为主请求与压缩注入稳定会话隔离头、让自动摘要命中现有热缓存并保持干净续跑、为定期报告生成紧凑摘要并增量续接、预判回合压力、合并连续工具截图、预览大段材料和工具输出并补齐可核实的零命中读数。原文按事件号回查。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-agy-cache</code></td>
     </tr>
     <tr>
