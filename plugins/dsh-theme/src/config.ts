@@ -1,9 +1,12 @@
 import z from '@deepseek-ai/schemastery';
 import { DEFAULT_FONT_PRESET, DEFAULT_PALETTE, FONT_PRESETS, PALETTES } from './shared/config.ts';
 
+const LEGACY_FONT_PRESETS = ['obsidian'] as const;
+const FONT_PRESET_INPUTS = [...FONT_PRESETS, ...LEGACY_FONT_PRESETS] as const;
+
 export const Config = z.object({
   palette: z.union(PALETTES.map((value) => z.const(value))).default(DEFAULT_PALETTE).volatile(),
-  fontPreset: z.union(FONT_PRESETS.map((value) => z.const(value))).default(DEFAULT_FONT_PRESET).volatile(),
+  fontPreset: z.union(FONT_PRESET_INPUTS.map((value) => z.const(value))).default(DEFAULT_FONT_PRESET).volatile(),
   markdown: z.boolean().default(true).volatile(),
   typography: z.boolean().default(true).volatile(),
   headings: z.boolean().default(true).volatile(),

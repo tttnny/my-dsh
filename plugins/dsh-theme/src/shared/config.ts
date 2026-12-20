@@ -6,11 +6,11 @@ export type Palette = (typeof PALETTES)[number];
 
 export const DEFAULT_PALETTE: Palette = 'warm';
 
-export const FONT_PRESETS = ['native', 'claude', 'obsidian'] as const;
+export const FONT_PRESETS = ['native', 'claude'] as const;
 
 export type FontPreset = (typeof FONT_PRESETS)[number];
 
-export const DEFAULT_FONT_PRESET: FontPreset = 'obsidian';
+export const DEFAULT_FONT_PRESET: FontPreset = 'native';
 
 export const CHAT_ENHANCEMENT_KEYS = [
   'typography',
@@ -96,7 +96,7 @@ export function normalizePalette(value: unknown): Palette {
 }
 
 export function normalizeFontPreset(value: unknown): FontPreset {
-  if (value === 'native' || value === 'claude' || value === 'obsidian') return value;
+  if (value === 'native' || value === 'claude') return value;
   return DEFAULT_FONT_PRESET;
 }
 

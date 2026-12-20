@@ -340,21 +340,6 @@ export function fontTokenOverrides(lists: Partial<UserFontLists> = {}): FontToke
   };
 }
 
-export const OBSIDIAN_FONT_STACKS: FontStacks = Object.freeze({
-  prose: 'ui-sans-serif, -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Google Sans Flex", Roboto, "Inter Variable", "Inter", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif',
-  ui: 'ui-sans-serif, -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Google Sans Flex", Roboto, "Inter Variable", "Inter", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif',
-  code: 'ui-monospace, SFMono-Regular, "Cascadia Mono", "Roboto Mono", "DejaVu Sans Mono", "Liberation Mono", Menlo, Monaco, "Consolas", "Source Code Pro", monospace',
-});
-
-export function obsidianFontTokenOverrides(): FontTokenOverrides {
-  const pair = (value: string): FontTokenPair => ({ light: value, dark: value });
-  return {
-    '--dsh-claude-font-prose': pair(OBSIDIAN_FONT_STACKS.prose),
-    '--dsh-claude-font-ui': pair(OBSIDIAN_FONT_STACKS.ui),
-    '--dsh-claude-font-code': pair(OBSIDIAN_FONT_STACKS.code),
-  };
-}
-
 export function preloadFiles(config: Partial<ThemeConfig> | undefined): readonly FontFile[] {
   if (normalizeThemeConfig(config).fontPreset !== 'claude') return [];
   return FONT_SPECS.filter((spec) => spec.preload).map((spec) => spec.file);

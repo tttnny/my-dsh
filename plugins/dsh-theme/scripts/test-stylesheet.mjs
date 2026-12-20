@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { ENHANCEMENT_THEME, FONT_APPLICATION_CSS, FONT_ATTRIBUTE, FONT_FACE_CSS, OBSIDIAN_FONT_STACKS, THEME_COLOR_CSS, fontTokenOverrides, obsidianFontTokenOverrides, parseFontList, preloadFiles, resolveFontStacks } from '../src/client/stylesheet.ts';
+import { ENHANCEMENT_THEME, FONT_APPLICATION_CSS, FONT_ATTRIBUTE, FONT_FACE_CSS, THEME_COLOR_CSS, fontTokenOverrides, parseFontList, preloadFiles, resolveFontStacks } from '../src/client/stylesheet.ts';
 import { WARM_ENHANCEMENT_VALUES, WARM_THEME_VALUES, warmThemeTokens } from '../src/client/warm-theme.ts';
-import { DEFAULT_THEME_CONFIG, normalizeThemeConfig } from '../src/shared/config.ts';
+import { DEFAULT_THEME_CONFIG, FONT_PRESETS, normalizeThemeConfig } from '../src/shared/config.ts';
 import { FONT_FAMILY, FONT_SPECS, FONTS_PATH } from '../src/shared/fonts.ts';
 
 const serif = `'${FONT_FAMILY.serif}'`;
@@ -12,8 +12,9 @@ const mono = `'${FONT_FAMILY.mono}'`;
 const cjkSerif = `'${FONT_FAMILY.cjkSerif}'`;
 const cjkSans = `'${FONT_FAMILY.cjkSans}'`;
 
+assert.deepEqual(FONT_PRESETS, ['native', 'claude']);
 assert.deepEqual(DEFAULT_THEME_CONFIG, {
-  palette: 'warm', fontPreset: 'obsidian', markdown: true, typography: true,
+  palette: 'warm', fontPreset: 'native', markdown: true, typography: true,
   headings: true, quotes: true, tables: true, codeBlocks: true,
   rules: true, images: true, changedFiles: true, presentedFiles: true,
   bubbles: true, questionReply: true, processActivity: true, cards: true,
@@ -22,9 +23,9 @@ assert.deepEqual(DEFAULT_THEME_CONFIG, {
 });
 assert.deepEqual(normalizeThemeConfig(undefined), DEFAULT_THEME_CONFIG);
 assert.deepEqual(normalizeThemeConfig({ fontPreset: 'claude', markdown: 'no', extra: true }), { ...DEFAULT_THEME_CONFIG, fontPreset: 'claude' });
-assert.equal(normalizeThemeConfig({ fontPreset: 'obsidian', fonts: true }).fontPreset, 'obsidian');
 assert.equal(normalizeThemeConfig({ fontPreset: 'native' }).fontPreset, 'native');
-assert.equal(normalizeThemeConfig({ fontPreset: 'bogus' }).fontPreset, 'obsidian');
+assert.equal(normalizeThemeConfig({ fontPreset: 'obsidian' }).fontPreset, 'native');
+assert.equal(normalizeThemeConfig({ fontPreset: 'bogus' }).fontPreset, 'native');
 assert.equal(normalizeThemeConfig({ headings: false }).headings, false);
 assert.equal(normalizeThemeConfig({ headerTabs: false }).headerTabs, false);
 assert.equal(normalizeThemeConfig({ headings: 'no' }).headings, true);
@@ -53,11 +54,6 @@ const tokens = fontTokenOverrides({ text: 'Inter, sans-serif', code: 'Fira Code,
 assert.equal(tokens['--dsh-claude-font-prose'].light, `'Inter', ${serif}, ${cjkSerif}, sans-serif`);
 assert.equal(tokens['--dsh-claude-font-ui'].dark, tokens['--dsh-claude-font-ui'].light);
 assert.equal(tokens['--dsh-claude-font-code'].light, `'Fira Code', ${mono}, ${cjkSans}, monospace`);
-const obsidianTokens = obsidianFontTokenOverrides();
-assert.equal(obsidianTokens['--dsh-claude-font-prose'].light, OBSIDIAN_FONT_STACKS.prose);
-assert.equal(obsidianTokens['--dsh-claude-font-code'].dark, OBSIDIAN_FONT_STACKS.code);
-assert.ok(OBSIDIAN_FONT_STACKS.prose.startsWith('ui-sans-serif, -apple-system'));
-
 assert.equal((FONT_FACE_CSS.match(/@font-face/g) ?? []).length, FONT_SPECS.length);
 assert.equal((FONT_FACE_CSS.match(/unicode-range:/g) ?? []).length, 5);
 for (const spec of FONT_SPECS) {
@@ -76,7 +72,7 @@ assert.ok(!FONT_APPLICATION_CSS.includes('@font-face'));
 
 assert.deepEqual(preloadFiles(undefined), []);
 assert.deepEqual(preloadFiles({ fontPreset: 'native' }), []);
-assert.deepEqual(preloadFiles({ fontPreset: 'obsidian' }), []);
+assert.deepEqual(preloadFiles({ fontPreset: 'bogus' }), []);
 assert.deepEqual(preloadFiles({ fontPreset: 'claude' }), ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'AnthropicMonoWeb.ttf']);
 
 assert.equal(WARM_THEME_VALUES['--dsw-alias-bg-base'], '#faf9f6');

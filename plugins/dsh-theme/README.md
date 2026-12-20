@@ -5,7 +5,7 @@
 ## 概述
 
 - **配色方案**：`palette` 可选 **DSH原生** 或 **暖白**。暖白通过宿主 `ThemeRuntime.overrideTokens` 挂一个仅浅色生效的 token 覆盖层；切到深色时撤层，保留宿主原生配色。
-- **字体**：`fontPreset` 可选 **DSH 原生字体**、**Claude 字体** 或 **Obsidian 字体**，作用于回复、界面与代码。Claude 字体使用内置 Anthropic 字体，外观设置中已保存的字体仍优先；Obsidian 字体使用 Obsidian 字体栈。`@font-face` 始终静态存在，未启用角色不会触发下载；选择 Claude 字体时只预加载三个首屏西文字体。
+- **字体**：`fontPreset` 可选 **DSH 原生字体** 或 **Claude 字体**，作用于回复、界面与代码。Claude 字体使用内置 Anthropic 字体，外观设置中已保存的字体仍优先。`@font-face` 始终静态存在，未启用角色不会触发下载；选择 Claude 字体时只预加载三个首屏西文字体。
 - **会话样式增强**：`markdown` 是单独显示的总开关，控制**聊天区域**与**全局界面**的逐项样式，关闭后这些逐项样式停用。总开关下方分三组：**聊天区域**的 `typography`、`headings`、`quotes`、`tables`、`codeBlocks`、`rules`、`images`、`changedFiles`、`presentedFiles`、`bubbles`、`questionReply`、`processActivity`、`cards`（排版、标题、引用、表格、代码块、分隔线、图片、变更文件、呈现文件、对话气泡、提问回复、过程活动、卡片），**界面顶部**的 `headerTabs`（单行会话头），以及**全局界面**的 `settingsNav`（设置导航）。子开关每行并排两项；总开关关闭时聊天区域与全局界面的子开关置灰，**界面顶部的 `headerTabs` 独立生效，不受总开关影响**。
 - **主题配色**：文本选区等基础配色属于主题基础样式，始终随插件生效，不设开关，不受样式增强总开关影响；会话标签的选中底色属于「单行会话头」，仅在 `headerTabs` 开启时生效。它们跟随当前配色方案：暖白取暖白 token，切到 DSH 原生时回退到宿主原生 `--dsw-alias-*` token。
 - **开关按钮**：选中态开关底色固定为黑色，不受样式增强总开关影响。
@@ -22,7 +22,7 @@ dsh plugin --profile web add @lynn123411/dsh-theme
 
 ```text
 palette            native | warm                默认 warm
-fontPreset         native | claude | obsidian     默认 obsidian
+fontPreset         native | claude              默认 native
 markdown           boolean                     默认 true（样式增强总开关）
 typography         boolean                     默认 true
 headings           boolean                     默认 true
@@ -43,7 +43,7 @@ workspaceActivity  boolean                     默认 true
 hoverPreview       boolean                     默认 true
 ```
 
-旧版的逐项字体角色、悬停延迟和折叠记忆设置不再读取；行内代码与行内代码描边的子开关和样式已移除。其余样式增强子开关均默认开启，只写 `markdown` 的旧配置仍得到原有预设。
+旧版的逐项字体角色、悬停延迟和折叠记忆设置不再读取；行内代码与行内代码描边的子开关和样式已移除。已移除的字体预设仅保留旧配置读取兼容，实际按 DSH 原生字体处理。其余样式增强子开关均默认开启，只写 `markdown` 的旧配置会补齐上述默认值。
 
 ## 实现
 

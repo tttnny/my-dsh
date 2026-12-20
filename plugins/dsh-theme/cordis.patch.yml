@@ -1,3 +1,24 @@
 - insert:
     - id: dsh-theme
       name: '@lynn123411/dsh-theme'
+      config:
+        palette: warm
+        fontPreset: native
+        markdown: true
+        typography: true
+        headings: true
+        quotes: true
+        tables: true
+        codeBlocks: true
+        rules: true
+        images: true
+        changedFiles: true
+        presentedFiles: true
+        bubbles: true
+        questionReply: true
+        processActivity: true
+        cards: true
+        headerTabs: true
+        settingsNav: true
+        workspaceActivity: true
+        hoverPreview: true

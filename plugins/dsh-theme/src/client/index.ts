@@ -12,7 +12,7 @@ import { FONT_SPECS } from '../shared/fonts.ts';
 import { CARD_CSS } from './card-css.ts';
 import { ThemeSettingsCard, type ConfigForm } from './card.tsx';
 import { en, NS, zh } from './locales.ts';
-import { ENHANCEMENT_THEME, FONT_APPLICATION_CSS, FONT_ATTRIBUTE, FONT_FACE_CSS, fontTokenOverrides, fontUrl, obsidianFontTokenOverrides, preloadFiles, ROOT_ATTRIBUTE, THEME_COLOR_CSS } from './stylesheet.ts';
+import { ENHANCEMENT_THEME, FONT_APPLICATION_CSS, FONT_ATTRIBUTE, FONT_FACE_CSS, fontTokenOverrides, fontUrl, preloadFiles, ROOT_ATTRIBUTE, THEME_COLOR_CSS } from './stylesheet.ts';
 import { warmThemeTokens } from './warm-theme.ts';
 import { bindProjection } from './conversation/binding.ts';
 import controlsCss from '../../../../tools/ui/config-controls.css?inline';
@@ -334,8 +334,6 @@ export function apply(ctx: ClientContext): void {
         dropFonts = undefined;
         if (config.fontPreset === 'claude') {
           dropFonts = services.theme.overrideTokens(`${name}:fonts`, fontTokenOverrides(snapshot.fontFamilies));
-        } else if (config.fontPreset === 'obsidian') {
-          dropFonts = services.theme.overrideTokens(`${name}:fonts`, obsidianFontTokenOverrides());
         }
       }
 

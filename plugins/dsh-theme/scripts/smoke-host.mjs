@@ -140,7 +140,8 @@ for (const [key, value] of Object.entries(configDefaults)) {
   assert.equal(typeof value.get, 'function', `${key} is a volatile field`);
 }
 assert.equal(configDefaults.palette.get(), 'warm');
-assert.equal(configDefaults.fontPreset.get(), 'obsidian');
+assert.equal(configDefaults.fontPreset.get(), 'native');
+assert.doesNotThrow(() => plugin.Config({ fontPreset: 'obsidian' }), 'legacy font configs must remain activatable');
 assert.equal(configDefaults.markdown.get(), true);
 assert.equal(configDefaults.workspaceActivity.get(), true);
 assert.equal(configDefaults.hoverPreview.get(), true);
@@ -207,7 +208,7 @@ assert.equal(typeof effectCleanups[0], 'function');
 
 const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8');
 const parsed = parseEntryYaml(patch);
-const expectedEntries = [{ id: plugin.name, name: pkgName }];
+const expectedEntries = [{ id: plugin.name, name: pkgName, config: DEFAULT_THEME_CONFIG }];
 assert.deepEqual(parsed, [{ insert: expectedEntries }]);
 const base = parseEntryYaml('- id: fixture\n  name: test-plugin\n');
 assert.deepEqual(applyEntryPatches(base, parsed).data, [
