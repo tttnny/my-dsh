@@ -1,0 +1,7 @@
+- insert:
+    - id: dsh-cot-translation
+      name: '@lynn123411/dsh-cot-translation'
+    - id: native-plus-translator
+      name: '@lynn123411/dsh-cot-translation/translator'
+    - id: native-plus-cot-translation
+      name: '@lynn123411/dsh-cot-translation/cot-translation'

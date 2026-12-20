@@ -1,0 +1,39 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export function dshSourceDir(root) {
+  const candidates = [
+    process.env.DSH_SOURCE,
+    resolve(root, '..', 'github', 'deepseek-harness'),
+    resolve(root, '..', 'deepseek-harness'),
+  ].filter((dir) => typeof dir === 'string' && dir !== '');
+  return candidates.find((dir) => existsSync(join(dir, '.git')));
+}
+
+export function git(dir, args) {
+  const result = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return { status: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+}
+
+export function sourceTag(version) {
+  return `dsh-v${version}`;
+}
+
+export function sourceTags(dir) {
+  const result = git(dir, ['tag', '--list', 'dsh-v*', '--sort=-v:refname']);
+  return result.status === 0 ? result.stdout.split('\n').filter(Boolean) : [];
+}
+
+export function readSourceFile(dir, tag, path) {
+  const result = git(dir, ['show', `${tag}:${path}`]);
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+export function sourceFileExists(dir, tag, path) {
+  return git(dir, ['cat-file', '-e', `${tag}:${path}`]).status === 0;
+}
+
+export function readOfficialPreset(dir, tag, official) {
+  return readSourceFile(dir, tag, `packages/bundle/web-app/presets/${official}.patch.yml`);
+}

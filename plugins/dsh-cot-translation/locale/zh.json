@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "思考过程翻译",
+    "description": "在「思考过程机器翻译」中接入第三方 OpenAI Chat 兼容接口，API Key 存于宿主凭据存储，支持连通性测试。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

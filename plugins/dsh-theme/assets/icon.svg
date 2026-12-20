@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <mask id="theme-pivot">
+      <rect width="36" height="36" fill="white"/>
+      <circle cx="11.5" cy="24.5" r="1.55" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#theme-pivot)">
+    <rect x="7" y="20" width="23" height="9" rx="2.5" fill="#479E98"/>
+    <rect x="7" y="3.5" width="9" height="25.5" rx="2.5" transform="rotate(45 11.5 24.5)" fill="#EDAE55"/>
+    <path fill="#D76D51" d="M7 9a2.5 2.5 0 0 1 2.5-2.5h4A2.5 2.5 0 0 1 16 9v15.5a4.5 4.5 0 0 1-9 0Z"/>
+    <path fill="#FAAC89" d="M7 9a2.5 2.5 0 0 1 2.5-2.5h4A2.5 2.5 0 0 1 16 9v4H7Z"/>
+  </g>
+</svg>

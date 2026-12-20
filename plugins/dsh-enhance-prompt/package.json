@@ -1,0 +1,73 @@
+{
+  "name": "@lynn123411/dsh-enhance-prompt",
+  "version": "0.2.13",
+  "description": "输入框里的输入预测与提示词增强：回复后建议下一句，有草稿时点六芒星按钮把草稿改写成更完整的提示词。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./upstream/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "upstream/*.js",
+    "templates",
+    "locale",
+    "docs",
+    "cordis.patch.yml",
+    "README.md",
+    "assets"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "prompt"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tttnny/my-dsh.git",
+    "directory": "plugins/dsh-enhance-prompt"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs",
+    "check": "node build.mjs && node --test 'test/*.test.mjs'"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    },
+    "catalog": {
+      "summary": {
+        "en": "Composer input assistance: next-message suggestions after a turn, plus one-click prompt enhancement of the current draft.",
+        "zh": "输入框里的输入辅助：回复结束后建议下一句，有草稿时点六芒星按钮把它改写成更完整的提示词。"
+      },
+      "category": "ui"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4",
+    "node": "^22.19 || >=24"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "icon": "./assets/icon.svg"
+}

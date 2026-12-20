@@ -1,0 +1,50 @@
+{
+  "name": "@lynn123411/dsh-creator-run-code",
+  "version": "0.1.5",
+  "description": "让 DSH 创造模式通过 run_code 调用工具，并保留工作流运行卡片。",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./assets/icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "workflow.js",
+    "cordis.patch.yml",
+    "preset-baseline.json",
+    "assets/icon.svg",
+    "locale/*.json",
+    "docs",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-workflow-run"
+      ]
+    }
+  }
+}

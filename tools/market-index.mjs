@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+
+import { defaultRegistry, waitForPublishedPackage } from './lib/npm-registry.mjs';
+import { startTimer } from './lib/release-timing.mjs';
+import { findPresetPatchConfig, loadPresetYamlParser, parsePresetYaml } from './lib/preset-yaml.mjs';
+import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
+
+const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u;
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
+const RANGE = /^[0-9A-Za-z.+<>=^~|* -]+$/u;
+const PACKAGE_NAME_MAX_LENGTH = 214;
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i];
+    if (!key.startsWith('--')) continue;
+    const next = argv[i + 1];
+    out[key.slice(2)] = next === undefined || next.startsWith('--') ? true : ((i += 1), next);
+  }
+  return out;
+}
+
+const indexed = startTimer('生成市场索引');
+const args = parseArgs(process.argv.slice(2));
+const known = new Set(['out', 'url', 'registry', 'json', 'expected']);
+for (const key of Object.keys(args)) {
+  if (!known.has(key)) {
+    console.error(`market-index: 认不得的参数 --${key}；只认 --out、--url、--registry、--json 与 --expected`);
+    process.exit(2);
+  }
+}
+const json = args.json === true;
+let expected;
+try {
+  expected = JSON.parse(args.expected || '[]');
+  if (!Array.isArray(expected) || expected.some((item) => (
+    !PACKAGE_NAME.test(item?.name ?? '') || !SEMVER.test(item?.version ?? '') || typeof item?.tag !== 'string' || !item.tag
+  ))) throw new Error();
+} catch {
+  console.error('market-index: --expected 应为 [{name, version, tag}]');
+  process.exit(2);
+}
+
+const root = repoRoot(resolve(join(import.meta.dirname, '..')));
+const outDir = resolve(root, typeof args.out === 'string' ? args.out : 'tmp/market');
+const iconsDir = join(outDir, 'icons');
+const registry = (typeof args.registry === 'string' ? args.registry : defaultRegistry).replace(/\/+$/u, '');
+
+function defaultIndexUrl(repo) {
+  const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' });
+  const text = (remote.stdout ?? '').trim();
+  const match = /^(?:https:\/\/|git@)github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/u.exec(text);
+  if (match === null) {
+    console.error(`market-index: 从 origin 推不出 GitHub Pages 地址（${text || '没有 origin'}）；用 --url 给一个`);
+    process.exit(2);
+  }
+  return `https://${match[1]}.github.io/${match[2]}/index.json`;
+}
+
+const indexUrl = typeof args.url === 'string' ? args.url : defaultIndexUrl(root);
+
+function readLocale(dir) {
+  const texts = {};
+  for (const language of ['en', 'zh']) {
+    const path = join(dir, 'locale', `${language}.json`);
+    if (!existsSync(path)) continue;
+    let meta;
+    try {
+      meta = readJson(path).meta;
+    } catch {
+      continue;
+    }
+    if (meta === undefined || meta === null) continue;
+    if (typeof meta.title === 'string') (texts.title ??= {})[language] = meta.title;
+    if (typeof meta.description === 'string') (texts.description ??= {})[language] = meta.description;
+  }
+  const finish = (value) => {
+    if (value === undefined) return undefined;
+    if (value.en !== undefined) return value;
+    return Object.values(value)[0];
+  };
+  return { title: finish(texts.title), description: finish(texts.description) };
+}
+
+let presetYamlParser;
+
+async function readPresetDisplay(dir, pkg) {
+  const patch = pkg.dsh?.bundle?.patch;
+  const patches = Array.isArray(patch) ? patch : [patch];
+  const id = basename(dir);
+  for (const filename of patches) {
+    if (typeof filename !== 'string') continue;
+    const path = join(dir, filename);
+    if (!existsSync(path)) continue;
+    const parseEntryYaml = await (presetYamlParser ??= loadPresetYamlParser(root));
+    const config = findPresetPatchConfig(parsePresetYaml(parseEntryYaml, readFileSync(path, 'utf8'), path), id);
+    if (config === undefined) continue;
+    return {
+      title: typeof config.name === 'string' ? config.name : undefined,
+      description: typeof config.description === 'string' ? config.description : undefined,
+    };
+  }
+  return {};
+}
+
+function toRepository(value) {
+  if (value === undefined || value === null) return undefined;
+  const raw = typeof value === 'string' ? value : value.url;
+  if (typeof raw !== 'string') return undefined;
+  const url = raw
+    .replace(/^git\+/u, '')
+    .replace(/^git:\/\//u, 'https://')
+    .replace(/^ssh:\/\/git@/u, 'https://')
+    .replace(/^git@([^:]+):/u, 'https://$1/')
+    .replace(/\.git$/u, '');
+  if (!URL.canParse(url)) return undefined;
+  const directory = typeof value === 'object' ? value.directory : undefined;
+  return { url: new URL(url).href, ...directory === undefined ? {} : { directory } };
+}
+
+async function buildEntry(info, targets) {
+  const { kind, dir, name, pkg } = info;
+  const notes = [];
+  const visible = targets.length ? startTimer(`市场索引 ${name}`) : undefined;
+  const packument = await waitForPublishedPackage(registry, name, targets, { onVisible: visible });
+  if (!packument) return { notes: [name + ' 在 registry 上返回 404，暂不列入索引'] };
+  const listed = new Set();
+  const versions = [];
+  for (const [version, manifest] of Object.entries(packument.versions ?? {})) {
+    if (!SEMVER.test(version)) {
+      notes.push(`${name}@${version} 不是精确 SemVer`);
+      continue;
+    }
+    if (manifest.dsh?.bundle === undefined) {
+      notes.push(`${name}@${version} 没有声明 dsh.bundle`);
+      continue;
+    }
+    const range = manifest.engines?.dsh;
+    if (typeof range !== 'string' || range.trim() === '' || !RANGE.test(range)) {
+      notes.push(`${name}@${version} engines.dsh 缺失或不是区间（${JSON.stringify(range)}）`);
+      continue;
+    }
+    const published = packument.time?.[version];
+    const timestamp = published === undefined ? Number.NaN : Date.parse(published);
+    if (Number.isNaN(timestamp)) {
+      notes.push(`${name}@${version} registry 没有发布时间`);
+      continue;
+    }
+    listed.add(version);
+    versions.push({
+      version,
+      publishTimestamp: Math.floor(timestamp / 1000),
+      source: { type: 'npm' },
+      engines: { dsh: range },
+    });
+  }
+  if (versions.length === 0) throw new Error(`${name} 在 ${registry} 上没有可列的版本：一个声明了 dsh.bundle 的发布版本都没有`);
+
+  const locale = readLocale(dir);
+  const preset = kind === 'preset' ? await readPresetDisplay(dir, pkg) : {};
+  const title = locale.title ?? preset.title;
+  const description = locale.description ?? preset.description;
+
+  let icon;
+  const iconPath = join(dir, 'assets', 'icon.svg');
+  if (existsSync(iconPath)) {
+    mkdirSync(iconsDir, { recursive: true });
+    const file = `${name.split('/').pop()}.svg`;
+    copyFileSync(iconPath, join(iconsDir, file));
+    icon = `icons/${file}`;
+  }
+
+  const repository = toRepository(pkg.repository);
+  const distTags = {};
+  for (const [tag, target] of Object.entries(packument['dist-tags'] ?? {})) {
+    if (listed.has(target)) distTags[tag] = target;
+  }
+
+  for (const { version, tag } of targets) {
+    if (distTags[tag] !== version) throw new Error(name + '@' + version + ' 无法列入索引，目标标签为 ' + tag);
+  }
+
+  const entry = {
+    name,
+    ...title === undefined ? {} : { title },
+    ...description === undefined ? {} : { description },
+    ...icon === undefined ? {} : { icon },
+    ...repository === undefined ? {} : { repository },
+    metadata: {
+      category: kind,
+      keywords: Array.isArray(pkg.keywords) ? pkg.keywords : [],
+    },
+    ...Object.keys(distTags).length === 0 ? {} : { 'dist-tags': distTags },
+    versions,
+  };
+  return { entry, notes };
+}
+
+function assertIndex(index, url) {
+  const problems = [];
+  const fail = (path, reason) => problems.push(`${path} ${reason}`);
+  if (index.format !== 1) fail('$.format', '必须是 1');
+  if (!URL.canParse(url)) fail('$', `索引 URL ${JSON.stringify(url)} 不是绝对 URL`);
+  const localized = (value, path) => {
+    if (typeof value === 'string') {
+      if (value.trim() === '') fail(path, '不能是空白字符串');
+      return;
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      fail(path, '必须是字符串或语言对象');
+      return;
+    }
+    if (value.en === undefined) fail(path, '必须包含 en');
+    for (const [language, text] of Object.entries(value)) {
+      if (!/^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/u.test(language)) fail(`${path}.${language}`, '必须是小写语言 id');
+      if (typeof text !== 'string' || text.trim() === '') fail(`${path}.${language}`, '不能是空白字符串');
+    }
+  };
+  localized(index.title, '$.title');
+  if (index.description !== undefined) localized(index.description, '$.description');
+  const names = new Set();
+  index.plugins.forEach((plugin, position) => {
+    const at = `$.plugins[${position}]`;
+    if (typeof plugin.name !== 'string' || plugin.name.length > PACKAGE_NAME_MAX_LENGTH || !PACKAGE_NAME.test(plugin.name)) {
+      fail(`${at}.name`, '不是合法的 npm 包名');
+    } else if (names.has(plugin.name)) {
+      fail(`${at}.name`, `重复 ${plugin.name}`);
+    } else {
+      names.add(plugin.name);
+    }
+    if (plugin.title !== undefined) localized(plugin.title, `${at}.title`);
+    if (plugin.description !== undefined) localized(plugin.description, `${at}.description`);
+    if (plugin.icon !== undefined && !plugin.icon.startsWith('data:')) {
+      const resolved = new URL(plugin.icon, url);
+      if (resolved.protocol !== 'https:' && resolved.origin !== new URL(url).origin) {
+        fail(`${at}.icon`, '必须解析到 https 或索引同源');
+      }
+    }
+    if (plugin.homepage !== undefined && !URL.canParse(plugin.homepage)) fail(`${at}.homepage`, '必须是绝对 URL');
+    if (plugin.repository !== undefined) {
+      if (!URL.canParse(plugin.repository.url)) fail(`${at}.repository.url`, '必须是绝对 URL');
+      if (plugin.repository.url.includes('?') || plugin.repository.url.includes('#')) {
+        fail(`${at}.repository.url`, '不能带查询或片段');
+      }
+    }
+    const category = plugin.metadata?.category;
+    if (category !== undefined && index.metadata.categories[category] === undefined) {
+      fail(`${at}.metadata.category`, `引用了未声明的分类 ${category}`);
+    }
+    if (!Array.isArray(plugin.versions) || plugin.versions.length === 0) {
+      fail(`${at}.versions`, '必须是非空数组');
+      return;
+    }
+    const seen = new Set();
+    plugin.versions.forEach((version, position_) => {
+      const versionAt = `${at}.versions[${position_}]`;
+      if (!SEMVER.test(version.version)) fail(`${versionAt}.version`, '不是精确 SemVer');
+      if (seen.has(version.version)) fail(`${versionAt}.version`, `重复 ${version.version}`);
+      seen.add(version.version);
+      if (!Number.isInteger(version.publishTimestamp) || version.publishTimestamp < 0) {
+        fail(`${versionAt}.publishTimestamp`, '必须是非负整数秒');
+      }
+      if (version.source?.type !== 'npm' && version.source?.type !== 'git') fail(`${versionAt}.source.type`, '必须是 npm 或 git');
+      if (version.engines?.dsh !== undefined && (typeof version.engines.dsh !== 'string' || version.engines.dsh.trim() === '')) {
+        fail(`${versionAt}.engines.dsh`, '必须是非空字符串');
+      }
+    });
+  });
+  return problems;
+}
+
+const infos = listPackages(root).filter((info) => info.pkg.dsh?.bundle !== undefined);
+if (infos.length === 0) {
+  console.error('market-index: 仓库里没有声明 dsh.bundle 的包');
+  process.exit(2);
+}
+
+const packageNames = new Set(infos.map(({ name }) => name));
+for (const { name } of expected) {
+  if (!packageNames.has(name)) throw new Error(name + ' 不在当前索引的包清单中');
+}
+const results = await Promise.all(infos.map((info) => buildEntry(info, expected.filter(({ name }) => name === info.name))));
+const entries = results.flatMap(({ entry }) => entry ? [entry] : []);
+const notes = results.flatMap(({ notes }) => notes);
+if (entries.length === 0) throw new Error('没有已发布的包可列入索引');
+
+const index = {
+  format: 1,
+  title: { en: 'my-dsh', zh: 'my-dsh' },
+  description: {
+    en: 'DSH plugins and presets published from the my-dsh repository.',
+    zh: 'my-dsh 仓库发布的 DSH 插件与 preset。',
+  },
+  metadata: {
+    categories: {
+      plugin: { title: { en: 'Plugins', zh: '插件' } },
+      preset: { title: { en: 'Presets', zh: 'Preset' } },
+    },
+  },
+  plugins: entries,
+};
+
+const problems = assertIndex(index, indexUrl);
+if (problems.length > 0) {
+  for (const problem of problems) console.error(`market-index: ${problem}`);
+  process.exit(1);
+}
+
+mkdirSync(outDir, { recursive: true });
+writeJson(join(outDir, 'index.json'), index);
+indexed();
+
+if (json) {
+  console.log(JSON.stringify({
+    indexUrl,
+    outDir,
+    plugins: entries.map((entry) => ({ name: entry.name, versions: entry.versions.length })),
+    notes,
+  }, null, 2));
+} else {
+  console.log(`索引：${join(outDir, 'index.json')}`);
+  console.log(`地址：${indexUrl}`);
+  for (const entry of entries) {
+    const title = typeof entry.title === 'string' ? entry.title : entry.title?.zh ?? entry.title?.en;
+    console.log(`  ${entry.name}  ${entry.versions.length} 个版本  ${title ?? ''}`);
+  }
+  for (const note of notes) console.log(`  跳过：${note}`);
+}

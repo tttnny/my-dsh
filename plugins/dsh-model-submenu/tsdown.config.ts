@@ -1,0 +1,101 @@
+import { readFile } from 'node:fs/promises'
+import { resolve as resolvePath, dirname, relative, sep } from 'node:path'
+import { defineConfig, type UserConfig } from 'tsdown'
+import { transform } from 'lightningcss'
+
+const PACKAGE_ID = '@lynn123411/dsh-model-submenu'
+const CSS_VIRTUAL_PREFIX = '\0dsh-css:'
+const CSS_VIRTUAL_SUFFIX = '.mjs'
+
+const CLIENT_EXTERNALS: readonly string[] = [
+  'react',
+  'react/jsx-runtime',
+  'react-dom',
+  'react-dom/client',
+  '@deepseek-ai/cordis',
+  '@deepseek-ai/dsh-client-ui-slots',
+  '@deepseek-ai/dsh-client-ui-primitives',
+]
+
+const INLINE_SAFE = /^@deepseek-ai\/dsh-(host-apiproxy|session|llm|tools|brand)(\/|$)/
+const VENDORED_LIBRARY = /^@deepseek-ai\/(cosmokit|schemastery)(\/|$)/
+const GENERATED_REMOTE = /^@deepseek-ai\/dsh-[a-z0-9]+(?:-[a-z0-9]+)*\/remote$/
+
+const nodeLibrary: UserConfig = {
+  name: PACKAGE_ID,
+  entry: ['src/index.ts'],
+  outDir: 'lib',
+  format: ['esm'],
+  platform: 'node',
+  target: 'es2024',
+  fixedExtension: false,
+  dts: false,
+  clean: false,
+}
+
+const clientBundle: UserConfig = {
+  name: `${PACKAGE_ID}/client`,
+  entry: { client: 'src/client/index.ts' },
+  outDir: 'lib',
+  format: 'cjs',
+  platform: 'browser',
+  dts: false,
+  sourcemap: true,
+  clean: false,
+  external: [...CLIENT_EXTERNALS],
+  define: {
+    'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
+    'import.meta.env.MODE': JSON.stringify(process.env.NODE_ENV ?? 'production'),
+    'import.meta.env': JSON.stringify({ MODE: process.env.NODE_ENV ?? 'production' }),
+  },
+  noExternal: (id: string) => (CLIENT_EXTERNALS.includes(id) ? undefined : true),
+  plugins: [{
+    name: 'dsh-client-bundle-purity',
+    resolveId(source: string) {
+      if (!source.startsWith('@deepseek-ai/')) return null
+      if (CLIENT_EXTERNALS.includes(source)) return null
+      if (VENDORED_LIBRARY.test(source) || source === '@deepseek-ai/dsh-util-text-search') return null
+      if (INLINE_SAFE.test(source) || GENERATED_REMOTE.test(source)) return null
+      throw new Error(
+        `client bundle purity: "${source}" is not a platform module — `
+        + 'cross-plugin value imports are forbidden; collaborate through cordis services',
+      )
+    },
+  }, {
+    name: 'dsh-css-modules-inline',
+    resolveId(source: string, importer: string | undefined) {
+      if (!source.endsWith('.module.css')) return null
+      const abs = importer !== undefined ? resolvePath(dirname(importer), source) : source
+      return CSS_VIRTUAL_PREFIX + relative(process.cwd(), abs).split(sep).join('/') + CSS_VIRTUAL_SUFFIX
+    },
+    async load(virtualId: string) {
+      if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
+      const fileId = resolvePath(virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length))
+      this.addWatchFile(fileId)
+      const source = await readFile(fileId)
+      const { code, exports: cssExports } = transform({
+        filename: fileId,
+        code: source,
+        cssModules: { pattern: '[hash]_[local]' },
+        minify: true,
+      })
+      const classMap: Record<string, string> = {}
+      const classEntries = Object.entries(cssExports ?? {})
+        .map(([local, exp]) => [local, exp.name] as const)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      for (const [local, name] of classEntries) classMap[local] = name
+      return [
+        `export const stylesheet = ${JSON.stringify(code.toString())};`,
+        `export default ${JSON.stringify(classMap)};`,
+      ].join('\n')
+    },
+  }],
+  outputOptions: {
+    entryFileNames: 'client.js',
+    banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(PACKAGE_ID)}, factory: (require) => {`,
+    footer: 'return module.exports; } });',
+    intro: 'var module = { exports: {} }; var exports = module.exports;',
+  },
+}
+
+export default defineConfig([nodeLibrary, clientBundle])

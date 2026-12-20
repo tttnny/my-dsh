@@ -1,0 +1,19 @@
+- insert:
+    - id: enhance-prompt
+      name: "@lynn123411/dsh-enhance-prompt"
+      config:
+        enhance:
+          provider: ""
+          model: ""
+          timeoutMs: 20000
+          maxOutputTokens: 1000
+          minTextLength: 1
+          reasoningEffort: ""
+        predict:
+          enabled: true
+          provider: ""
+          model: ""
+          maxOutputTokens: 220
+          timeoutMs: 20000
+          maxSuggestions: 3
+          reasoningEffort: ""

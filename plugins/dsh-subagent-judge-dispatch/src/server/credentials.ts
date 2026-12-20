@@ -1,0 +1,29 @@
+
+const JUDGE_KEY_REF_PREFIX = 'SUBAGENT_JUDGE_API_KEY';
+
+export function judgeOrigin(endpoint: string): string | undefined {
+  const url = URL.parse(endpoint.trim());
+  return url && (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password
+    ? url.origin : undefined;
+}
+
+export async function judgeKeyRef(endpoint: string): Promise<string | undefined> {
+  const origin = judgeOrigin(endpoint);
+  if (origin === undefined) return undefined;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(origin));
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return `${JUDGE_KEY_REF_PREFIX}_${hash}`;
+}
+
+export interface CredentialsServiceLike {
+  resolve(ref: string): Promise<{ value: string; source?: string } | undefined>;
+  describe(ref: string): Promise<{ configured: boolean }>;
+}
+
+export interface CredentialsRemoteLike {
+  describe(refs: string[]): Promise<
+    { ok: true; value: Record<string, { configured: boolean; source?: string; writable: boolean }> }
+    | { ok: false; error: { message: string } }
+  >;
+  set(ref: string, value: string): Promise<{ ok: true } | { ok: false; error: { message: string } }>;
+}

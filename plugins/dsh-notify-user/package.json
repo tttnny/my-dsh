@@ -1,0 +1,107 @@
+{
+  "name": "@lynn123411/dsh-notify-user",
+  "version": "0.5.19",
+  "description": "给模型一条不结束本轮就能向用户汇报进度的通道；连续多次工具调用没汇报时，插件会催它发一条。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "docs",
+    "locale",
+    "assets"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tttnny/my-dsh.git",
+    "directory": "plugins/dsh-notify-user"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/smoke-client.mjs && node scripts/test-nudge.mjs && node scripts/test-config.mjs && node scripts/test-row-model.mjs && node scripts/test-notify-node.mjs && node scripts/test-card.mjs && node scripts/test-render.mjs && node scripts/test-host-assembler.mjs",
+    "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
+    "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/cordis-plugin-group": "1.2.1",
+    "@deepseek-ai/cordis-plugin-include": "1.2.1",
+    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-config": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-store": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-chat": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-model-selection": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-session": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-tool": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-settings": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "@types/node": "^22.20.0",
+    "@types/react": "~19.3.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^6.0.0"
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4",
+    "node": "^22.19 || >=24"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "icon": "./assets/icon.svg"
+}

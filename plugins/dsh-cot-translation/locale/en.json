@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Reasoning translation",
+    "description": "Add an OpenAI Chat-compatible third-party API to Reasoning machine translation, with the API key in the Host credential store and a connection test.",
+    "detail": "docs/DETAIL.md"
+  }
+}

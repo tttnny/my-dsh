@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "preset 抄本与 order 登记表：scripts/check/assert-ledger.mjs 据此校验 order 唯一性、与 patch 一致性以及官方抄本基线（比对前去掉空行与注释行）。官方动了就重抄，不要改表迁就落后的抄本。",
+  "copies": []
+}

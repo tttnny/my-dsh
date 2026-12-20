@@ -1,0 +1,17 @@
+.DS_Store
+**/.DS_Store
+.agent-teams/
+tmp/
+
+node_modules
+
+.env
+.env.*
+!.env.example
+.credentials.yaml
+**/.credentials.yaml
+secrets.yaml
+*.pem
+*.key
+*.p12
+*.pfx

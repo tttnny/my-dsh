@@ -1,0 +1,16 @@
+html[data-native-plus='on'] body {
+  --np-panel-fill: #f4f4f4;
+
+  --np-hairline: color-mix(in srgb, var(--dsw-alias-link) 22%, transparent);
+  --np-rule: color-mix(in srgb, var(--dsw-alias-link) 30%, transparent);
+
+  --np-quote-fill: var(--np-panel-fill);
+  --np-quote-bar: var(--dsw-alias-link);
+  --np-table-head: var(--np-panel-fill);
+  --np-code-block: var(--dsw-alias-markdown-code-block);
+  --np-code-banner: var(--dsw-alias-markdown-code-block-banner);
+}
+
+html[data-native-plus='on'] body[data-ds-dark-theme] {
+  --np-panel-fill: var(--dsw-static-neutral-850);
+}

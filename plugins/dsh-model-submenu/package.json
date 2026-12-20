@@ -1,0 +1,105 @@
+{
+  "name": "@lynn123411/dsh-model-submenu",
+  "version": "0.3.29",
+  "description": "在模型菜单中快捷切换当前或收藏的模型，也可浏览全部模型。",
+  "license": "MIT",
+  "packageManager": "pnpm@11.7.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./src/client/index.ts",
+      "default": "./lib/client.js"
+    },
+    "./src/*": "./src/*",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**/*.js",
+    "lib/**/*.js.map",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.css",
+    "cordis.patch.yml",
+    "README.md",
+    "locale",
+    "assets",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json --pretty false",
+    "smoke": "node scripts/smoke-client.mjs",
+    "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
+    "check": "pnpm typecheck && pnpm build && pnpm smoke && pnpm test && pnpm assert:lib-untracked",
+    "test": "node scripts/test-safe-storage.mjs && node scripts/test-favorites.mjs && node scripts/test-facts.mjs && node scripts/test-commit.mjs && node scripts/test-recent.mjs && node scripts/test-rows.mjs && node scripts/test-effort-memory.mjs && node scripts/test-render.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "react": "^19.3.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/cordis-plugin-group": "1.2.1",
+    "@deepseek-ai/cordis-plugin-include": "1.2.1",
+    "@deepseek-ai/dsh-api-remotes": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-api-settings-controller": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-connection": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-model-selection": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-session": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4",
+    "@deepseek-ai/dsh-util-text-search": ">=0.3.0-rc.4",
+    "@types/node": "^22.20.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "jsdom": "^26.1.0",
+    "lightningcss": "^1.30.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.9.2"
+  },
+  "icon": "./assets/icon.svg"
+}

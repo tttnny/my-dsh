@@ -1,0 +1,127 @@
+:is(
+  html[data-native-plus='on'][data-np-typography] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
+  .dsh-np-preview[data-native-plus='on'][data-np-typography]
+) {
+  & :is(.markdown, [class*='_markdown']) {
+    --dsh-np-typography-unit: calc(var(--dsh-content-font-size, 14px) / 14);
+    line-height: 1.8;
+    letter-spacing: 0;
+    word-spacing: 0;
+    text-autospace: no-autospace;
+    text-rendering: optimizeLegibility;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h1) {
+    font-size: calc(var(--dsh-content-font-size, 14px) * 1.6);
+    font-weight: 750;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h2) {
+    font-size: calc(var(--dsh-content-font-size, 14px) * 1.5);
+    font-weight: 700;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h3) {
+    font-size: calc(var(--dsh-content-font-size, 14px) * 1.4);
+    font-weight: 600;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h4) {
+    font-size: calc(var(--dsh-content-font-size, 14px) * 1.3);
+    font-weight: 550;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h5) {
+    font-size: calc(var(--dsh-content-font-size, 14px) * 1.2);
+    font-weight: 550;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h6) {
+    font-size: calc(var(--dsh-content-font-size, 14px) * 1.1);
+    font-weight: 500;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h1, h2, h3, h4, h5, h6) {
+    line-height: 1.8;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h1, h2, h3) {
+    margin-block: calc(20 * var(--dsh-np-typography-unit)) calc(8 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h4, h5, h6) {
+    margin-block: calc(16 * var(--dsh-np-typography-unit)) calc(8 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(p) {
+    margin-block: calc(8 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(ul, ol) {
+    margin-block: calc(8 * var(--dsh-np-typography-unit));
+    padding-inline-start: 0;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(ul) > :where(li) {
+    margin-inline-start: calc(20 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(ol) > :where(li) {
+    margin-inline-start: calc(20 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(li:not(:first-child)) {
+    margin-top: calc(2 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(li) > :where(ul, ol) {
+    margin-top: calc(2 * var(--dsh-np-typography-unit));
+    padding-inline-start: 0;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(li) > :where(ul, ol) > :where(li) {
+    margin-inline-start: calc(32 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(li > p) {
+    margin-block: calc(4 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(li::marker) {
+    line-height: inherit;
+  }
+
+
+  & :is(.markdown, [class*='_markdown']) :not(pre) > code {
+    display: inline;
+    font-family: var(--dsh-claude-font-code, var(--ds-font-family-code, ui-monospace, SFMono-Regular, "Cascadia Mono", "Roboto Mono", "DejaVu Sans Mono", "Liberation Mono", Menlo, Monaco, "Consolas", "Source Code Pro", monospace));
+    font-size: 0.875em;
+    line-height: inherit;
+    padding: 0.15em 0.3em;
+    border: 0.5px solid var(--dsw-alias-border-l1);
+    border-radius: 4px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(h1, h2, h3, h4, h5, h6) code {
+    font-size: inherit;
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(blockquote) {
+    margin-block: calc(8 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(hr) {
+    margin-block: calc(16 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(.md-code-block, .fenceSeat) {
+    margin-block: calc(8 * var(--dsh-np-typography-unit));
+  }
+
+  & :is(.markdown, [class*='_markdown']) :where(th, td) {
+    line-height: 1.8;
+  }
+
+}

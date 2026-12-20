@@ -1,0 +1,1 @@
+![Warm paper canvas paired with a light warm sidebar: left rail shows pin icon, blue running badge, and charcoal button; right pane shows single-row header, soft blue bubble, serif reply, and warm-stone code card with a blue accent bar.](preview.svg)

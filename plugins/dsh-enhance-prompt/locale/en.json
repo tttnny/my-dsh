@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Enhance prompt & composer prediction",
+    "description": "Press Tab to accept a predicted reply. Use the star beside the model picker to stream a rewrite, stop it, then copy it or replace your draft. Both features make extra model requests.",
+    "detail": "docs/DETAIL.md"
+  }
+}

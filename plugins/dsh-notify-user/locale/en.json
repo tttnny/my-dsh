@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Progress updates",
+    "description": "Let the model report progress while it works. Set reminder intervals and display options here, or toggle updates for one session in the model menu.",
+    "detail": "docs/DETAIL.md"
+  }
+}
