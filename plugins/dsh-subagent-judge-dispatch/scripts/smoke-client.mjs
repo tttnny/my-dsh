@@ -249,6 +249,16 @@ check(
 );
 check('样式表里没有写死色值（只从主题变量取）', !/#[0-9a-fA-F]{3,8}\b/.test(appendedStyles[0]?.textContent ?? ''));
 const cssText = appendedStyles[0]?.textContent ?? '';
+const effortRule = /\.dsh-judge-rule-effort\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
+check('目录外模型只用整行手动输入框，不保留菜单容器样式',
+  effortRule.includes('width: 100%') && effortRule.includes('min-width: 0')
+    && !cssText.includes('.dsh-judge-rule-effort-input'));
+check('手动输入框的视觉对齐选择器高于宿主 Input 默认样式',
+  effortRule.includes('padding: 0 12px') && effortRule.includes('background: transparent')
+    && effortRule.includes('border-color: var(--dsw-alias-border-l3)')
+    && cssText.includes('.dsh-judge-rule-field > span.dsh-judge-rule-effort'));
+check('手动输入框保留宿主键盘焦点色',
+  /\.dsh-judge-rule-field > span\.dsh-judge-rule-effort:focus-within\s*\{[^}]*border-color: var\(--dsw-alias-state-business-primary\)/.test(cssText));
 const sectionRule = /\.dsh-judge-section\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
 check('设置卡片取宿主的卡片词元，不写死颜色',
   sectionRule.includes('--dsw-alias-settings-card-stroke')

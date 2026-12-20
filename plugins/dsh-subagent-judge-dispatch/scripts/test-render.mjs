@@ -879,13 +879,12 @@ await test('强度菜单将模型默认与适配器的 default 档位分开，�
   assert.equal(firstRow().querySelector('.dsh-judge-rule-number')?.textContent, '类型 1');
 });
 
-await test('目录缺少已保存路线时保留其模型和强度，仍可选择替代模型', async () => {
+await test('目录外模型只用手动输入，失效前的模型默认变成字面值 default', async () => {
   const firstRow = () => container.querySelector('.dsh-judge-rule');
   const field = () => firstRow().querySelector('input.dsh-judge-rule-effort');
   const saved = () => hostForm.getSnapshot().value.rows[0];
-  const choose = async (label) => {
-    await click(firstRow().querySelector(`button[aria-label="${zh['rows.effortChoices']} 1"]`));
-    await click(buttonIn(field().closest('.dsh-judge-rule-field'), label));
+  const blur = async () => {
+    await act(async () => { field().dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })); });
   };
 
   await act(async () => {
@@ -895,22 +894,40 @@ await test('目录缺少已保存路线时保留其模型和强度，仍可选�
   assert.match(firstRow().querySelector('.dsh-judge-rule-model').textContent, /retired-model · retired-provider/);
   assert.ok(firstRow().textContent.includes(zh['rows.hintModelUnavailableSkipped']));
   assert.equal(saved().useDefaultEffort, true);
-  assert.equal(field().readOnly, true);
-  await choose(zh['rows.effortPlaceholder']);
   assert.equal(field().readOnly, false);
+  assert.equal(field().value, 'default');
+  assert.equal(field().placeholder, zh['rows.effortPlaceholder']);
+  assert.equal(firstRow().querySelector(`button[aria-label="${zh['rows.effortChoices']} 1"]`), null, '不保留空菜单箭头');
+  assert.equal(field().closest('.dsh-judge-rule-field').querySelector('[role=menu]'), null);
+
+  await blur();
+  assert.equal(saved().effort, 'default');
+  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false, '失焦后保存字面值而非 useDefaultEffort');
+
   await type(field(), 'catalogue-unknown-effort');
-  await act(async () => { field().dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })); });
+  await blur();
   assert.equal(saved().provider, 'retired-provider');
   assert.equal(saved().model, 'retired-model');
   assert.equal(saved().effort, 'catalogue-unknown-effort');
+  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false);
+  assert.equal(firstRow().querySelector(`button[aria-label="${zh['rows.effortChoices']} 1"]`), null);
   assert.equal(firstRow().textContent.includes(zh['rows.hintEffortUnavailable']), false);
-  await choose(zh['rows.useDefaultEffort']);
-  assert.equal(saved().useDefaultEffort, true);
+
+  await act(async () => {
+    hostUser = { ...hostUser, rows: [{ ...hostUser.rows[0], effort: '' }] };
+    publishHost();
+  });
+  assert.equal(field().value, '');
+  await blur();
+  assert.equal(saved().effort, '', '原本不是模型默认时，空值不自动改成 default');
+
   await click(firstRow().querySelector('.dsh-judge-rule-model'));
   assert.doesNotMatch(firstRow().querySelector('[role=menu]').textContent, /retired-model/);
   await click(buttonIn(firstRow(), 'Plain model'));
   assert.equal(saved().model, 'plain');
-  assert.equal(saved().useDefaultEffort, true, '换模型后继续使用该模型的默认值');
+  assert.equal(saved().effort, '');
+  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false);
+  assert.ok(firstRow().querySelector('button.dsh-judge-rule-effort'), '有效模型恢复原下拉');
 });
 
 const logPanel = () => container.querySelector('.dsh-judge-log-panel');

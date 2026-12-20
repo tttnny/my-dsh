@@ -57,8 +57,8 @@ export const RULES_LIST_CSS = `
 .dsh-judge-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
 .dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .dsh-judge-rule-field-label { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
-.dsh-judge-rule-effort-input { display: flex; gap: 4px; align-items: center; min-width: 0; }
-.dsh-judge-rule-effort-input > span { flex: 1; min-width: 0; }
+.dsh-judge-rule-field > span.dsh-judge-rule-effort { box-sizing: border-box; width: 100%; min-width: 0; padding: 0 12px; border-color: var(--dsw-alias-border-l3); background: transparent; }
+.dsh-judge-rule-field > span.dsh-judge-rule-effort:focus-within { border-color: var(--dsw-alias-state-business-primary); }
 @media (pointer: coarse) { .dsh-judge-rule-editor { font: var(--dsw-font-m-16); } }
 `;
 
@@ -125,7 +125,7 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
   const selectedModel = modelChosen ? routeKey(provider, model) : undefined;
   const selectedEffort = selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`;
   const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
-  const effortMenuOpen = state.writable && openMenu === 'effort';
+  const effortMenuOpen = state.writable && efforts !== undefined && openMenu === 'effort';
 
   return (
     <div className="dsh-judge-rule-fields">
@@ -171,49 +171,50 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
       </div>
       <div className="dsh-judge-rule-field">
         <span className="dsh-judge-rule-field-label">{effortLabelText}</span>
-        <Menu
-          className="my-dsh-choice" minWidthFromAnchor
-          open={effortMenuOpen}
-          anchor={efforts === undefined ? (
-            <span className="dsh-judge-rule-effort-input">
-              <Input
-                type="text"
-                className="dsh-judge-rule-effort"
-                value={effortText}
-                readOnly={!state.writable || selection.useDefaultEffort === true}
-                placeholder={t('rows.effortPlaceholder')}
-                aria-label={`${effortLabelText}${suffix}`}
-                onChange={(event) => onEffort(event.target.value)}
-                onBlur={onCommit}
-              />
-              <Button className="my-dsh-menu" variant="outline" disabled={!state.writable}
-                aria-label={`${t('rows.effortChoices')}${suffix}`} aria-haspopup="menu" aria-expanded={effortMenuOpen}
-                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')} />
-            </span>
-          ) : (
-            <Button className="my-dsh-menu dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
-              aria-label={`${effortLabelText}${suffix} · ${effortText || t('rows.effortPlaceholder')}`}
-              aria-haspopup="menu" aria-expanded={effortMenuOpen}
-              onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
-              <span>{effortText || t('rows.effortPlaceholder')}</span>
-            </Button>
-          )}
-          items={[
-            { id: 'default', label: t('rows.useDefaultEffort') },
-            ...(efforts ?? []).map((value) => ({ id: `effort:${value}`, label: value })),
-            { id: 'unset', label: t('rows.effortPlaceholder') },
-          ]}
-          selectedId={selectedEffort}
-          onSelect={(id) => {
-            setOpenMenu(null);
-            if (id === selectedEffort) return;
-            onEffort(id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
-            onCommit();
-          }}
-          onClose={() => setOpenMenu(null)}
-          autoFocus
-          portal
-        />
+        {efforts === undefined ? (
+          <Input
+            type="text"
+            className="dsh-judge-rule-effort"
+            value={selection.useDefaultEffort === true ? 'default' : effort}
+            readOnly={!state.writable}
+            placeholder={t('rows.effortPlaceholder')}
+            aria-label={`${effortLabelText}${suffix}`}
+            onChange={(event) => onEffort(event.target.value)}
+            onBlur={() => {
+              if (!state.writable) return;
+              if (selection.useDefaultEffort === true) onEffort('default');
+              onCommit();
+            }}
+          />
+        ) : (
+          <Menu
+            className="my-dsh-choice" minWidthFromAnchor
+            open={effortMenuOpen}
+            anchor={(
+              <Button className="my-dsh-menu dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
+                aria-label={`${effortLabelText}${suffix} · ${effortText || t('rows.effortPlaceholder')}`}
+                aria-haspopup="menu" aria-expanded={effortMenuOpen}
+                onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
+                <span>{effortText || t('rows.effortPlaceholder')}</span>
+              </Button>
+            )}
+            items={[
+              { id: 'default', label: t('rows.useDefaultEffort') },
+              ...efforts.map((value) => ({ id: `effort:${value}`, label: value })),
+              { id: 'unset', label: t('rows.effortPlaceholder') },
+            ]}
+            selectedId={selectedEffort}
+            onSelect={(id) => {
+              setOpenMenu(null);
+              if (id === selectedEffort) return;
+              onEffort(id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
+              onCommit();
+            }}
+            onClose={() => setOpenMenu(null)}
+            autoFocus
+            portal
+          />
+        )}
       </div>
     </div>
   );
