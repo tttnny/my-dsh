@@ -266,7 +266,7 @@ await test('第一次保存未完成时切回原值，仍保存最后一次选�
   assert.equal(store.getState().judgeModel, '另一个页面改的模型');
 });
 
-await test('新会话默认切换一次写入 enabled 与 takeoverMode', async () => {
+await test('新会话默认模式切换一次写入 enabled 与 takeoverMode', async () => {
   const { store, host } = makeStore();
   assert.equal(store.getState().enabled, true);
   assert.equal(store.getState().takeoverMode, 'judge');
@@ -290,6 +290,14 @@ await test('新会话默认切换一次写入 enabled 与 takeoverMode', async (
   await store.commit('forceRoute');
   assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['forceRoute'], value: false }]);
   assert.equal(store.getState().forceRoute, false);
+});
+
+await test('旧 takeoverMode 的强制路由读取尊重显式 forceRoute', () => {
+  assert.equal(makeStore({ config: { takeoverMode: 'when-unspecified' } }).store.getState().forceRoute, false);
+  assert.equal(makeStore({ config: { takeoverMode: 'when-unspecified', forceRoute: true } }).store.getState().forceRoute, true);
+  assert.equal(makeStore({ config: { takeoverMode: 'force', forceRoute: false } }).store.getState().forceRoute, false);
+  assert.equal(makeStore({ config: { takeoverMode: 'force' } }).store.getState().forceRoute, true);
+  assert.equal(makeStore({ config: { takeoverMode: 'when-unspecified' } }).store.getState().takeoverMode, 'judge');
 });
 
 await test('保存新增行期间删除该行，最后的空清单也能保存', async () => {

@@ -991,6 +991,26 @@ await test('配置读取：编号按清单顺序给，永远从 1 连着', () =>
   assert.equal(readConfigState({ ...refs, logDetails: { get: () => false } }).logDetails, false);
 });
 
+await test('配置读取：旧 takeoverMode 仍兼容，显式 forceRoute 优先', () => {
+  const make = (takeoverMode, forceRoute) => ({
+    enabled: { get: () => true },
+    takeoverMode: { get: () => takeoverMode },
+    ...(forceRoute === undefined ? {} : { forceRoute: { get: () => forceRoute } }),
+    sessionOverrides: { get: () => ({}) },
+    logEnabled: { get: () => true },
+    endpointUrl: { get: () => '' },
+    judgeModel: { get: () => '' },
+    fixedRoute: { get: () => ({ provider: '', model: '', effort: '' }) },
+    rows: { get: () => [] },
+  });
+  assert.equal(readConfigState(make('force')).takeoverMode, 'judge');
+  assert.equal(readConfigState(make('force')).forceRoute, true);
+  assert.equal(readConfigState(make('when-unspecified')).forceRoute, false);
+  assert.equal(readConfigState(make('force', false)).forceRoute, false);
+  assert.equal(readConfigState(make('when-unspecified', true)).forceRoute, true);
+  assert.equal(readConfigState(make('judge')).forceRoute, true);
+});
+
 await test('配置读取：关掉的行留在清单里但不占编号', () => {
   const refs = {
     enabled: { get: () => true },

@@ -158,7 +158,7 @@ cd plugins/dsh-subagent-judge-dispatch && pnpm check
 - **`scripts/smoke-host.mjs`** 用 Cordis `Context` 验证 `agent/created` 的派工关联、原路线保留、实时允许名单、推理等级校验、共享时限、会话级三种选择与日志详情。使用真实 Connection 验证 `/api` 必须认证、匿名凭据被拒。还包含宿主消息模板契约测试（发件说明与回报指引改文案、缺失时的恢复识别，以及不吻合正文的拒绝）和旧环境变量密钥不再迁移的断言。
 - **`scripts/smoke-client.mjs`** 按 Web shell 的方式装载 `lib/client.js`（`window.__ModuleLoader__.load` 桩件），喂假 cordis 服务：断言卡片注册进 `plugins.bundle.config`、key 是包名、走 `slots.inject`、读本插件自己的命名空间与宿主那份「子代理可选用哪些模型」设置、以宿主在服务本条目为挂载条件、样式表在 `apply()` 追加一次且没写死色值，以及 zh/en 键集一致。它还断言模型菜单根列表与同 key 的 `conversation.input.model.pane` 注册、两侧共用表单与可选 `openBundle`、摘要/pane 行样式按宿主团队样式且旧 `.dsh-judge-session-*` 样式已移除；覆盖 `setupSettingsUi` 卸载清理（取消表单订阅、清空单例状态、撤下卡片注册）后重新挂载以及缺 `pluginNavigation` 时隐藏配置入口。它的守卫带反例断言（「守卫拒绝未声明的服务读取」必须抛）。
 - **`scripts/test-card.mjs`** 打的是 `src/`，守配置卡片状态机、先填密钥后换站点时的清理、失败的日志读取与重试、静默刷新、行提示单一来源、规则复制与批量启停、卸载清理与重挂、行标识在排序后保持不变，以及清单与判断服务设置的导入导出。
-- 新会话默认下拉检查覆盖按钮和浮层按内容定宽、宿主按钮和菜单接线，以及选择后返回焦点。`scripts/smoke-client.mjs` 检查构建后的样式，`scripts/test-render.mjs` 用宿主控件替身检查渲染和交互。实际尺寸和浮层定位仍需在浏览器里核对。
+- 新会话默认模式下拉检查覆盖按钮和浮层按内容定宽、宿主按钮和菜单接线，以及选择后返回焦点。`scripts/smoke-client.mjs` 检查构建后的样式，`scripts/test-render.mjs` 用宿主控件替身检查渲染和交互。实际尺寸和浮层定位仍需在浏览器里核对。
 - **`scripts/test-render.mjs`** 也用 React 和 jsdom 验证配置状态、就绪清单的「前往」聚焦、密钥站点变更提示、规则复制与批量启停、日志复制 JSON、窗口 focus 静默刷新、模型菜单根摘要（menuitem、data-model-menu-pane、状态与加载禁用、openPane）与同 key pane（三选一语义、初始焦点、配置按钮先 dismiss 再 openBundle、子代理隐藏与只读/锁定/失败逻辑）、导入确认和日志筛选，并断言日志详情不再剥离 `Timeline:` 前缀。
 - **`assert-lib-untracked.mjs`**：`lib/` 是构建镜像，不入 git。
 

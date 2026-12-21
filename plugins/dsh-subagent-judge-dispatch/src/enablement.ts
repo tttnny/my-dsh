@@ -1,4 +1,4 @@
-import { DEFAULT_TAKEOVER_MODE, LEGACY_TAKEOVER_MODES, TAKEOVER_MODES, type TakeoverMode } from './contract.ts';
+import { LEGACY_TAKEOVER_MODES, TAKEOVER_MODES, type TakeoverMode } from './contract.ts';
 
 export const DEFAULT_ENABLED = true;
 export const SETTINGS_NAMESPACE = 'dsh-subagent-judge-dispatch';
@@ -27,8 +27,4 @@ export function choiceFor(
   if (choice === true) return mode;
   if (choice === false) return 'off';
   return normalizeSessionChoice(choice) ?? fallback;
-}
-
-export function enabledFor(overrides: unknown, fallback: boolean, sessionId?: string): boolean {
-  return choiceFor(overrides, fallback, DEFAULT_TAKEOVER_MODE, sessionId) !== 'off';
 }

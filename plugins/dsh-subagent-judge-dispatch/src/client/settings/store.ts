@@ -3,6 +3,7 @@ import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controlle
 import { DEFAULT_ENABLED, type SessionChoice } from '../../enablement.ts';
 import {
   DEFAULT_FORCE_ROUTE, DEFAULT_TAKEOVER_MODE, KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PROBE_ROUTE_PATH,
+  resolveTakeoverSettings,
   type LogResult, type TakeoverMode,
 } from '../../contract.ts';
 import { DESCRIPTION_MAX_CHARS, isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
@@ -572,12 +573,11 @@ export class DispatchCardStore {
       return;
     }
     const rows = Array.isArray(value.rows) ? (value.rows as unknown[]).map(readRow) : [];
+    const takeover = resolveTakeoverSettings(value.takeoverMode, value.forceRoute);
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
-      takeoverMode: value.takeoverMode === 'fixed' ? 'fixed' : DEFAULT_TAKEOVER_MODE,
-      forceRoute: value.takeoverMode === 'force' || value.takeoverMode === 'when-unspecified'
-        ? value.takeoverMode === 'force'
-        : typeof value.forceRoute === 'boolean' ? value.forceRoute : DEFAULT_FORCE_ROUTE,
+      takeoverMode: takeover.takeoverMode,
+      forceRoute: takeover.forceRoute,
       logEnabled: typeof value.logEnabled === 'boolean' ? value.logEnabled : true,
       logDetails: value.logDetails !== false,
       endpointUrl: typeof value.endpointUrl === 'string' ? value.endpointUrl : '',
@@ -649,11 +649,6 @@ export class DispatchCardStore {
   toggle(key: 'enabled' | 'forceRoute' | 'logEnabled' | 'logDetails', value: boolean): void {
     this.stage({ [key]: value });
     void this.commit(key === 'enabled' ? 'judge' : key);
-  }
-
-  setTakeoverMode(takeoverMode: TakeoverMode): void {
-    this.stage({ takeoverMode });
-    void this.commit('takeoverMode');
   }
 
   setDefaultChoice(choice: SessionChoice): void {

@@ -8,6 +8,7 @@ import { Context, symbols } from '@deepseek-ai/cordis';
 import { apply as applyConnection, ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection';
 
 import * as plugin from '../lib/index.js';
+import { readConfigState } from '../src/server/config.ts';
 import { judgeKeyRef } from '../src/server/credentials.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -460,7 +461,7 @@ await test('新安装默认开启并默认判断任务类型，旧配置保留�
   const existing = plugin.Config({ enabled: false });
   assert.equal(defaults.enabled.get(), true);
   assert.equal(defaults.takeoverMode.get(), 'judge');
-  assert.equal(defaults.forceRoute.get(), true);
+  assert.equal(readConfigState(defaults).forceRoute, true);
   assert.equal(plugin.Config({ takeoverMode: 'judge', forceRoute: false }).forceRoute.get(), false);
   assert.equal(plugin.Config({ takeoverMode: 'fixed' }).takeoverMode.get(), 'fixed');
   assert.deepEqual(plugin.Config({}).fixedRoute.get(), { provider: '', model: '', effort: '' });

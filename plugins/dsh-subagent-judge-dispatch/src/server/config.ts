@@ -6,7 +6,7 @@ import { resolveEndpointUrl } from './endpoint.ts';
 import { numberTypeRows } from './judge-prompt.ts';
 import type { TypeRow } from './types.ts';
 import { DEFAULT_ENABLED, SESSION_CHOICES, type SessionOverrides } from '../enablement.ts';
-import { DEFAULT_FORCE_ROUTE, DEFAULT_TAKEOVER_MODE, LEGACY_TAKEOVER_MODES, TAKEOVER_MODES, type StoredTakeoverMode, type TakeoverMode } from '../contract.ts';
+import { DEFAULT_TAKEOVER_MODE, LEGACY_TAKEOVER_MODES, TAKEOVER_MODES, resolveTakeoverSettings, type StoredTakeoverMode, type TakeoverMode } from '../contract.ts';
 
 const TypeRowSchema = z.object({
   stableId: z.string().default(''),
@@ -30,7 +30,7 @@ const SessionChoiceSchema = z.union([...SESSION_CHOICES, ...LEGACY_TAKEOVER_MODE
 export const Config: Schema = z.object({
   enabled: z.boolean().default(DEFAULT_ENABLED).volatile(),
   takeoverMode: z.union([...TAKEOVER_MODES, ...LEGACY_TAKEOVER_MODES].map(mode => z.const(mode))).default(DEFAULT_TAKEOVER_MODE).volatile(),
-  forceRoute: z.boolean().default(DEFAULT_FORCE_ROUTE).volatile(),
+  forceRoute: z.boolean().volatile(),
   sessionOverrides: z.dict(z.union([z.boolean(), SessionChoiceSchema])).default({}).volatile(),
   logEnabled: z.boolean().default(true).volatile(),
   logDetails: z.boolean().default(true).volatile(),
@@ -98,11 +98,11 @@ export function readConfigRows(stored: readonly StoredRow[]): TypeRow[] {
 export function readConfigState(refs: PluginConfigRefs): Omit<ResolvedConfig, 'rows'> {
   const judgeModel = refs.judgeModel.get();
   const storedMode = refs.takeoverMode.get();
-  const legacy = storedMode === 'force' || storedMode === 'when-unspecified';
+  const takeover = resolveTakeoverSettings(storedMode, refs.forceRoute?.get());
   return {
     enabled: refs.enabled.get() ?? DEFAULT_ENABLED,
-    takeoverMode: storedMode === 'fixed' ? 'fixed' : DEFAULT_TAKEOVER_MODE,
-    forceRoute: legacy ? storedMode === 'force' : refs.forceRoute?.get() !== false,
+    takeoverMode: takeover.takeoverMode,
+    forceRoute: takeover.forceRoute,
     sessionOverrides: refs.sessionOverrides.get(),
     logEnabled: refs.logEnabled.get() !== false,
     logDetails: refs.logDetails?.get() !== false,
