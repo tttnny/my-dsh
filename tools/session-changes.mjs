@@ -113,7 +113,33 @@ function pathsIn(command, cwd) {
   return [...found]
 }
 
+const USAGE = `用法：node tools/session-changes.mjs [会话ID] [选项]
+
+从会话日志回顾落到仓库的文件与提交；不给会话 ID 时取最新会话。
+
+位置参数：
+  会话ID           会话标识，可带或不带 session- 前缀
+
+选项：
+  -h, --help       显示本帮助并退出
+  --json           输出 JSON
+  --stats          只输出该会话的工具调用统计（需要会话 ID）
+  --since <毫秒>    只看该时间之后的工具调用
+
+只读：读 ~/.dsh/sessions 下的会话日志，不写文件、不联网。`
+
 const args = process.argv.slice(2)
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(USAGE)
+  process.exit(0)
+}
+const knownFlags = new Set(['--json', '--stats', '--since'])
+for (const arg of args) {
+  if (arg.startsWith('-') && !knownFlags.has(arg)) {
+    console.error(`session-changes: 认不得的参数 ${arg}；用 --help 看用法`)
+    process.exit(2)
+  }
+}
 const json = args.includes('--json')
 const sinceIndex = args.indexOf('--since')
 const since = sinceIndex >= 0 ? Number(args[sinceIndex + 1]) : 0

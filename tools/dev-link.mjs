@@ -16,7 +16,34 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
+const USAGE = `用法：node tools/dev-link.mjs [选项]
+
+检查（--write 时修复）开发 profile 里指向仓库的插件软链。
+
+选项：
+  -h, --help              显示本帮助并退出
+  --write                 修复：重连软链、删孤儿软链（只用于开发 profile ${DEV_PROFILE}）
+  --package <包>          只查或只修这个包：包名或 plugins/、presets/ 下的目录名
+  --profile <名字>        只查这个 profile，默认 ${DEV_PROFILE}
+  --all-profiles          查所有 profile（只读）
+  --home <目录>           DSH_HOME，默认 ~/.dsh
+  --json                  输出 JSON
+
+会写文件：--write 时改 profile 的 node_modules 软链并跑 pnpm add；不加 --write 只读。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const args = parseArgs(argv);
+const knownOptions = new Set(['write', 'package', 'profile', 'all-profiles', 'home', 'json']);
+for (const key of Object.keys(args)) {
+  if (knownOptions.has(key)) continue;
+  console.error(`dev-link: 认不得的参数 --${key}；用 --help 看用法`);
+  process.exit(2);
+}
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const write = args.write === true;
 const onlyProfile = typeof args.profile === 'string'

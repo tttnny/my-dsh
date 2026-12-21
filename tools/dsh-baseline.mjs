@@ -35,7 +35,33 @@ function isEmptyLock(path) {
   return importers.split('\n').every((line) => !/^\s{2}\S/.test(line) || /^\s{2}\S+: \{\}\s*$/.test(line));
 }
 
-const args = parseArgs(process.argv.slice(2));
+const USAGE = `用法：node tools/dsh-baseline.mjs [选项]
+
+把各包的 engines.dsh 与 @deepseek-ai/ 依赖对齐到目标内核基线；默认干跑。
+
+选项：
+  -h, --help                  显示本帮助并退出
+  --check                     只检查：对齐退出 0，不对齐退出 1
+  --write                     落盘改写 package.json，并按需跑 pnpm install
+  --bump <patch|minor|major>  顺手把要改的包版本号升一级
+  --only <包,包>              只处理这些包：包名、目录名或 plugins/、presets/ 路径
+  --dsh <版本>                目标内核版本，默认当前内核
+
+会写文件：--write 改写 package.json、删空 lock，并跑 pnpm install（启动子进程）。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const args = parseArgs(argv);
+const knownOptions = new Set(['write', 'check', 'bump', 'only', 'dsh']);
+for (const key of Object.keys(args)) {
+  if (knownOptions.has(key)) continue;
+  console.error(`dsh-baseline: 认不得的参数 --${key}；用 --help 看用法`);
+  process.exit(2);
+}
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const write = args.write === true;
 const check = args.check === true;

@@ -5,6 +5,24 @@ import { basename } from 'node:path';
 import { listPackages, repoRoot } from './lib/repo.mjs';
 import { startTimer } from './lib/release-timing.mjs';
 
+const USAGE = `用法：node tools/publish-plan.mjs [选项]
+
+对照 package.json 与 registry 生成发布计划；不给 --packages 时自动挑可发的包。
+
+选项：
+  -h, --help          显示本帮助并退出
+  --packages <列表>    只判定这些包：包名、目录名，或 plugins/、presets/ 下的包路径；逗号或空白分隔
+  --dry-run           按打包判定；配合 --packages 时不查 registry
+  --json              JSON 写 stdout，摘要写 stderr
+
+会联网：每个候选包跑一次 npm view 查 registry；不写文件。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const planned = startTimer('生成发布计划');
 
 function parseArgs(argv) {
@@ -23,10 +41,10 @@ function stop(message, code = 2) {
   process.exit(code);
 }
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(argv);
 const known = new Set(['packages', 'json', 'dry-run']);
 for (const key of Object.keys(args)) {
-  if (!known.has(key)) stop(`认不得的参数 --${key}；只认 --packages、--json 与 --dry-run`);
+  if (!known.has(key)) stop(`认不得的参数 --${key}；只认 --packages、--json 与 --dry-run，--help 看用法`);
 }
 const json = args.json === true;
 const dryRun = args['dry-run'] === true;

@@ -14,6 +14,20 @@ import { startTimer, timed } from './lib/release-timing.mjs';
 
 const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 
+const USAGE = `用法：node tools/verify-release.mjs <发布记录 JSON> [选项]
+
+在隔离环境安装发布记录里的 npm 包，冷启动 Web 验证客户端。
+
+位置参数：
+  <发布记录 JSON>     CI 产出的回执（name / version / tag / sha256）
+
+选项：
+  -h, --help          显示本帮助并退出
+  --dsh-bin <路径>     用本机已有的 dsh，不安装内核
+  --registry <URL>     注册表，默认 ${defaultRegistry}
+
+会联网（下载发布包）；会启动 npm 与 dsh 子进程；临时工作区建在仓库 tmp/ 下，结束时删除。`;
+
 export function fetchVerifiedArchive(registry, entry, options = {}) {
   const { name, version, sha256 } = entry;
   const spec = `${name}@${version}`;
@@ -112,10 +126,20 @@ export async function prepareRelease(entries, prepare, download) {
 }
 
 async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(USAGE);
+    return;
+  }
+  for (const arg of argv) {
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--dsh-bin' || arg === '--registry' || arg.startsWith('--dsh-bin=') || arg.startsWith('--registry=')) continue;
+    throw new Error(`认不得的参数 ${arg}；用 --help 看用法`);
+  }
   const { values, positionals } = parseArgs({
-    allowPositionals: true, options: { 'dsh-bin': { type: 'string' }, registry: { type: 'string' } },
+    args: argv, allowPositionals: true, options: { 'dsh-bin': { type: 'string' }, registry: { type: 'string' } },
   });
-  if (positionals.length !== 1) throw new Error('用法：verify-release.mjs <发布记录 JSON> [--dsh-bin 路径] [--registry URL]');
+  if (positionals.length !== 1) throw new Error('用法：verify-release.mjs <发布记录 JSON> [--dsh-bin 路径] [--registry URL]；用 --help 看完整用法');
   const root = repoRoot(import.meta.dirname);
   const entries = selectReleasedPackages(root, readJson(positionals[0]));
   const registry = (values.registry ?? defaultRegistry).replace(/\/+$/u, '');

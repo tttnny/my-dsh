@@ -1,12 +1,21 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+
+function commonCheckout(root) {
+  const result = spawnSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' });
+  if (result.status !== 0) return undefined;
+  const dir = resolve(root, result.stdout.trim());
+  return dir.endsWith('.git') ? dirname(dir) : undefined;
+}
 
 export function dshSourceDir(root) {
+  const main = commonCheckout(root);
   const candidates = [
     process.env.DSH_SOURCE,
     resolve(root, '..', 'github', 'deepseek-harness'),
     resolve(root, '..', 'deepseek-harness'),
+    ...(main ? [resolve(main, '..', 'github', 'deepseek-harness'), resolve(main, '..', 'deepseek-harness')] : []),
   ].filter((dir) => typeof dir === 'string' && dir !== '');
   return candidates.find((dir) => existsSync(join(dir, '.git')));
 }

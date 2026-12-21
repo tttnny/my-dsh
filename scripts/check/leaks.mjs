@@ -5,6 +5,18 @@ import { fileURLToPath } from 'node:url';
 import { listPackages, repoRoot } from '../../tools/lib/repo.mjs';
 import { selectPackages } from './check-scope.mjs';
 
+const USAGE = `用法：node scripts/check/leaks.mjs [--staged | --archive <tgz> | --pack [包列表]]
+
+扫描敏感信息与调试产物；默认扫工作区（跟踪文件与未跟踪文件）。
+
+选项：
+  -h, --help          显示本帮助并退出
+  --staged            只扫暂存区
+  --archive <tgz>     只扫一个发布压缩包
+  --pack [包列表]      先 npm pack 再扫真实归档；可给逗号分隔的包
+
+只读扫描；--pack 会在 tmp/ 下打包，结束时删掉。`;
+
 const signatures = [
   ['私钥', /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/],
   ['访问令牌', /\b(?:npm_[A-Za-z0-9]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16}|sk-[A-Za-z0-9_-]{24,})\b/],
@@ -92,10 +104,11 @@ function scanBuilds(selected) {
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   try {
     const [, , option,file] = process.argv;
-    if (option === '--archive' && file) checkArchive(resolve(file));
+    if (process.argv.includes('--help') || process.argv.includes('-h')) console.log(USAGE);
+    else if (option === '--archive' && file) checkArchive(resolve(file));
     else if (option === '--pack') scanBuilds(file);
     else if (!option || option === '--staged') checkSources(process.cwd(), option === '--staged');
-    else throw Error('用法 node scripts/check/leaks.mjs [--staged | --archive <tgz> | --pack [包列表]]');
+    else throw Error(`认不得的参数 ${process.argv.slice(2).join(' ')}；用法 node scripts/check/leaks.mjs [--staged | --archive <tgz> | --pack [包列表]]（--help 看完整用法）`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

@@ -8,7 +8,29 @@ import { pluginDetails } from './lib/plugin-details.mjs';
 import { startTimer } from './lib/release-timing.mjs';
 import { checkArchive } from '../scripts/check/leaks.mjs';
 
-const [command, input, destination] = process.argv.slice(2);
+const USAGE = `用法：node tools/release-packages.mjs pack <计划 JSON> <产物目录>
+      node tools/release-packages.mjs publish <产物目录>
+
+pack     安装依赖、跑检查、npm pack 并校验压缩包，写 archives.json
+publish  上传已检查的压缩包，写 published.json
+
+选项：
+  -h, --help   显示本帮助并退出
+
+环境变量：
+  NODE_AUTH_TOKEN   publish 必需的 npm 令牌
+  DIST_TAG          发布标签，默认 latest
+  GITHUB_STEP_SUMMARY / GITHUB_OUTPUT  存在时写 CI 摘要与输出
+
+会启动子进程（pnpm / npm）；会写文件：产物目录与 CI 摘要；publish 会联网上传 npm。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const [command, input, destination] = argv;
 
 function summary(text) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
@@ -137,7 +159,9 @@ function publish(dir) {
 try {
   if (command === 'pack' && input && destination) pack(resolve(input), resolve(destination));
   else if (command === 'publish' && input && !destination) publish(resolve(input));
-  else throw new Error('用法：release-packages.mjs pack <计划 JSON> <产物目录> 或 publish <产物目录>');
+  else {
+    throw new Error(`认不得的参数或子命令 ${process.argv.slice(2).join(' ') || '（空）'}；用法：release-packages.mjs pack <计划 JSON> <产物目录> 或 publish <产物目录>（--help 看完整用法）`);
+  }
 } catch (error) {
   console.error('release-packages: ' + error.message);
   process.exitCode = 1;

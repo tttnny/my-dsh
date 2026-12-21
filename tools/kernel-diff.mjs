@@ -8,6 +8,27 @@ import { declaredRanges, installedKernels, listPackages, repoRoot } from './lib/
 
 const FLAGS = new Set(['--from-source', '--declared', '--presets', '--all', '--all-paths', '--list']);
 
+const USAGE = `用法：node tools/kernel-diff.mjs <旧版本> [新版本] [选项]
+      node tools/kernel-diff.mjs --list [--from-source]
+
+比较两个 DSH 版本：已装内核的安装产物，或源码 checkout 的两个 tag。
+
+位置参数：
+  <旧版本>        旧内核版本号
+  [新版本]        新内核版本号，默认本机最新已装内核
+
+选项：
+  -h, --help      显示本帮助并退出
+  --list          只列出可比的版本（加 --from-source 列源码 tag）
+  --from-source   按源码 tag 比（源码 checkout 用 DSH_SOURCE 指定）
+  --declared      只比本仓声明过的 @deepseek-ai/ 包
+  --only <包名>   只比指定包，可重复
+  --presets       顺带比官方 preset 的差异
+  --all           package.json 的版本号变动也列
+  --all-paths     --from-source 时列出 packages/ 之外的全部路径
+
+只读：读已装内核或源码 checkout，不写文件、不联网（git 除外）。`;
+
 function parseArgs(argv) {
   const out = { _: [], only: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -24,7 +45,19 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const args = parseArgs(argv);
+const knownOptions = new Set(['from-source', 'declared', 'presets', 'all', 'all-paths', 'list', 'only']);
+for (const key of Object.keys(args)) {
+  if (key === '_' || knownOptions.has(key)) continue;
+  console.error(`kernel-diff: 认不得的参数 --${key}；用 --help 看用法`);
+  process.exit(2);
+}
 const root = repoRoot(import.meta.dirname);
 const kernels = installedKernels();
 const fromSource = args['from-source'] === true;
@@ -67,7 +100,7 @@ if (args.list === true) {
 }
 
 if (args._.length === 0) {
-  console.error('用法：node tools/kernel-diff.mjs <旧版本> [新版本] [--from-source] [--declared] [--presets] [--only <包名>]... [--all]');
+  console.error('用法：node tools/kernel-diff.mjs <旧版本> [新版本] [--from-source] [--declared] [--presets] [--only <包名>]... [--all]；--help 看完整用法');
   process.exit(2);
 }
 const olderVersion = args._[0];

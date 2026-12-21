@@ -24,12 +24,32 @@ function parseArgs(argv) {
   return out;
 }
 
+const USAGE = `用法：node tools/market-index.mjs [选项]
+
+从 npm registry 读已发布版本，生成插件市场索引。
+
+选项：
+  -h, --help           显示本帮助并退出
+  --out <目录>          输出目录，默认 tmp/market
+  --url <绝对 URL>      索引地址，默认从 origin 推 GitHub Pages 地址
+  --registry <URL>      注册表，默认 ${defaultRegistry}
+  --expected <JSON>     断言这些 {name, version, tag} 已可列入索引
+  --json                结果以 JSON 输出
+
+会联网（读 registry）并写文件：<out>/index.json 与图标副本。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const indexed = startTimer('生成市场索引');
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(argv);
 const known = new Set(['out', 'url', 'registry', 'json', 'expected']);
 for (const key of Object.keys(args)) {
   if (!known.has(key)) {
-    console.error(`market-index: 认不得的参数 --${key}；只认 --out、--url、--registry、--json 与 --expected`);
+    console.error(`market-index: 认不得的参数 --${key}；只认 --out、--url、--registry、--json 与 --expected，--help 看用法`);
     process.exit(2);
   }
 }

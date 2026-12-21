@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { test } from 'node:test';
+
+const repo = resolve(import.meta.dirname, '../..');
+
+const tools = [
+  { file: 'tools/new-plugin.mjs', flags: ['--title', '--tool', '--host-only', '--config-ui', '--out', '--link'] },
+  { file: 'tools/worktree-links.mjs', flags: ['--dry-run', '--json'] },
+  { file: 'tools/session-changes.mjs', flags: ['--json', '--stats', '--since'] },
+  { file: 'tools/cache-evidence.mjs', flags: ['--single-session', '--check'] },
+  { file: 'tools/publish-plan.mjs', flags: ['--packages', '--dry-run', '--json'] },
+  { file: 'tools/market-index.mjs', flags: ['--out', '--url', '--registry', '--expected', '--json'] },
+  { file: 'tools/release-packages.mjs', flags: ['pack', 'publish'] },
+  { file: 'tools/verify-release.mjs', flags: ['--dsh-bin', '--registry'] },
+  { file: 'tools/kernel-diff.mjs', flags: ['--from-source', '--declared', '--presets', '--only'] },
+  { file: 'tools/dsh-env.mjs', flags: ['--dsh', '--json'] },
+  { file: 'tools/dev-link.mjs', flags: ['--write', '--package', '--profile', '--all-profiles', '--home'] },
+  { file: 'tools/dsh-baseline.mjs', flags: ['--check', '--write', '--bump', '--only'] },
+  { file: 'scripts/check/leaks.mjs', flags: ['--staged', '--archive', '--pack'] },
+];
+
+function sandbox(t) {
+  const tmp = join(repo, 'tmp');
+  mkdirSync(tmp, { recursive: true });
+  const dir = mkdtempSync(join(tmp, 'tool-help-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return {
+    dir,
+    env: {
+      ...process.env,
+      HOME: join(dir, 'home'),
+      DSH_HOME: join(dir, 'dsh'),
+      DSH_LAUNCHER_DIR: join(dir, 'launcher'),
+      DSH_PROFILE: 'web',
+      DSH_SOURCE: join(dir, 'source'),
+    },
+  };
+}
+
+function run(env, file, args) {
+  const result = spawnSync(process.execPath, [file, ...args], { cwd: repo, env, encoding: 'utf8' });
+  assert.ifError(result.error);
+  return result;
+}
+
+test('每个工具都能用 --help 或 -h 打印用法并以 0 退出', (t) => {
+  const { dir, env } = sandbox(t);
+  for (const { file, flags } of tools) {
+    for (const arg of ['--help', '-h']) {
+      const result = run(env, file, [arg]);
+      assert.equal(result.status, 0, `${file} ${arg} 退出码 ${result.status}\n${result.stdout}${result.stderr}`);
+      assert.ok(result.stdout.includes(basename(file)), `${file} 的用法里没有命令名：\n${result.stdout}`);
+      assert.ok(result.stdout.includes('--help'), `${file} 的用法里没有 --help`);
+      for (const flag of flags) {
+        assert.ok(result.stdout.includes(flag), `${file} 的用法里没有 ${flag}：\n${result.stdout}`);
+      }
+    }
+  }
+  assert.deepEqual(readdirSync(dir), [], '拿用法不该产生文件；有工具在打印帮助前做了别的事');
+});
+
+test('未知参数以非零退出，错误里指出那个参数', (t) => {
+  const { env } = sandbox(t);
+  for (const { file } of tools) {
+    const result = run(env, file, ['--not-a-real-option']);
+    assert.notEqual(result.status, 0, `${file} 对未知参数返回了 ${result.status}\n${result.stdout}`);
+    assert.match(result.stderr, /--not-a-real-option/, `${file} 的错误没提未知参数：\n${result.stderr}`);
+  }
+});

@@ -181,6 +181,10 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     runCheck('（详情配图门禁回归）', 'test-plugin-details.mjs', ['--test']);
     runCheck('（开发软链写入范围）', 'test-dev-link.mjs', ['--test']);
     runCheck('（工作树依赖软链）', 'test-worktree-links.mjs', ['--test']);
+    runCheck('（工具帮助契约）', 'test-tool-help.mjs', ['--test']);
+    runCheck('（代理文档）', 'agent-docs.mjs');
+    runCheck('（代理文档回归）', 'test-agent-docs.mjs', ['--test']);
+    runCheck('（DSH 源码发现）', 'test-dsh-source.mjs', ['--test']);
     runCheck('（环境诊断脱敏）', 'test-dsh-env.mjs', ['--test']);
     runCheck('（客户端清单解析）', 'test-client-bundles.mjs', ['--test']);
     runCheck('（检查范围）', 'test-check-scope.mjs', ['--test']);
@@ -190,6 +194,7 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);
     runCheck('（会话改动回顾）', 'test-session-changes.mjs', ['--test']);
     runCheck('（取证与代理工具）', 'test-agent-tools.mjs', ['--test']);
+    runCheck('（缓存取证校验）', 'test-cache-check.mjs', ['--test']);
     if (installedKernels().length === 0) {
       if (!json) console.log('check: 本机没有已安装的 DSH 内核，跳过内核基线检查');
     } else if (selected.length > 0) {

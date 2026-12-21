@@ -16,7 +16,30 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
+const USAGE = `用法：node tools/worktree-links.mjs [选项]
+
+把主 checkout 的 node_modules 软链进当前 git 工作树；工作树缺依赖时先跑它。
+
+选项：
+  -h, --help   显示本帮助并退出
+  --dry-run    只报告会建或改哪些软链，不写盘
+  --json       输出 JSON
+
+会写文件：在工作树的包目录里建 node_modules 软链（--dry-run 不写）。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const args = parseArgs(argv);
+const knownOptions = new Set(['dry-run', 'json']);
+for (const key of Object.keys(args)) {
+  if (knownOptions.has(key)) continue;
+  console.error(`worktree-links: 认不得的参数 --${key}；用 --help 看用法`);
+  process.exit(2);
+}
 const dryRun = args['dry-run'] === true;
 const json = args.json === true;
 

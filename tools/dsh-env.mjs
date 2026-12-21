@@ -28,7 +28,30 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
+const USAGE = `用法：node tools/dsh-env.mjs [选项]
+
+诊断仓库与 DSH 运行环境：DSH_HOME、profile、内核、源码与运行实例。
+
+选项：
+  -h, --help      显示本帮助并退出
+  --dsh <版本>    按指定内核版本诊断（未安装会报错）
+  --json          输出 JSON
+
+只读：读环境变量、DSH_HOME、内核安装目录与 git 状态，不写文件、不联网。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const args = parseArgs(argv);
+const knownOptions = new Set(['dsh', 'json']);
+for (const key of Object.keys(args)) {
+  if (knownOptions.has(key)) continue;
+  console.error(`dsh-env: 认不得的参数 --${key}；用 --help 看用法`);
+  process.exit(2);
+}
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const home = dshHome();
 const kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : process.env.DSH_KERNEL_VERSION);

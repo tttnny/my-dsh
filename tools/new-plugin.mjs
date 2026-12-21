@@ -19,12 +19,46 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
+const USAGE = `用法：node tools/new-plugin.mjs dsh-<name> [选项]
+
+按仓库约定铺一个新插件目录；默认同时生成宿主半边与浏览器半边。
+
+位置参数：
+  dsh-<name>           目录名：dsh- 加小写字母、数字、连字符
+
+选项：
+  -h, --help           显示本帮助并退出
+  --title <中文名>      locale 里的显示名，默认取目录名去掉 dsh-
+  --description <文本>  包描述，默认 TODO 占位
+  --tool <工具名>       注册的工具名，默认把目录名的连字符换成下划线
+  --host-only          只生成宿主半边
+  --config-ui          生成配置页入口（需要浏览器半边，不能与 --host-only 同用）
+  --out <目录>          输出目录，默认 <仓库>/plugins
+  --dsh <版本>          按指定 DSH 内核版本取依赖基线，默认当前内核
+  --link               装进开发 profile ${DEV_PROFILE}
+  --profile <名字>      配合 --link 的 profile，默认 ${DEV_PROFILE}
+  --no-install         只铺文件，不跑 pnpm install 与 pnpm check
+
+会写文件：新包目录；不加 --no-install 会启动 pnpm 子进程，--link 还会调用 dsh plugin。`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const args = parseArgs(argv);
+const knownOptions = new Set(['title', 'description', 'tool', 'host-only', 'config-ui', 'out', 'dsh', 'link', 'profile', 'no-install']);
+for (const key of Object.keys(args)) {
+  if (key === '_' || knownOptions.has(key)) continue;
+  console.error(`new-plugin: 认不得的参数 --${key}；用 --help 看用法`);
+  process.exit(2);
+}
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const dirName = args._[0];
 if (dirName === undefined || !/^dsh-[a-z0-9][a-z0-9-]*$/.test(dirName)) {
   console.error(`用法：node tools/new-plugin.mjs dsh-<name> [--title 中文名] [--tool 工具名] [--host-only | --config-ui] [--no-install] [--link [--profile ${DEV_PROFILE}]] [--out 目录]`);
-  console.error('  目录名要写成 dsh-<name>（小写字母、数字、连字符）');
+  console.error('  目录名要写成 dsh-<name>（小写字母、数字、连字符）；用 --help 看全部选项');
   process.exit(2);
 }
 
@@ -590,7 +624,7 @@ if (link) {
 }
 
 console.log('');
-if (configUI) console.log('配置页从 ./config-ui.js 引入 ConfigPage、ConfigGroup、ConfigRow、ConfigSwitch 和 ConfigError，示例见 docs/subsystem/plugin-pages.md');
+if (configUI) console.log('配置页从 ./config-ui.js 引入 ConfigPage、ConfigGroup、ConfigRow、ConfigSwitch 和 ConfigError；用法见 tools/ui/config-page.tsx 与 scripts/check/config-controls.test.mjs');
 console.log('new-plugin: 还差两步收尾');
 console.log(`  1. 根 README.md 的插件表加一行（同域行相邻并同步更新 rowspan，npm run check 会校验）：`);
 console.log(`     <td><a href="./plugins/${dirName}"><code>${pkgName}</code></a></td>`);
