@@ -274,11 +274,12 @@ check('模型菜单摘要行按宿主团队样式：34px、左右 8px、tertiary
   summaryRule.includes('height: 34px') && summaryRule.includes('padding: 0 8px')
     && /\.dsh-judge-summary-label\s*\{[^}]*flex:\s*1[^}]*text-overflow:\s*ellipsis/.test(cssText)
     && /\.dsh-judge-summary-state, \.dsh-judge-summary-chevron\s*\{[^}]*--dsw-alias-label-tertiary/.test(cssText));
-const paneRowRule = /\.dsh-judge-pane-row\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
-check('设置 pane 行与描述按宿主团队样式，开关覆盖整行点击区',
-  paneRowRule.includes('min-height: 34px') && paneRowRule.includes('padding: 0 8px')
-    && /\.dsh-judge-pane-toggle::after\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0/.test(cssText)
-    && /\.dsh-judge-pane-summary, \.dsh-judge-pane-desc\s*\{[^}]*padding: 4px 8px[^}]*--dsw-font-xxs-12/.test(cssText));
+const paneChoiceRule = /\.dsh-judge-pane-choice\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
+check('设置 pane 的四选一行按宿主团队样式，不再带摘要与说明的样式',
+  paneChoiceRule.includes('min-height: 34px') && paneChoiceRule.includes('padding: 0 8px')
+    && /\.dsh-judge-pane-choice:focus-visible\s*\{[^}]*--dsw-alias-interactive-bg-hover/.test(cssText)
+    && !cssText.includes('.dsh-judge-pane-summary')
+    && !cssText.includes('.dsh-judge-pane-desc'));
 const paneConfigRule = /\.dsh-judge-pane-config\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
 const paneActionRule = /\.dsh-judge-pane-action\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
 check('二级菜单配置按钮热区同原生菜单项',

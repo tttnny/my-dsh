@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import { Button, CodeBlock, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
 import controlsCss from '../../../../../tools/ui/config-controls.css';
-import { TAKEOVER_MODES } from '../../contract.ts';
+import { SESSION_CHOICES, type SessionChoice } from '../../enablement.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
 import { isInsecureHttpEndpoint } from '../../server/endpoint.ts';
 import { en, NS } from '../locales.ts';
@@ -26,18 +26,18 @@ const CARD_CSS = `
 .dsh-judge-summary-state[data-enabled] { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
 .dsh-judge-summary-chevron { width: 12px; height: 12px; }
 .dsh-judge-pane { display: flex; flex-direction: column; min-width: 0; }
-.dsh-judge-pane-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; padding: 0 8px; border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); }
-.dsh-judge-pane-label { min-width: 0; overflow-wrap: anywhere; }
-.dsh-judge-pane-row .dsh-judge-pane-toggle { position: static; flex: none; }
-.dsh-judge-pane-toggle::after { content: ''; position: absolute; inset: 0; border-radius: var(--dsw-radius-md); }
-.dsh-judge-pane-row:has(.dsh-judge-pane-toggle:focus-visible) { background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-judge-pane-summary, .dsh-judge-pane-desc { margin: 0; padding: 4px 8px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
+.dsh-judge-pane-choices { display: flex; flex-direction: column; gap: 2px; }
+.dsh-judge-pane-choice { display: flex; align-items: center; justify-content: space-between; gap: 16px; box-sizing: border-box; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); text-align: start; cursor: pointer; }
+.dsh-judge-pane-choice:disabled { opacity: 0.5; cursor: default; }
+.dsh-judge-pane-choice:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-judge-pane-choice-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dsh-judge-pane-choice-check { flex: none; width: 14px; height: 14px; }
 .dsh-judge-pane-action { display: flex; padding: 4px 0 0; }
 .dsh-judge-pane-config { display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; width: 100%; height: 34px; padding: 6px 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; font: var(--dsw-font-xs-13); text-align: start; }
 .dsh-judge-pane-config:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
 @media (hover: hover) { .dsh-judge-pane-config:hover { background: var(--dsw-alias-interactive-bg-hover); } }
 @media (hover: hover) {
-  .dsh-judge-summary:not(:disabled):hover, .dsh-judge-pane-row:has(.dsh-judge-pane-toggle:not(:disabled)):hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .dsh-judge-summary:not(:disabled):hover, .dsh-judge-pane-choice:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .dsh-judge-section { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 16px 18px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }
 .dsh-judge-head, .dsh-judge-actions, .dsh-judge-feedback, .dsh-judge-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
@@ -54,25 +54,15 @@ const CARD_CSS = `
 .dsh-judge-field-group { display: grid; align-content: start; min-width: 0; gap: 5px; font: var(--dsw-font-xs-13); }
 .dsh-judge-field-label { font: var(--dsw-font-xs-strong-13); }
 .dsh-judge-field-group > .my-dsh-choice { justify-self: start; }
-.dsh-judge-mode-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
-.dsh-judge-mode-line > .my-dsh-choice { justify-self: start; }
-.dsh-judge-mode-desc { flex: 1 1 240px; min-width: 0; }
 .dsh-judge-field { display: flex; box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-field input { box-sizing: border-box; width: 100%; min-width: 0; }
 .dsh-judge-fixed-model { display: grid; gap: 8px; min-width: 0; }
 .dsh-judge-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dsh-judge-switch-row > div { min-width: 0; }
-.dsh-judge-sample-text, .dsh-judge-paste { box-sizing: border-box; width: 100%; resize: vertical; border: 0; box-shadow: var(--dsw-elevation-soft); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: inherit; padding: 8px 10px; }
-.dsh-judge-sample-text { min-height: 5rem; max-height: 40vh; font: var(--dsw-font-xs-13); }
-.dsh-judge-sample-disclosure { display: grid; gap: 4px; }
-.dsh-judge-paste { min-height: 10rem; max-height: 45vh; font: var(--dsw-font-markdown-code-block); }
-.dsh-judge-paste:focus-visible, .dsh-judge-sample-text:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); }
+.dsh-judge-paste { box-sizing: border-box; width: 100%; resize: vertical; border: 0; box-shadow: var(--dsw-elevation-soft); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: inherit; padding: 8px 10px; min-height: 10rem; max-height: 45vh; font: var(--dsw-font-markdown-code-block); }
+.dsh-judge-paste:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); }
 .dsh-judge-feedback { font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
-.dsh-judge-sample-result { display: grid; gap: 4px; padding: 10px 0 0; border-top: 0.5px solid var(--dsw-alias-border-l3); }
-.dsh-judge-sample-result strong { font: var(--dsw-font-xs-strong-13); }
 .dsh-judge-modal { width: min(760px, 100%); max-height: min(85vh, 100%); --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-bg-l3); }
-.dsh-judge-prompt { max-height: 58vh; overflow: auto; }
-.dsh-judge-prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-judge-import-changes { margin: 8px 0 0; padding-inline-start: 20px; max-block-size: 40vh; overflow: auto; overflow-wrap: anywhere; font: var(--dsw-font-xs-13); }
 @container (max-width: 580px) {
   .dsh-judge-fields { grid-template-columns: minmax(0, 1fr); }
@@ -122,6 +112,10 @@ function sameRows(left: readonly TypeRowDraft[], right: readonly TypeRowDraft[])
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function choiceLabel(choice: SessionChoice, t: Translate): string {
+  return choice === 'off' ? t('sessionToggle.stateOff') : t(`takeoverMode.${choice}`);
+}
+
 function saveFeedback(state: PageState, section: Section, t: Translate, showSaved = true): ReactElement | null {
   if (!state.available) return null;
   const saving = state.writing === section;
@@ -135,9 +129,10 @@ function saveFeedback(state: PageState, section: Section, t: Translate, showSave
   if (saving) return <div className="dsh-judge-feedback dsh-judge-desc" role="status">{t('write.saving')}</div>;
   if (!state.writable) return null;
   const pending = section === 'rows' ? !sameRows(state.rows, state.committed.rows)
-    : section === 'judge' ? connectionDirty(state) || state.enabled !== state.committed.enabled
-      : section === 'fixedRoute' ? JSON.stringify(state.fixedRoute) !== JSON.stringify(state.committed.fixedRoute)
-      : state[section] !== state.committed[section];
+    : section === 'judge' ? connectionDirty(state)
+      : section === 'defaultChoice' ? state.enabled !== state.committed.enabled || state.takeoverMode !== state.committed.takeoverMode
+        : section === 'fixedRoute' ? JSON.stringify(state.fixedRoute) !== JSON.stringify(state.committed.fixedRoute)
+          : state[section] !== state.committed[section];
   if (!pending && !showSaved) return null;
   return <div className="dsh-judge-feedback dsh-judge-desc" role="status">{t(pending ? 'write.pending' : 'write.saved')}</div>;
 }
@@ -189,15 +184,6 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const [copyNote, setCopyNote] = useState<{ ok: boolean; section: ImportSection } | null>(null);
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<Probe | null>(null);
-  const [sample, setSample] = useState({ text: '', label: '' });
-  const [sampling, setSampling] = useState(false);
-  const [sampleResult, setSampleResult] = useState<{
-    input: typeof sample; revision: number; rows: TypeRowDraft[]; result: Awaited<ReturnType<typeof dispatchCardStore.sample>>;
-  } | null>(null);
-  const [preview, setPreview] = useState<{ body: string | null; origin?: string; sample: boolean; writeFailed?: boolean } | null>(null);
-  const [previewing, setPreviewing] = useState(false);
-  const previewButton = useRef<HTMLButtonElement | null>(null);
-
   useEffect(() => () => { void dispatchCardStore.flush(); }, []);
   useEffect(() => { void dispatchCardStore.loadModels(); }, []);
   useEffect(() => {
@@ -217,9 +203,8 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const keyConfigured = origin === savedOrigin && state.key.configured;
   const usableCount = state.committed.rows.filter(row =>
     dispatchCardStore.rowUsable(row) && ruleModelProblem(state, row) === undefined).length;
-  const fixedMode = state.takeoverMode === 'fixed';
-  const rewriteTitle = t(fixedMode ? 'switch.rewrite.fixedTitle' : 'switch.rewrite.title');
-  const rewriteDesc = t(fixedMode ? 'switch.rewrite.fixedDesc' : 'switch.rewrite.desc');
+  const defaultChoice: SessionChoice = state.enabled ? state.takeoverMode : 'off';
+  const fixedMode = defaultChoice === 'fixed';
   const insecureEndpoint = isInsecureHttpEndpoint(state.endpointUrl);
   const fixedRoute = state.committed.fixedRoute;
   const fixedChosen = fixedRoute.provider.trim() !== '' && fixedRoute.model.trim() !== ''
@@ -252,9 +237,6 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
   const setupReady = issues.length === 0 && state.catalogStatus === 'ready';
   const count = t('ready.count').replace('{used}', String(usableCount)).replace('{total}', String(state.committed.rows.length));
   const probeStale = probe !== null && (connectionDirty(state) || probe.revision !== state.connectionRevision);
-  const result = sampleResult?.input === sample && sampleResult.revision === state.connectionRevision
-    && sameRows(sampleResult.rows, state.committed.rows) ? sampleResult.result : undefined;
-
   const closeImport = () => { setImportSection(null); setImportDraft(null); };
   const showImport = (section: ImportSection) => {
     setImportSection(section);
@@ -327,31 +309,6 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
       setProbe({ revision: snapshot.connectionRevision, result, at: Date.now() });
     } finally { setProbing(false); }
   };
-  const prepareSample = async (): Promise<{ state: PageState; writeFailed: boolean }> => {
-    void dispatchCardStore.commit('judge');
-    await dispatchCardStore.commit('rows');
-    const current = getState();
-    return { state: current, writeFailed: connectionDirty(current) || !sameRows(current.rows, current.committed.rows) };
-  };
-  const openPreview = async () => {
-    setPreviewing(true);
-    try {
-      const { state: snapshot, writeFailed } = await prepareSample();
-      const body = writeFailed ? null : await dispatchCardStore.preview(sample.text, sample.label);
-      setPreview({ body, writeFailed, origin: judgeOrigin(snapshot.committed.endpointUrl), sample: !!(sample.text || sample.label) });
-    } finally { setPreviewing(false); }
-  };
-  const runSample = async () => {
-    if (origin === undefined) return;
-    setSampling(true);
-    setSampleResult(null);
-    try {
-      const { state: snapshot, writeFailed } = await prepareSample();
-      const result = writeFailed ? { ok: false as const, reason: 'write' as const }
-        : await dispatchCardStore.sample(sample.text, sample.label, origin);
-      setSampleResult({ input: sample, revision: snapshot.connectionRevision, rows: snapshot.committed.rows, result });
-    } finally { setSampling(false); }
-  };
 
   const settings = (
     <div className="dsh-judge-panel">
@@ -382,102 +339,87 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         {state.available && !state.writable && <p className="dsh-judge-desc">{t('ready.readOnly')}</p>}
       </section>
 
-      <section className="dsh-judge-section" aria-labelledby="judge-connection-title">
-        <div className="dsh-judge-head">
-          <h3 className="dsh-judge-title" id="judge-connection-title">
-            {fixedMode ? t('modelSelection.title') : t('judge.title')}
-          </h3>
-          {!fixedMode && transfer('judge')}
-        </div>
+      <section className="dsh-judge-section" aria-labelledby="judge-takeover-label">
         <div className="dsh-judge-switch-row">
-          <div><div className="dsh-judge-field-label">{rewriteTitle}</div><p className="dsh-judge-desc">{rewriteDesc}</p></div>
-          <Switch checked={state.enabled} onChange={value => dispatchCardStore.toggle('enabled', value)} label={rewriteTitle} disabled={!state.writable} />
+          <h3 className="dsh-judge-title" id="judge-takeover-label">{t('newSessionDefault.label')}</h3>
+          <Menu className="my-dsh-choice" open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
+            selectedId={defaultChoice}
+            items={SESSION_CHOICES.map(choice => ({ id: choice, label: choiceLabel(choice, t) }))}
+            anchor={<Button ref={takeoverTrigger} variant="outline" className="my-dsh-menu dsh-judge-mode-trigger" disabled={!state.writable}
+              aria-haspopup="menu" aria-expanded={takeoverMenuOpen} aria-labelledby="judge-takeover-label judge-takeover-value"
+              onClick={() => setMenu(takeoverMenuOpen ? null : 'takeover')}>
+              <span id="judge-takeover-value">{choiceLabel(defaultChoice, t)}</span>
+            </Button>}
+            onSelect={id => {
+              takeoverTrigger.current?.focus({ preventScroll: true });
+              setMenu(null);
+              const choice = SESSION_CHOICES.find(value => value === id);
+              if (choice !== undefined && choice !== defaultChoice) dispatchCardStore.setDefaultChoice(choice);
+            }} />
         </div>
-        <div className="dsh-judge-field-group">
-          <span id="judge-takeover-label" className="dsh-judge-field-label">{t('takeoverMode.label')}</span>
-          <div className="dsh-judge-mode-line">
-            <Menu className="my-dsh-choice" open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
-              selectedId={state.takeoverMode}
-              items={TAKEOVER_MODES.map(mode => ({ id: mode, label: t(`takeoverMode.${mode}`) }))}
-              anchor={<Button ref={takeoverTrigger} variant="outline" className="my-dsh-menu dsh-judge-mode-trigger" disabled={!state.writable}
-                aria-haspopup="menu" aria-expanded={takeoverMenuOpen} aria-labelledby="judge-takeover-label judge-takeover-value"
-                onClick={() => setMenu(takeoverMenuOpen ? null : 'takeover')}>
-                <span id="judge-takeover-value">{t(`takeoverMode.${state.takeoverMode}`)}</span>
-              </Button>}
-              onSelect={id => {
-                takeoverTrigger.current?.focus({ preventScroll: true });
-                setMenu(null);
-                const mode = TAKEOVER_MODES.find(value => value === id);
-                if (mode !== undefined && mode !== state.takeoverMode) dispatchCardStore.setTakeoverMode(mode);
-              }} />
-            <p className="dsh-judge-desc dsh-judge-mode-desc" data-mode={state.takeoverMode}>{t(`takeoverMode.${state.takeoverMode}Desc`)}</p>
-          </div>
-        </div>
-        {saveFeedback(state, 'takeoverMode', t, false)}
-        {fixedMode && (
-          <div className="dsh-judge-field-group" id="judge-fixed-model" tabIndex={-1}>
-            <div className="dsh-judge-field-label">{t('fixedModel.title')}</div>
-            <p className="dsh-judge-desc">{t('fixedModel.desc')}</p>
-            {state.catalogStatus !== 'ready' ? (
-              <div className="dsh-judge-feedback">
-                <span className="dsh-judge-desc" role="status">
-                  {t(state.catalogStatus === 'loading' ? 'rows.catalogLoading' : 'rows.catalogUnavailable')}
-                </span>
-                {state.catalogStatus === 'unavailable' && <Button size="sm" variant="outline"
-                  onClick={() => void dispatchCardStore.loadModels()}>{t('rows.catalogRetry')}</Button>}
-              </div>
-            ) : state.models.length === 0 ? <p className="dsh-judge-desc">{t('rows.catalogEmpty')}</p>
-              : <FixedModelPicker state={state} t={t} />}
-            {saveFeedback(state, 'fixedRoute', t, false)}
-          </div>
-        )}
-        {!fixedMode && <>
-          <div className="dsh-judge-fields">
-            <label className="dsh-judge-field-group" htmlFor="judge-service-address">
-              <span className="dsh-judge-field-label">{t('judge.endpoint')}</span>
-              <Input id="judge-service-address" aria-label={t('judge.endpoint')} className="dsh-judge-field" type="url" value={state.endpointUrl} disabled={!state.writable}
-                onChange={event => dispatchCardStore.field('endpointUrl', event.target.value)} onBlur={commitJudge} />
-              <span className="dsh-judge-desc">{t('judge.endpointDesc')}</span>
-            </label>
-            <label className="dsh-judge-field-group" htmlFor="judge-service-model">
-              <span className="dsh-judge-field-label">{t('judge.model')}</span>
-              <Input id="judge-service-model" aria-label={t('judge.model')} className="dsh-judge-field" value={state.judgeModel} disabled={!state.writable}
-                onChange={event => dispatchCardStore.field('judgeModel', event.target.value)} onBlur={commitJudge} />
-              <span className="dsh-judge-desc">{t('judge.modelDesc')}</span>
-            </label>
-            <label className="dsh-judge-field-group" htmlFor="judge-service-key">
-              <span className="dsh-judge-field-label">{t('judge.key')}</span>
-              <Input id="judge-service-key" aria-label={t('judge.key')} className="dsh-judge-field" type="password" autoComplete="new-password" value={state.key.text}
-                placeholder={t(keyConfigured ? 'judge.keyPlaceholderSet' : 'judge.keyPlaceholder')}
-                disabled={state.key.unavailable || !state.writable || !origin}
-                onChange={event => dispatchCardStore.key(event.target.value)} onBlur={commitJudge}
-                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitJudge(); } }} />
-              <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : state.key.originChanged && !keyConfigured ? 'judge.keyOriginChanged' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
-            </label>
-          </div>
-                    {insecureEndpoint && <span className="dsh-judge-note-bad">{t('judge.httpWarning')}</span>}
-          {state.key.failed && <div className="dsh-judge-feedback">
-            <span className="dsh-judge-note-bad" role="alert">{t('judge.keyFailed').replace('{error}', state.key.error || t('write.invalid'))}</span>
-            <Button size="sm" variant="outline" disabled={!state.writable || state.writing !== ''} onClick={commitJudge}>{t('write.retry')}</Button>
-          </div>}
-          <div className="dsh-judge-feedback">
-            <Button size="sm" variant="outline" disabled={probing || !origin || !state.judgeModel.trim() || state.writing !== ''}
-              onClick={() => void runProbe()}>{t(probing ? 'judge.probing' : 'judge.probe')}</Button>
-            {!probing && <span role="status" className={probe === null || probeStale ? 'dsh-judge-desc' : probe.result.ok ? 'dsh-judge-note-ok' : 'dsh-judge-note-bad'}>
-              {probe === null ? t('judge.notTested') : probeStale ? t('judge.testStale') : probe.result.ok
-                ? t('judge.probeOk').replace('{latency}', String(probe.result.latencyMs))
-                : t('judge.probeFail').replace('{reason}', reasonText(probe.result.reason))}
-              {probe && !probeStale && !probe.result.ok && probe.result.httpStatus !== undefined
-                && t('judge.probeHttpStatus').replace('{status}', String(probe.result.httpStatus))}
-              {probe && !probeStale && <> · <time dateTime={new Date(probe.at).toISOString()}>{new Date(probe.at).toLocaleTimeString()}</time></>}
-            </span>}
-          </div>
-          {copied('judge')}
-          {saveFeedback(state, 'judge', t)}
-        </>}
+        <p className="dsh-judge-desc dsh-judge-mode-desc" data-mode={defaultChoice}>{t(`takeoverMode.${defaultChoice}Desc`)}</p>
+        {saveFeedback(state, 'defaultChoice', t, false)}
       </section>
 
-      {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-rules-title">
+      <section className="dsh-judge-section" aria-labelledby="judge-connection-title">
+        <div className="dsh-judge-head">
+          <h3 className="dsh-judge-title" id="judge-connection-title">{t('takeoverMode.judge')}</h3>
+          {transfer('judge')}
+        </div>
+        <div className="dsh-judge-switch-row">
+          <div>
+            <div className="dsh-judge-field-label">{t('forceRoute.title')}</div>
+            <p className="dsh-judge-desc">{t('forceRoute.desc')}</p>
+          </div>
+          <Switch checked={state.forceRoute} onChange={value => dispatchCardStore.toggle('forceRoute', value)}
+            label={t('forceRoute.title')} disabled={!state.writable} />
+        </div>
+        {saveFeedback(state, 'forceRoute', t, false)}
+        <div className="dsh-judge-fields">
+          <label className="dsh-judge-field-group" htmlFor="judge-service-address">
+            <span className="dsh-judge-field-label">{t('judge.endpoint')}</span>
+            <Input id="judge-service-address" aria-label={t('judge.endpoint')} className="dsh-judge-field" type="url" value={state.endpointUrl} disabled={!state.writable}
+              onChange={event => dispatchCardStore.field('endpointUrl', event.target.value)} onBlur={commitJudge} />
+            <span className="dsh-judge-desc">{t('judge.endpointDesc')}</span>
+          </label>
+          <label className="dsh-judge-field-group" htmlFor="judge-service-model">
+            <span className="dsh-judge-field-label">{t('judge.model')}</span>
+            <Input id="judge-service-model" aria-label={t('judge.model')} className="dsh-judge-field" value={state.judgeModel} disabled={!state.writable}
+              onChange={event => dispatchCardStore.field('judgeModel', event.target.value)} onBlur={commitJudge} />
+            <span className="dsh-judge-desc">{t('judge.modelDesc')}</span>
+          </label>
+          <label className="dsh-judge-field-group" htmlFor="judge-service-key">
+            <span className="dsh-judge-field-label">{t('judge.key')}</span>
+            <Input id="judge-service-key" aria-label={t('judge.key')} className="dsh-judge-field" type="password" autoComplete="new-password" value={state.key.text}
+              placeholder={t(keyConfigured ? 'judge.keyPlaceholderSet' : 'judge.keyPlaceholder')}
+              disabled={state.key.unavailable || !state.writable || !origin}
+              onChange={event => dispatchCardStore.key(event.target.value)} onBlur={commitJudge}
+              onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitJudge(); } }} />
+            <span className="dsh-judge-desc">{t(state.key.unavailable ? 'judge.keyUnavailable' : !origin ? 'key.endpointRequired' : state.key.originChanged && !keyConfigured ? 'judge.keyOriginChanged' : keyConfigured ? 'judge.keySet' : 'judge.keyUnset')}</span>
+          </label>
+        </div>
+        {insecureEndpoint && <span className="dsh-judge-note-bad">{t('judge.httpWarning')}</span>}
+        {state.key.failed && <div className="dsh-judge-feedback">
+          <span className="dsh-judge-note-bad" role="alert">{t('judge.keyFailed').replace('{error}', state.key.error || t('write.invalid'))}</span>
+          <Button size="sm" variant="outline" disabled={!state.writable || state.writing !== ''} onClick={commitJudge}>{t('write.retry')}</Button>
+        </div>}
+        <div className="dsh-judge-feedback">
+          <Button size="sm" variant="outline" disabled={probing || !origin || !state.judgeModel.trim() || state.writing !== ''}
+            onClick={() => void runProbe()}>{t(probing ? 'judge.probing' : 'judge.probe')}</Button>
+          {!probing && <span role="status" className={probe === null || probeStale ? 'dsh-judge-desc' : probe.result.ok ? 'dsh-judge-note-ok' : 'dsh-judge-note-bad'}>
+            {probe === null ? t('judge.notTested') : probeStale ? t('judge.testStale') : probe.result.ok
+              ? t('judge.probeOk').replace('{latency}', String(probe.result.latencyMs))
+              : t('judge.probeFail').replace('{reason}', reasonText(probe.result.reason))}
+            {probe && !probeStale && !probe.result.ok && probe.result.httpStatus !== undefined
+              && t('judge.probeHttpStatus').replace('{status}', String(probe.result.httpStatus))}
+            {probe && !probeStale && <> · <time dateTime={new Date(probe.at).toISOString()}>{new Date(probe.at).toLocaleTimeString()}</time></>}
+          </span>}
+        </div>
+        {copied('judge')}
+        {saveFeedback(state, 'judge', t)}
+      </section>
+
+      <section className="dsh-judge-section" aria-labelledby="judge-rules-title">
         <div className="dsh-judge-head">
           <h3 className="dsh-judge-title" id="judge-rules-title" tabIndex={-1}>{t('rows.title')}</h3>
           <div className="dsh-judge-actions">
@@ -500,39 +442,27 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         {state.rows.length === 0 ? <p className="dsh-judge-desc">{t('rows.empty')}</p> : <RulesList state={state} t={t} />}
         {copied('rows')}
         {saveFeedback(state, 'rows', t)}
-      </section>}
+      </section>
 
-      {!fixedMode && <section className="dsh-judge-section" aria-labelledby="judge-sample-title">
-        <div className="dsh-judge-head"><h3 className="dsh-judge-title" id="judge-sample-title">{t('sample.title')}</h3></div>
-        <div className="dsh-judge-sample-disclosure" id="judge-sample-disclosure">
-          <p className="dsh-judge-desc">{origin === undefined ? t('sample.destinationMissing') : t('sample.destination').replace('{origin}', origin)}</p>
-          {insecureEndpoint && <span className="dsh-judge-note-bad" role="alert">{t('judge.httpWarning')}</span>}
-          <p className="dsh-judge-desc">{t('sample.desc')}</p>
+      <section className="dsh-judge-section" aria-labelledby="judge-fixed-model-title">
+        <div className="dsh-judge-head">
+          <h3 className="dsh-judge-title" id="judge-fixed-model-title">{t('fixedModel.title')}</h3>
         </div>
-        <label className="dsh-judge-field-group" htmlFor="judge-sample-label">
-          <span className="dsh-judge-field-label">{t('sample.label')}</span>
-          <Input id="judge-sample-label" aria-label={t('sample.label')} className="dsh-judge-field" value={sample.label} maxLength={500}
-            onChange={event => setSample({ ...sample, label: event.target.value })} />
-        </label>
-        <label className="dsh-judge-field-group" htmlFor="judge-sample-text">
-          <span className="dsh-judge-field-label">{t('sample.task')}</span>
-          <textarea id="judge-sample-text" className="dsh-judge-sample-text" value={sample.text} maxLength={10000}
-            onChange={event => setSample({ ...sample, text: event.target.value })} />
-        </label>
-        <div className="dsh-judge-actions">
-          <Button size="sm" variant="primary" aria-describedby="judge-sample-disclosure"
-            disabled={sampling || !sample.text.trim() || !state.available || !origin || !state.judgeModel.trim()}
-            onClick={() => void runSample()}>{t(sampling ? 'sample.running' : 'sample.send')}</Button>
-          <Button size="sm" variant="outline" aria-haspopup="dialog" disabled={previewing || !state.available}
-            onClick={event => { previewButton.current = event.currentTarget; void openPreview(); }}>{t('preview.open')}</Button>
+        <p className="dsh-judge-desc">{t('fixedModel.desc')}</p>
+        <div className="dsh-judge-field-group" id="judge-fixed-model" tabIndex={-1}>
+          {state.catalogStatus !== 'ready' ? (
+            <div className="dsh-judge-feedback">
+              <span className="dsh-judge-desc" role="status">
+                {t(state.catalogStatus === 'loading' ? 'rows.catalogLoading' : 'rows.catalogUnavailable')}
+              </span>
+              {state.catalogStatus === 'unavailable' && <Button size="sm" variant="outline"
+                onClick={() => void dispatchCardStore.loadModels()}>{t('rows.catalogRetry')}</Button>}
+            </div>
+          ) : state.models.length === 0 ? <p className="dsh-judge-desc">{t('rows.catalogEmpty')}</p>
+            : <FixedModelPicker state={state} t={t} />}
+          {saveFeedback(state, 'fixedRoute', t, false)}
         </div>
-        {result && <div className="dsh-judge-sample-result" role="status">
-          <strong>{t(result.ok ? 'sample.valid' : 'sample.failed')}</strong>
-          {result.route && <span className="dsh-judge-desc">{[result.route.provider, result.route.model, result.route.reasoningEffort ?? t('rows.effortDefault')].join(' · ')}</span>}
-          {result.typeId != null && <span className="dsh-judge-desc">{t('sample.matched').replace('{id}', String(result.typeId))}</span>}
-          {!result.ok && <span className="dsh-judge-desc">{result.reason === 'write' ? t('write.invalid') : reasonText(result.reason)}</span>}
-        </div>}
-      </section>}
+      </section>
     </div>
   );
 
@@ -564,18 +494,6 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         </>}
       </div>
 
-      <Modal open={preview !== null} onClose={() => {
-        setPreview(null);
-        requestAnimationFrame(() => previewButton.current?.focus());
-      }} title={t('preview.title')} closeLabel={t('preview.close')} className="dsh-judge-modal">
-        {preview && <>
-          <p className="dsh-judge-desc">{preview.origin === undefined ? '' : `${t('preview.destination').replace('{origin}', preview.origin)} `}
-            {t(preview.sample ? 'preview.sample' : 'preview.desc')}</p>
-          {preview.body === null ? <p className="dsh-judge-note-bad" role="alert">{t(preview.writeFailed ? 'write.invalid' : 'preview.failed')}</p> : (
-            <div className="dsh-judge-prompt"><CodeBlock code={preview.body} copyLabel={t('preview.copy')} copiedLabel={t('preview.copied')} /></div>
-          )}
-        </>}
-      </Modal>
       <Modal open={importSection !== null} onClose={closeImport} title={t(importSection === 'judge' ? 'judge.importTitle' : 'rows.importTitle')}
         closeLabel={t(importSection === 'judge' ? 'judge.importClose' : 'rows.importClose')}
         description={t(importDraft ? 'import.review' : importSection === 'judge' ? 'judge.importDesc' : 'rows.importDesc')} className="dsh-judge-modal"

@@ -54,7 +54,7 @@
     <tr>
       <td rowspan="3"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
       <td><a href="./plugins/dsh-subagent-judge-dispatch"><code>@lynn123411/dsh-subagent-judge-dispatch</code></a></td>
-      <td><b>判断式子代理指派</b><br>派工时把任务文字交给一个判断模型，让它在你自己写的任务类型清单里挑一个编号，据此改写这个子代理使用的模型与思考强度。模型菜单里可直接配置并看当前策略。</td>
+      <td><b>子代理增强</b><br>派工时把任务文字交给一个判断模型，让它在你自己写的任务类型清单里挑一个编号，据此改写这个子代理使用的模型与思考强度。模型菜单里可直接切换关闭、判断任务类型、固定子代理模型三种；判断任务类型时可用「强制路由」开关决定是否覆盖主代理指定的模型。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-subagent-judge-dispatch</code></td>
     </tr>
     <tr>

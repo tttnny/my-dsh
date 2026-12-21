@@ -93,6 +93,7 @@ const primitives = primitivesStub({
     : null,
   Input: ({ className, ...rest }) => createElement('input', { ...rest, className }),
   IconChevronRightOutlineRegular: ({ className, ...rest }) => createElement('span', { className, 'aria-hidden': rest['aria-hidden'] }),
+  IconCheckOutlineRegular: ({ className, ...rest }) => createElement('span', { className, 'aria-hidden': rest['aria-hidden'] }),
   Button: ({ children, variant, size, icon, ...attributes }) => createElement(
     'button',
     { type: 'button', ...attributes },
@@ -156,6 +157,8 @@ const exported = await loadClientBundle({ root, primitives });
 let hostBase = {};
 let hostUser = {
   logEnabled: true,
+  takeoverMode: 'judge',
+  forceRoute: true,
   endpointUrl: 'http://127.0.0.1:3425',
   judgeModel: 'bailian-decision/decision-model-preview',
   rows: [{ description: '机械修改', provider: 'magpie', model: 'deepseek/deepseek-flash', effort: 'low' }],
@@ -259,17 +262,9 @@ assert.ok(seat !== undefined, '配置卡片没有注册');
 
 let logResponse = async () => new Response(JSON.stringify({ ok: true, entries: ENTRIES }), { status: 200 });
 let probeResponse = { ok: true, latencyMs: 7 };
-let sampleResponse = { ok: true, route: { model: 'fake-model', provider: 'sample-provider' }, typeId: 1 };
-const serviceCalls = [];
-globalThis.fetch = async (url, init) => {
+globalThis.fetch = async (url) => {
   if (String(url).endsWith('/log')) return logResponse();
   if (String(url).endsWith('/probe')) return Response.json(probeResponse);
-  if (String(url).endsWith('/preview') || String(url).endsWith('/sample')) {
-    const input = init?.body ? JSON.parse(init.body) : {};
-    serviceCalls.push({ url, input });
-    return String(url).endsWith('/preview') ? Response.json({ ok: true, preview: JSON.stringify(input) })
-      : Response.json(sampleResponse);
-  }
   return new Response(JSON.stringify({ ok: true }), { status: 200 });
 };
 
@@ -294,7 +289,8 @@ const buttonIn = (root, text) => [...(root?.querySelectorAll('button') ?? [])]
   .find((node) => node.textContent?.trim() === text);
 const judgeSection = () => container.querySelector('[aria-labelledby="judge-connection-title"]');
 const rowsSection = () => container.querySelector('[aria-labelledby="judge-rules-title"]');
-const sampleSection = () => container.querySelector('[aria-labelledby="judge-sample-title"]');
+const fixedSection = () => container.querySelector('section.dsh-judge-section[aria-labelledby="judge-fixed-model-title"]');
+const defaultModeSection = () => container.querySelector('section.dsh-judge-section[aria-labelledby="judge-takeover-label"]');
 const click = async (node) => {
   assert.ok(node !== undefined, '要点的那个控件应当在场');
   await act(async () => { node.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
@@ -332,70 +328,78 @@ const test = async (label, fn) => {
   }
 };
 
-await test('配置页默认开关初始打开，点击立即写入原有 enabled 字段', async () => {
-  const control = container.querySelector(`input[aria-label="${zh['switch.rewrite.title']}"]`);
-  assert.equal(control?.checked, true);
-  await click(control);
-  assert.equal(control.checked, false);
-  assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['enabled'], value: false }]);
-  await click(control);
-  assert.equal(control.checked, true);
-});
+await test('配置页「新会话默认模式」下拉列出三种选择，切换后保存 enabled 与 takeoverMode', async () => {
+  const previous = hostUser;
+  try {
+    const control = () => defaultModeSection().querySelector('button.dsh-judge-mode-trigger');
+    assert.equal(defaultModeSection().querySelector('#judge-takeover-label')?.textContent, zh['newSessionDefault.label']);
+    assert.equal(defaultModeSection().textContent.includes('会话在模型菜单中没有单独设置时'), false, '旧的小字说明已去掉');
+    assert.equal(control()?.textContent, zh['takeoverMode.judge']);
+    assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.judgeDesc']);
+    assert.equal(control()?.getAttribute('aria-haspopup'), 'menu');
 
-await test('配置页：schema 解码失败时显示具体原因，不再停在读取中', async () => {
-  const previous = snapshot;
-  snapshot = { status: 'error', error: 'The settings schema could not be read: bad transform', writable: false, revision: 1 };
-  await act(async () => { for (const listener of subscribers) listener(); });
-  await render();
-  assert.match(container.textContent ?? '', /bad transform/);
-  assert.equal((container.textContent ?? '').includes(zh['ready.loading']), false);
-  snapshot = previous;
-  await act(async () => { for (const listener of subscribers) listener(); });
-  await render();
-});
-
-await test('模型选择策略默认按任务类型强制改写，切换后仅保存策略', async () => {
-  const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
-  assert.ok(control, '模型选择策略可操作');
-  assert.equal(control.textContent, zh['takeoverMode.force']);
-  assert.equal(judgeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.forceDesc'], '策略右边应显示当前策略的说明');
-  assert.equal(control.getAttribute('aria-haspopup'), 'menu');
-  for (const mode of ['when-unspecified', 'force']) {
-    await click(control);
-    assert.equal(control.getAttribute('aria-expanded'), 'true');
-    const menu = judgeSection().querySelector('[role="menu"]');
-    assert.ok(menu, '模型选择策略应使用宿主菜单');
+    await click(control());
+    let menu = defaultModeSection().querySelector('[role="menu"]');
+    assert.ok(menu, '新会话默认模式应使用宿主菜单');
     assert.equal(menu.dataset.hostMenuPortal, 'true');
     assert.equal(menu.dataset.hostMenuAutofocus, 'true');
     assert.equal(menu.dataset.hostMenuMatchWidth, 'false', '菜单应按选项内容定宽');
-    const selected = menu.dataset.hostMenuSelection;
-    assert.equal(control.textContent, zh[`takeoverMode.${selected}`]);
-    await click(buttonIn(menu, zh[`takeoverMode.${mode}`]));
-    assert.equal(control.getAttribute('aria-expanded'), 'false');
-    assert.equal(control.textContent, zh[`takeoverMode.${mode}`]);
-    assert.equal(judgeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh[`takeoverMode.${mode}Desc`], '切换后说明跟着当前策略走');
-    assert.ok(document.activeElement === control, '选择后焦点应回到模型选择策略按钮');
-    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: mode }]);
+    assert.equal(menu.dataset.hostMenuSelection, 'judge');
+    assert.deepEqual([...menu.querySelectorAll('button[role="menuitem"]')].map(node => node.textContent.trim()), [
+      zh['sessionToggle.stateOff'], zh['takeoverMode.judge'], zh['takeoverMode.fixed'],
+    ]);
+    await click(buttonIn(menu, zh['takeoverMode.fixed']));
+    assert.equal(control()?.textContent, zh['takeoverMode.fixed']);
+    assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.fixedDesc']);
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: 'fixed' }]);
+
+    await click(control());
+    menu = defaultModeSection().querySelector('[role="menu"]');
+    await click(buttonIn(menu, zh['takeoverMode.judge']));
+    assert.equal(control()?.textContent, zh['takeoverMode.judge']);
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: 'judge' }]);
+    assert.ok(document.activeElement === control(), '选择后焦点应回到新会话默认模式按钮');
+
+    await click(control());
+    menu = defaultModeSection().querySelector('[role="menu"]');
+    await click(buttonIn(menu, zh['sessionToggle.stateOff']));
+    assert.equal(control()?.getAttribute('aria-expanded'), 'false');
+    assert.equal(control()?.textContent, zh['sessionToggle.stateOff']);
+    assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.offDesc']);
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['enabled'], value: false }]);
+
+    await click(control());
+    menu = defaultModeSection().querySelector('[role="menu"]');
+    await click(buttonIn(menu, zh['takeoverMode.judge']));
+    assert.equal(control()?.textContent, zh['takeoverMode.judge']);
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['enabled'], value: true }]);
+  } finally {
+    await act(async () => { hostUser = previous; publishHost(); });
   }
 });
 
-await test('固定模式显示独立模型选择，选中后写入 fixedRoute 并隐藏试判', async () => {
-  const control = judgeSection().querySelector('button.dsh-judge-mode-trigger');
-  await click(control);
-  await click(buttonIn(judgeSection(), zh['takeoverMode.fixed']));
-  assert.equal(control.textContent, zh['takeoverMode.fixed']);
-  assert.equal(judgeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.fixedDesc']);
-  assert.ok(judgeSection().textContent.includes(zh['fixedModel.desc']));
+await test('两种模式的配置项始终同时显示，不随新会话默认模式切换', async () => {
+  const control = () => defaultModeSection().querySelector('button.dsh-judge-mode-trigger');
+  const fixed = () => fixedSection().querySelector('.dsh-judge-fixed-model');
+  assert.equal(control().textContent, zh['takeoverMode.judge']);
+  assert.ok(judgeSection().querySelector('input[aria-label="' + zh['judge.endpoint'] + '"]'), '判断任务类型配置常显');
+  assert.ok(buttonIn(judgeSection(), zh['judge.probe']), '判断服务试通常显');
+  assert.ok(buttonIn(rowsSection(), zh['rows.add']), '任务类型规则常显');
+  assert.ok(fixed(), '固定子代理模型配置常显');
+  assert.ok(fixedSection().textContent.includes(zh['fixedModel.desc']));
 
-  const fixed = () => judgeSection().querySelector('.dsh-judge-fixed-model');
-  assert.ok(fixed(), '固定模式应显示固定模型选择');
-  assert.equal(judgeSection().querySelector('input[aria-label="' + zh['judge.endpoint'] + '"]'), null, '固定模式不显示判断服务地址');
-  assert.equal(buttonIn(judgeSection(), zh['judge.probe']), undefined, '固定模式不显示判断服务试通');
+  await click(control());
+  await click(buttonIn(defaultModeSection(), zh['takeoverMode.fixed']));
+  assert.equal(control().textContent, zh['takeoverMode.fixed']);
+  assert.ok(judgeSection().querySelector('input[aria-label="' + zh['judge.endpoint'] + '"]'), '选固定模式后判断任务类型配置仍在');
+  assert.ok(buttonIn(judgeSection(), zh['judge.probe']), '选固定模式后判断服务试通仍在');
+  assert.ok(buttonIn(rowsSection(), zh['rows.add']), '选固定模式后任务类型规则仍在');
+  assert.ok(fixed(), '固定模型选择仍在');
+
   await click(fixed().querySelector('.dsh-judge-rule-model'));
   await click(buttonIn(fixed(), 'Kimi'));
   assert.equal(hostForm.getSnapshot().value.fixedRoute.provider, 'a6api');
   assert.equal(hostForm.getSnapshot().value.fixedRoute.model, 'kimi-k3');
-
   await click(fixed().querySelector('.dsh-judge-rule-effort'));
   await click(buttonIn(fixed(), 'high'));
   assert.equal(hostForm.getSnapshot().value.fixedRoute.effort, 'high');
@@ -405,11 +409,21 @@ await test('固定模式显示独立模型选择，选中后写入 fixedRoute �
   await click(fixed().querySelector('.dsh-judge-rule-effort'));
   await click(buttonIn(fixed(), 'high'));
   assert.equal(writes.length, unchanged, '重复选择当前模型或强度不写入');
-  assert.equal(container.querySelector('[aria-labelledby="judge-rules-title"]'), null, '固定模式不显示任务类型');
-  assert.equal(container.querySelector('[aria-labelledby="judge-sample-title"]'), null, '固定模式不显示试判');
 
-  await click(control);
-  await click(buttonIn(judgeSection(), zh['takeoverMode.force']));
+  await click(control());
+  await click(buttonIn(defaultModeSection(), zh['takeoverMode.judge']));
+  assert.equal(control().textContent, zh['takeoverMode.judge']);
+});
+
+await test('强制路由开关始终在判断任务类型配置中，切换立即写入 forceRoute', async () => {
+  const toggle = () => judgeSection().querySelector('input[aria-label="' + zh['forceRoute.title'] + '"]');
+  assert.ok(toggle(), '强制路由开关可见');
+  assert.equal(toggle().checked, true);
+  await click(toggle());
+  assert.equal(toggle().checked, false);
+  assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['forceRoute'], value: false }]);
+  await click(toggle());
+  assert.equal(toggle().checked, true);
 });
 
 await test('判断模型和任务类型各有一句说明', () => {
@@ -417,14 +431,13 @@ await test('判断模型和任务类型各有一句说明', () => {
   assert.ok(rowsSection().textContent.includes(zh['rows.intro']));
 });
 
-await test('配置、规则与试判各有对应操作，继续自动保存', () => {
+await test('配置、规则与固定模型各有对应操作，继续自动保存', () => {
   assert.equal(buttonByText('保存'), undefined);
   assert.ok(buttonIn(judgeSection(), zh['transfer.judge']));
   assert.ok(buttonIn(judgeSection(), zh['judge.probe']));
   assert.ok(buttonIn(rowsSection(), zh['transfer.rows']));
   assert.ok(buttonIn(rowsSection(), zh['rows.add']));
-  assert.ok(buttonIn(sampleSection(), zh['preview.open']));
-  assert.ok(buttonIn(sampleSection(), zh['sample.send']));
+  assert.ok(fixedSection().querySelector('.dsh-judge-fixed-model'));
   assert.ok(judgeSection().textContent.includes(zh['judge.notTested']));
   assert.ok(judgeSection().textContent.includes(zh['write.saved']));
 });
@@ -523,69 +536,6 @@ await test('试通失败时显示本地化原因和上游 HTTP 状态', async ()
     assert.ok(!judgeSection().textContent.includes('reason.unexpected-reason'));
   } finally {
     probeResponse = original;
-  }
-});
-
-await test('样例先预览同一份正文与标签，点击发送才试判', async () => {
-  await type(document.getElementById('judge-sample-label'), '只读检查');
-  await type(document.getElementById('judge-sample-text'), '核对一份样例');
-  const disclosure = sampleSection().querySelector('#judge-sample-disclosure');
-  assert.deepEqual([...disclosure.querySelectorAll('p')].map(line => line.textContent), [
-    '样例正文、任务标签及可用规则会发送到 http://typed.invalid。',
-    '试判验证进程内子代理的候选模型。试判不会派出子代理或写日志。',
-  ]);
-  assert.equal(buttonIn(sampleSection(), zh['sample.send']).getAttribute('aria-describedby'), disclosure.id);
-  await click(buttonIn(sampleSection(), zh['preview.open']));
-  assert.equal(serviceCalls.length, 1);
-  assert.equal(serviceCalls[0].input.label, '只读检查');
-  assert.equal(serviceCalls[0].input.task, '核对一份样例');
-  assert.match(document.querySelector('[role="dialog"] pre').textContent, /核对一份样例/);
-  await click([...document.querySelectorAll('[role="dialog"] button')][0]);
-  await click(buttonIn(sampleSection(), zh['sample.send']));
-  assert.equal(serviceCalls.length, 2);
-  assert.deepEqual(serviceCalls[1].input, { task: '核对一份样例', label: '只读检查', expectedOrigin: 'http://typed.invalid' });
-  assert.equal(sampleSection().querySelector('[role="status"] strong').textContent, '进程内子代理可以使用此模型');
-  assert.match(sampleSection().textContent, /fake-model/);
-  await type(document.getElementById('judge-sample-text'), '另一份样例');
-  assert.doesNotMatch(sampleSection().textContent, /fake-model/);
-});
-
-await test('样例发送前仅展示 HTTP(S) origin，拒绝内含凭据或非 HTTP(S) 的地址', async () => {
-  const input = document.getElementById('judge-service-address');
-  const previous = input.value;
-  const send = () => buttonIn(sampleSection(), zh['sample.send']);
-  const disclosure = () => sampleSection().querySelector('#judge-sample-disclosure').textContent;
-  try {
-    await type(input, 'https://example.invalid:8443/private?token=hidden#fragment');
-    assert.match(disclosure(), /https:\/\/example\.invalid:8443。/);
-    assert.doesNotMatch(disclosure(), /private|token|hidden|fragment/);
-    for (const address of ['https://user:secret@example.invalid', 'file:///private']) {
-      await type(input, address);
-      assert.ok(send().disabled);
-      assert.ok(disclosure().includes(zh['sample.destinationMissing']));
-      assert.doesNotMatch(disclosure(), /user|secret|private/);
-    }
-  } finally {
-    await type(input, previous);
-  }
-});
-
-await test('旧推理等级标作不可用时仍能试判并看到宿主给出的原因', async () => {
-  const originalRows = hostUser.rows;
-  const originalResponse = sampleResponse;
-  try {
-    await act(async () => {
-      hostUser = { ...hostUser, rows: [{ ...originalRows[0], effort: 'retired-effort' }] };
-      publishHost();
-    });
-    sampleResponse = { ok: false, reason: 'unavailable-route' };
-    assert.match(container.querySelector(`[aria-label="${zh['ready.label']}"]`).textContent, /0 条可用/);
-    assert.equal(buttonIn(sampleSection(), zh['sample.send']).disabled, false);
-    await click(buttonIn(sampleSection(), zh['sample.send']));
-    assert.ok(sampleSection().textContent.includes(zh['reason.unavailable-route']));
-  } finally {
-    sampleResponse = originalResponse;
-    await act(async () => { hostUser = { ...hostUser, rows: originalRows }; publishHost(); });
   }
 });
 
@@ -1156,27 +1106,19 @@ const renderPane = async (overrides) => {
   await act(async () => { reactRoot.render(createElement(MenuPane, { ...paneBaseProps, ...overrides })); });
   await act(async () => { await new Promise((tick) => setTimeout(tick, 0)); });
 };
-const toggle = () => container.querySelector(`input[aria-label="${zh['sessionToggle.label']}"]`);
+const choiceButton = (choice) => container.querySelector('button.dsh-judge-pane-choice[data-choice="' + choice + '"]');
+const choiceButtons = () => [...container.querySelectorAll('button.dsh-judge-pane-choice')];
+const checkedChoice = () => container.querySelector('button.dsh-judge-pane-choice[aria-checked="true"]')?.getAttribute('data-choice');
 const summaryButton = () => container.querySelector('button.dsh-judge-summary');
 const paneElement = () => container.querySelector('.dsh-judge-pane');
-const expectedPolicySummary = () => {
-  const config = hostForm.getSnapshot().value;
-  const mode = config.takeoverMode === 'when-unspecified' || config.takeoverMode === 'fixed'
-    ? config.takeoverMode : 'force';
-  const usable = config.rows.filter(row => row.enabled !== false && row.description.trim() !== ''
-    && row.provider?.trim() && row.model?.trim()
-    && (row.useDefaultEffort === true || row.effort?.trim())).length;
-  return zh['sessionToggle.summary'].replace('{mode}', zh[`takeoverMode.${mode}`]).replace('{count}', String(usable));
-};
-
-await test('模型菜单根行只显示标签、状态与 chevron，打开对应设置 pane', async () => {
+await test('模型菜单根行显示标签、当前选择与 chevron，打开对应设置 pane', async () => {
   await renderMenu({ sessionId: 'summary-a' });
   const summary = summaryButton();
   assert.ok(summary, '根行应当渲染');
   assert.equal(summary.getAttribute('role'), 'menuitem');
   assert.equal(summary.getAttribute('data-model-menu-pane'), 'subagent-judge-dispatch');
   assert.equal(summary.querySelector('.dsh-judge-summary-label')?.textContent, zh['sessionToggle.label']);
-  assert.equal(summary.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateOn']);
+  assert.equal(summary.querySelector('.dsh-judge-summary-state')?.textContent, zh['takeoverMode.judge']);
   assert.equal(summary.querySelector('.dsh-judge-summary-state')?.hasAttribute('data-enabled'), true);
   assert.equal(summary.querySelector('.dsh-judge-summary-chevron')?.getAttribute('aria-hidden'), 'true');
   assert.equal(summary.querySelector('input'), null, '根行不再塞 Switch');
@@ -1194,12 +1136,20 @@ await test('模型菜单根行只显示标签、状态与 chevron，打开对应
   const previous = hostUser;
   try {
     await act(async () => {
-      hostUser = { ...previous, sessionOverrides: { ...(previous.sessionOverrides ?? {}), 'summary-offline': false } };
+      hostUser = { ...previous, sessionOverrides: { ...(previous.sessionOverrides ?? {}), 'summary-offline': 'off' } };
       publishHost();
     });
     await renderMenu({ sessionId: 'summary-offline' });
     assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateOff']);
     assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.hasAttribute('data-enabled'), false);
+    await act(async () => {
+      hostUser = { ...hostUser, sessionOverrides: { ...hostUser.sessionOverrides, 'summary-judge': 'judge', 'summary-fixed': 'fixed' } };
+      publishHost();
+    });
+    await renderMenu({ sessionId: 'summary-judge' });
+    assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['takeoverMode.judge']);
+    await renderMenu({ sessionId: 'summary-fixed' });
+    assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['takeoverMode.fixed']);
   } finally {
     await act(async () => { hostUser = previous; publishHost(); });
   }
@@ -1223,31 +1173,36 @@ await test('根行在配置加载或不可用时显示状态文字并禁用，�
   assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateError']);
   await renderMenu({ sessionId: 'locked-root', locked: true });
   assert.equal(summaryButton()?.disabled, true);
-  assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['sessionToggle.stateOn']);
+  assert.equal(summaryButton()?.querySelector('.dsh-judge-summary-state')?.textContent, zh['takeoverMode.judge']);
 });
 
-await test('设置 pane 显示标签开关、摘要与说明，配置按钮先 dismiss 再 openBundle', async () => {
+await test('设置 pane 只列出三种选择，不再重复摘要与说明，配置按钮先 dismiss 再 openBundle', async () => {
   const previous = hostUser;
   try {
     await renderPane({ sessionId: 'pane-a' });
     assert.ok(paneElement());
-    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-label')?.textContent, zh['sessionToggle.label']);
-    assert.equal(toggle()?.checked, true);
-    assert.equal(toggle()?.className, 'dsh-judge-pane-toggle');
-    assert.equal(document.activeElement, toggle(), 'pane 自己放置初始焦点');
-    const desc = paneElement()?.querySelector('.dsh-judge-pane-desc');
-    assert.equal(desc?.textContent, zh['sessionToggle.paneDescription']);
-    assert.ok(desc?.id);
-    assert.equal(toggle()?.getAttribute('aria-describedby'), desc?.id);
-    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary')?.textContent, expectedPolicySummary());
+    const buttons = choiceButtons();
+    assert.equal(buttons.length, 3);
+    assert.deepEqual(buttons.map(button => button.getAttribute('data-choice')), ['off', 'judge', 'fixed']);
+    assert.deepEqual(buttons.map(button => button.querySelector('.dsh-judge-pane-choice-label')?.textContent), [
+      zh['sessionToggle.stateOff'], zh['takeoverMode.judge'], zh['takeoverMode.fixed'],
+    ]);
+    assert.equal(buttons.every(button => button.getAttribute('role') === 'menuitemradio'), true);
+    assert.equal(checkedChoice(), 'judge');
+    assert.equal(buttons.filter(button => button.getAttribute('aria-checked') === 'true').length, 1);
+    assert.equal(document.activeElement, choiceButton('judge'), '选中的选项拿初始焦点');
+    assert.ok(choiceButton('judge')?.querySelector('.dsh-judge-pane-choice-check'));
+    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary'), null, 'pane 不显示摘要');
+    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-desc'), null, 'pane 不显示说明');
+    assert.equal(choiceButton('judge')?.hasAttribute('aria-describedby'), false, '选项不再挂说明');
 
     const calls = [];
     await renderPane({
       sessionId: 'pane-a',
       dismiss: () => calls.push('dismiss'),
-      openBundle: (name) => calls.push(`open:${name}`),
+      openBundle: (name) => calls.push('open:' + name),
     });
-    const configure = container.querySelector(`button[aria-label="${zh['sessionToggle.configureLabel']}"]`);
+    const configure = container.querySelector('button[aria-label="' + zh['sessionToggle.configureLabel'] + '"]');
     assert.equal(configure?.textContent.trim(), zh['sessionToggle.configure']);
     await click(configure);
     assert.deepEqual(calls, ['dismiss', 'open:@lynn123411/dsh-subagent-judge-dispatch']);
@@ -1264,105 +1219,122 @@ await test('设置 pane 显示标签开关、摘要与说明，配置按钮先 d
       publishHost();
     });
     await renderPane({ sessionId: 'pane-fixed' });
-    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary')?.textContent, zh['sessionToggle.summaryFixedUnset']);
+    assert.equal(checkedChoice(), 'fixed');
+    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary'), null);
     await act(async () => {
       hostUser = { ...hostUser, fixedRoute: { provider: 'magpie', model: 'deepseek/deepseek-flash', effort: 'low' } };
       publishHost();
     });
     await renderPane({ sessionId: 'pane-fixed' });
-    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary')?.textContent, zh['sessionToggle.summaryFixedSet']);
+    assert.equal(checkedChoice(), 'fixed');
   } finally {
     await act(async () => { hostUser = previous; publishHost(); });
   }
 });
 
-await test('设置 pane 在加载、只读或锁定时禁用开关', async () => {
+await test('设置 pane 在加载、只读或锁定时禁用全部选项', async () => {
   const loadingForm = {
     getSnapshot: () => ({ status: 'loading', writable: false, revision: 1 }),
     subscribe: () => () => {},
     mutate: async () => false,
   };
   await renderPane({ sessionId: 'pane-loading', form: loadingForm });
-  assert.equal(toggle()?.disabled, true);
-  assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary')?.textContent, zh['sessionToggle.stateLoading']);
+  assert.equal(choiceButtons().every(button => button.disabled), true);
+  assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary'), null);
   const errorForm = {
     getSnapshot: () => ({ status: 'error', error: 'bad transform', writable: false, revision: 1 }),
     subscribe: () => () => {},
     mutate: async () => false,
   };
   await renderPane({ sessionId: 'pane-error', form: errorForm });
-  assert.equal(toggle()?.disabled, true);
-  assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary')?.textContent, zh['sessionToggle.stateError']);
+  assert.equal(choiceButtons().every(button => button.disabled), true);
+  assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary'), null);
   const readonlyForm = {
     getSnapshot: () => ({ ...hostForm.getSnapshot(), writable: false }),
     subscribe: hostForm.subscribe,
     mutate: hostForm.mutate,
   };
   await renderPane({ sessionId: 'pane-readonly', form: readonlyForm });
-  assert.equal(toggle()?.disabled, true);
+  assert.equal(choiceButtons().every(button => button.disabled), true);
   await renderPane({ sessionId: 'pane-locked', locked: true });
-  assert.equal(toggle()?.disabled, true);
+  assert.equal(choiceButtons().every(button => button.disabled), true);
 });
 
-await test('设置 pane 保存单个会话的选择并允许回到默认值', async () => {
-  await renderPane();
-  assert.equal(toggle()?.checked, true);
-  await click(toggle());
-  assert.equal(toggle()?.checked, false);
-  assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['sessionOverrides', 'session-a'], value: false }]);
-  await renderPane({ sessionId: 'session-b' });
-  assert.equal(toggle()?.checked, true);
-  await renderPane();
-  assert.equal(toggle()?.checked, false);
-  await click(toggle());
-  assert.equal(toggle()?.checked, true);
-  assert.deepEqual(writes.at(-1), [{ op: 'unset', path: ['sessionOverrides', 'session-a'] }]);
-});
-
-await test('会话继承了与默认值相反的设置时，开关仍能切到选中的状态', async () => {
-  const previousBase = hostBase;
-  const previousUser = hostUser;
-  hostBase = { enabled: false, sessionOverrides: { inherited: true, 'other-inherited': true } };
-  hostUser = { ...hostUser, enabled: false, sessionOverrides: { 'other-override': true } };
+await test('设置 pane 保存单个会话的三种选择，选择后收起整个列表', async () => {
+  const previous = hostUser;
   try {
-    await act(async () => { publishHost(); });
-    await renderPane({ sessionId: 'inherited' });
-    assert.equal(toggle()?.checked, true);
-    await click(toggle());
-    assert.deepEqual(toggleFailures, []);
-    assert.equal(toggle()?.checked, false, '宿主接受写入后应当显示用户选中的关闭');
-    assert.deepEqual(hostForm.getSnapshot().value.sessionOverrides, {
-      inherited: false, 'other-inherited': true, 'other-override': true,
-    });
+    const dismissed = [];
+    const dismiss = () => dismissed.push('dismiss');
+    await renderPane({ sessionId: 'pane-pick', dismiss });
+    assert.equal(checkedChoice(), 'judge');
+    await click(choiceButton('fixed'));
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['sessionOverrides', 'pane-pick'], value: 'fixed' }]);
+    assert.equal(checkedChoice(), 'fixed');
+    assert.equal(dismissed.length, 1, '选中模式后收起整个列表');
+    await renderPane({ sessionId: 'pane-other' });
+    assert.equal(checkedChoice(), 'judge');
+    await renderPane({ sessionId: 'pane-pick', dismiss });
+    assert.equal(checkedChoice(), 'fixed');
+    await click(choiceButton('judge'));
+    assert.deepEqual(writes.at(-1), [{ op: 'unset', path: ['sessionOverrides', 'pane-pick'] }]);
+    assert.equal(checkedChoice(), 'judge');
+    assert.equal(dismissed.length, 2);
+    await click(choiceButton('off'));
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['sessionOverrides', 'pane-pick'], value: 'off' }]);
+    assert.equal(checkedChoice(), 'off');
+    assert.equal(dismissed.length, 3);
+    const unchanged = writes.length;
+    await click(choiceButton('off'));
+    assert.equal(writes.length, unchanged, '点当前选择不写');
+    assert.equal(dismissed.length, 4, '点当前选择也收起整个列表');
   } finally {
-    hostBase = previousBase;
-    hostUser = previousUser;
-    await act(async () => { publishHost(); });
+    await act(async () => { hostUser = previous; publishHost(); });
+  }
+});
+
+await test('旧布尔会话选择仍读作开启或关闭', async () => {
+  const previous = hostUser;
+  try {
+    await act(async () => {
+      hostUser = { ...previous, sessionOverrides: { ...(previous.sessionOverrides ?? {}), 'legacy-on': true, 'legacy-off': false } };
+      publishHost();
+    });
+    await renderPane({ sessionId: 'legacy-on' });
+    assert.equal(checkedChoice(), 'judge');
+    await renderPane({ sessionId: 'legacy-off' });
+    assert.equal(checkedChoice(), 'off');
+  } finally {
+    await act(async () => { hostUser = previous; publishHost(); });
   }
 });
 
 await test('前一会话仍在保存时切换会话，旧 revision 被拒后可以重试', async () => {
   const { promise, resolve: releaseWrite } = Promise.withResolvers();
-  pauseWrite = promise;
-  await renderPane({ sessionId: 'queued-a' });
-  assert.equal(toggle()?.checked, true);
-  await click(toggle());
-  assert.equal(toggle()?.disabled, true, '第一笔写入还未返回');
-  await renderPane({ sessionId: 'queued-b' });
-  assert.equal(toggle()?.disabled, false);
-  await click(toggle());
-  assert.equal(toggle()?.disabled, true, '第二笔写入也已入队');
-  await act(async () => {
-    releaseWrite();
-    await writeQueue;
-  });
-  assert.deepEqual(toggleFailures.splice(0), [zh['sessionToggle.failed']]);
-  assert.equal(toggle()?.checked, true);
-  await click(toggle());
-  assert.equal(toggle()?.checked, false);
-  await renderPane({ sessionId: 'queued-a' });
-  assert.equal(toggle()?.checked, false);
-  assert.deepEqual(hostForm.getSnapshot().user.sessionOverrides, { 'queued-a': false, 'queued-b': false });
+  const previous = hostUser;
+  try {
+    pauseWrite = promise;
+    await renderPane({ sessionId: 'queued-a' });
+    assert.equal(checkedChoice(), 'judge');
+    await click(choiceButton('fixed'));
+    assert.equal(choiceButton('fixed')?.disabled, true, '第一笔写入还未返回');
+    await renderPane({ sessionId: 'queued-b' });
+    assert.equal(choiceButton('fixed')?.disabled, false);
+    await click(choiceButton('fixed'));
+    assert.equal(choiceButton('fixed')?.disabled, true, '第二笔写入也已入队');
+    await act(async () => {
+      releaseWrite();
+      await writeQueue;
+    });
+    assert.deepEqual(toggleFailures.splice(0), [zh['sessionToggle.failed']]);
+    assert.equal(checkedChoice(), 'judge');
+    await click(choiceButton('fixed'));
+    assert.equal(checkedChoice(), 'fixed');
+    await renderPane({ sessionId: 'queued-a' });
+    assert.equal(checkedChoice(), 'fixed');
+    assert.deepEqual(hostForm.getSnapshot().user.sessionOverrides, { 'queued-a': 'fixed', 'queued-b': 'fixed' });
+  } finally {
+    await act(async () => { hostUser = previous; publishHost(); });
+  }
 });
 
 await test('继承配置变动后，旧 revision 的 unset 不会清掉会话选择', async () => {
@@ -1372,16 +1344,16 @@ await test('继承配置变动后，旧 revision 的 unset 不会清掉会话选
   try {
     await act(async () => {
       hostBase = { enabled: true };
-      hostUser = { ...hostUser, enabled: true, sessionOverrides: { 'stale-unset': false } };
+      hostUser = { ...hostUser, enabled: true, sessionOverrides: { 'stale-unset': 'off' } };
       publishHost();
     });
     pauseWrite = promise;
     const earlier = hostForm.mutate([{ op: 'set', path: ['logEnabled'], value: true }]);
     await renderPane({ sessionId: 'stale-unset' });
-    assert.equal(toggle()?.checked, false);
-    await click(toggle());
+    assert.equal(checkedChoice(), 'off');
+    await click(choiceButton('judge'));
     await act(async () => {
-      hostBase = { enabled: true, sessionOverrides: { 'stale-unset': false } };
+      hostBase = { enabled: true, sessionOverrides: { 'stale-unset': 'off' } };
       hostRevision += 1;
       publishHost();
       releaseWrite();
@@ -1390,10 +1362,10 @@ await test('继承配置变动后，旧 revision 的 unset 不会清掉会话选
     });
     assert.deepEqual(writes.at(-1), [{ op: 'unset', path: ['sessionOverrides', 'stale-unset'] }]);
     assert.deepEqual(toggleFailures.splice(0), [zh['sessionToggle.failed']]);
-    assert.equal(hostForm.getSnapshot().user.sessionOverrides['stale-unset'], false);
-    await click(toggle());
-    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['sessionOverrides', 'stale-unset'], value: true }]);
-    assert.equal(toggle()?.checked, true);
+    assert.equal(hostForm.getSnapshot().user.sessionOverrides['stale-unset'], 'off');
+    await click(choiceButton('judge'));
+    assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['sessionOverrides', 'stale-unset'], value: 'judge' }]);
+    assert.equal(checkedChoice(), 'judge');
   } finally {
     releaseWrite();
     await act(async () => {
@@ -1407,23 +1379,28 @@ await test('继承配置变动后，旧 revision 的 unset 不会清掉会话选
 
 await test('会话设置仍在保存时，配置卡也能保存另一项设置', async () => {
   const { promise, resolve: releaseWrite } = Promise.withResolvers();
-  pauseWrite = promise;
-  await renderPane({ sessionId: 'queued-with-card' });
-  await click(toggle());
-  assert.equal(toggle()?.disabled, true, '会话设置还在写入');
-  await render();
-  await click([...container.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === zh['tab.log']));
-  const control = container.querySelector(`input[aria-label="${zh['switch.log.title']}"]`);
-  const before = control.checked;
-  await click(control);
-  assert.equal(exported.dispatchCardStore.getState().writing, 'logEnabled');
-  await act(async () => {
-    releaseWrite();
-    await writeQueue;
-  });
-  assert.equal(hostForm.getSnapshot().value.sessionOverrides['queued-with-card'], false);
-  assert.equal(hostForm.getSnapshot().value.logEnabled, !before, '配置卡的写入也应当落地');
-  assert.deepEqual(exported.dispatchCardStore.getState().writeErrors, {});
+  const previous = hostUser;
+  try {
+    pauseWrite = promise;
+    await renderPane({ sessionId: 'queued-with-card' });
+    await click(choiceButton('fixed'));
+    assert.equal(choiceButton('fixed')?.disabled, true, '会话设置还在写入');
+    await render();
+    await click([...container.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === zh['tab.log']));
+    const control = container.querySelector('input[aria-label="' + zh['switch.log.title'] + '"]');
+    const before = control.checked;
+    await click(control);
+    assert.equal(exported.dispatchCardStore.getState().writing, 'logEnabled');
+    await act(async () => {
+      releaseWrite();
+      await writeQueue;
+    });
+    assert.equal(hostForm.getSnapshot().value.sessionOverrides['queued-with-card'], 'fixed');
+    assert.equal(hostForm.getSnapshot().value.logEnabled, !before, '配置卡的写入也应当落地');
+    assert.deepEqual(exported.dispatchCardStore.getState().writeErrors, {});
+  } finally {
+    await act(async () => { hostUser = previous; publishHost(); });
+  }
 });
 
 await test('正文开关按已保存的状态显示，拒绝写入只在日志区报错和重试', async () => {

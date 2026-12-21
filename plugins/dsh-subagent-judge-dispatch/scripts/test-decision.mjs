@@ -13,7 +13,6 @@ import {
 } from '../src/server/dispatch.ts';
 import {
   buildJudgeRequest,
-  buildPreview,
   buildProbeRequest,
   clipRuleDescription,
   composeJudgeSubject,
@@ -36,8 +35,6 @@ import {
   createFetchRoutes,
   LOG_ROUTE_PATH,
   PROBE_ROUTE_PATH,
-  PREVIEW_ROUTE_PATH,
-  SAMPLE_ROUTE_PATH,
 } from '../src/server/router.ts';
 import { KEY_STATUS_ROUTE_PATH } from '../src/contract.ts';
 
@@ -100,10 +97,8 @@ const routeJudgeEndpoint = { url: 'http://judge.invalid', model: 'judge-x', apiK
 function routeFor(path, overrides = {}) {
   const route = createFetchRoutes({
     log: () => ({ entries: [], recovered: false }),
-    preview: () => buildPreview([], routeJudgeEndpoint.model),
     probe: async () => ({ ok: false, latencyMs: 0, reason: 'unconfigured' }),
     keyConfigured: async () => false,
-    sample: async () => ({ ok: false }),
     ...overrides,
   }).find((candidate) => candidate.path === path);
   assert.ok(route, `路由已注册：${path}`);
@@ -232,16 +227,7 @@ await test('判断请求的编号连续，关掉的行不在 criteria 里', () =
   });
 });
 
-await test('预览同样只列打开的行，编号与判断请求一致', () => {
-  const rows = numberTypeRows([
-    { enabled: false, description: '暂时关掉的', provider: 'd1api', model: 'm2', effort: 'low' },
-    { enabled: true, description: '机械修改', provider: 'd1api', model: 'm1', effort: 'low' },
-  ]);
-  const preview = JSON.parse(buildPreview(selectableRows(rows), 'judge-x'));
-  assert.deepEqual(preview.questions.task_type.criteria, { '1': '机械修改' });
-});
-
-await test('预览、判断请求与答复读取用的是同一份编号', () => {
+await test('判断请求与答复读取用的是同一份编号', () => {
   const offered = selectableRows(numberTypeRows([
     { enabled: true, description: 'a', provider: 'p', model: 'm1', effort: 'low' },
     { enabled: false, description: 'b', provider: 'p', model: 'm2', effort: 'low' },
@@ -249,9 +235,7 @@ await test('预览、判断请求与答复读取用的是同一份编号', () =>
     { enabled: true, description: 'd', provider: 'p', model: 'm4', effort: 'low' },
   ]));
   const request = buildJudgeRequest(offered, 'judge-x', '任务正文');
-  const preview = JSON.parse(buildPreview(offered, 'judge-x'));
   assert.deepEqual(request.questions.task_type.criteria, { '1': 'a', '2': 'd' });
-  assert.deepEqual(preview.questions.task_type.criteria, request.questions.task_type.criteria);
   const decision = readJudgeAnswer({ answers: { task_type: { choice: '2' } } }, offered);
   assert.equal(decision.kind, 'row');
   assert.equal(decision.row.description, 'd', '答复的 2 就是预览里编号 2 的那行');
@@ -359,17 +343,6 @@ await test('刚好到上限的任务不算被截断', () => {
   const exact = '丁'.repeat(SUBJECT_HEAD_CHARS + SUBJECT_TAIL_CHARS);
   assert.equal(composeJudgeSubject('', exact), exact);
   assert.doesNotMatch(composeJudgeSubject('', exact), /omitted/);
-});
-
-await test('预览里标签与任务正文两处都标注派工时才填，且不含自发编造的任务', () => {
-  const preview = buildPreview([row()], 'judge-x');
-  const parsed = JSON.parse(preview);
-  assert.match(parsed.state.message, /Delegation label: .*派工时才填/);
-  assert.match(parsed.state.message, /派工时才填/);
-  assert.equal(
-    parsed.state.message,
-    'Delegation label: （派工时才填：派工标签）\n\n（派工时才填：任务正文）',
-  );
 });
 
 await test('答复读取：三种形状都认', () => {
@@ -994,7 +967,7 @@ await test('明文 http 地址：只有本机地址不算明文风险', () => {
 await test('配置读取：编号按清单顺序给，永远从 1 连着', () => {
   const refs = {
     enabled: { get: () => true },
-    takeoverMode: { get: () => 'force' },
+    takeoverMode: { get: () => 'judge' },
     sessionOverrides: { get: () => ({}) },
     logEnabled: { get: () => true },
     endpointUrl: { get: () => 'http://judge.invalid' },
@@ -1014,13 +987,14 @@ await test('配置读取：编号按清单顺序给，永远从 1 连着', () =>
   assert.equal(rows[1].description, 'b');
   assert.equal(config.endpointUrl, 'http://judge.invalid/v1/systemone', '读出来的是拼好的完整地址');
   assert.equal(config.logDetails, true);
+  assert.equal(config.forceRoute, true);
   assert.equal(readConfigState({ ...refs, logDetails: { get: () => false } }).logDetails, false);
 });
 
 await test('配置读取：关掉的行留在清单里但不占编号', () => {
   const refs = {
     enabled: { get: () => true },
-    takeoverMode: { get: () => 'force' },
+    takeoverMode: { get: () => 'judge' },
     sessionOverrides: { get: () => ({}) },
     logEnabled: { get: () => true },
     endpointUrl: { get: () => 'http://judge.invalid' },
@@ -1187,46 +1161,10 @@ await test('日志路由：接口只回最近 10 条，不是文件里的全部'
   assert.equal(body.entries[0].typeId, 40, '新的在前');
 });
 
-await test('预览路由：清单为空时返回空选项', async () => {
-  const route = routeFor(PREVIEW_ROUTE_PATH);
-  const response = await route.fetch(new Request(`http://host${PREVIEW_ROUTE_PATH}`), {});
-  const body = await response.json();
-  assert.equal(body.ok, true);
-  const preview = JSON.parse(body.preview);
-  assert.equal(preview.model, routeJudgeEndpoint.model);
-  assert.deepEqual(preview.questions.task_type.criteria, {});
-});
-
 await test('密钥状态路由只返回是否已配置', async () => {
   const route = routeFor(KEY_STATUS_ROUTE_PATH, { keyConfigured: async () => true });
   const response = await route.fetch(new Request(`http://host${KEY_STATUS_ROUTE_PATH}`), {});
   assert.deepEqual(await response.json(), { configured: true });
-});
-
-await test('试判路由拒绝无效任务，并把有效任务、标签和请求信号交给 Host', async () => {
-  const received = [];
-  const route = routeFor(SAMPLE_ROUTE_PATH, {
-    sample: async (subject, signal) => {
-      received.push({ subject, signal });
-      return { ok: true, typeId: 1 };
-    },
-  });
-  const requestFor = (payload) => new Request(`http://host${SAMPLE_ROUTE_PATH}`, {
-    method: 'POST', body: JSON.stringify(payload),
-  });
-  for (const payload of [{ task: ' ' }, { task: '甲'.repeat(10001) }, { task: '测试', label: 1 }]) {
-    const response = await route.fetch(requestFor(payload), {});
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { ok: false });
-  }
-  assert.deepEqual(received, []);
-
-  const request = requestFor({ task: '运行测试', label: '验证' });
-  const response = await route.fetch(request, {});
-  assert.deepEqual(await response.json(), { ok: true, typeId: 1 });
-  assert.equal(received.length, 1);
-  assert.deepEqual(received[0].subject, { text: '运行测试', label: '验证' });
-  assert.equal(received[0].signal, request.signal);
 });
 
 console.log(`${passed}/${total} passed`);

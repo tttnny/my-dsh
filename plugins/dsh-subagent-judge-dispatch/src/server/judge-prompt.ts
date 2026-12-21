@@ -125,16 +125,6 @@ export function buildProbeRequest(model: string): JudgeRequest {
   };
 }
 
-export function formatJudgeRequest(body: JudgeRequest): string {
-  return JSON.stringify(body, null, 2);
-}
-
-export function buildPreview(rows: readonly TypeRow[], model: string): string {
-  return formatJudgeRequest(
-    buildJudgeRequest(rows, model, composeJudgeSubject('（派工时才填：派工标签）', '（派工时才填：任务正文）')),
-  );
-}
-
 export type JudgeDecision =
   | { kind: 'row'; row: TypeRow }
   | { kind: 'empty' }

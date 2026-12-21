@@ -23,8 +23,8 @@ test('有单包地址时优先选择较短的地址，同名前缀的其他包�
 });
 
 test('标记匹配构建器的 Unicode 转义，保留双反斜杠', () => {
-  assert.equal(countBundleMarker('"试判样例任务"', '试判样例任务'), 1);
-  assert.equal(countBundleMarker(String.raw`"\u8BD5\u5224样例任务"`, '试判样例任务'), 1);
+  assert.equal(countBundleMarker('"新会话默认模式"', '新会话默认模式'), 1);
+  assert.equal(countBundleMarker(String.raw`"\u65B0\u4F1A\u8BDD\u9ED8\u8BA4\u6A21\u5F0F"`, '新会话默认模式'), 1);
   assert.equal(countBundleMarker(String.raw`"\u{1f680}\xE9"`, '🚀é'), 1);
   assert.equal(countBundleMarker(String.raw`"\\u8BD5"`, '试'), 0);
 });

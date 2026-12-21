@@ -50,7 +50,8 @@ async function test(label, fn) {
 function makeConfig(overrides = {}) {
   const value = {
     enabled: true,
-    takeoverMode: 'force',
+    takeoverMode: 'judge',
+    forceRoute: true,
     sessionOverrides: {},
     logEnabled: true,
     logDetails: false,
@@ -67,6 +68,7 @@ function makeConfig(overrides = {}) {
   return {
     enabled: ref('enabled'),
     takeoverMode: ref('takeoverMode'),
+    forceRoute: ref('forceRoute'),
     sessionOverrides: ref('sessionOverrides'),
     logEnabled: ref('logEnabled'),
     logDetails: ref('logDetails'),
@@ -299,102 +301,6 @@ async function judgeOnce(handlers, agent, fetchStub, source = agent.testDelegati
 const answer = (choice) =>
   async () => new Response(JSON.stringify({ answers: { task_type: { choice } } }), { status: 200 });
 
-await test('样例试判发送正文并验证选中路线，不写日志', async () => {
-  const mounted = mount();
-  const saved = globalThis.fetch;
-  let request;
-  let requests = 0;
-  globalThis.fetch = async (url, init) => {
-    requests++;
-    request = { url, body: JSON.parse(init.body) };
-    return answer('2')();
-  };
-  try {
-    await new Promise(resolveTick => setTimeout(resolveTick, 0));
-    const route = mounted.routes.find(item => item.path.endsWith('/sample'));
-    const response = await route.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码', label: '评审', expectedOrigin: 'http://judge.invalid' }),
-    }));
-    const result = await response.json();
-    assert.equal(request.url, 'http://judge.invalid/v1/systemone');
-    assert.equal(request.body.state.message, 'Delegation label: 评审\n\n审查样例代码');
-    assert.equal(result.typeId, 2);
-    assert.equal(result.valid, true);
-    assert.equal(result.route.model, 'kimi-k3');
-    const previewRoute = mounted.routes.find(item => item.path.endsWith('/preview'));
-    const preview = await (await previewRoute.fetch(new Request('http://localhost/preview', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码', label: '评审' }),
-    }))).json();
-    assert.deepEqual(JSON.parse(preview.preview), request.body);
-    assert.equal(requests, 1, '带样例的预览不联系判断服务');
-    for (const expectedOrigin of [undefined, 'https://different.invalid', 'http://judge.invalid/secret?token=private']) {
-      const rejected = await (await route.fetch(new Request('http://localhost/sample', {
-        method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin }),
-      }))).json();
-      assert.deepEqual(rejected, { ok: false, reason: 'settings-changed' });
-    }
-    mounted.config.endpointUrl = { get: () => '' };
-    const submit = async (expectedOrigin) => (await route.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin }),
-    }))).json();
-    assert.deepEqual(await submit('http://judge.invalid'), { ok: false, reason: 'settings-changed' });
-    assert.deepEqual(await submit(undefined), { ok: false, reason: 'unconfigured' });
-    assert.equal(requests, 1, '样例只发送到界面披露的 origin');
-    const refused = mount({}, { listModels: async () => [] });
-    await new Promise(resolveTick => setTimeout(resolveTick, 0));
-    const refusedRoute = refused.routes.find(item => item.path.endsWith('/sample'));
-    const refusedResult = await (await refusedRoute.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码', expectedOrigin: 'http://judge.invalid' }),
-    }))).json();
-    assert.equal(refusedResult.ok, false);
-    assert.equal(refusedResult.reason, 'no-authorized-route');
-    assert.equal(requests, 1, '没有任何可选模型时不应外发样例');
-    const log = await mounted.routes.find(item => item.path.endsWith('/log')).fetch();
-    assert.deepEqual((await log.json()).entries, []);
-  } finally { globalThis.fetch = saved; }
-});
-
-await test('样例路由经真实 Connection 拒绝匿名及非 owner', async () => {
-  const mounted = mount();
-  await new Promise(resolveTick => setTimeout(resolveTick, 0));
-  const route = mounted.routes.find(item => item.path.endsWith('/sample'));
-  const ctx = new Context();
-  const authentication = new ConnectionAuthentication(ctx);
-  const connection = new HostConnectionService(ctx, []);
-  const owner = connection.browserPeer;
-  const outsider = { principal: { kind: 'other' }, signal: new AbortController().signal };
-  const unregisterAuthentication = authentication.register({ authenticate: request => {
-    const token = request.headers.authorization;
-    return token === 'owner' ? owner : token === 'other' ? outsider : undefined;
-  } });
-  const unregisterRoute = connection.fetch.register(route);
-  const handler = connection.createSharedFetchHandler('/api');
-  const saved = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => { calls++; return answer('2')(); };
-  const request = () => new Request(`http://localhost${route.path}`, {
-    method: 'POST', body: JSON.stringify({ task: '样例任务', expectedOrigin: 'http://judge.invalid' }),
-  });
-  try {
-    const anonymous = authentication.authenticate({ headers: {} });
-    assert.equal(anonymous.rejection, 401);
-    assert.equal(calls, 0);
-    const admittedOther = authentication.authenticate({ headers: { authorization: 'other' } });
-    assert.equal((await handler.fetch(request(), admittedOther.peer)).status, 403);
-    assert.equal(calls, 0);
-    const admittedOwner = authentication.authenticate({ headers: { authorization: 'owner' } });
-    const response = await handler.fetch(request(), admittedOwner.peer);
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).ok, true);
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = saved;
-    await unregisterRoute();
-    await unregisterAuthentication();
-    await owner.dispose();
-  }
-});
-
 await test('真实 Connection 将共享 API 注册为必须认证', async () => {
   const ctx = new Context();
   const routes = [];
@@ -549,12 +455,13 @@ await test('改写开关关着时不判断也不改写', async () => {
   assert.equal(called, false);
 });
 
-await test('新安装默认开启，旧配置保留关闭状态且允许单个会话打开', async () => {
+await test('新安装默认开启并默认判断任务类型，旧配置保留关闭状态且允许单个会话打开', async () => {
   const defaults = plugin.Config({});
   const existing = plugin.Config({ enabled: false });
   assert.equal(defaults.enabled.get(), true);
-  assert.equal(existing.takeoverMode.get(), 'force');
-  assert.equal(plugin.Config({ takeoverMode: 'when-unspecified' }).takeoverMode.get(), 'when-unspecified');
+  assert.equal(defaults.takeoverMode.get(), 'judge');
+  assert.equal(defaults.forceRoute.get(), true);
+  assert.equal(plugin.Config({ takeoverMode: 'judge', forceRoute: false }).forceRoute.get(), false);
   assert.equal(plugin.Config({ takeoverMode: 'fixed' }).takeoverMode.get(), 'fixed');
   assert.deepEqual(plugin.Config({}).fixedRoute.get(), { provider: '', model: '', effort: '' });
   assert.deepEqual(
@@ -563,6 +470,9 @@ await test('新安装默认开启，旧配置保留关闭状态且允许单个�
   );
   assert.throws(() => plugin.Config({ takeoverMode: 'invalid' }));
   assert.deepEqual(defaults.sessionOverrides.get(), {});
+  assert.deepEqual(plugin.Config({ sessionOverrides: { a: 'fixed', b: 'off', c: 'judge', d: true } }).sessionOverrides.get(),
+    { a: 'fixed', b: 'off', c: 'judge', d: true });
+  assert.throws(() => plugin.Config({ sessionOverrides: { a: 'bogus' } }));
   assert.equal(existing.enabled.get(), false);
 
   const { handlers: configured } = mount({ enabled: false, sessionOverrides: { 'session-main': true } });
@@ -597,6 +507,29 @@ await test('根会话的选择作用于直接和嵌套派工，切回默认值�
   delete sessionOverrides['session-main'];
   assert.equal((await judgeOnce(mounted.handlers, nested, stub))?.model, 'kimi-k3');
   assert.equal(calls, 1);
+});
+
+await test('会话选择可直接指定判断任务类型、固定子代理模型和关闭，优先于全局默认', async () => {
+  const fixedRoute = { provider: 'a6api', model: 'kimi-k3', effort: 'high' };
+  const rows = [{ description: '机械修改', provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'low' }];
+
+  const fixed = mount({ takeoverMode: 'judge', fixedRoute, rows, sessionOverrides: { 'session-main': 'fixed' } });
+  let fixedCalls = 0;
+  const fixedChild = childAgent('child-session-fixed');
+  assert.deepEqual(await judgeOnce(fixed.handlers, fixedChild, async () => { fixedCalls += 1; return answer('2')(); }), {
+    provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high',
+  });
+  assert.equal(fixedCalls, 0, '会话选了固定子代理模型时不调用判断服务');
+
+  const forced = mount({ enabled: false, sessionOverrides: { 'session-main': 'judge' } });
+  assert.equal((await judgeOnce(forced.handlers, childAgent('child-session-judge'), answer('2')))?.model, 'kimi-k3');
+
+  const off = mount({ enabled: true, sessionOverrides: { 'session-main': 'off' } });
+  let offCalls = 0;
+  assert.equal(await judgeOnce(off.handlers, childAgent('child-session-off'), async () => { offCalls += 1; return answer('2')(); }), undefined);
+  assert.equal(offCalls, 0);
+  const offLog = off.routes.find(route => route.path.endsWith('/log'));
+  assert.deepEqual((await (await offLog.fetch()).json()).entries, []);
 });
 
 await test('固定模式不需要任务类型，直接选择固定模型且不调用判断服务', async () => {
@@ -668,33 +601,6 @@ await test('固定模型没填好时跳过，不调用判断服务也不改路�
   const { entries } = await (await log.fetch()).json();
   assert.equal(entries[0].status, 'skipped');
   assert.equal(entries[0].reason, 'fixed-unconfigured');
-});
-
-await test('固定模式的试判直接返回固定路线，不联系判断服务', async () => {
-  const mounted = mount({
-    takeoverMode: 'fixed',
-    fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
-    rows: [],
-  });
-  await new Promise((resolveTick) => setTimeout(resolveTick, 0));
-  const route = mounted.routes.find(item => item.path.endsWith('/sample'));
-  const saved = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return answer('2')();
-  };
-  try {
-    const result = await (await route.fetch(new Request('http://localhost/sample', {
-      method: 'POST', body: JSON.stringify({ task: '审查样例代码' }),
-    }))).json();
-    assert.deepEqual(result, {
-      ok: true, route: { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' }, valid: true,
-    });
-    assert.equal(calls, 0);
-  } finally {
-    globalThis.fetch = saved;
-  }
 });
 
 await test('固定模式仍按日志设置保存任务正文', async () => {
@@ -796,30 +702,6 @@ await test('没填全的行不占编号，判断模型收到的编号连续', as
   assert.deepEqual(Object.keys(body.questions.task_type.criteria), ['1', '2']);
   assert.equal(body.questions.task_type.criteria['2'], '评审代码');
   assert.equal(result.model, 'kimi-k3', '答复的 2 是第三条那行，不是第二条');
-});
-
-await test('预览路由与判断请求读同一份编号', async () => {
-  const mounted = mount({
-    rows: [
-      { description: '机械修改', provider: 'd1api', model: 'deepseek-v4.1-flash', effort: 'low' },
-      { enabled: false, description: '关掉的', provider: 'g1api', model: 'gpt-x', effort: 'high' },
-      { description: '还没填完的', provider: 'g1api', model: '', effort: 'high' },
-      { description: '评审代码', provider: 'a6api', model: 'kimi-k3', effort: 'high' },
-    ],
-  });
-  await new Promise((resolveTick) => setTimeout(resolveTick, 0));
-  const previewRoute = mounted.routes.find((route) => route.path === '/api/dsh-subagent-judge-dispatch/preview');
-  const previewBody = await (await previewRoute.fetch(new Request('http://host/api/preview'), {})).json();
-  const criteria = JSON.parse(previewBody.preview).questions.task_type.criteria;
-  assert.deepEqual(criteria, { '1': '机械修改', '2': '评审代码' });
-
-  let sent;
-  const result = await judgeOnce(mounted.handlers, childAgent('child-preview-match'), async (_url, init) => {
-    sent = JSON.parse(init.body);
-    return new Response(JSON.stringify({ answers: { task_type: { choice: '2' } } }), { status: 200 });
-  });
-  assert.deepEqual(sent.questions.task_type.criteria, criteria, '预览的就是真正发出去的那份');
-  assert.equal(result.model, 'kimi-k3');
 });
 
 await test('答复指向关掉那行原来的位置时一个字段都不写', async () => {
@@ -1121,13 +1003,13 @@ await test('新派工的规则可改写父代理指定的路线，判不成或�
   }
 });
 
-await test('仅在未指定模型时接管，父代理点名模型时跳过判断', async () => {
+await test('强制路由关闭时仅在未指定模型时接管，父代理点名模型时跳过判断', async () => {
   const task = { description: '跑一下测试', prompt: '把测试跑一遍' };
   for (const parentCalls of [parentWithCalls, parentWithPtcCalls]) {
     const fetchJudge = mock.fn(answer('2'));
     for (const model of ['initial-model', ' ']) {
       const explicit = { provider: 'explicit', model, reasoningEffort: 'medium' };
-      const { handlers, routes } = mount({ takeoverMode: 'when-unspecified' }, {
+      const { handlers, routes } = mount({ takeoverMode: 'judge', forceRoute: false }, {
         parentSession: parentCalls([{ ...task, provider: explicit.provider, model }]),
       });
       const child = freshChildAgent('child-specified', task.description, explicit);
@@ -1142,21 +1024,21 @@ await test('仅在未指定模型时接管，父代理点名模型时跳过判�
     }
 
     for (const call of [task, { ...task, model: '' }]) {
-      const unspecified = mount({ takeoverMode: 'when-unspecified' }, { parentSession: parentCalls([call]) });
+      const unspecified = mount({ takeoverMode: 'judge', forceRoute: false }, { parentSession: parentCalls([call]) });
       const inherited = freshChildAgent('child-unspecified', task.description, INHERITED);
       assert.equal((await judgeOnce(unspecified.handlers, inherited, fetchJudge))?.model, 'kimi-k3');
     }
   }
 });
 
-await test('判断期间切换模型选择策略时保留父代理已指定的模型', async () => {
+await test('判断期间关闭强制路由时保留父代理已指定的模型', async () => {
   const explicit = { provider: 'explicit', model: 'initial-model' };
   const task = { description: '跑一下测试', prompt: '把测试跑一遍', ...explicit };
   const parentSession = parentWithCalls([task]);
   const { handlers, config } = mount({}, { parentSession });
   const child = freshChildAgent('child-mode-changed', task.description, explicit);
   assert.equal(await judgeOnce(handlers, child, async () => {
-    config.takeoverMode.get = () => 'when-unspecified';
+    config.forceRoute.get = () => false;
     return answer('2')();
   }), undefined);
   assert.deepEqual(child.model.current(), explicit);

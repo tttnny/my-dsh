@@ -135,7 +135,6 @@ function makeStore(options = {}) {
     },
     remote: {
       log: async () => ({ entries: [], recovered: false }),
-      preview: async () => '{}',
       probe: async () => ({ ok: true, latencyMs: 1 }),
     },
     credentials: keys.credentials,
@@ -265,6 +264,32 @@ await test('第一次保存未完成时切回原值，仍保存最后一次选�
   assert.equal(host.form.getSnapshot().value.enabled, true);
   assert.equal(store.getState().enabled, true);
   assert.equal(store.getState().judgeModel, '另一个页面改的模型');
+});
+
+await test('新会话默认切换一次写入 enabled 与 takeoverMode', async () => {
+  const { store, host } = makeStore();
+  assert.equal(store.getState().enabled, true);
+  assert.equal(store.getState().takeoverMode, 'judge');
+  assert.equal(store.getState().forceRoute, true);
+  store.setDefaultChoice('fixed');
+  await store.commit('defaultChoice');
+  assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: 'fixed' }]);
+  assert.equal(store.getState().takeoverMode, 'fixed');
+  store.setDefaultChoice('judge');
+  await store.commit('defaultChoice');
+  assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: 'judge' }]);
+  store.setDefaultChoice('off');
+  await store.commit('defaultChoice');
+  assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['enabled'], value: false }]);
+  assert.equal(store.getState().enabled, false);
+  store.setDefaultChoice('judge');
+  await store.commit('defaultChoice');
+  assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['enabled'], value: true }]);
+  assert.equal(store.getState().enabled, true);
+  store.toggle('forceRoute', false);
+  await store.commit('forceRoute');
+  assert.deepEqual(host.writes.at(-1), [{ op: 'set', path: ['forceRoute'], value: false }]);
+  assert.equal(store.getState().forceRoute, false);
 });
 
 await test('保存新增行期间删除该行，最后的空清单也能保存', async () => {
@@ -868,12 +893,12 @@ await test('卸载清理表单订阅、监听和全部单例状态，重挂后�
   store.detach();
   assert.equal(host.subscriberCount(), 0, '表单订阅被取消');
   assert.deepEqual(store.getState(), {
-    available: false, writable: false, enabled: true, takeoverMode: 'force',
+    available: false, writable: false, enabled: true, takeoverMode: 'judge', forceRoute: true,
     logEnabled: true, logDetails: true, endpointUrl: '', judgeModel: '',
     fixedRoute: { provider: '', model: '', effort: '' }, connectionRevision: 0,
     rows: [], models: [], catalogStatus: 'loading',
     committed: {
-      enabled: true, takeoverMode: 'force', logEnabled: true, logDetails: true,
+      enabled: true, takeoverMode: 'judge', forceRoute: true, logEnabled: true, logDetails: true,
       endpointUrl: '', judgeModel: '', fixedRoute: { provider: '', model: '', effort: '' }, rows: [],
     },
     writing: '', writeErrors: {},

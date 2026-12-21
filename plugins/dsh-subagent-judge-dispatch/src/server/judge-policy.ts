@@ -19,6 +19,7 @@ interface JudgePlan {
   kind: 'judge';
   url: string;
   model: string;
+  forceRoute: boolean;
   rules: readonly TypeRow[];
 }
 
@@ -136,33 +137,29 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
       kind: 'judge',
       url: snapshot.endpointUrl,
       model: snapshot.judgeModel,
+      forceRoute: snapshot.forceRoute,
       rules: rows,
     };
   }
 
-  function planIsCurrent(plan: DispatchPlan): boolean {
-    const snapshot = settings();
+  function planIsCurrent(plan: DispatchPlan, snapshot: JudgeSettings = settings()): boolean {
     if (plan.kind === 'fixed') {
       return snapshot.takeoverMode === 'fixed' && sameFixedSelection(snapshot.fixedRoute, plan.selection);
     }
     if (snapshot.takeoverMode === 'fixed') return false;
-    return snapshot.endpointUrl === plan.url && snapshot.judgeModel === plan.model && currentRules() === plan.rules;
-  }
-
-  async function previewRows(snapshot: JudgeSettings, budget: JudgeBudget): Promise<TypeRow[]> {
-    const plan: JudgePlan = { kind: 'judge', url: snapshot.endpointUrl, model: snapshot.judgeModel, rules: currentRules() };
-    const candidates = await eligibleRows(plan.rules, budget);
-    budget.check();
-    if (!planIsCurrent(plan)) throw new Error('Judgement settings changed while preparing the preview');
-    if (candidates.failed && candidates.rows.length === 0) throw new Error('Could not read the DSH model catalog');
-    return candidates.rows;
+    return snapshot.forceRoute === plan.forceRoute
+      && snapshot.endpointUrl === plan.url && snapshot.judgeModel === plan.model && currentRules() === plan.rules;
   }
 
   async function checkFinalRoute(
     plan: DispatchPlan, route: RouteRewrite, budget: JudgeBudget,
     checkTask: () => DispatchLogReason | undefined = () => undefined,
+    readSettings: () => JudgeSettings | undefined = settings,
   ): Promise<DispatchLogReason | undefined> {
-    const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
+    const stale = () => {
+      const current = readSettings();
+      return current === undefined || !planIsCurrent(plan, current) ? 'settings-changed' : checkTask();
+    };
     try {
       const changed = stale();
       if (changed !== undefined) return changed;
@@ -200,8 +197,12 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   async function evaluate(
     plan: JudgePlan, subject: JudgeSubject, budget: JudgeBudget, timings: PhaseTimings,
     checkTask: () => DispatchLogReason | undefined = () => undefined,
+    readSettings: () => JudgeSettings | undefined = settings,
   ): Promise<JudgeResult> {
-    const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
+    const stale = () => {
+      const current = readSettings();
+      return current === undefined || !planIsCurrent(plan, current) ? 'settings-changed' : checkTask();
+    };
     const judgeStarted = performance.now();
     let outcome;
     let rejectedBeforeSend: DispatchLogReason | undefined;
@@ -255,8 +256,12 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   async function evaluateFixed(
     plan: FixedPlan, budget: JudgeBudget, timings: PhaseTimings,
     checkTask: () => DispatchLogReason | undefined = () => undefined,
+    readSettings: () => JudgeSettings | undefined = settings,
   ): Promise<JudgeResult> {
-    const stale = () => planIsCurrent(plan) ? checkTask() : 'settings-changed';
+    const stale = () => {
+      const current = readSettings();
+      return current === undefined || !planIsCurrent(plan, current) ? 'settings-changed' : checkTask();
+    };
     const preflightStarted = performance.now();
     try {
       const validation = await validateRoute(plan.route, budget, stale);
@@ -268,7 +273,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   }
 
   return {
-    settings, prepare, evaluate, evaluateFixed, planIsCurrent, checkFinalRoute, previewRows,
+    settings, prepare, evaluate, evaluateFixed, planIsCurrent, checkFinalRoute,
     hasRules: () => currentRules().length > 0,
   };
 }

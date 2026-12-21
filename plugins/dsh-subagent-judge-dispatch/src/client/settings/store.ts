@@ -1,16 +1,15 @@
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client';
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
-import { DEFAULT_ENABLED } from '../../enablement.ts';
+import { DEFAULT_ENABLED, type SessionChoice } from '../../enablement.ts';
 import {
-  DEFAULT_TAKEOVER_MODE, KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PREVIEW_ROUTE_PATH, PROBE_ROUTE_PATH, SAMPLE_ROUTE_PATH,
-  type LogResult, type SampleResult, type TakeoverMode,
+  DEFAULT_FORCE_ROUTE, DEFAULT_TAKEOVER_MODE, KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PROBE_ROUTE_PATH,
+  type LogResult, type TakeoverMode,
 } from '../../contract.ts';
 import { DESCRIPTION_MAX_CHARS, isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
 import type { LogEntry as LogRow } from '../../server/types.ts';
 import { judgeKeyRef, judgeOrigin, type CredentialsRemoteLike } from '../../server/credentials.ts';
 
 export type { CredentialsRemoteLike };
-export type { SampleResult } from '../../contract.ts';
 
 export interface TypeRowDraft {
   stableId?: string;
@@ -39,7 +38,7 @@ export interface ModelOption {
 
 export type { LogEntry as LogRow } from '../../server/types.ts';
 
-export type Section = 'judge' | 'rows' | 'takeoverMode' | 'fixedRoute' | 'logEnabled' | 'logDetails';
+export type Section = 'judge' | 'rows' | 'takeoverMode' | 'defaultChoice' | 'forceRoute' | 'fixedRoute' | 'logEnabled' | 'logDetails';
 
 export interface KeyState {
   text: string;
@@ -57,6 +56,7 @@ export interface PageState {
   writable: boolean;
   enabled: boolean;
   takeoverMode: TakeoverMode;
+  forceRoute: boolean;
   logEnabled: boolean;
   logDetails: boolean;
   endpointUrl: string;
@@ -69,6 +69,7 @@ export interface PageState {
   committed: {
     enabled: boolean;
     takeoverMode: TakeoverMode;
+    forceRoute: boolean;
     logEnabled: boolean;
     logDetails: boolean;
     endpointUrl: string;
@@ -107,10 +108,8 @@ export type ModelsRemoteLike = Pick<ClientRemote['models'], 'catalog'>;
 
 export interface DispatchRemoteLike {
   log(): Promise<LogResult>;
-  preview?(task?: string, label?: string): Promise<string | null>;
   probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string; httpStatus?: number }>;
   keyConfigured?(): Promise<boolean>;
-  sample?(task: string, label?: string, expectedOrigin?: string): Promise<SampleResult>;
 }
 
 async function readJson(response: Response): Promise<any> {
@@ -129,18 +128,6 @@ export function createDispatchRemote(): DispatchRemoteLike {
       const body = await readJson(response);
       if (body?.ok !== true || !Array.isArray(body.entries)) throw new Error('Invalid log response');
       return { entries: body.entries as LogRow[], recovered: body.recovered === true };
-    },
-    async preview(task = '', label = ''): Promise<string | null> {
-      try {
-        const response = await fetch(PREVIEW_ROUTE_PATH, task || label ? {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, label }),
-        } : undefined);
-        if (!response.ok) return null;
-        const body = await readJson(response);
-        return typeof body?.preview === 'string' ? body.preview : null;
-      } catch {
-        return null;
-      }
     },
     async probe() {
       try {
@@ -163,13 +150,6 @@ export function createDispatchRemote(): DispatchRemoteLike {
       const response = await fetch(KEY_STATUS_ROUTE_PATH);
       if (!response.ok) throw new Error('Credential status request failed');
       return (await readJson(response))?.configured === true;
-    },
-    async sample(task: string, label = '', expectedOrigin?: string): Promise<SampleResult> {
-      const response = await fetch(SAMPLE_ROUTE_PATH, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, label, expectedOrigin }),
-      });
-      if (!response.ok) throw new Error('Sample request failed');
-      return await readJson(response) ?? { ok: false, reason: 'unreachable' };
     },
   };
 }
@@ -431,6 +411,7 @@ function initialState(): PageState {
     writable: false,
     enabled: DEFAULT_ENABLED,
     takeoverMode: DEFAULT_TAKEOVER_MODE,
+    forceRoute: DEFAULT_FORCE_ROUTE,
     logEnabled: true,
     logDetails: true,
     endpointUrl: '',
@@ -443,6 +424,7 @@ function initialState(): PageState {
     committed: {
       enabled: DEFAULT_ENABLED,
       takeoverMode: DEFAULT_TAKEOVER_MODE,
+      forceRoute: DEFAULT_FORCE_ROUTE,
       logEnabled: true,
       logDetails: true,
       endpointUrl: '',
@@ -592,8 +574,10 @@ export class DispatchCardStore {
     const rows = Array.isArray(value.rows) ? (value.rows as unknown[]).map(readRow) : [];
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
-      takeoverMode: value.takeoverMode === 'when-unspecified' || value.takeoverMode === 'fixed'
-        ? value.takeoverMode : DEFAULT_TAKEOVER_MODE,
+      takeoverMode: value.takeoverMode === 'fixed' ? 'fixed' : DEFAULT_TAKEOVER_MODE,
+      forceRoute: value.takeoverMode === 'force' || value.takeoverMode === 'when-unspecified'
+        ? value.takeoverMode === 'force'
+        : typeof value.forceRoute === 'boolean' ? value.forceRoute : DEFAULT_FORCE_ROUTE,
       logEnabled: typeof value.logEnabled === 'boolean' ? value.logEnabled : true,
       logDetails: value.logDetails !== false,
       endpointUrl: typeof value.endpointUrl === 'string' ? value.endpointUrl : '',
@@ -624,6 +608,7 @@ export class DispatchCardStore {
       connectionRevision: this.state.connectionRevision + Number(endpointChanged),
       enabled: staged('enabled') ? this.state.enabled : committed.enabled,
       takeoverMode: staged('takeoverMode') ? this.state.takeoverMode : committed.takeoverMode,
+      forceRoute: staged('forceRoute') ? this.state.forceRoute : committed.forceRoute,
       logEnabled: staged('logEnabled') ? this.state.logEnabled : committed.logEnabled,
       logDetails: staged('logDetails') ? this.state.logDetails : committed.logDetails,
       endpointUrl: staged('endpointUrl') ? this.state.endpointUrl : committed.endpointUrl,
@@ -661,7 +646,7 @@ export class DispatchCardStore {
     this.stage({ endpointUrl: value, key: keyState });
   }
 
-  toggle(key: 'enabled' | 'logEnabled' | 'logDetails', value: boolean): void {
+  toggle(key: 'enabled' | 'forceRoute' | 'logEnabled' | 'logDetails', value: boolean): void {
     this.stage({ [key]: value });
     void this.commit(key === 'enabled' ? 'judge' : key);
   }
@@ -669,6 +654,11 @@ export class DispatchCardStore {
   setTakeoverMode(takeoverMode: TakeoverMode): void {
     this.stage({ takeoverMode });
     void this.commit('takeoverMode');
+  }
+
+  setDefaultChoice(choice: SessionChoice): void {
+    this.stage(choice === 'off' ? { enabled: false } : { enabled: true, takeoverMode: choice });
+    void this.commit('defaultChoice');
   }
 
   key(text: string): void {
@@ -825,6 +815,13 @@ export class DispatchCardStore {
       if (JSON.stringify(this.state.fixedRoute) !== JSON.stringify(this.state.committed.fixedRoute)) {
         ops.push({ op: 'set', path: ['fixedRoute'], value: readFixedRoute(this.state.fixedRoute) });
       }
+    } else if (section === 'defaultChoice') {
+      if (this.state.enabled !== this.state.committed.enabled) {
+        ops.push({ op: 'set', path: ['enabled'], value: this.state.enabled });
+      }
+      if (this.state.takeoverMode !== this.state.committed.takeoverMode) {
+        ops.push({ op: 'set', path: ['takeoverMode'], value: this.state.takeoverMode });
+      }
     } else if (this.state[section] !== this.state.committed[section]) {
       ops.push({ op: 'set', path: [section], value: this.state[section] });
     }
@@ -957,28 +954,12 @@ export class DispatchCardStore {
     this.notify();
   }
 
-  async preview(task = '', label = ''): Promise<string | null> {
-    try {
-      return await this.remote?.preview?.(task, label) ?? null;
-    } catch {
-      return null;
-    }
-  }
-
   async probe(): ReturnType<DispatchRemoteLike['probe']> {
     if (this.remote === null) return { ok: false, latencyMs: 0, reason: 'unreachable' };
     try {
       return await this.remote.probe();
     } catch {
       return { ok: false, latencyMs: 0, reason: 'unreachable' };
-    }
-  }
-
-  async sample(task: string, label = '', expectedOrigin?: string): Promise<SampleResult> {
-    try {
-      return await this.remote?.sample?.(task, label, expectedOrigin) ?? { ok: false, reason: 'unreachable' };
-    } catch {
-      return { ok: false, reason: 'unreachable' };
     }
   }
 

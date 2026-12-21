@@ -1,8 +1,8 @@
 import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection';
-import type { ProbeResult, SampleResult } from './contract.ts';
-import { enabledFor, SETTINGS_NAMESPACE } from './enablement.ts';
+import type { ProbeResult } from './contract.ts';
+import { choiceFor, SETTINGS_NAMESPACE, type SessionChoice } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
-import { judgeOrigin, type CredentialsServiceLike } from './server/credentials.ts';
+import type { CredentialsServiceLike } from './server/credentials.ts';
 import {
   hasRecordedRoute,
   isSubagent,
@@ -15,7 +15,6 @@ import { JudgeBudget } from './server/judge-budget.ts';
 import { probeJudge } from './server/judge-client.ts';
 import { createJudgeCredentials } from './server/judge-credentials.ts';
 import { createJudgePolicy, type JudgeLlm } from './server/judge-policy.ts';
-import { buildJudgeRequest, buildPreview, composeJudgeSubject, formatJudgeRequest } from './server/judge-prompt.ts';
 import { LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
 import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings, TypeRow } from './server/types.ts';
@@ -117,8 +116,15 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     let taskText: string | undefined;
     let stage: DispatchLogStage = 'eligibility';
     const hasOverrides = (settings: ReturnType<typeof policy.settings>) => Object.keys(settings.sessionOverrides ?? {}).length > 0;
-    const dispatchEnabled = (settings: ReturnType<typeof policy.settings>) =>
-      (rootId !== undefined || !hasOverrides(settings)) && enabledFor(settings.sessionOverrides, settings.enabled, rootId);
+    const choiceOf = (settings: ReturnType<typeof policy.settings>): SessionChoice =>
+      rootId !== undefined || !hasOverrides(settings)
+        ? choiceFor(settings.sessionOverrides, settings.enabled, settings.takeoverMode, rootId)
+        : 'off';
+    const sessionSettings = (settings: ReturnType<typeof policy.settings>) => {
+      const choice = choiceOf(settings);
+      return choice === 'off' ? undefined : { ...settings, takeoverMode: choice };
+    };
+    const dispatchEnabled = (settings: ReturnType<typeof policy.settings>) => choiceOf(settings) !== 'off';
     const finish = (
       status: DispatchLogStatus, reason?: DispatchLogReason, matched?: TypeRow, metrics?: JudgeMetrics, selected?: RouteSelection,
     ) => {
@@ -145,21 +151,24 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
         }));
         settings = policy.settings();
       }
-      if (judged.has(agent.id) || !dispatchEnabled(settings)) return;
-      if (settings.takeoverMode !== 'fixed' && !policy.hasRules()) return;
+      if (judged.has(agent.id)) return;
+      const session = sessionSettings(settings);
+      if (session === undefined) return;
+      if (session.takeoverMode !== 'fixed' && !policy.hasRules()) return;
 
-      const plan = policy.prepare(settings);
+      const plan = policy.prepare(session);
       timings.eligibility = budget.elapsed();
       if (typeof plan === 'string') return finish('skipped', plan);
 
       let hasExplicitModel = false;
       const checkTask = (): DispatchLogReason | undefined => {
-        const current = policy.settings();
-        if (!dispatchEnabled(current) || (hasExplicitModel && current.takeoverMode === 'when-unspecified')) {
+        const current = sessionSettings(policy.settings());
+        if (current === undefined || (hasExplicitModel && !current.forceRoute)) {
           return 'settings-changed';
         }
         if (hasRecordedRoute(agent.session, resumed)) return 'recorded-route';
       };
+      const readSession = () => sessionSettings(policy.settings());
       let result: Awaited<ReturnType<typeof policy.evaluate>>;
       if (plan.kind === 'judge') {
         stage = 'task';
@@ -170,11 +179,11 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
           return finish('skipped', hasRecordedRoute(agent.session, resumed) ? 'recorded-route' : 'unidentified-task');
         }
         hasExplicitModel = task.hasExplicitModel;
-        if (hasExplicitModel && settings.takeoverMode === 'when-unspecified') return finish('skipped', 'explicit-route');
+        if (hasExplicitModel && !session.forceRoute) return finish('skipped', 'explicit-route');
         judged.add(agent.id);
         taskText = task.text;
         stage = 'judge';
-        result = await policy.evaluate(plan, { label: task.label, text: task.text }, budget, timings, checkTask);
+        result = await policy.evaluate(plan, { label: task.label, text: task.text }, budget, timings, checkTask, readSession);
       } else {
         stage = 'task';
         const started = performance.now();
@@ -183,7 +192,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
         if (task !== undefined) taskText = task.text;
         judged.add(agent.id);
         stage = 'preflight';
-        result = await policy.evaluateFixed(plan, budget, timings, checkTask);
+        result = await policy.evaluateFixed(plan, budget, timings, checkTask, readSession);
       }
 
       if (result.kind === 'keep') {
@@ -196,9 +205,12 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       const { row, route } = result.match;
       let reason: DispatchLogReason | undefined;
       try {
-        reason = await policy.checkFinalRoute(plan, route, budget, checkTask);
+        reason = await policy.checkFinalRoute(plan, route, budget, checkTask, readSession);
         budget.check();
-        reason ??= policy.planIsCurrent(plan) ? checkTask() : 'settings-changed';
+        if (reason === undefined) {
+          const current = readSession();
+          reason = current === undefined || !policy.planIsCurrent(plan, current) ? 'settings-changed' : checkTask();
+        }
         if (reason === undefined) agent.model.select(route);
       } catch {
         reason = budget.expired() ? 'timeout' : 'unavailable-route';
@@ -218,17 +230,6 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
       log: () => log.readLatestWithRecovery(),
-      preview: async (subject, signal) => {
-        const snapshot = policy.settings();
-        const budget = new JudgeBudget(cancelWith(signal));
-        try {
-          const rows = await policy.previewRows(snapshot, budget);
-          return subject === undefined ? buildPreview(rows, snapshot.judgeModel)
-            : formatJudgeRequest(buildJudgeRequest(rows, snapshot.judgeModel, composeJudgeSubject(subject.label, subject.text)));
-        } finally {
-          budget.dispose();
-        }
-      },
       keyConfigured: () => credentials.configured(policy.settings().endpointUrl),
       probe: async (signal): Promise<ProbeResult> => {
         const snapshot = policy.settings();
@@ -243,34 +244,6 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
           return await probeJudge({ url: snapshot.endpointUrl, model: snapshot.judgeModel, apiKey }, fetch, budget);
         } catch {
           return { ok: false, reason: budget.expired() ? 'timeout' : 'credentials-unavailable', latencyMs: budget.elapsed() };
-        } finally {
-          budget.dispose();
-        }
-      },
-      sample: async (task, signal, expectedOrigin): Promise<SampleResult> => {
-        const snapshot = policy.settings();
-        if (snapshot.takeoverMode !== 'fixed' && expectedOrigin !== judgeOrigin(snapshot.endpointUrl)) {
-          return { ok: false, reason: 'settings-changed' };
-        }
-        const plan = policy.prepare(snapshot);
-        if (typeof plan === 'string') return { ok: false, reason: plan };
-        const budget = new JudgeBudget(cancelWith(signal));
-        try {
-          const result = plan.kind === 'fixed'
-            ? await policy.evaluateFixed(plan, budget, {})
-            : await policy.evaluate(plan, task, budget, {});
-          if (result.kind === 'ready') {
-            const { row, route } = result.match;
-            const reason = await policy.checkFinalRoute(plan, route, budget)
-              ?? (policy.planIsCurrent(plan) ? undefined : 'settings-changed');
-            return reason === undefined ? { ok: true, ...(row !== undefined ? { typeId: row.id } : {}), route, valid: true }
-              : { ok: false, reason, ...(row !== undefined ? { typeId: row.id } : {}), route, valid: false };
-          }
-          return {
-            ok: false, reason: result.reason,
-            ...(result.match?.row !== undefined
-              ? { typeId: result.match.row.id, route: result.match.route, valid: false } : {}),
-          };
         } finally {
           budget.dispose();
         }
