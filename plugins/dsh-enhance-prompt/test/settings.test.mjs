@@ -132,6 +132,7 @@ test('the owner reads the combined settings', async () => {
   assert.equal(Object.hasOwn(payload.values.predict, 'delaySeconds'), false)
   assert.equal(Object.hasOwn(payload.values.predict, 'nextEnabled'), false)
   assert.equal(payload.defaults.enhance.timeoutMs, 20000)
+  assert.equal(payload.defaults.predict.timeoutMs, 60000)
   assert.equal(payload.defaults.predict.maxSuggestions, 1)
   assert.deepEqual(payload.ranges.enhance.timeoutMs, [500, 120_000])
   assert.deepEqual(payload.ranges.predict.maxSuggestions, [1, 5])

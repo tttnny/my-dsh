@@ -276,6 +276,9 @@ test('actual ACP inference timeouts are still errors', async t => {
   await new Promise(resolve => setImmediate(resolve))
   t.mock.timers.tick(20_001)
   await new Promise(resolve => setImmediate(resolve))
+  assert.equal((await predictionState(routes)).status, 'pending')
+  t.mock.timers.tick(40_000)
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal((await predictionState(routes)).status, 'error')
 })
 

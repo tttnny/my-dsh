@@ -236,7 +236,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
       provider: '',
       model: '',
       maxOutputTokens: 220,
-      timeoutMs: 20000,
+      timeoutMs: 60000,
       maxSuggestions: 1,
       reasoningEffort: '',
     },
@@ -268,6 +268,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
   assert.equal(resolveOptions({ enhance: { provider: 'p' } }).enhance.model, '')
   assert.equal(resolveOptions({ enhance: { model: 'm' } }).enhance.provider, '')
   assert.equal(resolveOptions({ enhance: { timeoutMs: 1 } }).enhance.timeoutMs, 20000)
+  assert.equal(resolveOptions({ predict: { timeoutMs: 1 } }).predict.timeoutMs, 60000)
   assert.equal(resolveOptions({ enhance: { maxOutputTokens: 9999 } }).enhance.maxOutputTokens, 1000)
   assert.equal(resolveOptions({ enhance: { minTextLength: 0 } }).enhance.minTextLength, 1)
   assert.equal(resolveOptions({ enhance: { reasoningEffort: 'thinking' } }).enhance.reasoningEffort, '')

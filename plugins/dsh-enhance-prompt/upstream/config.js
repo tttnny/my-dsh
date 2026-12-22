@@ -18,7 +18,7 @@ export const PREDICT_DEFAULTS = {
   provider: '',
   model: '',
   maxOutputTokens: 220,
-  timeoutMs: 20_000,
+  timeoutMs: 60_000,
   maxSuggestions: 1,
   reasoningEffort: '',
 }

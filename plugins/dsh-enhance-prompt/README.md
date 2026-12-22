@@ -34,7 +34,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 | `predict.enabled` | true | 布尔 | 输入预测开关。关掉后不再请求，也不再显示下一句建议。 |
 | `predict.provider` / `predict.model` | `""` / `""` | 字符串 | 预测模型。两个都空表示跟随当前会话；只填一个不会被接受。 |
 | `predict.maxOutputTokens` | 220 | 16–4096 | 切换到其他模型时的输出上限。同模型复用前缀时沿用主请求的 `maxTokens`。 |
-| `predict.timeoutMs` | 20000 | 1000–120000 | 单次预测调用超时，含模型准备。ACP 等待同会话的时间线或增强请求另计，最多 25 秒。 |
+| `predict.timeoutMs` | 60000 | 1000–120000 | 单次预测调用超时，含模型准备。ACP 等待同会话的时间线或增强请求另计，最多 25 秒。 |
 | `predict.maxSuggestions` | 1 | 1–5 | 一次返回的候选数。 |
 | `predict.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 空表示跟随主会话的思考强度；指定值会覆盖。 |
 | `enhance.provider` / `enhance.model` | `""` / `""` | 字符串 | 增强模型。两个都空表示跟随当前会话。 |
