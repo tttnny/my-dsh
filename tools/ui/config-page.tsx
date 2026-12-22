@@ -12,6 +12,7 @@ const styles = `
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
 }
+.my-dsh-config-form-wide { max-width: none; }
 .my-dsh-config-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .my-dsh-config-title { margin: 0; font-size: 13px; font-weight: 500; line-height: 22px; }
 .my-dsh-config-hint {
@@ -54,8 +55,8 @@ const styles = `
 
 type Content = { children: ReactNode };
 
-export function ConfigPage({ children }: Content) {
-  return <div className="my-dsh-config-form"><style>{styles}</style>{children}</div>;
+export function ConfigPage({ children, wide = false }: Content & { wide?: boolean }) {
+  return <div className={wide ? 'my-dsh-config-form my-dsh-config-form-wide' : 'my-dsh-config-form'}><style>{styles}</style>{children}</div>;
 }
 
 export function ConfigGroup({ title, hint, children }: Content & { title: string; hint?: string }) {

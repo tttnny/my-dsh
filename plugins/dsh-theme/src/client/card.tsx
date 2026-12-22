@@ -172,7 +172,7 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
   );
 
   return (
-    <ConfigPage>
+    <ConfigPage wide>
       {snapshot.status === 'ready' && snapshot.writable === false && (
         <p className="dsh-cf-state" role="status">{t('state.readOnly')}</p>
       )}

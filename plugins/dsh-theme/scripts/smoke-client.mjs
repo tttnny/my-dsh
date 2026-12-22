@@ -263,6 +263,7 @@ const cardText = () => cardHost.textContent;
 const switchOf = (key) => cardHost.querySelector(`[data-config-key="${key}"] [data-primitive="Switch"]`);
 const groups = cardHost.querySelectorAll('.my-dsh-config-group');
 assert.equal(groups.length, 8);
+assert.ok(cardHost.querySelector('.my-dsh-config-form.my-dsh-config-form-wide'), 'theme settings use the wide config page');
 assert.equal(cardHost.querySelectorAll('[role="tab"]').length, 0, 'no tabs for the setting groups');
 const switchKeys = ['markdown', ...ENHANCEMENT_KEYS, 'workspaceActivity', 'hoverPreview'];
 assert.equal(cardHost.querySelectorAll('[role="switch"]').length, switchKeys.length);
