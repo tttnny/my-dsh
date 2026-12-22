@@ -81,7 +81,12 @@ assert.deepEqual(preloadFiles({ fontPreset: 'claude' }), ['AnthropicSerifWebText
 assert.equal(WARM_THEME_VALUES['--dsw-alias-bg-base'], '#faf9f6');
 assert.equal(WARM_THEME_VALUES['--dsw-alias-brand-primary'], '#1d4bb3');
 assert.equal(WARM_THEME_VALUES['--dsw-alias-button-primary-fill'], '#242321');
-assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-ink'], '#14294e');
+assert.equal(WARM_THEME_VALUES['--dsw-specific-bubble'], '#e9e5dd');
+assert.equal(WARM_THEME_VALUES['--dsw-specific-bubble-highlight'], '#ddd8ce');
+assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-ink'], '#17150f');
+assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-muted'], '#59554d');
+assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-border'], 'rgb(94 75 51 / 20%)');
+assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-shadow'], '0 1px 2px rgb(42 38 32 / 6%)');
 assert.equal(WARM_THEME_VALUES['--dsh-np-selected-fill'], 'rgb(29 75 179 / 11%)');
 assert.equal(WARM_THEME_VALUES['--dsh-np-selection-fill'], '#c5d7fb');
 const warm = warmThemeTokens(undefined);
