@@ -40,7 +40,7 @@ export interface NudgeController {
   notify(session: Session): void;
   prose(session: Session): void;
   toolCall(session: Session, mode: NudgeMode): void;
-  step(session: Session, freshInput: boolean): UserMessage | null;
+  step(session: Session, newTurn: boolean): UserMessage | null;
 }
 
 export interface NudgeOptions {
@@ -71,8 +71,8 @@ export function createNudgeController(options: NudgeOptions): NudgeController {
       current[mode] = options.readThreshold(mode) > 0 ? current[mode] + 1 : 0;
       counts.set(session, current);
     },
-    step(session, freshInput) {
-      if (freshInput || !options.readEnabled(session)) {
+    step(session, newTurn) {
+      if (newTurn || !options.readEnabled(session)) {
         counts.delete(session);
         return null;
       }
@@ -120,12 +120,11 @@ export function installNudge(ctx: Context, controller: NudgeController, toolName
     controller.prose(session);
   });
 
-  ctx.on('agent/pre-step', async ({ agent, messages, step }, next): Promise<PreStepDecision> => {
+  ctx.on('agent/pre-step', async ({ agent, step }, next): Promise<PreStepDecision> => {
     if (isSubagentSession(agent.session)) return next();
     const downstream = await next();
     if (downstream.kind !== 'enter') return downstream;
-    const freshInput = step === 1 || messages.some((message) => message.source.kind === 'user');
-    const notice = controller.step(agent.session, freshInput);
+    const notice = controller.step(agent.session, step === 1);
     if (notice === null) return downstream;
     return { ...downstream, messages: [...downstream.messages, notice] };
   });

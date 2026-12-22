@@ -88,7 +88,7 @@ test('散文开关现读：中途打开就生效', () => {
   assert.equal(nudge.step(who, false), null);
 });
 
-test('新回合或用户插话清零', () => {
+test('新回合清零，插话等中途输入不清零', () => {
   const nudge = controller(() => 3);
   const who = session();
   for (let index = 0; index < 3; index += 1) nudge.toolCall(who);

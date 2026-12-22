@@ -409,14 +409,24 @@ await test('阈值 0 关闭催办', async () => {
   assert.equal(noticeOf(await h.step(agent)), undefined);
 });
 
-await test('用户插话清零', async () => {
+await test('用户插话不清零：回合中途的用户消息仍按累计次数催办', async () => {
   const agent = mainAgent();
   const h = harness(8);
   for (let index = 0; index < 8; index += 1) await h.rootCall(agent);
-  const user = { role: 'user', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } };
-  assert.equal(noticeOf(await h.step(agent, [user])), undefined);
-  for (let index = 0; index < 7; index += 1) await h.rootCall(agent);
-  assert.equal(noticeOf(await h.step(agent)), undefined, '清零后 7 次还不够');
+  const user = { role: 'user', content: [{ type: 'text', text: '插话' }], source: { kind: 'user' } };
+  assert.match(noticeOf(await h.step(agent, [user]))?.source.summary, /8 tool calls/, '第 2 步的用户插话不该清零，满阈值仍应催');
+});
+
+await test('用户插话不打断累计：未满阈值时继续计数', async () => {
+  const agent = mainAgent();
+  const h = harness(8);
+  for (let index = 0; index < 5; index += 1) await h.rootCall(agent);
+  const user = { role: 'user', content: [{ type: 'text', text: '插话' }], source: { kind: 'user' } };
+  assert.equal(noticeOf(await h.step(agent, [user])), undefined, '未满阈值不催');
+  for (let index = 0; index < 2; index += 1) await h.rootCall(agent);
+  assert.equal(noticeOf(await h.step(agent)), undefined, '插话不计为清零，7 次还不够');
+  await h.rootCall(agent);
+  assert.match(noticeOf(await h.step(agent))?.source.summary, /8 tool calls/, '第 8 次满阈值应当催');
 });
 
 await test('新回合第一步清零：定时提醒触发的回合不催', async () => {
