@@ -39,7 +39,7 @@ dsh plugin --profile web add @lynn123411/dsh-subagent-judge-dispatch
 
 宿主半边声明的服务（`inject`）是 `credentials` 和 `sessions`。插件通过 `ctx.inject` 取得可选的 `connection`，用于提供配置页的日志、试通和密钥状态。`settings` 同样是可选服务，用于关闭宿主自动生成的设置页。
 
-客户端半边有两层声明，两层都要写（见 `docs/rules/client-wiring.md`）：
+客户端半边有两层声明，两层都要写：
 
 - **Cordis 服务名**（`src/client/index.ts` 的 `inject`）包括 `slots`、`configForms`、`remote`、`remote.models`、`remote.credentials`、`locale`。`remote.models.catalog()` 读取模型目录，`remote.credentials` 写入判断密钥。
 - **插件契约包名**（`package.json` 的 `dsh.client.inject`）包括 `@deepseek-ai/dsh-api-remotes`、`@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-settings`、`@deepseek-ai/dsh-client-ui-plugin-manager`、`@deepseek-ai/dsh-client-ui-renderer`、`@deepseek-ai/dsh-client-ui-primitives`。

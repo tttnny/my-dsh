@@ -30,7 +30,7 @@
     <tr>
       <td><b>🎨 界面与主题</b><br><i>配色、字体、对话与侧边栏</i></td>
       <td><a href="./plugins/dsh-theme"><code>@lynn123411/dsh-theme</code></a></td>
-      <td><b>界面与主题</b><br>可选的 DSH原生 / 暖白配色与内置 Claude 字体、单行会话头部与 Markdown 正文增强，以及左侧边栏悬停预览与工作区运行标记；详情页按「外观 / 对话 / 侧边栏」滑块分页配置。</td>
+      <td><b>界面与主题</b><br>可选的 DSH原生 / 暖白 / 护眼绿配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览与工作区运行标记；配置面板分为配色、字体、样式增强、聊天区域、界面顶部、全局界面、样式实时预览与侧边栏行为。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-theme</code></td>
     </tr>
     <tr>
@@ -42,13 +42,13 @@
     <tr>
       <td><b>🎛️ 模型选择</b><br><i>输入框里模型选择器的形态</i></td>
       <td><a href="./plugins/dsh-model-submenu"><code>@lynn123411/dsh-model-submenu</code></a></td>
-      <td><b>模型选择</b><br>在输入框的模型菜单里选「快捷切换模型」访问收藏与最近使用，点「浏览全部模型」打开可搜索的目录。悬停看完整模型信息，切换时恢复各模型上次的推理等级。</td>
+      <td><b>模型选择</b><br>在模型菜单打开「快捷切换模型」，从当前、最近使用和收藏中切换模型；可跨供应商搜索和收藏，切换时恢复该模型上次的推理等级。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-model-submenu</code></td>
     </tr>
     <tr>
       <td><b>⌨️ 输入辅助</b><br><i>输入框里的补全与改写</i></td>
       <td><a href="./plugins/dsh-enhance-prompt"><code>@lynn123411/dsh-enhance-prompt</code></a></td>
-      <td><b>增强提示词与输入预测</b><br>回复结束后建议下一句，输入停顿后续写草稿（两项可分别关闭），Tab 采纳。点模型选择器左侧的 ✨ 打开流式预览，可停止、复制或替换草稿。配置在插件详情页。</td>
+      <td><b>输入区增强</b><br>在输入区实时渲染 Markdown，直接看到标题、列表、粗体等富文本效果。按 Tab 采纳下一句建议；点模型选择器旁的六芒星可流式预览并替换增强后的草稿。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-enhance-prompt</code></td>
     </tr>
     <tr>
