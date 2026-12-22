@@ -117,8 +117,6 @@ const GREEN_NATIVE_ACCENTS = {
   "--dsw-alias-label-primary-bluish": "#0e3074",
   "--dsw-alias-label-deep-diving": "color-mix(in srgb, #4176e6 70%, #172554)",
   "--dsw-alias-label-deep-diving-shimmer": "color-mix(in srgb, #4176e6 30%, #172554)",
-  "--dsw-specific-bubble": "#edf3fe",
-  "--dsw-specific-bubble-highlight": "#d3e2ff",
   "--dsw-alias-markdown-citation": "#ebeef2",
   "--dsw-alias-chart-messages": "#4d93f8",
   "--dsw-alias-chart-tools": "#a78bfa",
@@ -134,10 +132,6 @@ const GREEN_NATIVE_ACCENTS = {
   "--np-hairline": "color-mix(in srgb, #4176e6 22%, transparent)",
   "--np-rule": "color-mix(in srgb, #4176e6 30%, transparent)",
   "--dsh-np-changed-tile-border": "color-mix(in srgb, #4176e6 26%, transparent)",
-  "--dsh-np-bubble-ink": "#0f1115",
-  "--dsh-np-bubble-muted": "#61666b",
-  "--dsh-np-bubble-border": "#0000001a",
-  "--dsh-np-bubble-shadow": "0 2px 4px 0 #0000000d",
   "--dsh-np-question-divider": "#0000000a",
   "--dsw-alias-illustration-surface": "#edf0f4",
 };
@@ -160,7 +154,8 @@ assert.equal(GREEN_THEME_VALUES['--dsw-alias-brand-primary-invert'], '#0f1115');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-brand-primary-new-colorprimary-new-color'], '#4176e6');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-link'], '#4176e6');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-state-business-primary'], '#4176e6');
-assert.equal(GREEN_THEME_VALUES['--dsw-specific-bubble'], '#edf3fe');
+assert.equal(GREEN_THEME_VALUES['--dsw-specific-bubble'], '#d3e2d3');
+assert.equal(GREEN_THEME_VALUES['--dsw-specific-bubble-highlight'], '#c8dac8');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-button-info-fill'], '#4176e6');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-button-info-hover'], '#7aaaff');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-button-ghost-active-fill'], '#ebeef2');
@@ -181,10 +176,10 @@ assert.equal(GREEN_ENHANCEMENT_VALUES['--np-quote-bar'], '#4176e6');
 assert.equal(GREEN_ENHANCEMENT_VALUES['--np-hairline'], 'color-mix(in srgb, #4176e6 22%, transparent)');
 assert.equal(GREEN_ENHANCEMENT_VALUES['--np-rule'], 'color-mix(in srgb, #4176e6 30%, transparent)');
 assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-changed-tile-border'], 'color-mix(in srgb, #4176e6 26%, transparent)');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-ink'], '#0f1115');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-muted'], '#61666b');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-border'], '#0000001a');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-shadow'], '0 2px 4px 0 #0000000d');
+assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-ink'], '#0d180e');
+assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-muted'], '#4b5a4b');
+assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-border'], 'rgb(47 94 51 / 20%)');
+assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-shadow'], '0 1px 2px rgb(31 42 30 / 6%)');
 assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-question-divider'], '#0000000a');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-markdown-code-block'], '#dce7db');
 assert.equal(GREEN_THEME_VALUES['--dsw-alias-markdown-inline-code'], '#dfe3df');
@@ -267,6 +262,7 @@ for (const [ink, min, paper = 'dsw-alias-bg-base'] of [
   ['dsw-alias-label-primary', 15], ['dsw-alias-label-secondary', 8.5], ['dsw-alias-label-tertiary', 6],
   ['dsw-alias-brand-primary', 5],
   ['dsw-alias-label-primary-foreground', 6, 'dsw-alias-button-primary-fill'],
+  ['dsh-np-bubble-ink', 12, 'dsw-specific-bubble'],
 ]) {
   const a = luminance(greenAll[`--${ink}`]);
   const b = luminance(greenAll[`--${paper}`]);
