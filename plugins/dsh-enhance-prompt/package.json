@@ -1,6 +1,6 @@
 {
   "name": "@lynn123411/dsh-enhance-prompt",
-  "version": "0.2.13",
+  "version": "0.3.0",
   "description": "输入区增强：Composer 内 Markdown 实时渲染编辑，回复后建议下一句，以及一键提示词增强。",
   "type": "module",
   "main": "index.js",
