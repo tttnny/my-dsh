@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "界面与主题",
-    "description": "可选的 DSH原生 / 暖白配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览与工作区运行标记。",
+    "description": "可选的 DSH原生 / 暖白 / 护眼绿配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览与工作区运行标记。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -7,6 +7,7 @@ export const en = {
   'field.palette': 'Color scheme',
   'palette.native': 'DSH native',
   'palette.warm': 'Warm white',
+  'palette.green': 'Eye-care green',
 
   'fonts.title': 'Font',
   'field.fontPreset': 'Font',
@@ -93,6 +94,7 @@ export const zh: Record<keyof typeof en, string> = {
   'field.palette': '配色方案',
   'palette.native': 'DSH原生',
   'palette.warm': '暖白',
+  'palette.green': '护眼绿',
 
   'fonts.title': '字体',
   'field.fontPreset': '字体',

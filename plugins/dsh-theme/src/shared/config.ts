@@ -1,6 +1,6 @@
 export const SETTINGS_NAMESPACE = 'dsh-theme';
 
-export const PALETTES = ['native', 'warm'] as const;
+export const PALETTES = ['native', 'warm', 'green'] as const;
 
 export type Palette = (typeof PALETTES)[number];
 
@@ -91,7 +91,7 @@ export const BOOLEAN_CONFIG_KEYS = ['markdown', ...ENHANCEMENT_KEYS, 'workspaceA
 export type BooleanConfigKey = (typeof BOOLEAN_CONFIG_KEYS)[number];
 
 export function normalizePalette(value: unknown): Palette {
-  if (value === 'native' || value === 'warm') return value;
+  if (value === 'native' || value === 'warm' || value === 'green') return value;
   return DEFAULT_PALETTE;
 }
 

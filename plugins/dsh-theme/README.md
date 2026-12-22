@@ -1,10 +1,10 @@
 # @lynn123411/dsh-theme
 
-界面与主题插件：暖白配色、字体预设、会话样式增强、左侧边栏悬停预览与工作区运行标记。配置面板分为配色、字体、样式增强、聊天区域、界面顶部、全局界面、样式实时预览与侧边栏行为；样式增强总开关单独成组，子开关按区域分类并两列并排。
+界面与主题插件：暖白与护眼绿配色、字体预设、会话样式增强、左侧边栏悬停预览与工作区运行标记。配置面板分为配色、字体、样式增强、聊天区域、界面顶部、全局界面、样式实时预览与侧边栏行为；样式增强总开关单独成组，子开关按区域分类并两列并排。
 
 ## 概述
 
-- **配色方案**：`palette` 可选 **DSH原生** 或 **暖白**。暖白通过宿主 `ThemeRuntime.overrideTokens` 挂一个仅浅色生效的 token 覆盖层；切到深色时撤层，保留宿主原生配色。
+- **配色方案**：`palette` 可选 **DSH原生**、**暖白** 或 **护眼绿**。暖白与护眼绿通过宿主 `ThemeRuntime.overrideTokens` 挂一个仅浅色生效的 token 覆盖层；切到深色时撤层，保留宿主原生配色。护眼绿保留绿色中性面、文字、边框与压暗，强调色沿用 DSH 原生值。
 - **字体**：`fontPreset` 可选 **DSH 原生字体** 或 **Claude 字体**，作用于回复、界面与代码。Claude 字体使用内置 Anthropic 字体，外观设置中已保存的字体仍优先。`@font-face` 始终静态存在，未启用角色不会触发下载；选择 Claude 字体时只预加载三个首屏西文字体。
 - **会话样式增强**：`markdown` 是单独显示的总开关，控制**聊天区域**与**全局界面**的逐项样式，关闭后这些逐项样式停用。总开关下方分三组：**聊天区域**的 `typography`、`headings`、`quotes`、`tables`、`codeBlocks`、`rules`、`images`、`changedFiles`、`presentedFiles`、`bubbles`、`questionReply`、`processActivity`、`cards`（排版、标题、引用、表格、代码块、分隔线、图片、变更文件、呈现文件、对话气泡、提问回复、过程活动、卡片），**界面顶部**的 `headerTabs`（单行会话头），以及**全局界面**的 `settingsNav`（设置导航）。子开关每行并排两项；总开关关闭时聊天区域与全局界面的子开关置灰，**界面顶部的 `headerTabs` 独立生效，不受总开关影响**。
 - **主题配色**：文本选区等基础配色属于主题基础样式，始终随插件生效，不设开关，不受样式增强总开关影响；会话标签的选中底色属于「单行会话头」，仅在 `headerTabs` 开启时生效。它们跟随当前配色方案：暖白取暖白 token，切到 DSH 原生时回退到宿主原生 `--dsw-alias-*` token。
@@ -21,7 +21,7 @@ dsh plugin --profile web add @lynn123411/dsh-theme
 ## 配置
 
 ```text
-palette            native | warm                默认 warm
+palette            native | warm | green       默认 warm
 fontPreset         native | claude              默认 native
 markdown           boolean                     默认 true（样式增强总开关）
 typography         boolean                     默认 true
@@ -48,7 +48,7 @@ hoverPreview       boolean                     默认 true
 ## 实现
 
 - **宿主半边**：`src/index.ts` 提供 `/dsh-theme` 字体路由。文件按请求懒加载，单文件结果缓存；构建期内容哈希同时写入 `?v=` URL、ETag 与长期 immutable 缓存头。
-- **浏览器半边**：`src/client/index.ts` 只做三件事：把配置映射到根属性，向 `ctx.theme.overrideTokens` 提交暖白层，以及从 `ctx.theme.getTheme().fontFamilies` 读取用户字体偏好。
+- **浏览器半边**：`src/client/index.ts` 只做三件事：把配置映射到根属性，向 `ctx.theme.overrideTokens` 提交暖白或护眼绿层，以及从 `ctx.theme.getTheme().fontFamilies` 读取用户字体偏好。
 - `src/client/warm-theme.ts` 保存暖白 token 数据；`src/client/stylesheet.ts` 只导出静态样式和纯函数，不再拼接整张动态 CSS。`ENHANCEMENT_THEME` 由 `data-native-plus`、总开关和逐项 `data-np-*` 属性门控；`headerTabs` 的 `header.css` 改用始终存在的 `data-dsh-theme` + `data-np-header-tabs` 独立门控，不受总开关影响；`THEME_COLOR_CSS` 承载文本选区等基础配色，会话标签的选中底色也由 `data-np-header-tabs` 门控；`src/client/conversation/settings.ts` 的 `projectSettings` 按 `markdown` 与三组 15 个样式增强子开关逐项投影（`headerTabs` 例外，不乘 `markdown`）。
 - 表头圆角改用 CSS 裁剪与 `thead` 背景，不再在交互事件里测量高度。横向滚动容器的底色承接表头、`tbody` 恢复表身底色，左右拖动时上半部分颜色保持一致。
 - **宿主边界（只改插件）**：宿主当前没有“临时展开”状态 API，悬停预览仍需修改侧栏槽位组件的现有适配。工作区运行标记尚无行级徽标 slot，仍通过 store 订阅和 DOM 观察追加；单行会话头仍依赖结构 CSS 与哈希类名。这些适配等宿主提供正式 API 或 slot 后再上移删除。插件内已将延迟和折叠设置收敛，折叠状态始终记忆。

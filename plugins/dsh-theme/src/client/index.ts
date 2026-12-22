@@ -13,7 +13,7 @@ import { CARD_CSS } from './card-css.ts';
 import { ThemeSettingsCard, type ConfigForm } from './card.tsx';
 import { en, NS, zh } from './locales.ts';
 import { ENHANCEMENT_THEME, FONT_APPLICATION_CSS, FONT_ATTRIBUTE, FONT_FACE_CSS, fontTokenOverrides, fontUrl, preloadFiles, ROOT_ATTRIBUTE, THEME_COLOR_CSS } from './stylesheet.ts';
-import { warmThemeTokens } from './warm-theme.ts';
+import { greenThemeTokens, warmThemeTokens } from './warm-theme.ts';
 import { bindProjection } from './conversation/binding.ts';
 import controlsCss from '../../../../tools/ui/config-controls.css?inline';
 import tokensCss from './conversation/styles/tokens.css?inline';
@@ -313,8 +313,8 @@ export function apply(ctx: ClientContext): void {
     const root = document.documentElement;
     root.setAttribute(ROOT_ATTRIBUTE, '');
     const links = new Map<string, HTMLLinkElement>();
-    let warmApplied = false;
-    let dropWarm: (() => void) | undefined;
+    let appliedPalette: 'warm' | 'green' | null = null;
+    let dropPalette: (() => void) | undefined;
     let fontSignature = '';
     let dropFonts: (() => void) | undefined;
 
@@ -337,14 +337,19 @@ export function apply(ctx: ClientContext): void {
         }
       }
 
-      const warm = config.palette === 'warm' && snapshot.active.colorScheme === 'light';
-      if (warm !== warmApplied) {
-        warmApplied = warm;
-        if (warm) {
-          dropWarm = services.theme.overrideTokens(`${name}:warm`, warmThemeTokens(root.getAttribute('data-platform') ?? undefined));
-        } else {
-          dropWarm?.();
-          dropWarm = undefined;
+      const palette: 'warm' | 'green' | null = snapshot.active.colorScheme === 'light'
+        && (config.palette === 'warm' || config.palette === 'green')
+        ? config.palette
+        : null;
+      if (palette !== appliedPalette) {
+        appliedPalette = palette;
+        dropPalette?.();
+        dropPalette = undefined;
+        const platform = root.getAttribute('data-platform') ?? undefined;
+        if (palette === 'warm') {
+          dropPalette = services.theme.overrideTokens(`${name}:warm`, warmThemeTokens(platform));
+        } else if (palette === 'green') {
+          dropPalette = services.theme.overrideTokens(`${name}:green`, greenThemeTokens(platform));
         }
       }
     };
@@ -355,7 +360,7 @@ export function apply(ctx: ClientContext): void {
       unsubscribe();
       unsubscribeTheme();
       dropFonts?.();
-      dropWarm?.();
+      dropPalette?.();
       for (const link of links.values()) link.remove();
       links.clear();
       root.removeAttribute(ROOT_ATTRIBUTE);

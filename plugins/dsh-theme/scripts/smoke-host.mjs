@@ -140,6 +140,7 @@ for (const [key, value] of Object.entries(configDefaults)) {
   assert.equal(typeof value.get, 'function', `${key} is a volatile field`);
 }
 assert.equal(configDefaults.palette.get(), 'warm');
+assert.equal(plugin.Config({ palette: 'green' }).palette.get(), 'green');
 assert.equal(configDefaults.fontPreset.get(), 'native');
 assert.doesNotThrow(() => plugin.Config({ fontPreset: 'obsidian' }), 'legacy font configs must remain activatable');
 assert.equal(configDefaults.markdown.get(), true);

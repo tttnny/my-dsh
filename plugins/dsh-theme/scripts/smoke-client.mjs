@@ -361,6 +361,24 @@ assert.equal(themeLayers.has('@lynn123411/dsh-theme:warm'), false, 'dark scheme 
 await act(async () => { themeSnapshot = { ...themeSnapshot, active: { colorScheme: 'light' } }; emitTheme(); await flush(); });
 assert.equal(themeLayers.has('@lynn123411/dsh-theme:warm'), true);
 await act(async () => { themeSnapshot = { ...themeSnapshot, fontFamilies: { text: '"Inter", sans-serif', code: '"Fira Code", monospace' } }; emitTheme(); await flush(); });
+await act(async () => { themeSnapshot = { ...themeSnapshot, active: { colorScheme: 'light' } }; emitTheme(); await flush(); });
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:warm'), true);
+
+await choosePalette('green');
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:warm'), false);
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:green'), true);
+assert.equal(themeLayers.get('@lynn123411/dsh-theme:green')['--dsw-alias-bg-base'].light, '#e7ece7');
+assert.equal(themeLayers.get('@lynn123411/dsh-theme:green')['--np-panel-fill'].light, '#dce7db');
+assert.equal(themeLayers.get('@lynn123411/dsh-theme:green')['--dsw-alias-markdown-inline-code'].light, '#dfe3df');
+await act(async () => { themeSnapshot = { ...themeSnapshot, active: { colorScheme: 'dark' } }; emitTheme(); await flush(); });
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:green'), false, 'dark scheme keeps the native palette');
+await act(async () => { themeSnapshot = { ...themeSnapshot, active: { colorScheme: 'light' } }; emitTheme(); await flush(); });
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:green'), true);
+await choosePalette('warm');
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:green'), false);
+assert.equal(themeLayers.has('@lynn123411/dsh-theme:warm'), true);
+
+await act(async () => { themeSnapshot = { ...themeSnapshot, fontFamilies: { text: '"Inter", sans-serif', code: '"Fira Code", monospace' } }; emitTheme(); await flush(); });
 assert.equal(themeLayers.get('@lynn123411/dsh-theme:fonts')['--dsh-claude-font-prose'].light,
   "'Inter', 'Anthropic Serif Web Text', 'Noto Serif SC', sans-serif");
 assert.equal(themeLayers.get('@lynn123411/dsh-theme:fonts')['--dsh-claude-font-code'].light,
