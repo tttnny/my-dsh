@@ -1,16 +1,15 @@
 # @lynn123411/dsh-enhance-prompt — 输入区增强
 
-输入框里的三件事：实时把输入中的 Markdown 渲染成富文本；助手消息结束后建议下一句；有草稿时，点模型选择器左侧的六芒星按钮把当前草稿改写成更完整的提示词。界面显示名是「输入区增强」，npm 包名与 Loader id 保持兼容。
+输入框里的两件事：助手消息结束后建议下一句；有草稿时，点模型选择器左侧的六芒星按钮把当前草稿改写成更完整的提示词。界面显示名是「输入区增强」，npm 包名与 Loader id 保持兼容。
 
 ## 概述
 
-这个插件把原来的 `dsh-composer-predictions` 和 `dsh-enhance-prompt` 合成一个包，覆盖输入框里的三条增强路径：
+这个插件把原来的 `dsh-composer-predictions` 和 `dsh-enhance-prompt` 合成一个包，覆盖输入框里的两条增强路径：
 
-- **Markdown 实时渲染**：在 Composer 里直接输入 Markdown，形成 `# 标题`、`- 列表`、`**粗体**`、`` `code` ``、`> 引用` 等语法时，编辑区就地切换为 Tiptap 富文本编辑器，显示标题、列表、粗体等效果并继续可编辑；发送时仍提交 Markdown 源文本。草稿里有 `@` 引用、引用消息或附件时不启用。
 - **输入预测**：助手消息一结束就在空输入框里给出下一句建议，默认只预测 1 条候选。Tab 采纳当前候选；有多个候选时 Alt+↓ / Alt+↑ 换候选。只补全草稿，不发送消息。
 - **增强提示词**：有草稿时，点输入框右下角、模型选择器左侧的六芒星按钮。增强期间结果在输入框旁流式预览，可随时停止；完成后可复制或替换草稿。原稿在替换前保持不动。草稿为空时按钮不显示。结果弹窗默认出现在页面顶部。
 
-三种功能都只改草稿，不写会话历史，也不碰附件。Markdown 渲染完全在浏览器本地完成，不调用模型、不改变发送的 Markdown 文本；模型辅助调用走宿主 `ctx.llm`，浏览器只向同源宿主路由读取状态，没有第二份凭据。输入预测由宿主在助手消息结束时触发并持久化，浏览器刷新、关闭页面或无界面运行都不会打断宿主侧的预测。
+输入预测和增强提示词都只改草稿，不写会话历史，也不碰附件。模型辅助调用走宿主 `ctx.llm`，浏览器只向同源宿主路由读取状态，没有第二份凭据。输入预测由宿主在助手消息结束时触发并持久化，浏览器刷新、关闭页面或无界面运行都不会打断宿主侧的预测。
 
 ## 安装与开关
 
@@ -20,7 +19,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 这条命令把包写进 profile 的 `dependencies` 与 `dsh.profile.bundles`。包内 `cordis.patch.yml` 插入一条根层 Loader 行（`id: enhance-prompt`），同一条行同时装载宿主半边和浏览器半边。
 
-输入预测默认开启，增强提示词由输入框按钮触发。Markdown 实时渲染不需要配置：在纯文本草稿里输入可识别的 Markdown 语法时自动启用。
+输入预测默认开启，增强提示词由输入框按钮触发。
 
 在**插件 → 输入区增强**下分别配置「输入预测」和「增强提示词」。
 
@@ -55,7 +54,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 一条根层 Loader 行同时装载两个半边：
 
 - 宿主半边注册四条同源路由：`POST /enhance-prompt/v1`（增强，SSE）、`POST /enhance-prompt/prediction`（持久化预测状态）、`GET/POST /enhance-prompt/settings`、`GET /enhance-prompt/models`。旧的 `/enhance-prompt/predict` 与 `/enhance-prompt/predict/v2` 路由及其 SSE 辅助函数已删除。
-- 浏览器半边注册两个 `conversation.input.overlay`（下一句建议的幽灵 `enhance-prompt-prediction`，以及 Markdown 实时编辑器 `enhance-prompt-markdown`，`order: 20`）、`conversation.input.right`（增强按钮，`order: -10`，在模型选择器之前）和 `plugins.bundle.config`（key 是包名，配置卡）。`dsh.client.inject` 声明 `@deepseek-ai/dsh-client-ui-primitives`，用 rc.2 的 `HoverCard` 包住增强按钮显示标签、忙碌/禁用原因与配置入口提示；按钮仍保留 `aria-label` 与原生 `title` 兜底，原语不可用时退回普通按钮。
+- 浏览器半边注册一个 `conversation.input.overlay`（下一句建议的幽灵 `enhance-prompt-prediction`，`order: 10`）、`conversation.input.right`（增强按钮，`order: -10`，在模型选择器之前）和 `plugins.bundle.config`（key 是包名，配置卡）。`dsh.client.inject` 声明 `@deepseek-ai/dsh-client-ui-primitives`，用 rc.2 的 `HoverCard` 包住增强按钮显示标签、忙碌/禁用原因与配置入口提示；按钮仍保留 `aria-label` 与原生 `title` 兜底，原语不可用时退回普通按钮。
 
 宿主路由都要求 owner：`ctx.connection.admit(request)` 拒绝匿名与非 owner，被拒时不会走到模型调用。预测与增强共用同一份 `state.options`，配置保存时同步替换，后续请求立即用新值。
 
@@ -71,16 +70,6 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 - 消息来自当前 `deriveMessages()`，会话 ID、工具声明和 `toolHistory()` 沿用主会话。辅助指令只加在尾部。压缩或消息投影改变了历史时，以内核当前派生结果为准。
 - 这些约束保证插件发给 DSH 的请求形状。实际命中取决于适配器序列化、网关路由、缓存保留时间和服务端分块。旧会话首次调用可能按全量输入计费。
 - 用 Magpie 核验时，对齐 `session`、`model`、`effort`、时间和端点。对输入与缓存分列的记录，缓存读取占比为 `cache_read_tokens / (input_tokens + cache_read_tokens + cache_write_tokens)`。重复增强还可能复用增强模板，不能据此单独证明主请求前缀相同。
-
-### Markdown 实时渲染
-
-Composer 原本是纯文本 Lexical 输入框。浏览器半边在 `conversation.input.overlay` 里多注册一个 `enhance-prompt-markdown`：当输入阶段是 `plain`、草稿能识别为 Markdown，并且没有 `@` 引用、引用消息或附件时，在 `document.body` 上创建一个与 `[data-composer-input]` 同位置、同宽、同字体排版的覆盖层，挂载 Tiptap 编辑器并加载 Markdown 扩展。原编辑器用 `visibility: hidden` 保留布局；覆盖层随内容变高时同步撑高原编辑器的 `minHeight`，退出时恢复。
-
-- Tiptap 使用 StarterKit（标题、粗体/斜体/删除线、列表、引用、代码、代码块、分隔线、链接等）、Markdown、TaskList/TaskItem 与 TableKit。`upstream/markdown-editor.mjs` 是入口源码，`build.mjs` 把预先打包的 `upstream/markdown-editor.bundle.js` 内嵌进 `upstream/client.js`，运行时不再加载外部脚本。
-- 草稿出现有内容的 Markdown 块（如 `# 标题`）或完整行内语法（`**粗体**`、`*斜体*`、`` `code` ``、链接）才启用；列表例外：`- `、`* `、`+ `、`1. ` 这类列表标记一输入就立即出现项目符号或编号，已有文字后另起一行的空列表标记也一样。空标题 `# ` 仍留在原输入框，等有文字后再加载。实现上，空列表标记会直接合成一个空的 bulletList/orderedList 节点。
-- Tiptap 每次文档更新后 `getMarkdown()` 并用 `inputActions.setDraft()` 写回 DSH 草稿；只改变选区的更新（包括初始 `focusEnd`）不回写。`getMarkdown()` 会去掉末尾空段产生的换行，所以退格删除列表标记后会回到普通文本，不会留下多余空段落；非列表段落里 Shift+Enter 产生的行尾硬换行（两个空格加换行）会保留。覆盖层里列表项内按 Shift+Enter 续写下一项（有序、任务列表同样），空项再按 Shift+Enter 退出列表；Enter 始终调 `inputActions.submit()` 发送，Ctrl/Cmd+Enter 也可发送，非列表段落里的 Shift+Enter 换行；草稿变成纯文本或被清空时销毁覆盖层，并把焦点还给原编辑器。外部改写草稿（如替换增强结果）会 `setContent` 同步，切换会话会重建该层。
-- 覆盖层里复制或剪切选区会把选择的内容序列化为 Markdown 源码写入 `text/plain`，并清掉 Tiptap 的 `text/html`；全选复制因此得到 Markdown 源码而非渲染后的富文本，剪切还会删除原选区。
-- Markdown 实时渲染不调用模型、不写配置；含 `@` 引用、引用消息或附件的草稿不启用，`/` 指令和 `@` 引用等输入触发器仍只在原 Lexical 输入框生效。
 
 ### 输入预测
 
@@ -130,12 +119,11 @@ Composer 原本是纯文本 Lexical 输入框。浏览器半边在 `conversation
 
 **预测**复用主会话前缀，不写会话：
 
-- `next` 的末尾预测指令要求按对话语言预测用户最可能发的下一条消息，每行一个候选，最多 20 词，不要编号、引号或解释。
+- `next` 的末尾预测指令要求按对话语言预测用户最可能发的下一条消息，用 `<candidate>...</candidate>` 包住每个候选（最多 `maxSuggestions` 条）：候选是完整的用户消息，保留换行、列表与 Markdown，不再限制词数；模型没有用标签包裹时，单候选模式按整段解析，多候选模式回退到按行解析（沿用原有去编号/引号清理）。
 - 预测沿用主会话的 system、tools、toolHistory 与派生消息，然后在末尾追加预测指令。默认沿用主会话模型和思考强度，默认只返回 1 个候选，可在配置卡中修改候选数量（1–5）。
 
 ## 限制
 
-- Markdown 实时渲染依赖 Tiptap（浏览器本地，不调用模型），只处理没有 `@` 引用、引用消息和附件的纯文本草稿；`/` 指令和 `@` 引用输入仍在原 Lexical 输入框触发。覆盖层里 Enter 发送、普通文本 Shift+Enter 换行，列表项内 Shift+Enter 续写下一项（空项退出列表），Ctrl/Cmd+Enter 发送。
 - 增强结果可在预览中复制或替换草稿（草稿含 `@` 引用 chip 或附件时同样可替换）。预测采纳通过 `insertText` 追加后缀。
 - 增强期间可以点预览里的「停止」中止请求；切会话、组件卸载、页面关闭和超时仍会自动中止请求。关闭流式预览（含按 Escape）同样会取消在途请求。
 - 等待增强期间草稿被改动时不覆盖，这次模型调用白花。
@@ -149,7 +137,7 @@ Composer 原本是纯文本 Lexical 输入框。浏览器半边在 `conversation
 - 极短输入（例如 `ui`）仍可能被增强模型扩写成英文；语言锁定只是模板里的指令。
 - 增强的「800 字符左右」只是模板指令。若模型因达到有效输出上限而停止，整次增强失败。
 - 预测历史每个 session 只保留最近 20 回合；更早回合的结果不能再从 `/enhance-prompt/prediction` 读回。浏览器轮询达到 300 次上限后显示「预测请求错误」，不会永远停在「正在预测中……」；后台标签页不轮询。
-- 预测命中 `max-tokens` 时保留到最后一个完整行，这是辅助建议可以接受的降级；增强命中时整次失败。
+- 预测命中 `max-tokens` 时保留到最后一个完整行，被截断的 `<candidate>` 标签不会展示半截候选；单条候选超过 480 字符时按最后完整行或空格截断，这是辅助建议可以接受的降级；增强命中时整次失败。
 
 ## 验证
 
@@ -164,7 +152,7 @@ cd plugins/dsh-enhance-prompt && pnpm check
 - `predict.test.mjs`：只保留状态路由的断言、持久化状态接口的 owner 校验与请求校验、会话缺失与无模型路线、候选清理、完整前缀与末尾指令、预测档位（含 `xhigh`）与终止原因、`assistant/message` 落定即触发且只触发一次、关闭开关、错误状态落盘、无 Web 服务的 headless 组合。
 - `prediction-store.test.mjs`：按 `sessionId + turn` 的幂等写入、重新打开读取最新结果、过期 `pending` 恢复为无建议并保留中断原因、按 session 的最新索引、最近 20 回合保留与 KV 删除、旧记录键兼容、KV 后端选择与脏记录清理。
 - `settings.test.mjs`：设置读写合并、`{ values, defaults, ranges, efforts }` 响应形状、数值/字段/模型校验、`xhigh` 放行、旧 `predict.nextEnabled` 迁移与保存清理、模型目录失败、非 owner、缺 configEditor、写入失败。
-- `client.test.mjs`：四处座位注册（预测幽灵、Markdown 实时编辑器、增强按钮、配置卡）、增强四态、HoverCard 包装与回退、流式预览逐字追加与修复 `reset`、停止、复制、替换草稿（引用/附件也可替换）、草稿变更与错误处理、SSE 解析、配置控件和提交字段校验、设置快照发布、预测轮询上限/隐藏暂停、预测快照、快照合并、显示推导、候选快捷键提示、副本复制的排版属性、Markdown 语法识别和 `looksLikeMarkdown` 打包导出、插件改名后的中文文案、错误文案。
+- `client.test.mjs`：三处座位注册（预测幽灵、增强按钮、配置卡）、增强四态、HoverCard 包装与回退、流式预览逐字追加与修复 `reset`、停止、复制、替换草稿（引用/附件也可替换）、草稿变更与错误处理、SSE 解析、配置控件和提交字段校验、设置快照发布、预测轮询上限/隐藏暂停、预测快照、快照合并、显示推导、候选快捷键提示、副本复制的排版属性、插件改名后的中文文案、错误文案。
 
 ## 上游
 
@@ -176,8 +164,6 @@ cd plugins/dsh-enhance-prompt && pnpm check
 | `enhance-prompt-user.txt` | 170 | `3d8919d12f48cf22660429abccae6d59e14d4d6001031d4580021431c0a2404c` |
 
 输入预测部分取自 [`Stijnus/dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) npm 包 `dsh-composer-predictions@1.3.1`，MIT 许可，版权归上游贡献者。取用并改写的产物是宿主的预测引擎与浏览器幽灵逻辑，现在分别在 `upstream/predict.js` 和 `upstream/client.js` 里，接口从旧的 `/composer-prediction/*` 收敛为宿主触发、浏览器读取 `/enhance-prompt/prediction` 状态；旧的 `/enhance-prompt/predict` 与 `/enhance-prompt/predict/v2` 入口已删除。配置并入统一的 `predict` 段，设置 UI 重写为插件页配置卡，移除了 Codex UI 冲突探测、按浏览器本地开关和星级推广。
-
-Markdown 实时渲染的 Tiptap 组合参考本地项目 `raycast_prompt_optimization` 的 `native/editor.js`，使用 Tiptap 3.35.2 的 @tiptap/core、@tiptap/starter-kit、@tiptap/markdown、@tiptap/extension-list、@tiptap/extension-table（MIT 许可，Copyright (c) 2025 Tiptap GmbH）。源码在 `upstream/markdown-editor.mjs`，预打包结果 `upstream/markdown-editor.bundle.js` 内嵌进 `upstream/client.js`。
 
 上游许可是 MIT，版权声明为 `Copyright (c) 2026 dsh-composer-predictions contributors`。全文如下：
 

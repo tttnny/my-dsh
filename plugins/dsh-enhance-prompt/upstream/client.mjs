@@ -69,8 +69,6 @@ window.__ModuleLoader__.load({
         more: 'Alt+Down for the next suggestion',
         ready: 'Suggestion: {text}. Press Tab to accept. Alt+Down or Alt+Up changes candidates.',
         readyOne: 'Suggestion: {text}. Press Tab to accept.',
-        markdownLabel: 'Markdown live rendering',
-        markdownEditor: 'Markdown live editor',
         predicting: 'Predicting…',
         predictError: 'Prediction request failed',
         followSession: 'Follow current session',
@@ -142,8 +140,6 @@ window.__ModuleLoader__.load({
         more: '按 Alt+↓ 查看下一条建议',
         ready: '建议：{text}。按 Tab 采纳，Alt+↓ 或 Alt+↑ 切换。',
         readyOne: '建议：{text}。按 Tab 采纳。',
-        markdownLabel: 'Markdown 实时渲染',
-        markdownEditor: 'Markdown 实时编辑器',
         predicting: '正在预测中……',
         predictError: '预测请求错误',
         followSession: '跟随当前会话',
@@ -253,29 +249,6 @@ window.__ModuleLoader__.load({
 
     // The placeholder sits where the ghost starts, so it hides exactly while a ghost is on screen.
     const PREDICTION_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
-
-    const MARKDOWN_CSS = [
-      '.dme-host{position:fixed;z-index:30;box-sizing:border-box;overflow-y:auto;margin:0;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border-radius:var(--dsw-radius-md,8px)}',
-      '.dme-host .ProseMirror{outline:none;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;min-height:24px}',
-      '.dme-host .ProseMirror h1,.dme-host .ProseMirror h2,.dme-host .ProseMirror h3,.dme-host .ProseMirror h4{margin:.35em 0 .2em;font-weight:600;line-height:1.3}',
-      '.dme-host .ProseMirror h1{font-size:1.5em}',
-      '.dme-host .ProseMirror h2{font-size:1.3em}',
-      '.dme-host .ProseMirror h3{font-size:1.15em}',
-      '.dme-host .ProseMirror h4{font-size:1.05em}',
-      '.dme-host .ProseMirror p{margin:.25em 0}',
-      '.dme-host .ProseMirror ul,.dme-host .ProseMirror ol{margin:.25em 0;padding-inline-start:1.5em}',
-      '.dme-host .ProseMirror li p{margin:.1em 0}',
-      '.dme-host .ProseMirror code{font-family:var(--dsw-font-family-mono,ui-monospace,monospace);font-size:.9em;background:var(--dsw-alias-interactive-bg-hover);border-radius:4px;padding:1px 4px}',
-      '.dme-host .ProseMirror pre{background:var(--dsw-alias-interactive-bg-hover);border-radius:8px;padding:8px 10px;overflow:auto}',
-      '.dme-host .ProseMirror pre code{background:transparent;padding:0}',
-      '.dme-host .ProseMirror blockquote{margin:.4em 0;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}',
-      '.dme-host .ProseMirror table{border-collapse:collapse;width:100%}',
-      '.dme-host .ProseMirror th,.dme-host .ProseMirror td{border:1px solid var(--dsw-alias-border-l2);padding:4px 8px}',
-      '.dme-host .ProseMirror hr{border:0;border-top:1px solid var(--dsw-alias-border-l2);margin:.5em 0}',
-      '.dme-host .ProseMirror a{color:var(--dsw-alias-state-business-primary)}',
-      '.dme-host .ProseMirror ul[data-type="taskList"]{list-style:none;padding-inline-start:0}',
-      '.dme-host .ProseMirror ul[data-type="taskList"] li{display:flex;gap:6px}',
-    ].join('')
 
     const NO_PREDICTION = { status: 'idle', turn: 0, items: [], index: 0 }
     const HIDDEN_VIEW = { kind: 'hidden' }
@@ -1462,143 +1435,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // The DSH composer is a plain-text Lexical editor. When the draft looks like Markdown,
-    // this overlay puts a Tiptap editor over the same box: typed Markdown is live rich text,
-    // and every edit is serialized back to the composer's draft so submit and enhancement stay in sync.
-    function markdownLiveActive(draft, phase, structured = false) {
-      if (structured) return false
-      if (phase !== 'plain') return false
-      if (typeof draft !== 'string' || draft.length === 0) return false
-      try {
-        return DSHMarkdownEditor.looksLikeMarkdown(draft)
-      } catch {
-        return false
-      }
-    }
-
-    function ComposerMarkdown(props) {
-      const { sessionId, useInput, inputActions, t } = props
-      const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
-      const phase = useInput((state) => (state === undefined ? 'plain' : state.phase))
-      const structured = useInput((state) => state !== undefined && ((state.occurrences?.length ?? 0) > 0 || (state.attachmentIds?.length ?? 0) > 0 || (state.quotes?.length ?? 0) > 0))
-      // Quote chips are DOM-only; InputState does not expose quotes.
-      const quoted = typeof document !== 'undefined' && document.querySelector('[data-composer-quote]') !== null
-      const anchorRef = React.useRef(null)
-      const liveRef = React.useRef(null)
-      const syncedRef = React.useRef(null)
-      const applyingRef = React.useRef(false)
-      const latest = React.useRef({ inputActions, t })
-      latest.current = { inputActions, t }
-      const active = markdownLiveActive(draft, phase, structured || quoted)
-
-      React.useLayoutEffect(() => {
-        if (!active || typeof document === 'undefined') return undefined
-        const anchor = anchorRef.current
-        if (anchor === null) return undefined
-        const found = composerElementsNear(anchor)
-        if (found === null) return undefined
-        const source = found.editor
-        const host = document.createElement('div')
-        host.className = 'dme-host'
-        host.setAttribute('data-composer-markdown-live', '')
-        document.body.appendChild(host)
-        const previousVisibility = source.style.visibility
-        const previousMinHeight = source.style.minHeight
-        source.style.visibility = 'hidden'
-
-        const applyGeometry = () => {
-          const rect = source.getBoundingClientRect()
-          host.style.left = rect.left + 'px'
-          host.style.top = rect.top + 'px'
-          host.style.width = rect.width + 'px'
-          const root = styleMap(source, REPLICA_PROPS)
-          for (const key of Object.keys(root)) host.style[key] = root[key]
-          const needed = Math.max(rect.height, host.scrollHeight)
-          host.style.minHeight = needed + 'px'
-          source.style.minHeight = needed + 'px'
-        }
-
-        let live
-        try {
-          live = DSHMarkdownEditor.createMarkdownEditor({
-            element: host,
-            content: draft,
-            label: latest.current.t('markdownEditor'),
-            onChange: (markdown) => {
-              if (applyingRef.current) return
-              syncedRef.current = markdown
-              latest.current.inputActions?.setDraft?.(markdown)
-              if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyGeometry)
-            },
-            onSubmit: () => {
-              const markdown = live?.getMarkdown?.()
-              if (typeof markdown === 'string' && markdown !== syncedRef.current) {
-                syncedRef.current = markdown
-                latest.current.inputActions?.setDraft?.(markdown)
-                return
-              }
-              latest.current.inputActions?.submit?.()
-            },
-          })
-        } catch {
-          host.remove()
-          source.style.visibility = previousVisibility
-          source.style.minHeight = previousMinHeight
-          return undefined
-        }
-        liveRef.current = live
-        syncedRef.current = draft
-        applyGeometry()
-        live.focusEnd()
-        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(applyGeometry) : null
-        observer?.observe(host)
-        observer?.observe(source)
-        observer?.observe(found.card)
-        window.addEventListener('resize', applyGeometry)
-        document.addEventListener('scroll', applyGeometry, true)
-
-        return () => {
-          const hostHadFocus = host.contains(document.activeElement)
-          observer?.disconnect()
-          window.removeEventListener('resize', applyGeometry)
-          document.removeEventListener('scroll', applyGeometry, true)
-          live.destroy()
-          host.remove()
-          source.style.visibility = previousVisibility
-          source.style.minHeight = previousMinHeight
-          if (liveRef.current === live) liveRef.current = null
-          if (syncedRef.current !== null) syncedRef.current = null
-          const focusWasLost = hostHadFocus || document.activeElement === document.body || document.activeElement === null
-          if (focusWasLost && source.isConnected) {
-            try {
-              source.focus({ preventScroll: true })
-            } catch {
-            }
-          }
-        }
-      }, [active, sessionId])
-
-      React.useLayoutEffect(() => {
-        const live = liveRef.current
-        if (!active || live === null) return
-        if (draft === syncedRef.current) return
-        syncedRef.current = draft
-        applyingRef.current = true
-        try {
-          live.setContent(draft)
-        } finally {
-          applyingRef.current = false
-        }
-      }, [draft, active])
-
-      return h('span', {
-        ref: anchorRef,
-        'data-composer-markdown-anchor': '',
-        'aria-hidden': 'true',
-        style: { display: 'none' },
-      })
-    }
-
     const EFFORT_LABELS = {
       '': 'config.effort.follow',
       off: 'config.effort.off',
@@ -2023,10 +1859,7 @@ window.__ModuleLoader__.load({
         HINT_SEPARATOR_STYLE,
         BADGE_STYLE,
         initialEnhancePanelX,
-        markdownLiveActive,
-        DSHMarkdownEditor,
         PREDICTION_CSS,
-        MARKDOWN_CSS,
         DICTIONARIES,
       },
       apply(ctx) {
@@ -2036,7 +1869,7 @@ window.__ModuleLoader__.load({
           if (typeof document === 'undefined') return undefined
           const style = document.createElement('style')
           style.dataset.plugin = PACKAGE_NAME
-          style.textContent = controlsCss + CONFIG_CSS + ENHANCE_CSS + PREDICTION_CSS + MARKDOWN_CSS
+          style.textContent = controlsCss + CONFIG_CSS + ENHANCE_CSS + PREDICTION_CSS
           document.head.append(style)
           return () => style.remove()
         })
@@ -2061,12 +1894,6 @@ window.__ModuleLoader__.load({
           order: 10,
           label: () => t('predictLabel'),
         }, (slotProps) => h(ComposerPrediction, { ...slotProps, t })))
-        ctx.slots.inject(OVERLAY_SLOT, () => ctx.slots.register({
-          name: OVERLAY_SLOT,
-          id: 'enhance-prompt-markdown',
-          order: 20,
-          label: () => t('markdownLabel'),
-        }, (slotProps) => h(ComposerMarkdown, { ...slotProps, t })))
         ctx.slots.inject(BUTTON_SLOT, () => ctx.slots.register({
           name: BUTTON_SLOT,
           id: 'enhance-prompt',

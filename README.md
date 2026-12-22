@@ -48,7 +48,7 @@
     <tr>
       <td><b>⌨️ 输入辅助</b><br><i>输入框里的补全与改写</i></td>
       <td><a href="./plugins/dsh-enhance-prompt"><code>@lynn123411/dsh-enhance-prompt</code></a></td>
-      <td><b>输入区增强</b><br>在输入区实时渲染 Markdown，直接看到标题、列表、粗体等富文本效果。按 Tab 采纳下一句建议；点模型选择器旁的六芒星可流式预览并替换增强后的草稿。</td>
+      <td><b>输入区增强</b><br>按 Tab 采纳下一句建议；点模型选择器旁的六芒星可流式预览并替换增强后的草稿。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-enhance-prompt</code></td>
     </tr>
     <tr>

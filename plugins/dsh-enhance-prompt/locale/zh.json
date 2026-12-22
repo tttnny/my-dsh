@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "输入区增强",
-    "description": "在输入区实时渲染 Markdown，直接看到标题、列表、粗体等富文本效果。按 Tab 采纳下一句建议；点模型选择器旁的六芒星可流式预览并替换增强后的草稿。",
+    "description": "按 Tab 采纳下一句建议；点模型选择器旁的六芒星可流式预览并替换增强后的草稿。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

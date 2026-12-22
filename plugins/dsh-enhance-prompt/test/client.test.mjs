@@ -85,9 +85,6 @@ const {
   HINT_SEPARATOR_STYLE,
   BADGE_STYLE,
   initialEnhancePanelX,
-  markdownLiveActive,
-  MARKDOWN_CSS,
-  DSHMarkdownEditor,
   PREDICTION_STATE_ENDPOINT,
   PREDICTION_POLL_LIMIT,
   publishSettings,
@@ -288,19 +285,15 @@ test('registers prediction, enhancement, and the bundle config card', () => {
 
   assert.deepEqual(injected.sort(), [
     'conversation.input.overlay',
-    'conversation.input.overlay',
     'conversation.input.right',
     'plugins.bundle.config',
   ])
   const overlays = registrations.filter((entry) => entry.type === 'slot' && entry.options.name === 'conversation.input.overlay')
   const overlay = overlays.find((entry) => entry.options.id === 'enhance-prompt-prediction')
-  const markdownOverlay = overlays.find((entry) => entry.options.id === 'enhance-prompt-markdown')
   const button = registrations.find((entry) => entry.type === 'slot' && entry.options.name === 'conversation.input.right')
   const config = registrations.find((entry) => entry.type === 'slot' && entry.options.name === 'plugins.bundle.config')
   assert.equal(overlay.options.id, 'enhance-prompt-prediction')
   assert.equal(overlay.options.order, 10)
-  assert.equal(markdownOverlay.options.id, 'enhance-prompt-markdown')
-  assert.equal(markdownOverlay.options.order, 20)
   assert.equal(button.options.id, 'enhance-prompt')
   assert.equal(button.options.order, -10)
   assert.equal(config.options.key, '@lynn123411/dsh-enhance-prompt')
@@ -426,8 +419,6 @@ test('dictionaries have the same keys in both languages', () => {
   assert.equal(Object.hasOwn(DICTIONARIES.zh, 'replaceBlocked'), false)
   assert.equal(DICTIONARIES.zh.ready.includes('Escape'), false)
   assert.equal(DICTIONARIES.zh.readyOne.includes('Alt'), false)
-  assert.equal(DICTIONARIES.zh.markdownLabel, 'Markdown 实时渲染')
-  assert.equal(DICTIONARIES.en.markdownEditor, 'Markdown live editor')
   assert.equal(DICTIONARIES.zh['config.label'], '输入区增强')
   assert.match(client.__testing.PREDICTION_CSS, /:has\(\[data-composer-prediction\]\)/)
   assert.doesNotMatch(client.__testing.PREDICTION_CSS, /:focus/)
@@ -997,56 +988,10 @@ test('the plugin is renamed to 输入区增强 while keeping its package identit
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(zh.meta.title, '输入区增强')
   assert.equal(en.meta.title, 'Composer enhancements')
-  assert.match(zh.meta.description, /Markdown/)
-  assert.match(en.meta.description, /Markdown/)
+  assert.equal(zh.meta.description, '按 Tab 采纳下一句建议；点模型选择器旁的六芒星可流式预览并替换增强后的草稿。')
+  assert.equal(en.meta.description, 'Press Tab to accept a predicted reply; use the star beside the model picker to stream an enhanced prompt, then copy or replace your draft.')
   assert.match(manifest.description, /^输入区增强/)
   assert.match(manifest.dsh.catalog.summary.zh, /^输入区增强/)
   assert.equal(manifest.name, '@lynn123411/dsh-enhance-prompt')
   assert.equal(JSON.stringify(zh).includes('增强提示词与输入预测'), false)
-})
-
-test('the live markdown editor activates only for markdown syntax while the composer is editable', () => {
-  assert.equal(markdownLiveActive('# 标题', 'plain'), true)
-  assert.equal(markdownLiveActive('- item', 'plain'), true)
-  assert.equal(markdownLiveActive('1. item', 'plain'), true)
-  assert.equal(markdownLiveActive('> quote', 'plain'), true)
-  assert.equal(markdownLiveActive('**bold**', 'plain'), true)
-  assert.equal(markdownLiveActive('`code`', 'plain'), true)
-  assert.equal(markdownLiveActive('*斜体*', 'plain'), true)
-  assert.equal(markdownLiveActive('_斜体_', 'plain'), true)
-  assert.equal(markdownLiveActive('a *b* c', 'plain'), true)
-  assert.equal(markdownLiveActive('[site](https://example.com)', 'plain'), true)
-  assert.equal(markdownLiveActive('# ', 'plain'), false)
-  assert.equal(markdownLiveActive('- ', 'plain'), true)
-  assert.equal(markdownLiveActive('1. ', 'plain'), true)
-  assert.equal(markdownLiveActive('-', 'plain'), false)
-  assert.equal(markdownLiveActive('1.', 'plain'), false)
-  assert.equal(markdownLiveActive('plain text', 'plain'), false)
-  assert.equal(markdownLiveActive('2 * 3 * 4', 'plain'), false)
-  assert.equal(markdownLiveActive('', 'plain'), false)
-  assert.equal(markdownLiveActive(undefined, 'plain'), false)
-  assert.equal(markdownLiveActive('# 标题', 'submitting'), false)
-  assert.equal(markdownLiveActive('# 标题', 'plain', true), false)
-  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('# 标题'), true)
-  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('# '), false)
-  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('- '), true)
-  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('1. '), true)
-  assert.equal(DSHMarkdownEditor.normalizeMarkdown('- a\n\n'), '- a')
-  assert.equal(DSHMarkdownEditor.normalizeMarkdown('- \n\n'), '- ')
-  assert.equal(DSHMarkdownEditor.normalizeMarkdown('a  \n'), 'a  \n')
-  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('hi\n- '), true)
-  assert.equal(typeof DSHMarkdownEditor.createMarkdownEditor, 'function')
-  const listEditor = (active) => ({ isActive: (name) => active.includes(name) })
-  assert.equal(DSHMarkdownEditor.activeListItemType(listEditor(['listItem'])), 'listItem')
-  assert.equal(DSHMarkdownEditor.activeListItemType(listEditor(['taskItem'])), 'taskItem')
-  assert.equal(DSHMarkdownEditor.activeListItemType(listEditor([])), null)
-  assert.equal(DSHMarkdownEditor.selectionMarkdown({ state: { selection: { empty: true } } }), '')
-  const sliceEditor = {
-    state: { selection: { empty: false, content: () => ({ content: { toJSON: () => [{ type: 'paragraph' }] } }) } },
-    markdown: { serialize: (json) => json[0].type === 'paragraph' ? '- aa\n\n' : '' },
-  }
-  assert.equal(DSHMarkdownEditor.selectionMarkdown(sliceEditor), '- aa')
-  assert.match(MARKDOWN_CSS, /\.dme-host/)
-  assert.match(MARKDOWN_CSS, /\.ProseMirror h1/)
-  assert.match(MARKDOWN_CSS, /white-space:pre-wrap/)
 })

@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 
 import { apply, __testing } from '../upstream/index.js'
 
-const { normalizeCandidates, buildPredictionRequest, selectPredictEffort, finishFailure } = __testing
+const { PREDICT_INSTRUCTIONS, normalizeCandidates, buildPredictionRequest, selectPredictEffort, finishFailure } = __testing
 
 class TestResponse extends EventEmitter {
   constructor() {
@@ -470,6 +470,28 @@ test('candidate normalisation handles bullets, quotes, NONE and echoes', () => {
   assert.deepEqual(normalizeCandidates('first\nsecond\nthird\n', 2), ['first', 'second'])
 })
 
+test('candidate normalisation keeps complete multiline messages and tagged candidates', () => {
+  const multiline = '提交，然后对这次提交进行一下 /code-review 等待审查全部完成后，请自行核验审查结果：\n 1. 识别并剔除其中不正确、过度纠结、完全不必要的条目。\n 2. 对剩余确有必要的条目完成修复，然后提交。'
+  assert.deepEqual(normalizeCandidates(multiline, 1), [multiline])
+  assert.deepEqual(normalizeCandidates('第一条\n第二条\n第三条', 1), ['第一条\n第二条\n第三条'])
+  assert.deepEqual(
+    normalizeCandidates(`<candidate>${multiline}</candidate>\n<candidate>第二条\n第二行</candidate>`, 5),
+    [multiline, '第二条\n第二行'],
+  )
+  assert.deepEqual(normalizeCandidates('<candidate>NONE</candidate><candidate>好</candidate>', 5), ['好'])
+  assert.deepEqual(normalizeCandidates('<candidate>被截断的候选', 1), [])
+  assert.deepEqual(normalizeCandidates('<candidate>user: 完整消息</candidate>', 1), ['完整消息'])
+  assert.deepEqual(normalizeCandidates('<candidate>"完整消息"</candidate>', 1), ['完整消息'])
+  const echoed = '一'.repeat(20) + '\n' + '二'.repeat(20)
+  assert.deepEqual(normalizeCandidates(echoed, 1, '', echoed), [])
+  assert.equal(normalizeCandidates('a'.repeat(700), 1)[0].length, 480)
+})
+
+test('the prediction instruction asks for complete messages and drops the word cap', () => {
+  assert.match(PREDICT_INSTRUCTIONS, /<candidate>/)
+  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /20 words|one per line|At most/i)
+})
+
 test('buildPredictionRequest keeps the full prefix and appends the instruction', () => {
   const messages = [
     { role: 'system', content: [{ type: 'text', text: 'You are the main agent.' }] },
@@ -540,7 +562,7 @@ test('a completed turn triggers exactly one host prediction without any client r
     session,
     prepareCall: (options) => {
       calls += 1
-      return streamCall('Try this\nAnother idea\n')(options)
+      return streamCall('Try this\n')(options)
     },
   })
 
@@ -550,6 +572,24 @@ test('a completed turn triggers exactly one host prediction without any client r
   const state = await waitForPrediction(routes)
   assert.deepEqual(state, { status: 'ready', turn: 2, items: ['Try this'] })
   assert.equal(calls, 1)
+})
+
+test('host prediction keeps a complete multiline candidate and sends the tagged instruction', async () => {
+  const capture = {}
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const full = '提交，然后对这次提交进行一下 /code-review 等待审查全部完成后，请自行核验审查结果：\n 1. 识别并剔除其中不正确、过度纠结、完全不必要的条目。\n 2. 对剩余确有必要的条目完成修复，然后提交。'
+  const routes = mount({
+    session,
+    prepareCall: (options) => streamCall(`<candidate>${full}</candidate>\n`, capture)(options),
+  })
+  emitTurnEnd(routes, session, 2)
+  assert.deepEqual(await waitForPrediction(routes), { status: 'ready', turn: 2, items: [full] })
+  const instruction = capture.request.messages.at(-1).content[0].text
+  assert.match(instruction, /<candidate>/)
+  assert.doesNotMatch(instruction, /20 words/)
 })
 
 test('a finished assistant message starts one host prediction before turn/end', async () => {
