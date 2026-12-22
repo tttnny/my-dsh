@@ -177,6 +177,7 @@ async function checkRepository({ json, install, comments, scoped, packages, sele
     runCheck('（敏感信息与临时产物）', 'leaks.mjs');
     runCheck('（泄漏检查回归）', 'test-leaks.mjs', ['--test']);
     runCheck('（插件配置控件）', 'config-controls.test.mjs', ['--test']);
+    runCheck('（插件配置页布局）', 'config-layout.test.mjs', ['--test']);
     runCheck('（详情文档与配图）', 'assert-detail.mjs');
     runCheck('（详情配图门禁回归）', 'test-plugin-details.mjs', ['--test']);
     runCheck('（开发软链写入范围）', 'test-dev-link.mjs', ['--test']);
