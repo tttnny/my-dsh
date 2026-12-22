@@ -15,5 +15,5 @@
           model: ""
           maxOutputTokens: 220
           timeoutMs: 20000
-          maxSuggestions: 3
+          maxSuggestions: 1
           reasoningEffort: ""

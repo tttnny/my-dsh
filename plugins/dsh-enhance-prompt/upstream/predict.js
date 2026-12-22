@@ -94,12 +94,13 @@ export function registerPredict(ctx, state) {
       // A headless composition has no long-lived UI keeping the process open.
       // Await the prediction before the turn boundary commits so a one-shot
       // `dsh --profile headless ...` run persists its result before exit. In a
-      // web composition `session/event` owns the turn-end trigger.
+      // web composition `session/event` already started it at the assistant
+      // message; this await joins that same in-flight prediction.
       if (webServerOf(ctx) !== undefined) return
       if (state.options.predict.enabled === false) return
       const session = agent?.session ?? ctx.sessions?.get?.(agent?.id)
       if (session === undefined || session.header?.origin === 'subagent') return
-      await startTurnPrediction(ctx, state, session, turn)
+      await launchTurnPrediction(ctx, state, session, turn)
     })
     ctx.on('session/event', (session, event) => onSessionEvent(ctx, state, session, event))
   }
@@ -116,7 +117,8 @@ export async function disposePredict(state) {
 }
 
 function onSessionEvent(ctx, state, session, event) {
-  if (event.type === 'turn/start' || event.type === 'plugin:timeline/report') {
+  if (event.type === 'turn/start' || event.type === 'plugin:timeline/report'
+    || event.type === 'step/end' || event.type === 'turn/end') {
     for (const plan of state.predictDispatches) {
       if (plan.session.id !== session.id) continue
       if (event.type === 'turn/start') plan.controller.abort(new Error('session-changed'))
@@ -127,6 +129,15 @@ function onSessionEvent(ctx, state, session, event) {
     state.lastTurns.set(session.id, event.data.turn)
   }
   if (event.type === 'turn/end') state.lastTurnAt.set(session.id, event.time ?? Date.now())
+  if (event.type === 'assistant/message') {
+    if (session.header?.origin === 'subagent') return
+    if (state.options.predict.enabled === false) return
+    if (!shouldPredictAssistantMessage(event)) return
+    state.lastTurns.set(session.id, event.data.turn)
+    state.lastTurnAt.set(session.id, event.time ?? Date.now())
+    void launchTurnPrediction(ctx, state, session, event.data.turn)
+    return
+  }
   if (event.type !== 'turn/end') return
   if (session.header?.origin === 'subagent') return
   if (state.options.predict.enabled === false) return
@@ -136,11 +147,39 @@ function onSessionEvent(ctx, state, session, event) {
     void settleSkippedTurn(ctx, state, session.id, turn, event.data.reason?.kind)
     return
   }
-  void startTurnPrediction(ctx, state, session, turn)
+  void launchTurnPrediction(ctx, state, session, turn)
 }
 
 function shouldPredictTurnEnd(reason) {
   return reason?.kind === 'completed' || reason?.kind === 'max-tokens'
+}
+
+// The assistant message that settles a step is the moment the user can answer
+// it. Only a message that carries prose and no tool call is a finished reply:
+// a tool-call message continues the same turn and must not claim the turn's
+// single prediction record.
+function shouldPredictAssistantMessage(event) {
+  const data = event?.data
+  if (data?.interrupted === true) return false
+  const blocks = data?.message?.content
+  if (!Array.isArray(blocks)) return false
+  if (blocks.some(block => block !== null && typeof block === 'object' && block.type === 'tool-call')) return false
+  return blocks.some(block => block !== null && typeof block === 'object' && block.type === 'text'
+    && typeof block.text === 'string' && block.text.trim() !== '')
+}
+
+function launchTurnPrediction(ctx, state, session, turn) {
+  if (!(state.predictRuns instanceof Map)) state.predictRuns = new Map()
+  const key = `${session.id}\u0000${turn}`
+  const running = state.predictRuns.get(key)
+  if (running !== undefined) return running
+  const run = startTurnPrediction(ctx, state, session, turn)
+  state.predictRuns.set(key, run)
+  const settle = () => {
+    if (state.predictRuns.get(key) === run) state.predictRuns.delete(key)
+  }
+  run.then(settle, settle)
+  return run
 }
 
 function ensurePredictionStore(ctx, state) {
@@ -447,5 +486,6 @@ export const __testing = {
   selectPredictEffort,
   finishFailure,
   shouldPredictTurnEnd,
+  shouldPredictAssistantMessage,
   isBenignReason,
 }

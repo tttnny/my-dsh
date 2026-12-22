@@ -77,6 +77,17 @@ const {
   REPLICA_PROPS,
   BLOCK_PROPS,
   cssName,
+  predictionReserveHeight,
+  suggestionHintKeys,
+  suggestionHintText,
+  HINT_GROUP_STYLE,
+  KEYCAP_STYLE,
+  HINT_SEPARATOR_STYLE,
+  BADGE_STYLE,
+  initialEnhancePanelX,
+  markdownLiveActive,
+  MARKDOWN_CSS,
+  DSHMarkdownEditor,
   PREDICTION_STATE_ENDPOINT,
   PREDICTION_POLL_LIMIT,
   publishSettings,
@@ -277,14 +288,19 @@ test('registers prediction, enhancement, and the bundle config card', () => {
 
   assert.deepEqual(injected.sort(), [
     'conversation.input.overlay',
+    'conversation.input.overlay',
     'conversation.input.right',
     'plugins.bundle.config',
   ])
-  const overlay = registrations.find((entry) => entry.type === 'slot' && entry.options.name === 'conversation.input.overlay')
+  const overlays = registrations.filter((entry) => entry.type === 'slot' && entry.options.name === 'conversation.input.overlay')
+  const overlay = overlays.find((entry) => entry.options.id === 'enhance-prompt-prediction')
+  const markdownOverlay = overlays.find((entry) => entry.options.id === 'enhance-prompt-markdown')
   const button = registrations.find((entry) => entry.type === 'slot' && entry.options.name === 'conversation.input.right')
   const config = registrations.find((entry) => entry.type === 'slot' && entry.options.name === 'plugins.bundle.config')
   assert.equal(overlay.options.id, 'enhance-prompt-prediction')
   assert.equal(overlay.options.order, 10)
+  assert.equal(markdownOverlay.options.id, 'enhance-prompt-markdown')
+  assert.equal(markdownOverlay.options.order, 20)
   assert.equal(button.options.id, 'enhance-prompt')
   assert.equal(button.options.order, -10)
   assert.equal(config.options.key, '@lynn123411/dsh-enhance-prompt')
@@ -323,14 +339,22 @@ test('config actions use unstyled host buttons in normal and retry states', () =
   }
 })
 
-test('config only exposes model and reasoning effort for each feature', () => {
+test('config exposes model, reasoning effort, and the prediction suggestion count', () => {
   const form = formFromSettings(SERVER_DEFAULTS.values)
   const nodes = renderConfig(form)
   const byType = (type) => nodes.filter((node) => node.type === type)
   assert.deepEqual(byType('section').map(({ props }) => props['aria-labelledby']), byType('h3').map(({ props }) => props.id))
   assert.deepEqual(byType('h3').map(({ children }) => children[0]), ['config.predict.title', 'config.enhance.title'])
   assert.equal(nodes.some(({ children }) => children.includes('config.label')), false)
-  assert.equal(byType('details').length + byType('input').length + byType('button').length, 0)
+  assert.equal(byType('details').length + byType('button').length, 0)
+  assert.deepEqual(byType('input').map(node => node.props.id), ['dep-predict-maxSuggestions'])
+  const count = byType('input')[0]
+  assert.equal(count.props.type, 'number')
+  assert.equal(count.props.min, 1)
+  assert.equal(count.props.max, 5)
+  assert.equal(count.props.step, 1)
+  assert.equal(count.props.value, '1')
+  assert.equal(count.props['aria-invalid'], undefined)
   assert.equal(byType(HostMenu).filter(node => collectText(node.props.anchor).includes('config.effort.follow')).length, 2)
   assert.equal(collectText(nodes).includes('config.cacheWarning'), false)
   for (const section of ['predict', 'enhance']) {
@@ -398,6 +422,13 @@ test('dictionaries have the same keys in both languages', () => {
   assert.equal(DICTIONARIES.zh['config.effort.xhigh'], '超高')
   assert.equal(DICTIONARIES.zh.stopResult, '停止')
   assert.equal(DICTIONARIES.en.replaceResult, 'Replace draft')
+  assert.equal(Object.hasOwn(DICTIONARIES.en, 'replaceBlocked'), false)
+  assert.equal(Object.hasOwn(DICTIONARIES.zh, 'replaceBlocked'), false)
+  assert.equal(DICTIONARIES.zh.ready.includes('Escape'), false)
+  assert.equal(DICTIONARIES.zh.readyOne.includes('Alt'), false)
+  assert.equal(DICTIONARIES.zh.markdownLabel, 'Markdown 实时渲染')
+  assert.equal(DICTIONARIES.en.markdownEditor, 'Markdown live editor')
+  assert.equal(DICTIONARIES.zh['config.label'], '输入区增强')
   assert.match(client.__testing.PREDICTION_CSS, /:has\(\[data-composer-prediction\]\)/)
   assert.doesNotMatch(client.__testing.PREDICTION_CSS, /:focus/)
 })
@@ -531,14 +562,14 @@ test('enhancement streams deltas into the preview, resets on repair, and can rep
   assert.equal(preview.text, '最终改写')
   result = renderResult(tree)
   assert.deepEqual(result.children[2].children.map((b) => b.children[0]), ['closeResult', 'copyResult', 'replaceResult'])
-  assert.equal(result.children[2].children[2].props.disabled, false)
+  assert.equal(result.children[2].children[2].props.disabled, undefined)
   assert.equal(result.children[2].children[2].props['data-primary'], 'true')
 
   await preview.onCopy()
   tree = render()
   assert.deepEqual(copied, ['最终改写'])
   assert.equal(previewProps(tree).copyStatus, 'copiedResult')
-  assert.equal(renderResult(tree).children[4].children[0], 'copiedResult')
+  assert.equal(renderResult(tree).children[3].children[0], 'copiedResult')
 
   previewProps(tree).onReplace()
   assert.deepEqual(drafts, ['最终改写'])
@@ -572,7 +603,7 @@ test('stopping an enhancement aborts the request and keeps the draft', async (t)
   controller.close()
 })
 
-test('draft replacement is disabled with an explanation when references or attachments exist', async (t) => {
+test('draft replacement still works when references or attachments exist', async (t) => {
   t.mock.method(globalThis, 'fetch', (url) => {
     if (url !== '/enhance-prompt/v1') return Promise.reject(new Error('offline'))
     return Promise.resolve(new Response(JSON.stringify({ text: '改写结果' }), {
@@ -590,18 +621,14 @@ test('draft replacement is disabled with an explanation when references or attac
     tree = render()
     const preview = previewProps(tree)
     assert.equal(preview.streaming, false)
-    assert.equal(preview.replaceBlocked, true)
+    assert.equal('replaceBlocked' in preview, false)
     const result = renderResult(tree)
     const replace = result.children[2].children[2]
     assert.equal(replace.children[0], 'replaceResult')
-    assert.equal(replace.props.disabled, true)
-    assert.equal(result.children[3].type, 'div')
-    assert.deepEqual(result.children[3].children, ['replaceBlocked'])
+    assert.equal(replace.props.disabled, undefined)
+    assert.equal(result.children.length, 4)
     replace.props.onClick()
-    assert.deepEqual(drafts, [])
-    assert.notEqual(previewProps(render()), null)
-    preview.onReplace()
-    assert.deepEqual(drafts, [])
+    assert.deepEqual(drafts, ['改写结果'])
   }
 })
 
@@ -720,13 +747,13 @@ test('the enhancement SSE reader reports an error event and unfinished streams',
   )
 })
 
-test('config submits only model routes and effort', () => {
+test('config submits model routes, effort, and the prediction suggestion count', () => {
   const form = formFromSettings(SERVER_DEFAULTS.values)
   const { valid, payload } = validateForm(form, SERVER_DEFAULTS)
   assert.equal(valid, true)
-  for (const section of ['predict', 'enhance']) {
-    assert.deepEqual(Object.keys(payload[section]).sort(), ['model', 'provider', 'reasoningEffort'])
-  }
+  assert.deepEqual(Object.keys(payload.enhance).sort(), ['model', 'provider', 'reasoningEffort'])
+  assert.deepEqual(Object.keys(payload.predict).sort(), ['maxSuggestions', 'model', 'provider', 'reasoningEffort'])
+  assert.equal(payload.predict.maxSuggestions, 1)
   assert.equal(sameSettings(payload, formFromSettings(payload)), true)
 
   const halfPair = { ...form, predict: { ...form.predict, provider: 'mock', model: '' } }
@@ -738,6 +765,15 @@ test('config submits only model routes and effort', () => {
 
   const xhighEffort = { ...form, enhance: { ...form.enhance, reasoningEffort: 'xhigh' } }
   assert.equal(validateForm(xhighEffort, SERVER_DEFAULTS).valid, true)
+
+  for (const maxSuggestions of [0, 6, 1.5, '', '2']) {
+    const invalidCount = { ...form, predict: { ...form.predict, maxSuggestions } }
+    assert.equal(validateForm(invalidCount, SERVER_DEFAULTS).errors['predict.maxSuggestions'], true)
+  }
+  for (const maxSuggestions of [1, 5]) {
+    const validCount = { ...form, predict: { ...form.predict, maxSuggestions } }
+    assert.equal(validateForm(validCount, SERVER_DEFAULTS).valid, true)
+  }
 
   assert.equal(sameSettings(payload, { ...payload, predict: { ...payload.predict, reasoningEffort: 'low' } }), false)
   assert.equal(saveErrorKey({ reason: 'invalid-model' }), 'config.error.invalidModel')
@@ -853,11 +889,10 @@ test('the held snapshot keeps the selected candidate within a turn and never goe
   })
 })
 
-test('the view is derived from the snapshot, the draft, the caret, and Escape', () => {
+test('the view is derived from the snapshot, the draft, and the caret', () => {
   const ready = { status: 'ready', turn: 3, items: ['我刷新看下效果', '我刷新看下'], index: 0 }
   const base = {
     prediction: ready,
-    dismissed: null,
     focused: true,
     caretAtEnd: true,
     enabled: true,
@@ -890,11 +925,6 @@ test('the view is derived from the snapshot, the draft, the caret, and Escape', 
   assert.equal(view('我刷新看下效').suffix, '果')
   assert.equal(view('').suffix, '我刷新看下效果')
 
-  const dismissed = { turn: 3, draft: '我刷新' }
-  assert.deepEqual(view('我刷新', { dismissed }), HIDDEN_VIEW)
-  assert.equal(view('我刷新看', { dismissed }).suffix, '下效果')
-  assert.equal(view('我刷新', { dismissed: { turn: 2, draft: '我刷新' } }).kind, 'suggestion')
-
   const idle = { focused: false }
   assert.deepEqual(view('', { ...idle, prediction: { status: 'pending', turn: 3, items: [], index: 0 } }), { kind: 'pending' })
   assert.deepEqual(view('', { ...idle, prediction: { status: 'error', turn: 3, items: [], index: 0 } }), { kind: 'error' })
@@ -902,7 +932,38 @@ test('the view is derived from the snapshot, the draft, the caret, and Escape', 
   assert.deepEqual(view('', { prediction: { status: 'error', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
   assert.deepEqual(view('', { ...idle, prediction: { status: 'idle', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
   assert.deepEqual(view('', { ...idle, prediction: { ...ready, items: [] } }), HIDDEN_VIEW)
-  assert.deepEqual(view('', { ...idle, dismissed: { turn: 3, draft: '' }, prediction: { status: 'pending', turn: 3, items: [], index: 0 } }), HIDDEN_VIEW)
+})
+
+test('prediction hints only show the candidate controls that apply', () => {
+  assert.equal(suggestionHintText(1), 'Tab')
+  assert.equal(suggestionHintText(2), 'Tab / Alt+↓ / Alt+↑')
+  assert.equal(suggestionHintText(5), 'Tab / Alt+↓ / Alt+↑')
+  assert.deepEqual(suggestionHintKeys(1), ['Tab'])
+  assert.deepEqual(suggestionHintKeys(2), ['Tab', 'Alt+↓', 'Alt+↑'])
+  assert.deepEqual(suggestionHintKeys(5), ['Tab', 'Alt+↓', 'Alt+↑'])
+})
+
+test('candidate hint keycaps scale with the composer font and align on the text line', () => {
+  assert.match(HINT_GROUP_STYLE.fontSize, /em$/)
+  assert.match(BADGE_STYLE.fontSize, /em$/)
+  assert.equal(KEYCAP_STYLE.fontSize, 'inherit')
+  for (const value of [HINT_GROUP_STYLE, KEYCAP_STYLE, HINT_SEPARATOR_STYLE, BADGE_STYLE]) {
+    assert.equal(value.verticalAlign, 'text-bottom')
+  }
+  assert.equal(HINT_GROUP_STYLE.whiteSpace, 'nowrap')
+  assert.match(KEYCAP_STYLE.border, /1px solid/)
+  assert.match(KEYCAP_STYLE.padding, /em$/)
+  assert.match(KEYCAP_STYLE.borderRadius, /em$/)
+  assert.match(HINT_SEPARATOR_STYLE.margin, /em/)
+})
+
+test('the prediction replica reserves the height that would otherwise be clipped', () => {
+  assert.equal(predictionReserveHeight(52, 36), 52)
+  assert.equal(predictionReserveHeight(36, 36), 0)
+  assert.equal(predictionReserveHeight(35.6, 36), 0)
+  assert.equal(predictionReserveHeight(Number.NaN, 36), 0)
+  assert.equal(initialEnhancePanelX(1000, 390), 305)
+  assert.equal(initialEnhancePanelX(300, 390), 0)
 })
 
 test('the replica copies every property that moves glyphs', () => {
@@ -928,4 +989,64 @@ test('the replica copies every property that moves glyphs', () => {
   for (const property of ['marginTop', 'marginBottom', ...REPLICA_PROPS]) {
     assert.equal(BLOCK_PROPS.includes(property), true, property)
   }
+})
+
+test('the plugin is renamed to 输入区增强 while keeping its package identity', () => {
+  const zh = JSON.parse(readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'))
+  const en = JSON.parse(readFileSync(new URL('../locale/en.json', import.meta.url), 'utf8'))
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(zh.meta.title, '输入区增强')
+  assert.equal(en.meta.title, 'Composer enhancements')
+  assert.match(zh.meta.description, /Markdown/)
+  assert.match(en.meta.description, /Markdown/)
+  assert.match(manifest.description, /^输入区增强/)
+  assert.match(manifest.dsh.catalog.summary.zh, /^输入区增强/)
+  assert.equal(manifest.name, '@lynn123411/dsh-enhance-prompt')
+  assert.equal(JSON.stringify(zh).includes('增强提示词与输入预测'), false)
+})
+
+test('the live markdown editor activates only for markdown syntax while the composer is editable', () => {
+  assert.equal(markdownLiveActive('# 标题', 'plain'), true)
+  assert.equal(markdownLiveActive('- item', 'plain'), true)
+  assert.equal(markdownLiveActive('1. item', 'plain'), true)
+  assert.equal(markdownLiveActive('> quote', 'plain'), true)
+  assert.equal(markdownLiveActive('**bold**', 'plain'), true)
+  assert.equal(markdownLiveActive('`code`', 'plain'), true)
+  assert.equal(markdownLiveActive('*斜体*', 'plain'), true)
+  assert.equal(markdownLiveActive('_斜体_', 'plain'), true)
+  assert.equal(markdownLiveActive('a *b* c', 'plain'), true)
+  assert.equal(markdownLiveActive('[site](https://example.com)', 'plain'), true)
+  assert.equal(markdownLiveActive('# ', 'plain'), false)
+  assert.equal(markdownLiveActive('- ', 'plain'), true)
+  assert.equal(markdownLiveActive('1. ', 'plain'), true)
+  assert.equal(markdownLiveActive('-', 'plain'), false)
+  assert.equal(markdownLiveActive('1.', 'plain'), false)
+  assert.equal(markdownLiveActive('plain text', 'plain'), false)
+  assert.equal(markdownLiveActive('2 * 3 * 4', 'plain'), false)
+  assert.equal(markdownLiveActive('', 'plain'), false)
+  assert.equal(markdownLiveActive(undefined, 'plain'), false)
+  assert.equal(markdownLiveActive('# 标题', 'submitting'), false)
+  assert.equal(markdownLiveActive('# 标题', 'plain', true), false)
+  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('# 标题'), true)
+  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('# '), false)
+  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('- '), true)
+  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('1. '), true)
+  assert.equal(DSHMarkdownEditor.normalizeMarkdown('- a\n\n'), '- a')
+  assert.equal(DSHMarkdownEditor.normalizeMarkdown('- \n\n'), '- ')
+  assert.equal(DSHMarkdownEditor.normalizeMarkdown('a  \n'), 'a  \n')
+  assert.equal(DSHMarkdownEditor.looksLikeMarkdown('hi\n- '), true)
+  assert.equal(typeof DSHMarkdownEditor.createMarkdownEditor, 'function')
+  const listEditor = (active) => ({ isActive: (name) => active.includes(name) })
+  assert.equal(DSHMarkdownEditor.activeListItemType(listEditor(['listItem'])), 'listItem')
+  assert.equal(DSHMarkdownEditor.activeListItemType(listEditor(['taskItem'])), 'taskItem')
+  assert.equal(DSHMarkdownEditor.activeListItemType(listEditor([])), null)
+  assert.equal(DSHMarkdownEditor.selectionMarkdown({ state: { selection: { empty: true } } }), '')
+  const sliceEditor = {
+    state: { selection: { empty: false, content: () => ({ content: { toJSON: () => [{ type: 'paragraph' }] } }) } },
+    markdown: { serialize: (json) => json[0].type === 'paragraph' ? '- aa\n\n' : '' },
+  }
+  assert.equal(DSHMarkdownEditor.selectionMarkdown(sliceEditor), '- aa')
+  assert.match(MARKDOWN_CSS, /\.dme-host/)
+  assert.match(MARKDOWN_CSS, /\.ProseMirror h1/)
+  assert.match(MARKDOWN_CSS, /white-space:pre-wrap/)
 })

@@ -27,6 +27,9 @@ window.__ModuleLoader__.load({
       '.dep-field .my-dsh-choice{width:min(64%,300px)}',
       '@container (max-width:360px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-field .my-dsh-choice{width:100%}}',
       '.dep-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
+      '.dep-number{box-sizing:border-box;width:84px;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md,8px);box-shadow:inset 0 0 0 var(--dsh-hairline-width,.5px) var(--dsw-alias-border-l3);background:transparent;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);text-align:center}',
+      '.dep-number:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:2px}',
+      '.dep-number[aria-invalid="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-state-error-primary)}',
     ].join('')
 
     const NS = 'enhance-prompt'
@@ -55,9 +58,8 @@ window.__ModuleLoader__.load({
         copyResult: 'Copy enhanced prompt',
         stopResult: 'Stop',
         replaceResult: 'Replace draft',
-        replaceBlocked: 'The draft contains @ references or attachments. Copy the result instead of replacing.',
         hoverIdle: 'Rewrite the current draft with a clearer, more complete prompt.',
-        hoverSettings: 'Change the model and reasoning effort in Plugins → Enhance prompt & composer prediction.',
+        hoverSettings: 'Change the model and reasoning effort in Plugins → Composer enhancements.',
         copiedResult: 'Enhanced prompt copied',
         copyError: 'Could not copy. Select the text to copy it manually.',
         blocked: 'Wait for the current message to finish',
@@ -65,7 +67,10 @@ window.__ModuleLoader__.load({
         tooLong: 'The draft is too long to enhance',
         accept: 'Press Tab to accept this suggestion',
         more: 'Alt+Down for the next suggestion',
-        ready: 'Suggestion: {text}. Press Tab to accept. Alt+Down or Alt+Up changes candidates. Escape dismisses.',
+        ready: 'Suggestion: {text}. Press Tab to accept. Alt+Down or Alt+Up changes candidates.',
+        readyOne: 'Suggestion: {text}. Press Tab to accept.',
+        markdownLabel: 'Markdown live rendering',
+        markdownEditor: 'Markdown live editor',
         predicting: 'Predicting…',
         predictError: 'Prediction request failed',
         followSession: 'Follow current session',
@@ -84,9 +89,10 @@ window.__ModuleLoader__.load({
         'error.empty': 'The model returned nothing, so the original draft was kept.',
         'error.noModel': 'No model is available. Choose a model in the composer first.',
         'error.draftChanged': 'The draft changed during enhancement. Run it again for the current draft.',
-        'config.label': 'Input assistance',
+        'config.label': 'Composer enhancements',
         'config.predict.title': 'Composer prediction',
         'config.predict.model': 'Prediction model',
+        'config.predict.maxSuggestions': 'Suggestion count',
         'config.enhance.title': 'Prompt enhancement',
         'config.enhance.model': 'Enhancement model',
         'config.enhance.reasoning': 'Reasoning effort',
@@ -125,9 +131,8 @@ window.__ModuleLoader__.load({
         copyResult: '复制增强结果',
         stopResult: '停止',
         replaceResult: '替换草稿',
-        replaceBlocked: '草稿包含 @ 引用或附件，无法直接替换；可以复制结果后手动粘贴。',
         hoverIdle: '把当前草稿改写成更清晰、更完整的提示词。',
-        hoverSettings: '模型和思考档位可在 插件 → 增强提示词与输入预测 中修改。',
+        hoverSettings: '模型和思考档位可在 插件 → 输入区增强 中修改。',
         copiedResult: '已复制增强结果',
         copyError: '无法复制，请选择文字后手动复制。',
         blocked: '请等待当前消息发送完成',
@@ -135,7 +140,10 @@ window.__ModuleLoader__.load({
         tooLong: '草稿过长，请缩短后再试',
         accept: '按 Tab 采纳该建议',
         more: '按 Alt+↓ 查看下一条建议',
-        ready: '建议：{text}。按 Tab 采纳，Alt+↓ 或 Alt+↑ 切换，Escape 关闭。',
+        ready: '建议：{text}。按 Tab 采纳，Alt+↓ 或 Alt+↑ 切换。',
+        readyOne: '建议：{text}。按 Tab 采纳。',
+        markdownLabel: 'Markdown 实时渲染',
+        markdownEditor: 'Markdown 实时编辑器',
         predicting: '正在预测中……',
         predictError: '预测请求错误',
         followSession: '跟随当前会话',
@@ -154,9 +162,10 @@ window.__ModuleLoader__.load({
         'error.empty': '模型没有返回内容，已保留原文',
         'error.noModel': '没有可用的模型，请先在输入框选择模型',
         'error.draftChanged': '增强期间草稿已改动，请重新增强。',
-        'config.label': '输入辅助',
+        'config.label': '输入区增强',
         'config.predict.title': '输入预测',
         'config.predict.model': '预测模型',
+        'config.predict.maxSuggestions': '候选数量',
         'config.enhance.title': '增强提示词',
         'config.enhance.model': '增强模型',
         'config.enhance.reasoning': '思考强度',
@@ -245,6 +254,29 @@ window.__ModuleLoader__.load({
     // The placeholder sits where the ghost starts, so it hides exactly while a ghost is on screen.
     const PREDICTION_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
 
+    const MARKDOWN_CSS = [
+      '.dme-host{position:fixed;z-index:30;box-sizing:border-box;overflow-y:auto;margin:0;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border-radius:var(--dsw-radius-md,8px)}',
+      '.dme-host .ProseMirror{outline:none;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;min-height:24px}',
+      '.dme-host .ProseMirror h1,.dme-host .ProseMirror h2,.dme-host .ProseMirror h3,.dme-host .ProseMirror h4{margin:.35em 0 .2em;font-weight:600;line-height:1.3}',
+      '.dme-host .ProseMirror h1{font-size:1.5em}',
+      '.dme-host .ProseMirror h2{font-size:1.3em}',
+      '.dme-host .ProseMirror h3{font-size:1.15em}',
+      '.dme-host .ProseMirror h4{font-size:1.05em}',
+      '.dme-host .ProseMirror p{margin:.25em 0}',
+      '.dme-host .ProseMirror ul,.dme-host .ProseMirror ol{margin:.25em 0;padding-inline-start:1.5em}',
+      '.dme-host .ProseMirror li p{margin:.1em 0}',
+      '.dme-host .ProseMirror code{font-family:var(--dsw-font-family-mono,ui-monospace,monospace);font-size:.9em;background:var(--dsw-alias-interactive-bg-hover);border-radius:4px;padding:1px 4px}',
+      '.dme-host .ProseMirror pre{background:var(--dsw-alias-interactive-bg-hover);border-radius:8px;padding:8px 10px;overflow:auto}',
+      '.dme-host .ProseMirror pre code{background:transparent;padding:0}',
+      '.dme-host .ProseMirror blockquote{margin:.4em 0;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}',
+      '.dme-host .ProseMirror table{border-collapse:collapse;width:100%}',
+      '.dme-host .ProseMirror th,.dme-host .ProseMirror td{border:1px solid var(--dsw-alias-border-l2);padding:4px 8px}',
+      '.dme-host .ProseMirror hr{border:0;border-top:1px solid var(--dsw-alias-border-l2);margin:.5em 0}',
+      '.dme-host .ProseMirror a{color:var(--dsw-alias-state-business-primary)}',
+      '.dme-host .ProseMirror ul[data-type="taskList"]{list-style:none;padding-inline-start:0}',
+      '.dme-host .ProseMirror ul[data-type="taskList"] li{display:flex;gap:6px}',
+    ].join('')
+
     const NO_PREDICTION = { status: 'idle', turn: 0, items: [], index: 0 }
     const HIDDEN_VIEW = { kind: 'hidden' }
     const IDLE_CARET = { focused: false, atEnd: null }
@@ -267,25 +299,45 @@ window.__ModuleLoader__.load({
       opacity: 0.9,
     }
 
-    const KEYCAP_STYLE = {
+    // Relative type sizes keep the hint in step with the DSH composer's own font size.
+    const HINT_GROUP_STYLE = {
       display: 'inline-block',
       marginLeft: '8px',
-      fontSize: '11px',
-      lineHeight: '16px',
-      padding: '0 5px',
-      borderRadius: '4px',
+      fontSize: '0.7333em',
+      lineHeight: 1.45,
+      verticalAlign: 'text-bottom',
+      whiteSpace: 'nowrap',
+    }
+
+    const KEYCAP_STYLE = {
+      display: 'inline-block',
+      padding: '0 0.45em',
+      borderRadius: '0.36em',
       border: '1px solid var(--dsw-alias-border-l2)',
       color: 'var(--dsw-alias-label-tertiary)',
       background: 'transparent',
+      fontSize: 'inherit',
+      lineHeight: 'inherit',
+      verticalAlign: 'text-bottom',
+    }
+
+    const HINT_SEPARATOR_STYLE = {
+      display: 'inline-block',
+      margin: '0 0.35em',
+      color: 'var(--dsw-alias-label-tertiary)',
+      verticalAlign: 'text-bottom',
     }
 
     const BADGE_STYLE = {
       display: 'inline-block',
+      position: 'relative',
+      top: '-0.25em',
       marginLeft: '8px',
-      fontSize: '10px',
-      lineHeight: '14px',
+      fontSize: '0.6667em',
+      lineHeight: '1.4',
       color: 'var(--dsw-alias-label-tertiary)',
       opacity: 0.8,
+      verticalAlign: 'text-bottom',
     }
 
     const LIVE_REGION_STYLE = {
@@ -419,13 +471,12 @@ window.__ModuleLoader__.load({
       return { ...snapshot, index }
     }
 
-    // What the user sees is a pure function of the snapshot, the draft, the caret, and Escape.
+    // What the user sees is a pure function of the snapshot, the draft, and the caret.
     // The suggestion continues the draft at its end, so it needs one of two anchors: an empty
     // draft, where the whole candidate is the suggestion, or a caret known to sit at the end.
     // A caret that has not landed in the editor yet (null) or sits elsewhere (false) is no anchor.
-    function deriveView({ prediction, draft, dismissed, focused, caretAtEnd, enabled, running }) {
+    function deriveView({ prediction, draft, focused, caretAtEnd, enabled, running }) {
       if (!enabled || running) return HIDDEN_VIEW
-      if (dismissed !== null && dismissed.turn === prediction.turn && dismissed.draft === draft) return HIDDEN_VIEW
       const empty = draft === ''
       if (prediction.status === 'pending') return empty && !focused ? { kind: 'pending' } : HIDDEN_VIEW
       if (prediction.status === 'error') return empty && !focused ? { kind: 'error' } : HIDDEN_VIEW
@@ -548,6 +599,25 @@ window.__ModuleLoader__.load({
         && sameStyleMap(left.block, right.block)
     }
 
+    // The ghost replica is absolutely positioned, so it cannot grow the editor
+    // by itself. When its wrapped content is taller than the editor box, the
+    // caller grows the editor to this height instead of letting overflow clip it.
+    function predictionReserveHeight(contentHeight, editorHeight) {
+      if (!Number.isFinite(contentHeight) || !Number.isFinite(editorHeight)) return 0
+      const needed = Math.ceil(contentHeight)
+      return needed > editorHeight + 0.5 ? needed : 0
+    }
+
+    const SUGGESTION_HINT_KEYS = ['Tab', 'Alt+↓', 'Alt+↑']
+
+    function suggestionHintKeys(count) {
+      return count > 1 ? SUGGESTION_HINT_KEYS : SUGGESTION_HINT_KEYS.slice(0, 1)
+    }
+
+    function suggestionHintText(count) {
+      return suggestionHintKeys(count).join(' / ')
+    }
+
     const ENHANCE_CSS = [
       '.dse-root{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}',
       '.dse-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .12s,color .12s}',
@@ -572,7 +642,6 @@ window.__ModuleLoader__.load({
       '.dse-resultActions button:disabled{opacity:.5;cursor:default}',
       '.dse-resultActions button[data-primary="true"]{border-color:transparent;color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-interactive-bg-hover)}',
       '.dse-copyStatus:not(:empty){margin-top:8px;font-size:12px;line-height:18px}',
-      '.dse-resultHint{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
       '.dse-hover{display:grid;gap:4px;max-width:260px;font-size:12px;line-height:18px}',
       '.dse-hoverTitle{font-size:13px;font-weight:500}',
       '.dse-hoverText{color:var(--dsw-alias-label-secondary)}',
@@ -767,9 +836,13 @@ window.__ModuleLoader__.load({
       return consumeEnhanceSse(response.body, signal, onDelta, onReset)
     }
 
+    function initialEnhancePanelX(viewportWidth, panelWidth) {
+      return Math.max(0, Math.round((viewportWidth - panelWidth) / 2))
+    }
+
     function EnhanceResult(props) {
       const {
-        id, t, text, streaming, replaceBlocked, copyStatus,
+        id, t, text, streaming, copyStatus,
         onClose, onCopy, onReplace, onStop, anchorRef, focusResult,
       } = props
       const panelRef = React.useRef(null)
@@ -788,8 +861,8 @@ window.__ModuleLoader__.load({
       React.useLayoutEffect(() => {
         const panel = panelRef.current
         const anchor = anchorRef.current
-        const { right, top } = anchor.getBoundingClientRect()
-        placePanel(panel, right - panel.offsetWidth, top - panel.offsetHeight - 10)
+        const viewport = panel.ownerDocument.documentElement
+        placePanel(panel, initialEnhancePanelX(viewport.clientWidth, panel.offsetWidth), 12)
         const { activeElement, body } = anchor.ownerDocument
         if (focusResult && (activeElement === anchor || activeElement === body)) {
           textRef.current.focus({ preventScroll: true })
@@ -839,14 +912,7 @@ window.__ModuleLoader__.load({
         : [
             h('button', { key: 'close', type: 'button', onClick: onClose }, t('closeResult')),
             h('button', { key: 'copy', type: 'button', onClick: onCopy }, t('copyResult')),
-            h('button', {
-              key: 'replace',
-              type: 'button',
-              'data-primary': 'true',
-              disabled: replaceBlocked === true,
-              title: replaceBlocked === true ? t('replaceBlocked') : undefined,
-              onClick: onReplace,
-            }, t('replaceResult')),
+            h('button', { key: 'replace', type: 'button', 'data-primary': 'true', onClick: onReplace }, t('replaceResult')),
           ]
 
       return h('section', {
@@ -864,9 +930,6 @@ window.__ModuleLoader__.load({
         }, t('result')),
         h('div', { ref: textRef, className: 'dse-resultText', tabIndex: 0 }, shownText),
         h('div', { className: 'dse-resultActions' }, ...actions),
-        replaceBlocked === true && streaming !== true
-          ? h('div', { className: 'dse-resultHint' }, t('replaceBlocked'))
-          : null,
         h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus)))
     }
 
@@ -877,11 +940,6 @@ window.__ModuleLoader__.load({
       const draftEmpty = draft.trim().length === 0
       const draftRev = useInput((state) => state?.draftRev)
       const phase = useInput((state) => (state === undefined ? 'plain' : state.phase))
-      const hasDraftRefs = useInput((state) => {
-        if (state === undefined || state === null) return false
-        return (Array.isArray(state.occurrences) && state.occurrences.length > 0)
-          || (Array.isArray(state.attachmentIds) && state.attachmentIds.length > 0)
-      })
       const [busy, setBusy] = React.useState(false)
       const [preview, setPreview] = React.useState(null)
       const [copyStatus, setCopyStatus] = React.useState(null)
@@ -894,7 +952,7 @@ window.__ModuleLoader__.load({
       const sequenceRef = React.useRef(0)
       const errorSequenceRef = React.useRef(0)
       const latestRef = React.useRef(null)
-      latestRef.current = { sessionId, draft, draftRev, phase, preview, hasDraftRefs }
+      latestRef.current = { sessionId, draft, draftRev, phase, preview }
 
       const raiseError = React.useCallback((key) => {
         errorSequenceRef.current += 1
@@ -1047,7 +1105,6 @@ window.__ModuleLoader__.load({
       }
       const replaceDraft = () => {
         if (preview === null || preview.streaming === true || preview.sessionId !== sessionId) return
-        if (latestRef.current.hasDraftRefs) return
         if (typeof inputActions?.setDraft !== 'function') return
         try {
           inputActions.setDraft(preview.text)
@@ -1128,7 +1185,6 @@ window.__ModuleLoader__.load({
         t,
         text: preview.text,
         streaming: preview.streaming === true,
-        replaceBlocked: hasDraftRefs,
         copyStatus,
         onClose: closePreview,
         onCopy: copyPreview,
@@ -1145,13 +1201,13 @@ window.__ModuleLoader__.load({
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const running = useSessionStatus((state) => (state === undefined ? false : state.get(sessionId)?.running === true))
       const [snapshot, setSnapshot] = React.useState(NO_PREDICTION)
-      const [dismissed, setDismissed] = React.useState(null)
       const [caret, setCaret] = React.useState(IDLE_CARET)
       const [mirror, setMirror] = React.useState(null)
       const [frame, setFrame] = React.useState(null)
       const [revision, setRevision] = React.useState(0)
 
       const anchorRef = React.useRef(null)
+      const replicaRef = React.useRef(null)
       const elements = () => composerElementsNear(anchorRef.current)
 
       React.useEffect(() => {
@@ -1173,7 +1229,6 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         setSnapshot(NO_PREDICTION)
-        setDismissed(null)
       }, [sessionId])
 
       React.useEffect(() => {
@@ -1246,7 +1301,7 @@ window.__ModuleLoader__.load({
       }, [caret.focused, draft, sessionId])
 
       const { focused, atEnd } = caret
-      const view = deriveView({ prediction: snapshot, draft, dismissed, focused, caretAtEnd: atEnd, enabled: predictionsEnabled, running })
+      const view = deriveView({ prediction: snapshot, draft, focused, caretAtEnd: atEnd, enabled: predictionsEnabled, running })
       const wanted = view.kind !== 'hidden'
 
       // The replica mirrors the editor's own text; it only exists while the editor shows the draft as plain text.
@@ -1309,23 +1364,27 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const dismiss = () => setDismissed({ turn: snapshot.turn, draft })
-
       const handlers = React.useRef(null)
-      handlers.current = { accept, cycle, dismiss, view }
+      handlers.current = { accept, cycle, view }
 
       const visible = wanted && mirror !== null && frame !== null
 
+      React.useLayoutEffect(() => {
+        if (!visible) return undefined
+        const host = replicaRef.current
+        const found = elements()
+        if (host === null || found === null) return undefined
+        const needed = predictionReserveHeight(host.scrollHeight, found.editor.getBoundingClientRect().height)
+        if (needed === 0) return undefined
+        const previous = found.editor.style.minHeight
+        found.editor.style.minHeight = `${needed}px`
+        return () => {
+          found.editor.style.minHeight = previous
+        }
+      }, [visible, frame, view.suffix, view.count, view.index])
+
       React.useEffect(() => {
         if (!visible) return undefined
-        const onEscape = (event) => {
-          const found = elements()
-          const inEditor = found !== null && found.editor.contains(document.activeElement) &&
-            event.target instanceof Node && found.editor.contains(event.target)
-          // Lexical and host overlays receive this key before the prediction.
-          if (event.key === 'Escape' && inEditor && !event.defaultPrevented && !event.isComposing && !event.repeat &&
-            event.keyCode !== 229 && handlers.current.view.kind === 'suggestion') handlers.current.dismiss()
-        }
         const onKeyDown = (event) => {
           if (event.defaultPrevented) return
           if (event.isComposing === true || event.keyCode === 229) return
@@ -1351,10 +1410,8 @@ window.__ModuleLoader__.load({
           current.accept()
         }
         document.addEventListener('keydown', onKeyDown, true)
-        window.addEventListener('keydown', onEscape)
         return () => {
           document.removeEventListener('keydown', onKeyDown, true)
-          window.removeEventListener('keydown', onEscape)
         }
       }, [visible])
 
@@ -1370,9 +1427,10 @@ window.__ModuleLoader__.load({
       const statusText = view.kind === 'pending' ? t('predicting') : view.kind === 'error' ? t('predictError') : view.suffix
 
       return h(React.Fragment, null,
-        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: LIVE_REGION_STYLE }, view.kind === 'suggestion' ? t('ready').replace('{text}', view.candidate) : statusText),
+        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: LIVE_REGION_STYLE }, view.kind === 'suggestion' ? t(view.count > 1 ? 'ready' : 'readyOne').replace('{text}', view.candidate) : statusText),
         h('div',
           {
+            ref: replicaRef,
             'aria-hidden': 'true',
             'data-composer-prediction': 'next',
             'data-state': view.kind === 'suggestion' ? 'ready' : view.kind,
@@ -1392,11 +1450,153 @@ window.__ModuleLoader__.load({
             mirror,
             h('span', { style: GHOST_TEXT_STYLE }, statusText),
             view.kind === 'suggestion' && view.count > 1 ? h('span', { style: BADGE_STYLE }, `${view.index + 1}/${view.count}`) : null,
-            view.kind === 'suggestion' ? h('kbd', { style: KEYCAP_STYLE }, 'Tab') : null,
+            view.kind === 'suggestion'
+              ? h('span', { style: HINT_GROUP_STYLE },
+                suggestionHintKeys(view.count).map((key, index) => h(React.Fragment, { key },
+                  index > 0 ? h('span', { style: HINT_SEPARATOR_STYLE }, '/') : null,
+                  h('kbd', { style: KEYCAP_STYLE }, key))))
+              : null,
           ),
         ),
         anchor,
       )
+    }
+
+    // The DSH composer is a plain-text Lexical editor. When the draft looks like Markdown,
+    // this overlay puts a Tiptap editor over the same box: typed Markdown is live rich text,
+    // and every edit is serialized back to the composer's draft so submit and enhancement stay in sync.
+    function markdownLiveActive(draft, phase, structured = false) {
+      if (structured) return false
+      if (phase !== 'plain') return false
+      if (typeof draft !== 'string' || draft.length === 0) return false
+      try {
+        return DSHMarkdownEditor.looksLikeMarkdown(draft)
+      } catch {
+        return false
+      }
+    }
+
+    function ComposerMarkdown(props) {
+      const { sessionId, useInput, inputActions, t } = props
+      const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
+      const phase = useInput((state) => (state === undefined ? 'plain' : state.phase))
+      const structured = useInput((state) => state !== undefined && ((state.occurrences?.length ?? 0) > 0 || (state.attachmentIds?.length ?? 0) > 0 || (state.quotes?.length ?? 0) > 0))
+      // Quote chips are DOM-only; InputState does not expose quotes.
+      const quoted = typeof document !== 'undefined' && document.querySelector('[data-composer-quote]') !== null
+      const anchorRef = React.useRef(null)
+      const liveRef = React.useRef(null)
+      const syncedRef = React.useRef(null)
+      const applyingRef = React.useRef(false)
+      const latest = React.useRef({ inputActions, t })
+      latest.current = { inputActions, t }
+      const active = markdownLiveActive(draft, phase, structured || quoted)
+
+      React.useLayoutEffect(() => {
+        if (!active || typeof document === 'undefined') return undefined
+        const anchor = anchorRef.current
+        if (anchor === null) return undefined
+        const found = composerElementsNear(anchor)
+        if (found === null) return undefined
+        const source = found.editor
+        const host = document.createElement('div')
+        host.className = 'dme-host'
+        host.setAttribute('data-composer-markdown-live', '')
+        document.body.appendChild(host)
+        const previousVisibility = source.style.visibility
+        const previousMinHeight = source.style.minHeight
+        source.style.visibility = 'hidden'
+
+        const applyGeometry = () => {
+          const rect = source.getBoundingClientRect()
+          host.style.left = rect.left + 'px'
+          host.style.top = rect.top + 'px'
+          host.style.width = rect.width + 'px'
+          const root = styleMap(source, REPLICA_PROPS)
+          for (const key of Object.keys(root)) host.style[key] = root[key]
+          const needed = Math.max(rect.height, host.scrollHeight)
+          host.style.minHeight = needed + 'px'
+          source.style.minHeight = needed + 'px'
+        }
+
+        let live
+        try {
+          live = DSHMarkdownEditor.createMarkdownEditor({
+            element: host,
+            content: draft,
+            label: latest.current.t('markdownEditor'),
+            onChange: (markdown) => {
+              if (applyingRef.current) return
+              syncedRef.current = markdown
+              latest.current.inputActions?.setDraft?.(markdown)
+              if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyGeometry)
+            },
+            onSubmit: () => {
+              const markdown = live?.getMarkdown?.()
+              if (typeof markdown === 'string' && markdown !== syncedRef.current) {
+                syncedRef.current = markdown
+                latest.current.inputActions?.setDraft?.(markdown)
+                return
+              }
+              latest.current.inputActions?.submit?.()
+            },
+          })
+        } catch {
+          host.remove()
+          source.style.visibility = previousVisibility
+          source.style.minHeight = previousMinHeight
+          return undefined
+        }
+        liveRef.current = live
+        syncedRef.current = draft
+        applyGeometry()
+        live.focusEnd()
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(applyGeometry) : null
+        observer?.observe(host)
+        observer?.observe(source)
+        observer?.observe(found.card)
+        window.addEventListener('resize', applyGeometry)
+        document.addEventListener('scroll', applyGeometry, true)
+
+        return () => {
+          const hostHadFocus = host.contains(document.activeElement)
+          observer?.disconnect()
+          window.removeEventListener('resize', applyGeometry)
+          document.removeEventListener('scroll', applyGeometry, true)
+          live.destroy()
+          host.remove()
+          source.style.visibility = previousVisibility
+          source.style.minHeight = previousMinHeight
+          if (liveRef.current === live) liveRef.current = null
+          if (syncedRef.current !== null) syncedRef.current = null
+          const focusWasLost = hostHadFocus || document.activeElement === document.body || document.activeElement === null
+          if (focusWasLost && source.isConnected) {
+            try {
+              source.focus({ preventScroll: true })
+            } catch {
+            }
+          }
+        }
+      }, [active, sessionId])
+
+      React.useLayoutEffect(() => {
+        const live = liveRef.current
+        if (!active || live === null) return
+        if (draft === syncedRef.current) return
+        syncedRef.current = draft
+        applyingRef.current = true
+        try {
+          live.setContent(draft)
+        } finally {
+          applyingRef.current = false
+        }
+      }, [draft, active])
+
+      return h('span', {
+        ref: anchorRef,
+        'data-composer-markdown-anchor': '',
+        'aria-hidden': 'true',
+        style: { display: 'none' },
+      })
     }
 
     const EFFORT_LABELS = {
@@ -1416,7 +1616,10 @@ window.__ModuleLoader__.load({
         model: section?.model ?? '',
         reasoningEffort: section?.reasoningEffort ?? '',
       })
-      return { enhance: selection(value?.enhance), predict: selection(value?.predict) }
+      return {
+        enhance: selection(value?.enhance),
+        predict: { ...selection(value?.predict), maxSuggestions: value?.predict?.maxSuggestions ?? 1 },
+      }
     }
 
     function validateForm(form, settings) {
@@ -1432,6 +1635,13 @@ window.__ModuleLoader__.load({
         if (!efforts.includes(form[section].reasoningEffort)) {
           errors[`${section}.reasoningEffort`] = true
         }
+      }
+      const countRange = Array.isArray(settings?.ranges?.predict?.maxSuggestions)
+        ? settings.ranges.predict.maxSuggestions
+        : [1, 5]
+      const count = form.predict?.maxSuggestions
+      if (!Number.isInteger(count) || count < countRange[0] || count > countRange[1]) {
+        errors['predict.maxSuggestions'] = true
       }
       return { errors, payload: formFromSettings(form), valid: Object.keys(errors).length === 0 }
     }
@@ -1726,11 +1936,28 @@ window.__ModuleLoader__.load({
         const title = `dep-${section}-title`
         const id = `dep-${section}-effort`
         const invalid = errors[`${section}.reasoningEffort`]
+        const countId = 'dep-predict-maxSuggestions'
+        const countInvalid = errors['predict.maxSuggestions']
+        const countRange = saved?.ranges?.predict?.maxSuggestions ?? [1, 5]
         const custom = (values.provider && values.model) || values.reasoningEffort
         return h('section', { 'aria-labelledby': title },
           h('h3', { className: 'dep-config-section-title', id: title }, t(`config.${section}.title`)),
           h('div', { className: 'dep-config-card' },
             modelField(section),
+            section === 'predict' ? h(Field, { id: countId, label: t('config.predict.maxSuggestions'), invalid: countInvalid },
+              h('input', {
+                id: countId,
+                className: 'dep-number',
+                type: 'number',
+                inputMode: 'numeric',
+                min: countRange[0],
+                max: countRange[1],
+                step: 1,
+                value: String(values.maxSuggestions ?? 1),
+                disabled: saving,
+                'aria-invalid': countInvalid ? 'true' : undefined,
+                onChange: (event) => update('predict', 'maxSuggestions', event.target.value === '' ? '' : Number(event.target.value)),
+              })) : null,
             h(Field, { id, label: t(`config.${section}.reasoning`), invalid },
               h(EffortSelect, {
                 id, invalid, t, value: values.reasoningEffort, options: saved.efforts, disabled: saving,
@@ -1788,7 +2015,18 @@ window.__ModuleLoader__.load({
         REPLICA_PROPS,
         BLOCK_PROPS,
         cssName,
+        predictionReserveHeight,
+        suggestionHintKeys,
+        suggestionHintText,
+        HINT_GROUP_STYLE,
+        KEYCAP_STYLE,
+        HINT_SEPARATOR_STYLE,
+        BADGE_STYLE,
+        initialEnhancePanelX,
+        markdownLiveActive,
+        DSHMarkdownEditor,
         PREDICTION_CSS,
+        MARKDOWN_CSS,
         DICTIONARIES,
       },
       apply(ctx) {
@@ -1798,7 +2036,7 @@ window.__ModuleLoader__.load({
           if (typeof document === 'undefined') return undefined
           const style = document.createElement('style')
           style.dataset.plugin = PACKAGE_NAME
-          style.textContent = controlsCss + CONFIG_CSS + ENHANCE_CSS + PREDICTION_CSS
+          style.textContent = controlsCss + CONFIG_CSS + ENHANCE_CSS + PREDICTION_CSS + MARKDOWN_CSS
           document.head.append(style)
           return () => style.remove()
         })
@@ -1823,6 +2061,12 @@ window.__ModuleLoader__.load({
           order: 10,
           label: () => t('predictLabel'),
         }, (slotProps) => h(ComposerPrediction, { ...slotProps, t })))
+        ctx.slots.inject(OVERLAY_SLOT, () => ctx.slots.register({
+          name: OVERLAY_SLOT,
+          id: 'enhance-prompt-markdown',
+          order: 20,
+          label: () => t('markdownLabel'),
+        }, (slotProps) => h(ComposerMarkdown, { ...slotProps, t })))
         ctx.slots.inject(BUTTON_SLOT, () => ctx.slots.register({
           name: BUTTON_SLOT,
           id: 'enhance-prompt',

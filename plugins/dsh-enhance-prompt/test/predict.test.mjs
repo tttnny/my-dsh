@@ -117,6 +117,24 @@ function emitTurnEnd(routes, session, turn, reason = { kind: 'completed' }) {
   }
 }
 
+function emitSessionEvent(routes, session, type, data) {
+  const seq = session.seq
+  session.seq = seq + 1
+  for (const listener of routes.listeners.get('session/event') ?? []) {
+    listener(session, { type, seq, time: Date.now(), data })
+  }
+}
+
+function emitAssistantMessage(routes, session, turn, content = [{ type: 'text', text: 'hi there' }], extra = {}) {
+  emitSessionEvent(routes, session, 'assistant/message', {
+    turn,
+    step: 1,
+    message: { role: 'assistant', content },
+    stream: [],
+    ...extra,
+  })
+}
+
 function streamCall(text, capture) {
   return async (options) => {
     let streamed = false
@@ -296,6 +314,7 @@ test('host prediction reuses the session prefix and appends the next-message ins
   const session = sessionOf(messages, 4)
   const routes = mount({
     session,
+    config: { predict: { maxSuggestions: 2 } },
     prepareCall: (options) => {
       calls += 1
       return streamCall('Try this\nSecond idea\n', capture)(options)
@@ -529,8 +548,59 @@ test('a completed turn triggers exactly one host prediction without any client r
   emitTurnEnd(routes, session, 2)
 
   const state = await waitForPrediction(routes)
-  assert.deepEqual(state, { status: 'ready', turn: 2, items: ['Try this', 'Another idea'] })
+  assert.deepEqual(state, { status: 'ready', turn: 2, items: ['Try this'] })
   assert.equal(calls, 1)
+})
+
+test('a finished assistant message starts one host prediction before turn/end', async () => {
+  let calls = 0
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      return streamCall('Next step\n')(options)
+    },
+  })
+
+  emitAssistantMessage(routes, session, 2)
+  const state = await waitForPrediction(routes)
+  assert.deepEqual(state, { status: 'ready', turn: 2, items: ['Next step'] })
+  assert.equal(calls, 1)
+})
+
+test('step and turn bookkeeping events after an assistant message do not cancel its prediction', async () => {
+  let calls = 0
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      return streamCall('After bookkeeping\n')(options)
+    },
+  })
+
+  emitAssistantMessage(routes, session, 2)
+  emitSessionEvent(routes, session, 'step/end', { turn: 2, step: 1 })
+  emitSessionEvent(routes, session, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  assert.deepEqual(await waitForPrediction(routes), { status: 'ready', turn: 2, items: ['After bookkeeping'] })
+  assert.equal(calls, 1)
+})
+
+test('only a prose assistant message without tool calls can start the turn prediction', () => {
+  const eligible = __testing.shouldPredictAssistantMessage
+  assert.equal(eligible({ data: { message: { content: [{ type: 'text', text: 'hi' }] } } }), true)
+  assert.equal(eligible({ data: { message: { content: [{ type: 'text', text: '  ' }] } } }), false)
+  assert.equal(eligible({ data: { message: { content: [{ type: 'tool-call', id: '1', name: 'read', arguments: '{}' }] } } }), false)
+  assert.equal(eligible({ data: { message: { content: [{ type: 'text', text: 'hi' }, { type: 'tool-call', id: '1', name: 'read', arguments: '{}' }] } } }), false)
+  assert.equal(eligible({ data: { interrupted: true, message: { content: [{ type: 'text', text: 'partial' }] } } }), false)
+  assert.equal(eligible({}), false)
 })
 
 test('a failed prediction is persisted as an error state', async () => {
@@ -614,5 +684,47 @@ test('the plugin applies and predicts in a Web-less headless composition', async
     listener(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
   }
   await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(calls, 1)
+})
+
+test('a headless assistant message prediction is awaited by turn-stopping before the run exits', async () => {
+  let calls = 0
+  const listeners = new Map()
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const ctx = {
+    effect(fn) {
+      const cleanup = fn()
+      return typeof cleanup === 'function' ? cleanup : () => {}
+    },
+    get: () => undefined,
+    llm: {
+      prepareCall: (options) => {
+        calls += 1
+        return streamCall('Headless reply\n')(options)
+      },
+    },
+    sessions: { get: () => session },
+    on(event, fn) {
+      const list = listeners.get(event) ?? []
+      list.push(fn)
+      listeners.set(event, list)
+      return () => {}
+    },
+  }
+
+  apply(ctx, {})
+  const seq = session.seq
+  session.seq = seq + 1
+  for (const listener of listeners.get('session/event') ?? []) {
+    listener(session, {
+      type: 'assistant/message', seq, time: Date.now(),
+      data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] }, stream: [] },
+    })
+  }
+  const stopping = listeners.get('agent/turn-stopping')?.[0]
+  await stopping({ agent: { id: session.id, session }, turn: 1 })
   assert.equal(calls, 1)
 })

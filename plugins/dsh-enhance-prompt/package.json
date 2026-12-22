@@ -1,7 +1,7 @@
 {
   "name": "@lynn123411/dsh-enhance-prompt",
   "version": "0.2.13",
-  "description": "输入框里的输入预测与提示词增强：回复后建议下一句，有草稿时点六芒星按钮把草稿改写成更完整的提示词。",
+  "description": "输入区增强：Composer 内 Markdown 实时渲染编辑，回复后建议下一句，以及一键提示词增强。",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -55,8 +55,8 @@
     },
     "catalog": {
       "summary": {
-        "en": "Composer input assistance: next-message suggestions after a turn, plus one-click prompt enhancement of the current draft.",
-        "zh": "输入框里的输入辅助：回复结束后建议下一句，有草稿时点六芒星按钮把它改写成更完整的提示词。"
+        "en": "Composer enhancements: live Markdown rendering and editing in the composer, next-message suggestions after a reply, and one-click prompt enhancement.",
+        "zh": "输入区增强：Composer 内 Markdown 实时渲染编辑，回复后建议下一句，以及一键提示词增强。"
       },
       "category": "ui"
     }

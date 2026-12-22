@@ -9,6 +9,7 @@ export function apply(ctx, config) {
     options: resolveOptions(migrateLegacyConfig(config)),
     enhanceInflight: new Map(),
     predictDispatches: new Set(),
+    predictRuns: new Map(),
     acpHelpers: new Map(),
     predictStore: undefined,
     lastTurns: new Map(),

@@ -237,7 +237,7 @@ test('resolveOptions defaults, clamps, and ignores half a model pair', () => {
       model: '',
       maxOutputTokens: 220,
       timeoutMs: 20000,
-      maxSuggestions: 3,
+      maxSuggestions: 1,
       reasoningEffort: '',
     },
   })
@@ -290,7 +290,7 @@ test('settings payload exposes one source of defaults, ranges, and effort levels
   const payload = settingsPayload(options)
   assert.equal(payload.values.enhance.timeoutMs, 5000)
   assert.equal(payload.defaults.enhance.timeoutMs, 20000)
-  assert.equal(payload.defaults.predict.maxSuggestions, 3)
+  assert.equal(payload.defaults.predict.maxSuggestions, 1)
   assert.deepEqual(payload.ranges.enhance, {
     timeoutMs: [500, 120_000],
     maxOutputTokens: [64, 4_096],
