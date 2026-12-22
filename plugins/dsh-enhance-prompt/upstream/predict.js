@@ -56,6 +56,10 @@ async function waitForHelpers(active, sessionId, signal) {
   }
 }
 
+const CANDIDATE_TAG = 'candidate'
+const CANDIDATE_BLOCK = new RegExp(`<${CANDIDATE_TAG}>([\\s\\S]*?)<\\/${CANDIDATE_TAG}>`, 'gi')
+const CANDIDATE_EDGE = new RegExp(`<\\/?${CANDIDATE_TAG}\\b`, 'i')
+
 const PREDICT_INSTRUCTIONS = [
   'You are the follow-up suggestion engine inside a coding agent chat UI.',
   'The messages above are the complete conversation and tool history.',
@@ -63,7 +67,7 @@ const PREDICT_INSTRUCTIONS = [
   'Rules:',
   '- Write as the user would type, in the language of the conversation.',
   '- Return up to {max} candidates, most likely first.',
-  '- Wrap each candidate in <candidate> and </candidate> tags.',
+  `- Wrap each candidate in <${CANDIDATE_TAG}> and </${CANDIDATE_TAG}> tags.`,
   '- Each candidate is the complete next user message. Keep its line breaks,',
   '  Markdown, lists, and formatting; do not shorten or cut it off.',
   '- Inside each tag put only the user message itself, including any numbering,',
@@ -429,6 +433,13 @@ function plainText(blocks) {
     .trim()
 }
 
+function candidateTexts(text) {
+  const tagged = [...text.matchAll(CANDIDATE_BLOCK)].map((match) => match[1])
+  if (tagged.length > 0) return tagged
+  // An opening tag without a closing one is a truncated response, not a candidate.
+  return CANDIDATE_EDGE.test(text) ? [] : [text]
+}
+
 export function normalizeCandidates(text, maximum, cue = '', lastAssistant = '') {
   const items = []
   const seen = new Set()
@@ -436,49 +447,19 @@ export function normalizeCandidates(text, maximum, cue = '', lastAssistant = '')
   const echo = lastAssistant.replace(/\s+/gu, ' ').trim()
   const echoIdentity = echo.length >= ECHO_MIN_CHARS ? identityOf(echo) : ''
 
-  const consider = (raw, legacyLine) => {
-    if (items.length >= maximum) return
-    const body = legacyLine
-      ? raw
-        .replace(/^(?:[-*•]|\d+[.)])\s+/u, '')
-        .replace(/^user\s*:\s*/iu, '')
-        .trim()
-        .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/gu, '')
-        .replace(/\s+/gu, ' ')
-        .trim()
-      : unwrapCandidate(raw)
-    if (body === '' || /^none$/iu.test(body)) return
+  for (const raw of candidateTexts(text)) {
+    if (items.length >= maximum) break
+    const body = raw.trim()
+    if (body === '' || /^none$/iu.test(body)) continue
 
-    const bounded = boundSuggestion(body)
-    if (bounded === '') return
-
-    const identity = identityOf(bounded)
-    if (isInstructionEcho(identity, cueIdentity)) return
-    if (echoIdentity !== '' && identity === echoIdentity) return
-    if (seen.has(identity)) return
+    const identity = identityOf(body)
+    if (isInstructionEcho(identity, cueIdentity)) continue
+    if (echoIdentity !== '' && identity === echoIdentity) continue
+    if (seen.has(identity)) continue
     seen.add(identity)
-    items.push(bounded)
+    items.push(body)
   }
-
-  const tagged = [...text.matchAll(/<candidate>([\s\S]*?)<\/candidate>/gi)].map((match) => match[1])
-  if (tagged.length > 0) {
-    for (const candidate of tagged) consider(candidate, false)
-    return items
-  }
-  // An opening tag without a closing one is a truncated response, not a candidate.
-  if (/<\/?candidate\b/i.test(text)) return items
-  if (maximum === 1) {
-    consider(text, false)
-    return items
-  }
-  for (const line of text.split(/\r?\n/)) consider(line, true)
   return items
-}
-
-function unwrapCandidate(raw) {
-  const trimmed = raw.trim().replace(/^user\s*:\s*/iu, '').trim()
-  const quoted = /^"([\s\S]*)"$|^'([\s\S]*)'$|^\u201c([\s\S]*)\u201d$/u.exec(trimmed)
-  return quoted === null ? trimmed : (quoted[1] ?? quoted[2] ?? quoted[3] ?? '').trim()
 }
 
 function identityOf(text) {
@@ -489,17 +470,6 @@ function isInstructionEcho(identity, cueIdentity) {
   if (identity === '') return true
   if (cueIdentity !== '' && (identity === cueIdentity || identity.startsWith(`${cueIdentity} `))) return true
   return PROMPT_LABELS.some((label) => identity === label || identity.startsWith(`${label} `))
-}
-
-const MAX_SUGGESTION_CHARS = 480
-
-function boundSuggestion(text) {
-  if (text.length <= MAX_SUGGESTION_CHARS) return text
-  const cut = text.slice(0, MAX_SUGGESTION_CHARS)
-  const line = cut.lastIndexOf('\n')
-  if (line > MAX_SUGGESTION_CHARS / 2) return cut.slice(0, line).trimEnd()
-  const space = cut.lastIndexOf(' ')
-  return space > MAX_SUGGESTION_CHARS / 2 ? cut.slice(0, space).trimEnd() : cut
 }
 
 export const __testing = {

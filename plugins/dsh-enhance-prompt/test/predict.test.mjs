@@ -6,6 +6,8 @@ import { apply, __testing } from '../upstream/index.js'
 
 const { PREDICT_INSTRUCTIONS, normalizeCandidates, buildPredictionRequest, selectPredictEffort, finishFailure } = __testing
 
+const MULTILINE_CANDIDATE = '提交，然后对这次提交进行一下 /code-review 等待审查全部完成后，请自行核验审查结果：\n 1. 识别并剔除其中不正确、过度纠结、完全不必要的条目。\n 2. 对剩余确有必要的条目完成修复，然后提交。'
+
 class TestResponse extends EventEmitter {
   constructor() {
     super()
@@ -317,7 +319,7 @@ test('host prediction reuses the session prefix and appends the next-message ins
     config: { predict: { maxSuggestions: 2 } },
     prepareCall: (options) => {
       calls += 1
-      return streamCall('Try this\nSecond idea\n', capture)(options)
+      return streamCall('<candidate>Try this</candidate>\n<candidate>Second idea</candidate>\n', capture)(options)
     },
   })
 
@@ -458,33 +460,30 @@ test('an empty Session route settles as none without calling the model', async (
   assert.equal(calls, 0)
 })
 
-test('candidate normalisation handles bullets, quotes, NONE and echoes', () => {
-  assert.deepEqual(
-    normalizeCandidates('- "Try this"\n2) Another idea\nNONE\n', 5),
-    ['Try this', 'Another idea'],
-  )
+test('candidate normalisation keeps messages intact and filters NONE and echoes', () => {
+  assert.deepEqual(normalizeCandidates(' 完整消息 ', 1), ['完整消息'])
+  assert.deepEqual(normalizeCandidates('NONE', 5), [])
   assert.deepEqual(
     normalizeCandidates('A long assistant reply that is at least forty characters long\n', 5, '', 'A long assistant reply that is at least forty characters long'),
     [],
   )
-  assert.deepEqual(normalizeCandidates('first\nsecond\nthird\n', 2), ['first', 'second'])
+  assert.deepEqual(normalizeCandidates('first\nsecond\nthird\n', 2), ['first\nsecond\nthird'])
 })
 
 test('candidate normalisation keeps complete multiline messages and tagged candidates', () => {
-  const multiline = '提交，然后对这次提交进行一下 /code-review 等待审查全部完成后，请自行核验审查结果：\n 1. 识别并剔除其中不正确、过度纠结、完全不必要的条目。\n 2. 对剩余确有必要的条目完成修复，然后提交。'
-  assert.deepEqual(normalizeCandidates(multiline, 1), [multiline])
-  assert.deepEqual(normalizeCandidates('第一条\n第二条\n第三条', 1), ['第一条\n第二条\n第三条'])
+  assert.deepEqual(normalizeCandidates(MULTILINE_CANDIDATE, 1), [MULTILINE_CANDIDATE])
+  assert.deepEqual(normalizeCandidates('第一条\n第二条\n第三条', 5), ['第一条\n第二条\n第三条'])
   assert.deepEqual(
-    normalizeCandidates(`<candidate>${multiline}</candidate>\n<candidate>第二条\n第二行</candidate>`, 5),
-    [multiline, '第二条\n第二行'],
+    normalizeCandidates(`<candidate>${MULTILINE_CANDIDATE}</candidate>\n<candidate>第二条\n第二行</candidate>`, 5),
+    [MULTILINE_CANDIDATE, '第二条\n第二行'],
   )
   assert.deepEqual(normalizeCandidates('<candidate>NONE</candidate><candidate>好</candidate>', 5), ['好'])
   assert.deepEqual(normalizeCandidates('<candidate>被截断的候选', 1), [])
-  assert.deepEqual(normalizeCandidates('<candidate>user: 完整消息</candidate>', 1), ['完整消息'])
-  assert.deepEqual(normalizeCandidates('<candidate>"完整消息"</candidate>', 1), ['完整消息'])
+  assert.deepEqual(normalizeCandidates('<candidate>user: 完整消息</candidate>', 1), ['user: 完整消息'])
+  assert.deepEqual(normalizeCandidates('<candidate>"完整消息"</candidate>', 1), ['"完整消息"'])
   const echoed = '一'.repeat(20) + '\n' + '二'.repeat(20)
   assert.deepEqual(normalizeCandidates(echoed, 1, '', echoed), [])
-  assert.equal(normalizeCandidates('a'.repeat(700), 1)[0].length, 480)
+  assert.deepEqual(normalizeCandidates('a'.repeat(700), 1), ['a'.repeat(700)])
 })
 
 test('the prediction instruction asks for complete messages and drops the word cap', () => {
@@ -580,7 +579,7 @@ test('host prediction keeps a complete multiline candidate and sends the tagged 
     { role: 'user', content: [{ type: 'text', text: 'hello' }] },
     { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
   ], 4)
-  const full = '提交，然后对这次提交进行一下 /code-review 等待审查全部完成后，请自行核验审查结果：\n 1. 识别并剔除其中不正确、过度纠结、完全不必要的条目。\n 2. 对剩余确有必要的条目完成修复，然后提交。'
+  const full = MULTILINE_CANDIDATE
   const routes = mount({
     session,
     prepareCall: (options) => streamCall(`<candidate>${full}</candidate>\n`, capture)(options),
