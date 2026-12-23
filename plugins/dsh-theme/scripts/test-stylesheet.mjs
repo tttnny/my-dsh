@@ -78,7 +78,7 @@ assert.deepEqual(preloadFiles({ fontPreset: 'native' }), []);
 assert.deepEqual(preloadFiles({ fontPreset: 'bogus' }), []);
 assert.deepEqual(preloadFiles({ fontPreset: 'claude' }), ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'AnthropicMonoWeb.ttf']);
 
-assert.equal(WARM_THEME_VALUES['--dsw-alias-bg-base'], '#faf9f6');
+assert.equal(WARM_THEME_VALUES['--dsw-alias-bg-base'], '#faf8f5');
 assert.equal(WARM_THEME_VALUES['--dsw-alias-brand-primary'], '#1d4bb3');
 assert.equal(WARM_THEME_VALUES['--dsw-alias-button-primary-fill'], '#242321');
 assert.equal(WARM_THEME_VALUES['--dsw-specific-bubble'], '#e9e5dd');
@@ -90,9 +90,9 @@ assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-shadow'], '0 1px 2px rgb(4
 assert.equal(WARM_THEME_VALUES['--dsh-np-selected-fill'], 'rgb(29 75 179 / 11%)');
 assert.equal(WARM_THEME_VALUES['--dsh-np-selection-fill'], '#c5d7fb');
 const warm = warmThemeTokens(undefined);
-assert.deepEqual(warm['--dsw-alias-bg-base'], { light: '#faf9f6', dark: '#faf9f6' });
+assert.deepEqual(warm['--dsw-alias-bg-base'], { light: '#faf8f5', dark: '#faf8f5' });
 assert.equal(Object.keys(warm).length, 177, 'one token per unique key after dedupe');
-assert.equal(warm['--dsh-np-body-fill'].light, '#faf9f6');
+assert.equal(warm['--dsh-np-body-fill'].light, '#faf8f5');
 assert.equal(warmThemeTokens('darwin')['--dsw-specific-menu'].light, 'rgb(252 252 250 / 95%)');
 assert.equal(warmThemeTokens(undefined)['--dsw-specific-menu'].light, 'var(--dsw-menu-surface-fill)');
 assert.ok(Object.keys(warm).every((name) => name.startsWith('--')));

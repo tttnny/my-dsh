@@ -232,7 +232,7 @@ assert.ok(fontUrls.every((href) => /^dsh-theme\/fonts\/[^?]+\?v=[A-Za-z0-9_-]+$/
 assert.ok(faces.includes(`url('${fontUrls[0]}')`), 'font-face uses the same versioned URL');
 assert.equal((faces.match(/\?v=[A-Za-z0-9_-]+'/g) ?? []).length, 8);
 assert.deepEqual([...themeLayers.keys()].sort(), ['@lynn123411/dsh-theme:fonts', '@lynn123411/dsh-theme:warm']);
-assert.equal(themeLayers.get('@lynn123411/dsh-theme:warm')['--dsw-alias-bg-base'].light, '#faf9f6');
+assert.equal(themeLayers.get('@lynn123411/dsh-theme:warm')['--dsw-alias-bg-base'].light, '#faf8f5');
 assert.equal(themeLayers.get('@lynn123411/dsh-theme:fonts')['--dsh-claude-font-prose'].light,
   "'Anthropic Serif Web Text', 'Noto Serif SC', var(--dsh-font-family-text-default, serif)");
 assert.equal(themeLayers.get('@lynn123411/dsh-theme:fonts')['--dsh-claude-font-ui'].dark,

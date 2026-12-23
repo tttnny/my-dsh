@@ -1,7 +1,7 @@
 
 export const WARM_THEME_VALUES: Readonly<Record<string, string>> = {
   "--dsw-specific-sidebar-fill": "#f2f0ea",
-  "--dsw-alias-bg-base": "#faf9f6",
+  "--dsw-alias-bg-base": "#faf8f5",
   "--dsw-alias-bg-layer-1": "#ffffff",
   "--dsw-alias-bg-layer-2": "#f6f4ef",
   "--dsw-alias-bg-layer-3": "#ffffff",
@@ -59,7 +59,7 @@ export const WARM_THEME_VALUES: Readonly<Record<string, string>> = {
   "--dsw-alias-label-primary-inverted": "#ffffff",
   "--dsw-alias-label-on-color": "#ffffff",
   "--dsw-alias-label-secondary": "#403d36",
-  "--dsw-alias-label-tertiary": "#59554d",
+  "--dsw-alias-label-tertiary": "#59554c",
   "--dsw-alias-label-caption": "#6c675e",
   "--dsw-alias-label-dimmed": "#bcb6ab",
   "--dsw-alias-label-document-preview": "#403d36",
@@ -89,7 +89,7 @@ export const WARM_THEME_VALUES: Readonly<Record<string, string>> = {
   "--dsw-alias-markdown-citation": "#e8effc",
   "--dsw-alias-turn-trigger-bg": "#f2f1ee",
   "--dsw-alias-turn-trigger-bg-hover": "rgb(42 38 32 / 7%)",
-  "--dsw-linear-gradient-think": "linear-gradient(180deg, #faf9f6 20.19%, rgb(250 249 246 / 0%) 100%)",
+  "--dsw-linear-gradient-think": "linear-gradient(180deg, #faf8f5 20.19%, rgb(250 248 245 / 0%) 100%)",
   "--dsw-linear-think-select": "linear-gradient(180deg, #eae7e0 20.19%, rgb(234 231 224 / 0%) 100%)",
   "--dsw-alias-file-diff-added-bg": "#e7f3e9",
   "--dsw-alias-file-diff-added-gutter": "#eef7ef",
@@ -129,7 +129,7 @@ export const WARM_THEME_VALUES: Readonly<Record<string, string>> = {
   "--dsw-alias-scrollbar-hover-l2": "#bdb6a8",
   "--dsw-alias-bg-mask-1": "rgb(30 27 23 / 24%)",
   "--dsw-alias-bg-mask-2": "rgb(30 27 23 / 12%)",
-  "--dsw-alias-bg-mask-drop": "rgb(250 249 246 / 78%)",
+  "--dsw-alias-bg-mask-drop": "rgb(250 248 245 / 78%)",
   "--dsw-alias-illustration-background": "#f2f1ee",
   "--dsw-alias-illustration-surface": "#e8eef8",
   "--dsw-alias-illustration-backing": "#c6d4ec",
@@ -190,7 +190,7 @@ export const WARM_ENHANCEMENT_VALUES: Readonly<Record<string, string>> = {
   "--dsh-np-process-ink": "#949087",
   "--dsh-np-card-border": "#dbd5ca",
   "--dsh-np-card-shadow": "0 8px 24px rgb(40 32 20 / 8%)",
-  "--dsh-np-body-fill": "#faf9f6",
+  "--dsh-np-body-fill": "#faf8f5",
 };
 
 export const GREEN_THEME_VALUES: Readonly<Record<string, string>> = {
