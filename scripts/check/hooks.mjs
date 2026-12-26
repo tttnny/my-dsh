@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { currentKernel } from '../../tools/lib/repo.mjs';
 import { checkComments, commentError } from './comments.mjs';
 
 const subjectPattern = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)(\([a-z0-9._-]+\))?: .+/u;
@@ -48,11 +49,22 @@ export function checkStaged(root) {
     failures.push('代码注释');
   }
 
-  function check(label, script, args, { skipMissingKernel = false, tail = 40, input } = {}) {
+  function hasKernel() {
+    try {
+      currentKernel();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function check(label, script, args, { allowSkipNoKernel = false, tail = 40, input } = {}) {
+    if (allowSkipNoKernel && !hasKernel()) {
+      console.log(`pre-commit: 本机无已安装内核，跳过 ${label}（CI 仍会强制检查）`);
+      return;
+    }
     const output = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', input });
-    if (skipMissingKernel && output.status === 2) {
-      console.log('pre-commit: 读不到在用内核，跳过基线检查');
-    } else if (output.status !== 0) {
+    if (output.status !== 0) {
       const details = (output.stdout ?? '') + (output.stderr ?? '') + (output.error?.message ?? '');
       console.error(details.trimEnd().split('\n').slice(-tail).join('\n'));
       failures.push(label);
@@ -72,9 +84,9 @@ export function checkStaged(root) {
   if (packages.length > 0) {
     console.log(`pre-commit: 内核基线 → ${packages.join(',')}`);
     check('内核基线', 'tools/dsh-baseline.mjs', ['--check', '--only', packages.join(',')],
-      { skipMissingKernel: true, tail: 20 });
+      { allowSkipNoKernel: true, tail: 20 });
   }
-  if (paths.some(path => /^(?:(?:plugins|presets|tools|scripts\/check|docs)\/|(?:README\.md|AGENTS\.md|GLOSSARY\.md|package\.json|\.gitignore)$)/u.test(path))) {
+  if (paths.some(path => /^(?:(?:plugins|presets|tools|scripts\/check|docs)\/|(?:README\.md|AGENTS\.md|package\.json|\.gitignore)$)/u.test(path))) {
     check('台账', 'scripts/check/assert-ledger.mjs', ['--quiet', '--source-only']);
   }
   if (failures.length > 0) {

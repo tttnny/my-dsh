@@ -30,14 +30,6 @@ export function planModelCommit(
   }
 }
 
-export function currentCatalogModel(state: ModelDirectoryState) {
-  const current = state.current
-  if (current === null) return undefined
-  return state.groups
-    .find((group) => group.id === current.provider)
-    ?.models.find((model) => model.id === current.model)
-}
-
 export function selectionOf(state: ModelDirectoryState): Selection | null {
   if (state.current === null) return null
   return state.current.reasoningEffort === undefined

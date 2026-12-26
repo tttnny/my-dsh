@@ -299,3 +299,67 @@ test('the model catalog is grouped and owner-only', async () => {
   const forbidden = await call(guest.routes, MODELS, undefined, { method: 'GET' })
   assert.equal(forbidden.status, 403)
 })
+
+test('the model catalog caches listModels and exposes model reasoning efforts', async () => {
+  let calls = 0
+  const llm = {
+    listProviders: () => [{ id: 'mock', name: 'Mock' }],
+    listModels: async () => {
+      calls += 1
+      return [
+        { id: 'm1', name: 'M1', reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } },
+        { id: 'm2', name: 'M2' },
+      ]
+    },
+  }
+  const { routes } = mount({ llm })
+  const first = await call(routes, MODELS, undefined, { method: 'GET' })
+  const second = await call(routes, MODELS, undefined, { method: 'GET' })
+  assert.equal(first.status, 200)
+  assert.deepEqual(json(first), json(second))
+  assert.equal(calls, 1)
+  const models = json(first)[0].models
+  assert.deepEqual(models[0], { id: 'm1', name: 'M1', efforts: ['low', 'high'] })
+  assert.equal(Object.hasOwn(models[1], 'efforts'), false)
+
+  const saved = await call(routes, SETTINGS, { enhance: { provider: 'mock', model: 'm1' } })
+  assert.equal(saved.status, 200)
+  assert.equal(calls, 1)
+})
+
+test('listModelsCached honors the 8s TTL, dedupes in-flight loads and evicts failures', async () => {
+  const { listModelsCached, MODELS_CACHE_TTL_MS } = __testing
+  assert.equal(MODELS_CACHE_TTL_MS, 8_000)
+  const cache = new Map()
+  let calls = 0
+  let fail = false
+  const ctx = {
+    llm: {
+      listModels: async () => {
+        calls += 1
+        if (fail) throw new Error('down')
+        return [calls]
+      },
+    },
+  }
+  const start = 100_000
+  assert.deepEqual(await listModelsCached(ctx, cache, 'p', start), [1])
+  assert.deepEqual(await listModelsCached(ctx, cache, 'p', start + 7_999), [1])
+  assert.equal(calls, 1)
+  assert.deepEqual(await listModelsCached(ctx, cache, 'p', start + 8_001), [2])
+  assert.equal(calls, 2)
+
+  cache.clear()
+  const [a, b] = await Promise.all([
+    listModelsCached(ctx, cache, 'p', start),
+    listModelsCached(ctx, cache, 'p', start),
+  ])
+  assert.deepEqual(a, b)
+  assert.equal(calls, 3)
+
+  fail = true
+  cache.clear()
+  await assert.rejects(listModelsCached(ctx, cache, 'p', start))
+  fail = false
+  assert.deepEqual(await listModelsCached(ctx, cache, 'p', start), [5])
+})

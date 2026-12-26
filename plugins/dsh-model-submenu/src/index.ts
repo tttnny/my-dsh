@@ -3,29 +3,54 @@ import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-llm'
 import { MODEL_FACTS_PATH, type ModelFactsRow } from './model-facts-protocol.ts'
 
+const CACHE_TTL_MS = 30_000
+
 export function apply(ctx: Context): void {
   ctx.inject(['connection', 'llm'], (scope) => {
-    const { connection } = scope as Context & { connection: HostConnectionHandle }
-    return connection.fetch.register({
+    const { connection, llm } = scope as Context & { connection: HostConnectionHandle }
+    let cache: { readonly rows: ModelFactsRow[]; readonly at: number } | undefined
+    let inflight: Promise<ModelFactsRow[]> | undefined
+    const lifetime = new AbortController()
+    const invalidate = (): void => { cache = undefined }
+    const offAdapters = scope.on('llm/adapters-updated', invalidate)
+    const offModels = scope.on('llm/models-updated', invalidate)
+
+    const collect = async (): Promise<ModelFactsRow[]> => {
+      const rows: ModelFactsRow[] = []
+      let complete = true
+      for (const provider of llm.listProviders()) {
+        const models = await llm.listModels(provider.id).catch(() => {
+          complete = false
+          return []
+        })
+        const resolved = await Promise.allSettled(models.map(async (model): Promise<ModelFactsRow> => {
+          const info = await llm.resolveModelInfo(provider.id, model.id, lifetime.signal)
+          const inputModalities = info.inputModalities ?? model.inputModalities
+          return {
+            provider: provider.id,
+            model: model.id,
+            ...(info.context === undefined ? {} : { contextWindow: info.context.contextWindow }),
+            ...(inputModalities === undefined ? {} : { inputModalities }),
+          }
+        }))
+        for (const result of resolved) if (result.status === 'fulfilled') rows.push(result.value)
+      }
+      if (complete) cache = { rows, at: Date.now() }
+      return rows
+    }
+
+    const disposeRoute = connection.fetch.register({
       path: MODEL_FACTS_PATH,
       methods: ['GET'],
       requestBody: 'buffered',
-      async fetch(request) {
+      async fetch() {
         try {
-          const llm = scope.llm
-          const rows: ModelFactsRow[] = []
-          for (const provider of llm.listProviders()) {
-            const models = await llm.listModels(provider.id).catch(() => [])
-            const resolved = await Promise.allSettled(models.map(async (model): Promise<ModelFactsRow> => {
-              const info = await llm.resolveModelInfo(provider.id, model.id, request.signal)
-              return {
-                provider: provider.id,
-                model: model.id,
-                ...(info.context === undefined ? {} : { contextWindow: info.context.contextWindow }),
-                ...(info.inputModalities === undefined ? {} : { inputModalities: info.inputModalities }),
-              }
-            }))
-            for (const result of resolved) if (result.status === 'fulfilled') rows.push(result.value)
+          let rows: ModelFactsRow[]
+          if (cache !== undefined && Date.now() - cache.at < CACHE_TTL_MS) {
+            rows = cache.rows
+          } else {
+            inflight ??= collect().finally(() => { inflight = undefined })
+            rows = await inflight
           }
           return Response.json(rows, { headers: { 'Cache-Control': 'no-store' } })
         } catch {
@@ -33,5 +58,11 @@ export function apply(ctx: Context): void {
         }
       },
     })
+    return () => {
+      disposeRoute()
+      lifetime.abort()
+      offAdapters()
+      offModels()
+    }
   })
 }

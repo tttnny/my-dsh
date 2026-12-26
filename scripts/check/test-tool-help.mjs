@@ -14,11 +14,12 @@ const tools = [
   { file: 'tools/publish-plan.mjs', flags: ['--packages', '--dry-run', '--json'] },
   { file: 'tools/market-index.mjs', flags: ['--out', '--url', '--registry', '--expected', '--json'] },
   { file: 'tools/release-packages.mjs', flags: ['pack', 'publish'] },
-  { file: 'tools/verify-release.mjs', flags: ['--dsh-bin', '--registry'] },
+  { file: 'tools/verify-release.mjs', flags: ['--dsh', '--dsh-bin', '--registry'] },
   { file: 'tools/kernel-diff.mjs', flags: ['--from-source', '--declared', '--presets', '--only'] },
   { file: 'tools/dsh-env.mjs', flags: ['--dsh', '--json'] },
   { file: 'tools/dev-link.mjs', flags: ['--write', '--package', '--profile', '--all-profiles', '--home'] },
-  { file: 'tools/dsh-baseline.mjs', flags: ['--check', '--write', '--bump', '--only'] },
+  { file: 'tools/dsh-baseline.mjs', flags: ['--check', '--write', '--bump', '--only', '--strict-all'] },
+  { file: 'tools/export-host-snapshot.mjs', flags: ['--from-source', '--tag', '--from-tag', '--dsh', '--write', '--check'] },
   { file: 'scripts/check/leaks.mjs', flags: ['--staged', '--archive', '--pack'] },
 ];
 

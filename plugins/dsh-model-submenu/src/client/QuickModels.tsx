@@ -76,14 +76,23 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
 
   const live = selectionOf(state)
   const busy = locked || state.pending !== null
-  const groups = state.groups.flatMap((group) => {
-    const models = group.models.filter((model) =>
-      (live !== null && sameModel(live, group.id, model.id)) || isFavorite(favorites, group.id, model.id))
-    return models.length === 0 ? [] : [{ ...group, models }]
-  })
   const catalog = useMemo(() => new Map(flattenGroups(state.groups).map((row) => [
     modelKey(row.provider, row.model), row,
   ])), [state.groups])
+  const seenFavorites = new Set<string>()
+  const favoritesRows = favorites.flatMap((entry) => {
+    const key = modelKey(entry.provider, entry.model)
+    if (seenFavorites.has(key)) return []
+    seenFavorites.add(key)
+    const row = catalog.get(key)
+    return row === undefined ? [] : [row]
+  })
+  const groups = live === null || isFavorite(favorites, live.provider, live.model)
+    ? []
+    : state.groups.flatMap((group) => {
+      const models = group.models.filter((model) => sameModel(live, group.id, model.id))
+      return models.length === 0 ? [] : [{ ...group, models }]
+    })
   const recentRows = recent.flatMap((entry) => {
     if (live !== null && sameModel(live, entry.provider, entry.model)) return []
     if (isFavorite(favorites, entry.provider, entry.model)) return []
@@ -134,12 +143,17 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
 
   const loading = state.status === 'loading'
   const failed = state.status === 'error' && state.error !== null
-  const showEmpty = groups.length === 0 && recentRows.length === 0
+  const showEmpty = favoritesRows.length === 0 && groups.length === 0 && recentRows.length === 0
     && !loading && !failed && state.failures.length === 0
 
   return <div role="menu" aria-label={t('picker.quick')} aria-busy={busy}>
     <LoadNotices state={state} failures={state.failures} onReload={load} t={t} />
     {showEmpty && <div className={css.notice}>{t('status.empty')}</div>}
+    {favoritesRows.length > 0 && <MenuGroup label={t('picker.favorites')}>
+      {favoritesRows.map((row) => renderModel(
+        row.provider, row.entry, live !== null && sameModel(live, row.provider, row.model),
+      ))}
+    </MenuGroup>}
     {recentRows.length > 0 && <MenuGroup label={t('picker.recent')}>
       {recentRows.map((row) => renderModel(row.provider, row.entry, false))}
     </MenuGroup>}

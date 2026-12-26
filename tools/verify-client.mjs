@@ -26,6 +26,7 @@ const root = repoRoot(resolve(import.meta.dirname, '..'));
 const wanted = args._[0];
 if (wanted === undefined) {
   console.error('用法：node tools/verify-client.mjs <包名 | 包目录名> [--needle <文本>] [--build] [--json] [--url <Web GUI 根地址>] [--login-file <启动入口文件>]');
+  console.error('说明：只做首页 bundle 清单与 bundle 字节/needle 核对，不在浏览器执行 client.js；Web 交互与渲染验证请用 ego-browser。');
   process.exit(2);
 }
 

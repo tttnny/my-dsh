@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
-import { repoRoot } from './lib/repo.mjs'
+import { dshHome, repoRoot } from './lib/repo.mjs'
 
 const FRAME_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
 
@@ -36,26 +35,103 @@ function parseEvents(text) {
   return events
 }
 
-function sessionDirOf(root) {
-  const base = join(homedir(), '.dsh', 'sessions')
-  if (!existsSync(base)) return undefined
-  const wanted = `--${root.replace(/^\//, '').replaceAll('/', '-')}--`
-  for (const name of readdirSync(base)) {
-    if (name === wanted) return join(base, name)
+function projectKey(cwd) {
+  if (cwd.length === 0) throw new Error('cannot encode an empty project path')
+  let readable = ''
+  let separatorRun = false
+  for (let i = 0; i < cwd.length; i++) {
+    const code = cwd.charCodeAt(i)
+    const ch = String.fromCharCode(code)
+    if (ch === '/' || ch === '\\' || ch === ':') {
+      if (!separatorRun) readable += '-'
+      separatorRun = true
+    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) {
+      readable += ch
+      separatorRun = false
+    } else {
+      readable += '~' + code.toString(16).toUpperCase().padStart(4, '0')
+      separatorRun = false
+    }
   }
-  return undefined
+  const slug = readable.replace(/^-+/u, '') || 'root'
+  return `--${slug.slice(0, 251)}--`
 }
 
-function identityOf(file) {
-  const raw = readFileSync(file)
-  const text = decodeLog(raw)
-  const first = parseEvents(text.split('\n').slice(0, 1).join('\n'))[0]
+function logFileIn(sessionDir) {
+  if (!existsSync(sessionDir)) return undefined
+  const candidates = readdirSync(sessionDir)
+    .map((name) => /^session\.v(\d+)\.jsonl\.zstd$/u.exec(name))
+    .filter(Boolean)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+  return candidates.length > 0 ? join(sessionDir, candidates[0][0]) : undefined
+}
+
+function headerOf(file) {
+  const text = decodeLog(readFileSync(file))
+  const firstLine = text.split('\n').find((line) => line.trim() !== '')
+  if (!firstLine) return undefined
+  try {
+    return JSON.parse(firstLine)
+  } catch {
+    return undefined
+  }
+}
+
+function identityOf(file, first = headerOf(file)) {
   return {
     id: first?.id ?? '',
-    createdAt: first?.createdAt ?? statSync(file).birthtimeMs,
+    version: first?.version,
+    cwd: first?.cwd,
+    createdAt: first?.createdAt ?? statSync(file).mtimeMs,
     parent: first?.parentSession,
     origin: first?.origin,
   }
+}
+
+function sameWorkspace(cwd, root, realRoot) {
+  if (typeof cwd !== 'string' || cwd === '') return false
+  try {
+    return realpathSync(cwd) === realRoot
+  } catch {
+    return resolve(cwd) === resolve(root)
+  }
+}
+
+function collectSessions(root, realRoot) {
+  const base = join(dshHome(), 'sessions')
+  if (!existsSync(base)) return { base, sessions: [], primaryDir: undefined }
+  const primaryDirs = [...new Set([join(base, projectKey(root)), join(base, projectKey(realRoot))])]
+    .filter((dir) => existsSync(dir) && statSync(dir).isDirectory())
+  const projectDirs = new Map(primaryDirs.map((dir) => [dir, true]))
+  for (const entry of readdirSync(base, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('--') || !entry.name.endsWith('--')) continue
+    const dir = join(base, entry.name)
+    if (projectDirs.has(dir)) continue
+    let matched = false
+    for (const sub of readdirSync(dir, { withFileTypes: true })) {
+      if (!sub.isDirectory()) continue
+      const file = logFileIn(join(dir, sub.name))
+      if (file === undefined) continue
+      const first = headerOf(file)
+      if (sameWorkspace(first?.cwd, root, realRoot)) {
+        matched = true
+        break
+      }
+    }
+    if (matched) projectDirs.set(dir, false)
+  }
+  const sessions = []
+  for (const dir of projectDirs.keys()) {
+    for (const sub of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!sub.isDirectory()) continue
+      const sessionDir = join(dir, sub.name)
+      const file = logFileIn(sessionDir)
+      if (file === undefined) continue
+      const identity = identityOf(file)
+      sessions.push({ ...identity, dirName: sub.name, sessionDir, file })
+    }
+  }
+  return { base, sessions, primaryDir: primaryDirs[0] }
 }
 
 const shellWord = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\;&|<>()])+/gu
@@ -102,7 +178,7 @@ function unquote(word) {
   })
 }
 
-function pathsIn(command, cwd) {
+function mentionedPathsIn(command, cwd) {
   const found = new Set()
   for (const [word] of command.matchAll(shellWord)) {
     const path = unquote(word.replace(/^(?:--?[\w-]+|[A-Za-z_]\w*)=/u, ''))
@@ -113,12 +189,24 @@ function pathsIn(command, cwd) {
   return [...found]
 }
 
+function redirectTargetsIn(command, cwd) {
+  const found = new Set()
+  const re = /(?<![=<>|-])>>?(?![>&=])\s*('[^']*'|"[^"]*"|[^\s;&|<>]+)/gu
+  for (const match of command.matchAll(re)) {
+    const raw = unquote(match[1]).trim()
+    if (raw === '' || raw.startsWith('&') || /^\d+$/u.test(raw)) continue
+    const rel = repoFile(resolve(cwd, raw))
+    if (rel !== undefined && !rel.startsWith('.')) found.add(rel)
+  }
+  return [...found]
+}
+
 const USAGE = `用法：node tools/session-changes.mjs [会话ID] [选项]
 
-从会话日志回顾落到仓库的文件与提交；不给会话 ID 时取最新会话。
+从会话日志回顾成功写入仓库的文件与提交；不给会话 ID 时取最新会话。
 
 位置参数：
-  会话ID           会话标识，可带或不带 session- 前缀
+  会话ID           会话标识，支持 0.4.0 裸 UUID 或旧式 session- 前缀
 
 选项：
   -h, --help       显示本帮助并退出
@@ -126,7 +214,10 @@ const USAGE = `用法：node tools/session-changes.mjs [会话ID] [选项]
   --stats          只输出该会话的工具调用统计（需要会话 ID）
   --since <毫秒>    只看该时间之后的工具调用
 
-只读：读 ~/.dsh/sessions 下的会话日志，不写文件、不联网。`
+统计口径：files/editedFiles 只统计 tool/result 成功且非 isError 的 edit/write/apply_patch 路径与 bash 重定向写入目标；
+bash 提及过的其它文件仅计入 mentionedFiles 参考，不算改动。会话目录按 $DSH_HOME/sessions 与官方 projectKey/cwd 匹配。
+
+只读：读 DSH_HOME（默认 ~/.dsh）下 sessions 的会话日志，不写文件、不联网。`
 
 const args = process.argv.slice(2)
 if (args.includes('--help') || args.includes('-h')) {
@@ -149,40 +240,44 @@ const wanted = args.find((arg, index) => !arg.startsWith('--')
 const root = repoRoot(import.meta.dirname)
 const realRoot = realpathSync(root)
 let tracked
-const dir = sessionDirOf(root)
-if (dir === undefined) {
-  console.error(`session-changes: 找不到 ${root} 对应的会话目录`)
-  process.exit(2)
+const normalize = (id) => String(id ?? '').replace(/^session-/, '')
+const { sessions } = collectSessions(root, realRoot)
+
+function parseCallArgs(event) {
+  try {
+    const raw = event.data?.arguments
+    return typeof raw === 'string' ? JSON.parse(raw) : (raw ?? {})
+  } catch {
+    return undefined
+  }
 }
 
 if (args.includes('--stats')) {
-  if (!wanted || !/^(?:session-)?[a-z0-9-]+$/i.test(wanted)) throw Error('请指定目标会话 ID');
-  if (!Number.isFinite(since) || since < 0) throw Error('--since 需要毫秒时间戳');
-  const id = wanted.startsWith('session-') ? wanted : `session-${wanted}`;
-  const path = join(dir,id,'session.v4.jsonl.zstd');
-  if (!existsSync(path)) throw Error('工作区内没有该会话日志');
-  const { toolSummary } = await import('./agent-inspect.mjs');
-  const events = parseEvents(decodeLog(readFileSync(path)));
-  if (!events.length || events[0].id !== id) throw Error('无法验证会话日志');
-  console.log(JSON.stringify(toolSummary(events,since),null,2));
-  process.exit(0);
+  if (!wanted || !/^(?:session-)?[a-z0-9-]+$/i.test(wanted)) throw Error('请指定目标会话 ID')
+  if (!Number.isFinite(since) || since < 0) throw Error('--since 需要毫秒时间戳')
+  const target = sessions.find((session) => session.id === wanted)
+    ?? sessions.find((session) => normalize(session.id) === normalize(wanted)
+      || session.dirName === wanted || normalize(session.dirName) === normalize(wanted))
+  if (target === undefined) throw Error(`工作区内没有该会话日志：${wanted}`)
+  const { toolSummary } = await import('./agent-inspect.mjs')
+  const events = parseEvents(decodeLog(readFileSync(target.file)))
+  if (!events.length || normalize(events[0]?.id) !== normalize(target.id || target.dirName)) throw Error('无法验证会话日志')
+  console.log(JSON.stringify(toolSummary(events, since), null, 2))
+  process.exit(0)
 }
-
-const sessions = readdirSync(dir)
-  .map((name) => join(dir, name, 'session.v4.jsonl.zstd'))
-  .filter((file) => existsSync(file))
-  .map((file) => ({ file, ...identityOf(file) }))
-
-const normalize = (id) => String(id).replace(/^session-/, '')
 
 let target
 if (wanted !== undefined) {
-  target = sessions.find((session) => normalize(session.id) === normalize(wanted))
+  target = sessions.find((session) => normalize(session.id) === normalize(wanted) || normalize(session.dirName) === normalize(wanted))
   if (target === undefined) {
-    console.error(`session-changes: 没有这个会话：${wanted}`)
+    console.error(`session-changes: 没有这个会话（或工作区没有会话日志）：${wanted}`)
     process.exit(2)
   }
 } else {
+  if (sessions.length === 0) {
+    console.error(`session-changes: 找不到 ${root} 对应的会话日志（${join(dshHome(), 'sessions')}）`)
+    process.exit(2)
+  }
   target = sessions.reduce((best, session) => (session.createdAt > best.createdAt ? session : best))
 }
 
@@ -201,40 +296,72 @@ for (let changed = true; changed;) {
 const report = { root, sessions: [] }
 for (const session of included) {
   const events = parseEvents(decodeLog(readFileSync(session.file)))
-  const files = new Set()
+  const callById = new Map()
+  const mentioned = new Set()
+  const edited = new Set()
   const commits = []
   const commands = []
   for (const event of events) {
     if (event.type !== 'tool/call') continue
     if (since > 0 && event.time < since) continue
-    let parsed
-    try {
-      parsed = JSON.parse(event.data.arguments)
-    } catch {
-      continue
-    }
-    const name = event.data.name
+    const callId = event.data?.callId
+    if (callId !== undefined) callById.set(callId, event)
+    const parsed = parseCallArgs(event)
+    if (parsed === undefined) continue
+    const name = event.data?.name
     if (name === 'bash') {
       const command = String(parsed.command ?? '')
       commands.push(command.split('\n')[0])
       const cwd = typeof parsed.workdir === 'string' ? resolve(root, parsed.workdir) : root
-      for (const path of pathsIn(command, cwd)) files.add(path)
+      for (const path of mentionedPathsIn(command, cwd)) mentioned.add(path)
       for (const match of command.matchAll(/git\s+(?:-c\s+\S+\s+)?commit\s+[^|;&]*?-m\s+(['"])([\s\S]*?)\1/g)) {
         commits.push(match[2].split('\n')[0])
       }
-    } else if (name === 'edit' || name === 'write') {
-      const path = String(parsed.file_path ?? '')
-      if (path === '') continue
-      const rel = repoFile(resolve(root, path))
-      if (rel !== undefined) files.add(rel)
+    } else if (name === 'edit' || name === 'write' || name === 'apply_patch') {
+      const rawPath = parsed.file_path ?? parsed.path
+      if (typeof rawPath === 'string' && rawPath !== '') {
+        const rel = repoFile(resolve(root, rawPath))
+        if (rel !== undefined) mentioned.add(rel)
+      }
     }
   }
+  for (const event of events) {
+    if (event.type !== 'tool/result') continue
+    if (since > 0 && event.time < since) continue
+    if (event.data?.message?.isError || event.data?.error) continue
+    const callId = event.data?.message?.toolCallId ?? event.data?.toolCallId
+    if (callId === undefined) continue
+    const call = callById.get(callId)
+    if (call === undefined) continue
+    if (since > 0 && call.time < since) continue
+    const parsed = parseCallArgs(call)
+    if (parsed === undefined) continue
+    const name = call.data?.name
+    if (name === 'edit' || name === 'write') {
+      const rawPath = parsed.file_path ?? parsed.path
+      if (typeof rawPath !== 'string' || rawPath === '') continue
+      const rel = repoFile(resolve(root, rawPath))
+      if (rel !== undefined) edited.add(rel)
+    } else if (name === 'apply_patch') {
+      const patchText = String(parsed.input ?? parsed.patch ?? '')
+      for (const match of patchText.matchAll(/^\*\*\* (?:Update|Add) File: (.+)$/gmu)) {
+        const rel = repoFile(resolve(root, match[1].trim()))
+        if (rel !== undefined) edited.add(rel)
+      }
+    } else if (name === 'bash') {
+      const cwd = typeof parsed.workdir === 'string' ? resolve(root, parsed.workdir) : root
+      for (const rel of redirectTargetsIn(String(parsed.command ?? ''), cwd)) edited.add(rel)
+    }
+  }
+  const editedList = [...edited].sort()
   report.sessions.push({
     id: session.id,
     parent: session.parent,
     origin: session.origin,
     createdAt: new Date(session.createdAt).toISOString(),
-    files: [...files].sort(),
+    files: editedList,
+    editedFiles: editedList,
+    mentionedFiles: [...mentioned].sort(),
     commits,
     commandCount: commands.length,
   })
@@ -249,7 +376,7 @@ console.log(`session-changes: ${report.sessions.length} 个会话（根 ${target
 for (const session of report.sessions) {
   const kind = session.parent === undefined ? '本会话' : '子会话'
   console.log('')
-  console.log(`${kind} ${session.id} · ${session.createdAt} · ${session.commandCount} 条命令`)
+  console.log(`${kind} ${session.id} · ${session.createdAt} · ${session.commandCount} 条命令 · 写入文件 ${session.files.length} 个`)
   if (session.commits.length > 0) {
     for (const commit of session.commits) console.log(`  提交 ${commit}`)
   }

@@ -9,7 +9,14 @@ import {
   webServerOf,
   withWebServices,
 } from './transport.js'
-import { REASONING_FALLBACKS, followsSession, prepareCall, resolveCallConfig, resolveRoute } from './config.js'
+import {
+  REASONING_FALLBACKS,
+  configuredModelAvailable,
+  followsSession,
+  prepareCall,
+  resolveCallConfig,
+  resolveRoute,
+} from './config.js'
 import { createMemoryPredictionStore, openPredictionStore } from './prediction-store.js'
 
 export const PREDICT_STATE_ENDPOINT = '/enhance-prompt/prediction'
@@ -22,6 +29,21 @@ const PROMPT_LABELS = [
 const ECHO_MIN_CHARS = 40
 const PREDICTION_WAIT_MS = 8_000
 const ACP_QUEUE_MS = 25_000
+const LAST_TURN_LIMIT = 500
+
+function trimTurnMaps(state) {
+  while (state.lastTurns.size > LAST_TURN_LIMIT) {
+    const oldest = state.lastTurns.keys().next().value
+    state.lastTurns.delete(oldest)
+    state.lastTurnAt.delete(oldest)
+  }
+}
+
+function rememberTurn(state, sessionId, turn, at) {
+  state.lastTurns.set(sessionId, turn)
+  state.lastTurnAt.set(sessionId, at)
+  trimTurnMaps(state)
+}
 
 async function* trackHelper(active, sessionId, next) {
   const busy = active.get(sessionId) ?? new Set()
@@ -105,10 +127,16 @@ export function registerPredict(ctx, state) {
       if (webServerOf(ctx) !== undefined) return
       if (state.options.predict.enabled === false) return
       const session = agent?.session ?? ctx.sessions?.get?.(agent?.id)
-      if (session === undefined || session.header?.origin === 'subagent') return
+      if (session === undefined || isSubagentSession(session)) return
       await launchTurnPrediction(ctx, state, session, turn)
     })
     ctx.on('session/event', (session, event) => onSessionEvent(ctx, state, session, event))
+    ctx.on('session/disposed', (session) => {
+      const id = session?.id
+      if (typeof id !== 'string') return
+      state.lastTurns.delete(id)
+      state.lastTurnAt.delete(id)
+    })
   }
 }
 
@@ -122,7 +150,14 @@ export async function disposePredict(state) {
   }
 }
 
+function isSubagentSession(session) {
+  const header = session?.header
+  if (!header) return false
+  return header.origin === 'subagent' || (Number.isInteger(header.delegationDepth) && header.delegationDepth > 0)
+}
+
 function onSessionEvent(ctx, state, session, event) {
+  if (isSubagentSession(session)) return
   if (event.type === 'turn/start' || event.type === 'plugin:timeline/report'
     || event.type === 'step/end' || event.type === 'turn/end') {
     for (const plan of state.predictDispatches) {
@@ -133,19 +168,17 @@ function onSessionEvent(ctx, state, session, event) {
   }
   if (event.type === 'turn/start' || event.type === 'turn/end') {
     state.lastTurns.set(session.id, event.data.turn)
+    trimTurnMaps(state)
   }
   if (event.type === 'turn/end') state.lastTurnAt.set(session.id, event.time ?? Date.now())
   if (event.type === 'assistant/message') {
-    if (session.header?.origin === 'subagent') return
     if (state.options.predict.enabled === false) return
     if (!shouldPredictAssistantMessage(event)) return
-    state.lastTurns.set(session.id, event.data.turn)
-    state.lastTurnAt.set(session.id, event.time ?? Date.now())
+    rememberTurn(state, session.id, event.data.turn, event.time ?? Date.now())
     void launchTurnPrediction(ctx, state, session, event.data.turn)
     return
   }
   if (event.type !== 'turn/end') return
-  if (session.header?.origin === 'subagent') return
   if (state.options.predict.enabled === false) return
 
   const turn = event.data.turn
@@ -175,6 +208,7 @@ function shouldPredictAssistantMessage(event) {
 }
 
 function launchTurnPrediction(ctx, state, session, turn) {
+  if (isSubagentSession(session)) return Promise.resolve({ skipped: 'subagent' })
   if (!(state.predictRuns instanceof Map)) state.predictRuns = new Map()
   const key = `${session.id}\u0000${turn}`
   const running = state.predictRuns.get(key)
@@ -211,8 +245,9 @@ async function settleSkippedTurn(ctx, state, sessionId, turn, reason) {
 }
 
 async function startTurnPrediction(ctx, state, session, turn) {
+  if (isSubagentSession(session)) return { skipped: 'subagent' }
   const controller = new AbortController()
-  const plan = { session, seq: session.seq, controller, active: state.acpHelpers }
+  const plan = { session, seq: session.seq, controller, active: state.acpHelpers, modelCache: state.modelCache }
   state.predictDispatches.add(plan)
   let store
   let created = false
@@ -283,17 +318,20 @@ async function serveState(ctx, requestCtx, state, request, response) {
       return
     }
 
+    const live = ctx.sessions.get(sessionId)
+    if (isSubagentSession(live)) {
+      respondJson(response, 200, { status: 'idle', turn: 0, items: [] })
+      return
+    }
     const store = await ensurePredictionStore(ctx, state)
     const record = store.latest(sessionId)
-    const live = ctx.sessions.get(sessionId)
     let currentTurn = state.lastTurns.get(sessionId)
     let currentTurnAt = state.lastTurnAt.get(sessionId)
     if (currentTurn === undefined) {
       const latest = live === undefined ? { turn: 0, time: 0 } : latestTurnEndOf(live)
       currentTurn = latest.turn
       currentTurnAt = latest.time
-      state.lastTurns.set(sessionId, currentTurn)
-      state.lastTurnAt.set(sessionId, currentTurnAt)
+      rememberTurn(state, sessionId, currentTurn, currentTurnAt)
     }
     if (state.options.predict.enabled === false) {
       respondJson(response, 200, { status: 'idle', turn: currentTurn, items: [] })
@@ -308,6 +346,7 @@ async function serveState(ctx, requestCtx, state, request, response) {
       status: record.status,
       turn: record.turn,
       items: record.status === 'ready' ? record.items : [],
+      ...record.status === 'error' && record.reason ? { reason: record.reason } : {},
     })
   } catch (error) {
     respondJson(response, 500, { status: 'idle', turn: 0, items: [], reason: describeError(error) })
@@ -331,12 +370,15 @@ function latestTurnEndOf(session) {
 async function runPrediction(ctx, options, plan, signal) {
   if (options.enabled === false) return { items: [], reason: 'disabled' }
   const { session } = plan
+  if (isSubagentSession(session)) return { items: [], reason: 'disabled' }
   if (session.seq !== plan.seq) return { items: [], reason: 'session-changed' }
   const header = session.requestHeader()
   const current = header?.config
   if (followsSession(options) && (!current?.provider || !current.model)) return { items: [], reason: 'no-route' }
   const route = resolveRoute(ctx, current, options)
   if (route === undefined) return { items: [], reason: 'no-route' }
+  if (!await configuredModelAvailable(ctx, plan.modelCache, options)) return { items: [], reason: 'model-unavailable' }
+  if (session.seq !== plan.seq) return { items: [], reason: 'session-changed' }
   if (route.provider === 'antigravity-acp' && plan.active.has(session.id)) {
     if (!await waitForHelpers(plan.active, session.id, signal)) return { items: [], reason: 'queue-timeout' }
     if (session.seq !== plan.seq) return { items: [], reason: 'session-changed' }
@@ -473,7 +515,11 @@ function isInstructionEcho(identity, cueIdentity) {
 }
 
 export const __testing = {
+  isSubagentSession,
   PREDICT_STATE_ENDPOINT,
+  LAST_TURN_LIMIT,
+  rememberTurn,
+  trimTurnMaps,
   PREDICT_INSTRUCTIONS,
   buildPredictionRequest,
   normalizeCandidates,

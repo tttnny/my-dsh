@@ -75,15 +75,16 @@ test('a reopened store reads the latest persisted turn', async () => {
 })
 
 test('interrupted background predictions settle without a model error or duplicate request on reopen', async () => {
+  const now = Date.now()
   const unit = fakeUnit({
-    [recordKey('old', 1)]: { sessionId: 'old', turn: 1, status: 'error', items: [], reason: 'interrupted', updatedAt: 1 },
-    [recordKey('real', 2)]: { sessionId: 'real', turn: 2, status: 'error', items: [], reason: 'timeout', updatedAt: 1 },
+    [recordKey('old', 1)]: { sessionId: 'old', turn: 1, status: 'error', items: [], reason: 'interrupted', updatedAt: now },
+    [recordKey('real', 2)]: { sessionId: 'real', turn: 2, status: 'error', items: [], reason: 'timeout', updatedAt: now },
     [recordKey('session-a', 4)]: {
       sessionId: 'session-a',
       turn: 4,
       status: 'pending',
       items: [],
-      updatedAt: 1,
+      updatedAt: now,
     },
   })
   const store = createPredictionStore(unit, { turns: Object.fromEntries(unit.records) })
@@ -167,7 +168,7 @@ test('records reject malformed values and only keep ready items', () => {
 })
 
 function settled(sessionId, turn, items = [`suggestion-${turn}`]) {
-  return { sessionId, turn, status: 'ready', items, updatedAt: turn }
+  return { sessionId, turn, status: 'ready', items, updatedAt: Date.now() + turn }
 }
 
 test('latest uses a per-session index and never downgrades when an older turn finishes', async () => {
@@ -225,7 +226,7 @@ test('retention keeps the newest turns per session and removes old KV records', 
 
 test('legacy record keys remain readable, idempotent, and update in place', async () => {
   const legacyKey = 'legacy-format-key'
-  const legacy = { sessionId: 'session-legacy', turn: 7, status: 'ready', items: ['legacy'], updatedAt: 1 }
+  const legacy = { sessionId: 'session-legacy', turn: 7, status: 'ready', items: ['legacy'], updatedAt: Date.now() }
   const unit = fakeUnit({ [legacyKey]: legacy })
   const store = createPredictionStore(unit, { turns: { [legacyKey]: legacy } })
 
@@ -237,4 +238,37 @@ test('legacy record keys remain readable, idempotent, and update in place', asyn
   assert.equal(unit.writes.at(-1).key, legacyKey)
   assert.equal(unit.records.has(recordKey('session-legacy', 7)), false)
   assert.deepEqual(store.latest('session-legacy').items, ['updated'])
+})
+
+test('global pruning caps active sessions and drops sessions idle beyond 30 days while keeping pending', async () => {
+  const { PREDICTION_MAX_SESSIONS, PREDICTION_SESSION_TTL_MS } = __testing
+  const now = Date.now()
+  const turns = {}
+  for (let index = 0; index < PREDICTION_MAX_SESSIONS; index += 1) {
+    turns[recordKey(`recent-${index}`, 1)] = {
+      sessionId: `recent-${index}`, turn: 1, status: 'ready', items: ['a'], updatedAt: now - index * 1000,
+    }
+  }
+  turns[recordKey('stale-session', 2)] = {
+    sessionId: 'stale-session', turn: 2, status: 'ready', items: ['old'], updatedAt: now - PREDICTION_SESSION_TTL_MS - 60_000,
+  }
+  turns[recordKey('stale-pending', 3)] = {
+    sessionId: 'stale-pending', turn: 3, status: 'pending', items: [], updatedAt: now - PREDICTION_SESSION_TTL_MS - 50_000,
+  }
+  turns[recordKey('stale-pending', 2)] = {
+    sessionId: 'stale-pending', turn: 2, status: 'ready', items: ['old'], updatedAt: now - PREDICTION_SESSION_TTL_MS - 60_000,
+  }
+
+  const unit = fakeUnit(turns)
+  const store = createPredictionStore(unit, { turns })
+  assert.equal(await store.begin('trigger-session', 1), true)
+  await store.finish('trigger-session', 1, { status: 'ready', items: ['fresh'] })
+
+  assert.equal(store.get('stale-session', 2), undefined)
+  assert.ok(store.get('recent-0', 1))
+  assert.equal(store.get(`recent-${PREDICTION_MAX_SESSIONS - 1}`, 1), undefined)
+  assert.equal(store.get('stale-pending', 2), undefined)
+  assert.ok(store.get('stale-pending', 3))
+  assert.equal(store.get('stale-pending', 3).status, 'pending')
+  assert.equal(store.get('trigger-session', 1).items[0], 'fresh')
 })

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { listPackages, readJson, repoRoot, writeJson } from './lib/repo.mjs';
+import { listPackages, readJson, repoRoot, resolveKernel, writeJson } from './lib/repo.mjs';
 import { pluginDetails } from './lib/plugin-details.mjs';
 import { startTimer } from './lib/release-timing.mjs';
 import { checkArchive } from '../scripts/check/leaks.mjs';
@@ -76,9 +76,21 @@ function pack(planFile, outputDir) {
     if (!entry || entry.name !== name || entry.pkg.version !== version) throw new Error('包声明与计划不一致：' + rel);
     return entry;
   });
+  const requireKernel = process.env.GITHUB_ACTIONS === 'true' || process.env.RELEASE_REQUIRE_KERNEL === '1';
+  try {
+    resolveKernel();
+  } catch (error) {
+    throw new Error('发布打包前需要可用的目标内核（设置 DSH_INSTALL_DIR 或安装内核）：' + error.message, { cause: error });
+  }
+  const baseline = spawnSync(process.execPath, [join(root, 'tools/dsh-baseline.mjs'), '--check', '--strict-all'], {
+    cwd: root, stdio: 'inherit',
+  });
+  if (baseline.status !== 0) throw new Error('发布前全仓基线一致性（--strict-all）检查未通过：' + (baseline.signal ?? baseline.status));
   const checked = startTimer('安装依赖与发布前检查');
   const checkStarted = Date.now();
-  const check = spawnSync('npm', ['run', 'check', '--', '--install', '--packages', selected.map(({ rel }) => rel).join(',')], {
+  const checkArgs = ['run', 'check', '--', '--install', '--packages', selected.map(({ rel }) => rel).join(',')];
+  if (requireKernel) checkArgs.push('--require-kernel');
+  const check = spawnSync('npm', checkArgs, {
     cwd: root, stdio: 'inherit',
   });
   checked();

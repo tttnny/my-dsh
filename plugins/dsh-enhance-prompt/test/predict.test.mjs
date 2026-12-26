@@ -73,6 +73,7 @@ function mount({
     { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
   ]),
   prepareCall,
+  listModels,
   admission = { peer: { principal: { kind: 'owner' } } },
 } = {}) {
   const routes = new Map()
@@ -89,7 +90,7 @@ function mount({
       },
     },
     connection: { admit: () => admission },
-    llm: { prepareCall },
+    llm: { prepareCall, ...listModels === undefined ? {} : { listModels } },
     sessions: { get: () => session },
     get: () => undefined,
     on(event, listener) {
@@ -658,7 +659,9 @@ test('a failed prediction is persisted as an error state', async () => {
   })
 
   emitTurnEnd(routes, session, 1)
-  assert.deepEqual(await waitForPrediction(routes), { status: 'error', turn: 1, items: [] })
+  assert.deepEqual(await waitForPrediction(routes), {
+    status: 'error', turn: 1, items: [], reason: 'provider exploded',
+  })
 })
 
 test('non-completed turns persist a settled empty state and never call the model', async () => {
@@ -769,4 +772,108 @@ test('a headless assistant message prediction is awaited by turn-stopping before
   const stopping = listeners.get('agent/turn-stopping')?.[0]
   await stopping({ agent: { id: session.id, session }, turn: 1 })
   assert.equal(calls, 1)
+})
+
+test('session/disposed clears cached lastTurns and lastTurnAt and Maps stay bounded', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  session.snapshotEvents = () => []
+  const routes = mount({ session, config: { predict: { enabled: false } } })
+
+  emitSessionEvent(routes, session, 'turn/start', { turn: 4 })
+  assert.deepEqual(await predictionState(routes, 's1'), { status: 'idle', turn: 4, items: [] })
+
+  for (const listener of routes.listeners.get('session/disposed') ?? []) {
+    listener({ id: 's1' })
+    listener(undefined)
+  }
+  assert.deepEqual(await predictionState(routes, 's1'), { status: 'idle', turn: 0, items: [] })
+
+  const { LAST_TURN_LIMIT, rememberTurn } = __testing
+  const state = { lastTurns: new Map(), lastTurnAt: new Map() }
+  for (let index = 0; index < LAST_TURN_LIMIT + 25; index += 1) {
+    rememberTurn(state, `s-${index}`, index, 100 + index)
+  }
+  assert.equal(state.lastTurns.size, LAST_TURN_LIMIT)
+  assert.equal(state.lastTurnAt.size, LAST_TURN_LIMIT)
+  assert.equal(state.lastTurns.has('s-0'), false)
+  assert.equal(state.lastTurnAt.has('s-0'), false)
+  assert.equal(state.lastTurns.get(`s-${LAST_TURN_LIMIT + 24}`), LAST_TURN_LIMIT + 24)
+})
+
+test('a fixed prediction model missing from the catalog settles as model-unavailable', async () => {
+  let calls = 0
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({
+    session,
+    config: { predict: { provider: 'mock', model: 'removed-model' } },
+    listModels: async () => [{ id: 'other-model' }],
+    prepareCall: () => { calls += 1; throw new Error('must not dispatch') },
+  })
+  emitTurnEnd(routes, session, 1)
+  assert.deepEqual(await waitForPrediction(routes), {
+    status: 'error', turn: 1, items: [], reason: 'model-unavailable',
+  })
+  assert.equal(calls, 0)
+})
+
+test('subagent sessions never trigger or serve prompt predictions', async () => {
+  const subagentHeaders = [
+    { origin: 'subagent', delegationDepth: 1 },
+    { delegationDepth: 2 },
+  ]
+  for (const header of subagentHeaders) {
+    const session = sessionOf([
+      { role: 'user', content: [{ type: 'text', text: 'subagent task' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'subagent answer' }] },
+    ], 1)
+    session.header = header
+    let calls = 0
+    const routes = mount({
+      session,
+      prepareCall: async (options) => {
+        calls += 1
+        return streamCall('<candidate>subagent next</candidate>')(options)
+      },
+    })
+
+    emitAssistantMessage(routes, session, 1)
+    emitTurnEnd(routes, session, 1)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    for (const fn of routes.listeners.get('agent/turn-stopping') ?? []) {
+      await fn({ agent: { session, id: session.id }, turn: 1 })
+    }
+
+    assert.equal(calls, 0)
+    const state = await predictionState(routes, session.id)
+    assert.equal(state.status, 'idle')
+    assert.deepEqual(state.items, [])
+  }
+})
+
+test('main and rewind sessions still run prompt predictions', async () => {
+  for (const header of [{}, { delegationDepth: 0 }, { origin: 'rewind' }]) {
+    const session = sessionOf([
+      { role: 'user', content: [{ type: 'text', text: 'main request' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'main reply' }] },
+    ], 1)
+    session.header = header
+    let calls = 0
+    const routes = mount({
+      session,
+      prepareCall: async (options) => {
+        calls += 1
+        return streamCall('<candidate>Continue main work</candidate>')(options)
+      },
+    })
+
+    emitTurnEnd(routes, session, 1)
+    assert.equal((await waitForPrediction(routes, session.id)).status, 'ready')
+    assert.equal(calls, 1)
+  }
 })

@@ -44,6 +44,11 @@
   visibility: hidden;
 }
 
+[data-sbp-running]:hover::after {
+  animation: none;
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-sbp-running]::after {
     animation: none;

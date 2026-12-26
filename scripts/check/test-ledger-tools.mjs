@@ -48,7 +48,7 @@ function fixture(t) {
     mkdirSync(dirname(destination), { recursive: true });
     writeFileSync(destination, contents);
   };
-  for (const path of ['scripts/check/assert-ledger.mjs', 'tools/lib/plugin-details.mjs', 'tools/lib/preset-copies.mjs', 'tools/lib/repo.mjs']) {
+  for (const path of ['scripts/check/assert-ledger.mjs', 'scripts/check/dsh-range.mjs', 'tools/lib/plugin-details.mjs', 'tools/lib/preset-copies.mjs', 'tools/lib/repo.mjs']) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(join(repo, path), join(root, path));
   }
@@ -62,15 +62,19 @@ function fixture(t) {
     name: packageName, type: 'module', main: 'lib/index.js', license: 'MIT',
     scripts: { check: 'node --version' },
     dsh: { bundle: { patch: './cordis.patch.yml' } },
-    engines: { dsh: '>=1.0.0' }, packageManager: 'pnpm@11.7.0', publishConfig: { access: 'public' },
+    engines: { dsh: '^1.0.0' }, packageManager: 'pnpm@11.7.0', publishConfig: { access: 'public' },
   }));
   const document = (claim) => put(join(packagePath, 'README.md'), [
     `# ${packageName}`, '## 概述', '## 安装与开关', `dsh plugin --profile web add ${packageName}`,
     '## 配置', '## 实现', '## 模型体验', claim, '## 限制', '## 验证',
   ].join('\n'));
-  const run = (...args) => spawnSync(process.execPath, ['scripts/check/assert-ledger.mjs', '--quiet', ...args], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, DSH_HOME: root, DSH_LAUNCHER_DIR: join(root, 'launcher') },
-  });
+  const run = (...args) => {
+    const env = { ...process.env, DSH_HOME: root, DSH_LAUNCHER_DIR: join(root, 'launcher') };
+    delete env.DSH_INSTALL_DIR;
+    return spawnSync(process.execPath, ['scripts/check/assert-ledger.mjs', '--quiet', '--dsh', '1.0.0', ...args], {
+      cwd: root, encoding: 'utf8', env,
+    });
+  };
   return { document, putBundle: (contents) => put(join(packagePath, 'lib/index.js'), contents), run };
 }
 

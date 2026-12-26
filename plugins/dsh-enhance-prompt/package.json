@@ -62,10 +62,16 @@
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.4",
+    "dsh": "^0.4.0-rc.1",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",
+  "peerDependencies": {
+    "@deepseek-ai/dsh-session-data": "^0.4.0-rc.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-session-data": "^0.4.0-rc.1"
+  },
   "publishConfig": {
     "access": "public"
   },

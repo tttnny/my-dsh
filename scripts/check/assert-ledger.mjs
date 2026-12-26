@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { DetailValidationError, pluginDetails } from '../../tools/lib/plugin-details.mjs';
 import { firstDifference, loadCopies, normalize } from '../../tools/lib/preset-copies.mjs';
+import { declaredVersionOfRange, validDshEngineRange, versionInRange } from './dsh-range.mjs';
 import {
   DEV_PROFILE,
   currentKernel,
-  declaredRanges,
   devCopyState,
   dshHome,
   hasDependencies,
@@ -149,52 +149,172 @@ for (const entry of packages) {
   }
 }
 
-const DSH_LOWER_BOUND = /^>=(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+const DEP_FIELDS = ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies'];
+const declaredRangesAll = (pkg, match) => {
+  const out = [];
+  for (const field of DEP_FIELDS) {
+    for (const [name, range] of Object.entries(pkg[field] ?? {})) {
+      if (match(name)) out.push({ field, name, range });
+    }
+  }
+  return out;
+};
 
-for (const entry of packages) {
-  const engine = entry.pkg.engines?.dsh;
-  const lowerBound = typeof engine === 'string' ? DSH_LOWER_BOUND.exec(engine) : null;
-  if (lowerBound === null || lowerBound[0] !== engine || lowerBound[1]?.split('.').some((part) => /^0\d+$/u.test(part))) {
-    fail(`${entry.rel}/package.json`, `engines.dsh 要写成 >=<完整 SemVer 版本>（含预发布后缀，现为 ${JSON.stringify(engine)}）`);
-    continue;
+const snapshotPath = join(root, 'tools/lib/host-baseline-snapshot.json');
+const baselineSnapshot = existsSync(snapshotPath) ? readJson(snapshotPath) : undefined;
+const safeHostExports = baselineSnapshot?.safeHostDependencyExports ?? {};
+
+function fallbackTargetVersion() {
+  if (typeof args.dsh === 'string') return args.dsh;
+  if (typeof baselineSnapshot?.dshVersion === 'string') return baselineSnapshot.dshVersion;
+  try {
+    return currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined).version;
+  } catch {
+    for (const entry of packages) {
+      const v = declaredVersionOfRange(entry.pkg.engines?.dsh);
+      if (v) return v;
+    }
   }
-  for (const decl of declaredRanges(entry.pkg, (name) => name.startsWith('@deepseek-ai/dsh-'))) {
-    if (decl.range === engine) continue;
-    if (decl.field === 'devDependencies' && decl.range === engine.slice(2) && SOURCE_PATCHED_DEV_DEPENDENCIES.has(decl.name)) continue;
-    fail(
-      `${entry.rel}/package.json`,
-      `${decl.field}.${decl.name} = ${decl.range}，与 engines.dsh ${engine} 不同串（两边要同一个范围字符串）`,
-    );
-  }
+  return undefined;
 }
 
-for (const base of ['@deepseek-ai/cordis', '@deepseek-ai/schemastery']) {
-  const rangesByKernel = new Map();
-  for (const entry of packages) {
-    const decls = declaredRanges(entry.pkg, (name) => name === base);
-    if (decls.length === 0) continue;
-    const engine = entry.pkg.engines?.dsh;
-    const seen = rangesByKernel.get(engine) ?? new Map();
-    rangesByKernel.set(engine, seen);
-    const ranges = new Set(decls.map((decl) => decl.range));
-    for (const decl of decls) {
-      if (!decl.range.startsWith('^')) {
-        fail(
-          `${entry.rel}/package.json`,
-          `${decl.field}.${base} = ${decl.range} 写死了精确版本；这是独立基线，要按现值写区间（^<版本>）`,
-        );
+const targetDsh = fallbackTargetVersion();
+const dshRangeExpected = targetDsh ? `^${targetDsh}` : undefined;
+const cordisExpected = typeof args.cordis === 'string' ? args.cordis : '^4.3.0';
+const schemasteryExpected = typeof args.schemastery === 'string' ? args.schemastery : '^3.21.0';
+const cordisPluginExpected = new Set(['~1.3.0', '1.3.0']);
+
+function rootNameOf(spec) {
+  const parts = spec.split('/');
+  return parts.length > 2 ? `${parts[0]}/${parts[1]}` : spec;
+}
+
+function valueImportsInPackage(entry) {
+  const found = new Map();
+  const record = (spec, names, hasDefaultOrNamespace) => {
+    const rootName = rootNameOf(spec);
+    if (!rootName.startsWith('@deepseek-ai/dsh-') || rootName.startsWith('@deepseek-ai/dsh-client-')) return;
+    const cur = found.get(rootName) ?? { names: new Set(), other: false };
+    for (const name of names) cur.names.add(name);
+    if (hasDefaultOrNamespace) cur.other = true;
+    found.set(rootName, cur);
+  };
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      if (item.name.startsWith('.') || ['node_modules', 'lib', 'dist', 'tmp'].includes(item.name)) continue;
+      const full = join(dir, item.name);
+      if (item.isDirectory()) walk(full);
+      else if (/\.[cm]?[jt]sx?$/u.test(item.name)) {
+        const relFile = full.slice(entry.dir.length + 1);
+        if (/\/(?:scripts|test|tests|__tests__)\//u.test(`/${relFile}`) || /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(item.name)) continue;
+        const text = readFileSync(full, 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+        for (const match of text.matchAll(/\bimport\s+(?!type\b)([^;]*?)\s+from\s*['"]([^'"]+)['"]/g)) {
+          const clause = match[1].trim();
+          if (clause.startsWith('type ') || clause.startsWith('type{')) continue;
+          const names = [];
+          let other = false;
+          const brace = /\{([\s\S]*)\}/u.exec(clause);
+          if (brace) {
+            for (const part of brace[1].split(',')) {
+              const token = part.trim();
+              if (!token || /^type\s/u.test(token)) continue;
+              names.push(token.split(/\s+as\s+/u)[0].trim());
+            }
+            if (clause.slice(0, brace.index).replace(/,$/, '').trim()) other = true;
+          } else other = true;
+          record(match[2], names, other);
+        }
+        for (const match of text.matchAll(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g)) record(match[1], [], true);
+        for (const match of text.matchAll(/\bimport\(\s*['"]([^'"]+)['"]/g)) record(match[1], [], true);
       }
-      if (!seen.has(decl.range)) seen.set(decl.range, []);
-      seen.get(decl.range).push(`${entry.rel}(${decl.field})`);
     }
-    if (ranges.size > 1) {
-      fail(`${entry.rel}/package.json`, `${base} 在同一个包里声明了多个区间：${[...ranges].join('、')}`);
+  };
+  walk(entry.dir);
+  return found;
+}
+
+for (const entry of packages) {
+  const file = `${entry.rel}/package.json`;
+  const engine = entry.pkg.engines?.dsh;
+  const engineOk = typeof targetDsh === 'string' && validDshEngineRange(engine, targetDsh);
+  if (!engineOk) {
+    fail(file, `engines.dsh 须指向目标内核 ${targetDsh ?? '（未确定目标基线）'} 的有界区间 ^${targetDsh} 或 >=${targetDsh} <下一大版本-0（不接受无上限 >= 或跨 minor 范围），现为 ${JSON.stringify(engine)}`);
+  }
+
+  const valueImports = valueImportsInPackage(entry);
+  const safeValueImport = (name, usage) => {
+    const safe = safeHostExports[name];
+    return Array.isArray(safe) && !usage.other && usage.names.size > 0
+      && [...usage.names].every(item => safe.includes(item));
+  };
+  for (const [name, usage] of valueImports) {
+    if (usage.other || usage.names.size > 0) {
+      const safe = safeValueImport(name, usage);
+      const peer = entry.pkg.peerDependencies?.[name];
+      const dev = entry.pkg.devDependencies?.[name];
+      if (!safe && (!peer || !dev)) {
+        fail(file, `源码 value import 了 ${name}（非 safe 列表）但未同时声明 peerDependencies + devDependencies（当前 peer=${peer ?? '无'}，dev=${dev ?? '无'}）`);
+      }
     }
   }
-  for (const [engine, seen] of rangesByKernel) {
-    if (seen.size <= 1) continue;
-    const lines = [...seen].map(([range, where]) => `${range} ← ${where.join('、')}`);
-    fail('（跨包）', `${base} 在 engines.dsh ${engine} 组内不一致：\n      ${lines.join('\n      ')}`);
+
+  const allDecls = declaredRangesAll(entry.pkg, (name) => name.startsWith('@deepseek-ai/dsh-') || name === 'react' || name === 'react-dom' || name.startsWith('@deepseek-ai/cordis-plugin-') || name === '@deepseek-ai/cordis' || name === '@deepseek-ai/schemastery');
+  for (const name of [...new Set(allDecls.map(d => d.name))]) {
+    const decls = allDecls.filter(d => d.name === name);
+    if (name === '@deepseek-ai/cordis') {
+      const ranges = new Set(decls.map(d => d.range));
+      const hasPeer = decls.some(d => d.field === 'peerDependencies');
+      const hasDev = decls.some(d => d.field === 'devDependencies');
+      const badField = decls.some(d => d.field !== 'peerDependencies' && d.field !== 'devDependencies');
+      if (!hasPeer || !hasDev || badField || ranges.size !== 1 || !ranges.has(cordisExpected)) {
+        fail(file, `${name} 若声明须在 peerDependencies + devDependencies 且同为 ${cordisExpected}（现为 ${decls.map(d => `${d.field}=${d.range}`).join('、')}）`);
+      }
+      continue;
+    }
+    if (name === '@deepseek-ai/schemastery') {
+      for (const d of decls) {
+        if (d.field === 'optionalDependencies' || d.range !== schemasteryExpected) {
+          fail(file, `${d.field}.${name} = ${d.range}，应为 ${schemasteryExpected}（dependencies/peerDependencies/devDependencies 且多字段同串）`);
+        }
+      }
+      continue;
+    }
+    if (name === 'react' || name === 'react-dom' || name.startsWith('@deepseek-ai/dsh-client-')) {
+      for (const d of decls) {
+        if (d.field !== 'devDependencies') {
+          fail(file, `${d.field}.${name} 只能放在 devDependencies（浏览器共享模块禁止放入 dependencies/peerDependencies/optionalDependencies 制造私有副本）`);
+        } else if (name.startsWith('@deepseek-ai/dsh-client-') && d.range !== dshRangeExpected) {
+          fail(file, `devDependencies.${name} = ${d.range}，应为 ${dshRangeExpected}`);
+        }
+      }
+      continue;
+    }
+    if (name.startsWith('@deepseek-ai/cordis-plugin-')) {
+      for (const d of decls) {
+        if (d.field === 'devDependencies' && !cordisPluginExpected.has(d.range)) {
+          fail(file, `devDependencies.${name} = ${d.range}，主/次版本须匹配内核基线（~1.3.0 或 1.3.0）`);
+        }
+      }
+      continue;
+    }
+    const usage = valueImports.get(name);
+    const safe = usage && safeValueImport(name, usage);
+    for (const d of decls) {
+      if (d.field === 'dependencies' || d.field === 'optionalDependencies') {
+        fail(file, `${d.field}.${name} 禁止声明非 safe 的 @deepseek-ai/dsh-* 包（制造私有副本；应放 peerDependencies+devDependencies 或仅 devDependencies）`);
+        continue;
+      }
+      if (d.field === 'devDependencies' && SOURCE_PATCHED_DEV_DEPENDENCIES.has(name) && d.range === targetDsh) continue;
+      if (d.range !== dshRangeExpected) {
+        fail(file, `${d.field}.${name} = ${d.range}，应统一写 ${dshRangeExpected}（例外源码补丁包 ${[...SOURCE_PATCHED_DEV_DEPENDENCIES].join('、')} 仅 devDependencies 可写精确版本）`);
+      }
+    }
+    if (usage && !safe && !SOURCE_PATCHED_DEV_DEPENDENCIES.has(name)) {
+      if (entry.pkg.peerDependencies?.[name] !== dshRangeExpected || entry.pkg.devDependencies?.[name] !== dshRangeExpected) {
+        fail(file, `${name} 在源码中被 value import 且不在 safe 列表：须同时声明 peerDependencies + devDependencies 且同为 ${dshRangeExpected}`);
+      }
+    }
   }
 }
 
@@ -614,8 +734,8 @@ function literalFiles(dir) {
 }
 for (const entry of packages) {
   const engine = entry.pkg.engines?.dsh;
-  if (typeof engine !== 'string' || !/^>=/.test(engine)) continue;
-  const expected = engine.slice(2);
+  const expected = declaredVersionOfRange(engine);
+  if (!expected) continue;
   for (const path of literalFiles(entry.dir)) {
     const repoPath = rel(path);
     if (literalExempt.has(repoPath)) continue;
@@ -627,11 +747,14 @@ for (const entry of packages) {
         if (upstreamSection) continue;
       }
       if (!PROSE_FACE.test(path) && !KERNEL_CONTEXT.test(line)) continue;
+      const seenVersions = new Set();
       for (const match of line.matchAll(NUMBER_LITERAL)) {
-        if (match[2] === expected) continue;
+        if (match[2] === expected || seenVersions.has(match[2])) continue;
+        seenVersions.add(match[2]);
+        if (!match[2].includes('-') && versionInRange(match[2], engine)) continue;
         fail(
           `${repoPath}:${index + 1}`,
-          `写着内核版本 ${match[2]}，本包 engines.dsh 是 ${engine}——冒烟与自检都要跟到当前内核；历史实测记录不进文档，那里不查`,
+          `写着内核版本 ${match[2]}，不在本包 engines.dsh（${engine}）范围内——冒烟与自检都要跟到当前内核；历史实测记录不进文档，那里不查`,
         );
       }
     }
@@ -639,6 +762,7 @@ for (const entry of packages) {
 }
 
 const rootKernelRanges = new Set(packages.map(({ pkg }) => pkg.engines?.dsh).filter((range) => typeof range === 'string'));
+const rootDeclaredVersions = new Set([...rootKernelRanges].map(declaredVersionOfRange).filter(Boolean));
 if (rootKernelRanges.size > 0) {
   const rootDocsDir = join(root, 'docs');
   const rootDocs = [join(root, 'README.md'), join(root, 'AGENTS.md'), ...(existsSync(rootDocsDir) ? literalFiles(rootDocsDir) : [])];
@@ -647,8 +771,11 @@ if (rootKernelRanges.size > 0) {
     const repoPath = rel(path);
     for (const [index, line] of readFileSync(path, 'utf8').split('\n').entries()) {
       if (!KERNEL_CONTEXT.test(line)) continue;
+      const seenVersions = new Set();
       for (const match of line.matchAll(NUMBER_LITERAL)) {
-        if (rootKernelRanges.has('>=' + match[2])) continue;
+        if (rootDeclaredVersions.has(match[2]) || seenVersions.has(match[2])) continue;
+        seenVersions.add(match[2]);
+        if (!match[2].includes('-') && [...rootKernelRanges].some(range => versionInRange(match[2], range))) continue;
         fail(repoPath + ':' + (index + 1), '写着内核版本 ' + match[2] + '，与包 engines.dsh（' + [...rootKernelRanges].join('、') + '）对不上——文档的版本声明也要跟当前内核');
       }
     }
@@ -676,7 +803,7 @@ function referenceFiles() {
   for (const top of ['docs', 'tools', 'scripts', 'plugins', 'presets']) {
     if (existsSync(join(root, top))) walk(join(root, top), 0);
   }
-  for (const file of ['README.md', 'AGENTS.md', 'GLOSSARY.md', 'package.json', '.gitignore']) {
+  for (const file of ['README.md', 'AGENTS.md', 'package.json', '.gitignore']) {
     if (existsSync(join(root, file))) out.push(join(root, file));
   }
   return out;
@@ -743,51 +870,6 @@ if (archivedNames.size > 0) {
   }
 }
 
-function markdownDocs() {
-  const out = [];
-  const packageIgnoredDirs = new Set(REFERENCE_SCANNED_DIRS);
-  packageIgnoredDirs.delete('skills');
-  const walk = (dir, ignoredDirs, vendoredDir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || ignoredDirs.has(entry.name)) continue;
-      const path = join(dir, entry.name);
-      if (path === vendoredDir) continue;
-      if (entry.isDirectory()) walk(path, ignoredDirs, vendoredDir);
-      else if (entry.name.endsWith('.md')) out.push(path);
-    }
-  };
-  if (existsSync(join(root, 'docs'))) walk(join(root, 'docs'), REFERENCE_SCANNED_DIRS);
-  for (const entry of packages) {
-    const lock = join(entry.dir, 'upstream-lock.json');
-    const vendored = existsSync(lock) ? readJson(lock).vendored : undefined;
-    const vendoredDir = typeof vendored === 'string' ? resolve(entry.dir, vendored) : undefined;
-    walk(entry.dir, packageIgnoredDirs, vendoredDir);
-  }
-  for (const file of ['README.md', 'AGENTS.md', 'GLOSSARY.md', 'tools/README.md']) {
-    if (existsSync(join(root, file))) out.push(join(root, file));
-  }
-  return out;
-}
-
-for (const docPath of markdownDocs()) {
-  const lines = readFileSync(docPath, 'utf8').split('\n');
-  let fence = false;
-  for (const [index, line] of lines.entries()) {
-    if (/^\s*```/.test(line)) {
-      fence = !fence;
-      continue;
-    }
-    if (fence) continue;
-    const stripped = line.replace(/`[^`]*`/g, '');
-    for (const match of stripped.matchAll(/\[[^\]]*\]\((?!https?:|mailto:|#)([^)#\s]+)(?:#[^)\s]*)?\)/g)) {
-      const target = resolve(dirname(docPath), decodeURI(match[1]));
-      if (!existsSync(target)) {
-        fail(`${rel(docPath)}:${index + 1}`, `文档链接指向不存在的路径：${match[1]}`);
-      }
-    }
-  }
-}
-
 if (!existsSync(copiesPath)) {
   fail('tools/lib/preset-copies.json', '缺这份抄本与 order 登记表：每个 preset 都要在 copies 数组中登记 id、order 与 official');
 } else {
@@ -802,7 +884,11 @@ if (!existsSync(copiesPath)) {
   try {
     kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined);
   } catch (error) {
-    if (!quiet) console.log(`assert-ledger: 跳过抄本比对（${error.message}）`);
+    if (args['require-kernel'] === true) {
+      fail('（抄本）', `要求内核可用（--require-kernel），但无法定位已安装 DSH 内核：${error.message}`);
+    } else if (!quiet) {
+      console.log(`assert-ledger: 跳过抄本比对（${error.message}）`);
+    }
   }
   if (kernel !== undefined) {
     const presetsDir = kernelPresetsDir(kernel);
@@ -950,10 +1036,9 @@ for (const entry of packages) {
   }
 }
 
-const checks = 27;
 if (findings.length === 0) {
   if (!quiet) {
-    console.log(`assert-ledger: ok（${packages.length} 个包，${checks} 项判据；开发副本 ${localProfiles.length} 个 profile）`);
+    console.log(`assert-ledger: ok（${packages.length} 个包；开发副本 ${localProfiles.length} 个 profile）`);
   }
   process.exit(0);
 }

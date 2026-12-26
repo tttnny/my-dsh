@@ -3,8 +3,16 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 function commonCheckout(root) {
-  const result = spawnSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' });
-  if (result.status !== 0) return undefined;
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  const result = spawnSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', env });
+  if (result.status !== 0) {
+    const fallback = spawnSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8', env });
+    if (fallback.status !== 0) return undefined;
+    const fallbackDir = resolve(root, fallback.stdout.trim());
+    return fallbackDir.endsWith('.git') ? dirname(fallbackDir) : undefined;
+  }
   const dir = resolve(root, result.stdout.trim());
   return dir.endsWith('.git') ? dirname(dir) : undefined;
 }
@@ -21,7 +29,10 @@ export function dshSourceDir(root) {
 }
 
 export function git(dir, args) {
-  const result = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  const result = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env });
   return { status: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }
 

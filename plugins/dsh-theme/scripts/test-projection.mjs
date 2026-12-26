@@ -14,7 +14,7 @@ assert.equal(enabled.attributes[ROOT_ATTRIBUTE], 'on');
 assert.equal(enabled.attributes['data-np-headings'], 'on');
 assert.equal(enabled.attributes['data-np-header-tabs'], 'on');
 assert.equal(enabled.attributes['data-np-bubbles'], 'on');
-for (const removed of ['data-np-markdown', 'data-np-selected-state', 'data-np-selection', 'data-np-focus-ring', 'data-np-inline-code', 'data-np-inline-stroke', 'data-np-inline-tint']) {
+for (const removed of ['data-np-markdown', 'data-np-selected-state', 'data-np-selection', 'data-np-focus-ring', 'data-np-inline-code', 'data-np-inline-stroke', 'data-np-inline-tint', 'data-np-cards']) {
   assert.equal(removed in enabled.attributes, false, `${removed} is no longer projected`);
   assert.equal(ENABLED_ATTRIBUTES.includes(removed), false);
 }
@@ -41,7 +41,6 @@ assert.equal(withoutBubbles.attributes['data-np-bubbles'], null);
 assert.equal(withoutBubbles.attributes['data-np-question-reply'], 'on');
 assert.equal(projectSettings({ questionReply: false }).attributes['data-np-question-reply'], null);
 assert.equal(projectSettings({ processActivity: false }).attributes['data-np-process-activity'], null);
-assert.equal(projectSettings({ cards: false }).attributes['data-np-cards'], null);
 assert.equal(projectSettings({ settingsNav: false }).attributes['data-np-settings-nav'], null);
 assert.equal(projectSettings({ typography: false }).attributes['data-np-typography'], null);
 assert.equal(projectSettings({ typography: false }).attributes['data-np-headings'], 'on');

@@ -9,7 +9,7 @@ import { injectCardStyles, setupSettingsUi } from './settings/ui.tsx';
 import { apply as registerDictionaries, NS, en, zh } from './locales.ts';
 
 export const name = '@lynn123411/dsh-subagent-judge-dispatch';
-export const inject = ['slots', 'configForms', 'remote', 'remote.models', 'remote.credentials', 'locale'];
+export const inject = ['slots', 'configForms', 'remote', 'remote:models', 'remote:credentials', 'locale'];
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(injectCardStyles, 'dsh-subagent-judge-dispatch: card styles');

@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
       '.dep-field+.dep-field{border-top:.5px solid var(--dsw-alias-border-l2)}',
       '.dep-config-section-title{margin:0 0 8px;font-size:calc(13px + var(--dep-delta));line-height:22px;font-weight:500}',
       '.dep-field-label{flex:1}',
-      '.dep-cache-warning:not(:empty){margin:0 16px 12px;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary));color:var(--dsw-alias-label-secondary);font-size:calc(12px + var(--dep-delta))}',
+      '.dep-cache-warning:not(:empty){margin:0 16px 12px;padding-inline-start:10px;border-inline-start:2px solid var(--dsw-alias-state-warn-primary,rgb(245,158,11));color:var(--dsw-alias-label-secondary);font-size:calc(12px + var(--dep-delta))}',
       '.dep-field .my-dsh-choice{width:min(64%,300px)}',
       '@container (max-width:360px){.dep-field{align-items:stretch;flex-direction:column;gap:4px}.dep-field .my-dsh-choice{width:100%}}',
       '.dep-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
@@ -86,6 +86,8 @@ window.__ModuleLoader__.load({
         'error.truncated': 'The model output was truncated, so the original draft was kept.',
         'error.empty': 'The model returned nothing, so the original draft was kept.',
         'error.noModel': 'No model is available. Choose a model in the composer first.',
+        'error.modelUnavailable': 'The selected model is not in the model catalog. Choose another model.',
+        'error.historyUnavailable': 'Could not read the session history. Retry or open the session first.',
         'error.draftChanged': 'The draft changed during enhancement. Run it again for the current draft.',
         'config.label': 'Composer enhancements',
         'config.predict.title': 'Composer prediction',
@@ -157,6 +159,8 @@ window.__ModuleLoader__.load({
         'error.truncated': '模型输出被截断，已保留原文',
         'error.empty': '模型没有返回内容，已保留原文',
         'error.noModel': '没有可用的模型，请先在输入框选择模型',
+        'error.modelUnavailable': '所选模型不在当前模型目录中，请重新选择',
+        'error.historyUnavailable': '读取会话历史失败，请重试或先打开该会话',
         'error.draftChanged': '增强期间草稿已改动，请重新增强。',
         'config.label': '输入区增强',
         'config.predict.title': '输入预测',
@@ -418,7 +422,9 @@ window.__ModuleLoader__.load({
         ? value.items.filter((item) => typeof item === 'string' && item !== '')
         : []
       if (status === 'ready' && items.length > 0) return { status, turn, items }
-      if (status === 'error') return { status, turn, items: [] }
+      if (status === 'error') {
+        return { status, turn, items: [], ...typeof value.reason === 'string' && value.reason !== '' ? { reason: value.reason } : {} }
+      }
       if (status === 'pending' || status === 'waiting') return { status: 'pending', turn, items: [] }
       return { status: 'idle', turn, items: [] }
     }
@@ -452,7 +458,9 @@ window.__ModuleLoader__.load({
       if (!enabled || running) return HIDDEN_VIEW
       const empty = draft === ''
       if (prediction.status === 'pending') return empty && !focused ? { kind: 'pending' } : HIDDEN_VIEW
-      if (prediction.status === 'error') return empty && !focused ? { kind: 'error' } : HIDDEN_VIEW
+      if (prediction.status === 'error') {
+        return empty && !focused ? { kind: 'error', ...prediction.reason ? { reason: prediction.reason } : {} } : HIDDEN_VIEW
+      }
       if (prediction.status !== 'ready' || prediction.items.length === 0) return HIDDEN_VIEW
       if (!empty && caretAtEnd !== true) return HIDDEN_VIEW
       const index = Math.min(Math.max(prediction.index, 0), prediction.items.length - 1)
@@ -490,16 +498,36 @@ window.__ModuleLoader__.load({
     // The replica only lines up when the editor shows the draft as one flow of plain text.
     function plainDraftOf(editor, draft) {
       if (editor.childElementCount > 1 || editor.textContent !== draft) return null
+      const computedByNode = new Map()
+      const neutralByNode = new Map()
+      const computedOf = (node) => {
+        let computed = computedByNode.get(node)
+        if (computed === undefined) {
+          computed = window.getComputedStyle(node)
+          computedByNode.set(node, computed)
+        }
+        return computed
+      }
+      const neutralOf = (node) => {
+        let map = neutralByNode.get(node)
+        if (map === undefined) {
+          const computed = computedOf(node)
+          map = {}
+          for (const property of NEUTRAL_PROPS) map[property] = computed.getPropertyValue(cssName(property))
+          neutralByNode.set(node, map)
+        }
+        return map
+      }
       for (const element of editor.querySelectorAll('*')) {
         if (element.tagName === 'BR') continue
-        const style = window.getComputedStyle(element)
+        const style = computedOf(element)
         if (element.parentElement === editor) {
           if (style.display !== 'block') return null
           continue
         }
         if (style.display !== 'inline') return null
-        const own = styleMap(element, NEUTRAL_PROPS)
-        const parent = styleMap(element.parentElement, NEUTRAL_PROPS)
+        const own = neutralOf(element)
+        const parent = neutralOf(element.parentElement)
         if (NEUTRAL_PROPS.some((property) => own[property] !== parent[property])) return null
         if (ZERO_BOX_PROPS.some((property) => style.getPropertyValue(cssName(property)) !== '0px')) return null
       }
@@ -659,6 +687,8 @@ window.__ModuleLoader__.load({
         truncated: 'error.truncated',
         empty: 'error.empty',
         'no-model': 'error.noModel',
+        'model-unavailable': 'error.modelUnavailable',
+        'history-unavailable': 'error.historyUnavailable',
         'too-short': 'tooShort',
         'too-long': 'tooLong',
         'draft-changed': 'error.draftChanged',
@@ -1167,12 +1197,13 @@ window.__ModuleLoader__.load({
     }
 
     function ComposerPrediction(props) {
-      const { sessionId, useInput, useSessionStatus, inputActions, t } = props
+      const { sessionId, useInput, useSession, inputActions, t } = props
       const settings = useSettings()
       const prediction = settings?.values?.predict
       const predictionsEnabled = prediction?.enabled === true
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
-      const running = useSessionStatus((state) => (state === undefined ? false : state.get(sessionId)?.running === true))
+      const running = typeof useSession === 'function' ? useSession((state) => state?.running === true) : false
+      const subagent = typeof useSession === 'function' ? useSession((state) => state?.subagent != null) : false
       const [snapshot, setSnapshot] = React.useState(NO_PREDICTION)
       const [caret, setCaret] = React.useState(IDLE_CARET)
       const [mirror, setMirror] = React.useState(null)
@@ -1202,10 +1233,10 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         setSnapshot(NO_PREDICTION)
-      }, [sessionId])
+      }, [sessionId, subagent])
 
       React.useEffect(() => {
-        if (sessionId === undefined || sessionId === null || !predictionsEnabled || running) return undefined
+        if (sessionId === undefined || sessionId === null || !predictionsEnabled || running || subagent) return undefined
         if (typeof document !== 'undefined' && document.hidden === true) return undefined
         const controller = new AbortController()
         let cancelled = false
@@ -1259,7 +1290,7 @@ window.__ModuleLoader__.load({
         }
         document.addEventListener('visibilitychange', onVisibility)
         return () => document.removeEventListener('visibilitychange', onVisibility)
-      }, [running, sessionId, predictionsEnabled])
+      }, [running, sessionId, predictionsEnabled, subagent])
 
       React.useLayoutEffect(() => {
         if (!caret.focused || typeof document === 'undefined') return undefined
@@ -1274,7 +1305,7 @@ window.__ModuleLoader__.load({
       }, [caret.focused, draft, sessionId])
 
       const { focused, atEnd } = caret
-      const view = deriveView({ prediction: snapshot, draft, focused, caretAtEnd: atEnd, enabled: predictionsEnabled, running })
+      const view = deriveView({ prediction: snapshot, draft, focused, caretAtEnd: atEnd, enabled: predictionsEnabled && !subagent, running })
       const wanted = view.kind !== 'hidden'
 
       // The replica mirrors the editor's own text; it only exists while the editor shows the draft as plain text.
@@ -1388,6 +1419,8 @@ window.__ModuleLoader__.load({
         }
       }, [visible])
 
+      if (subagent) return null
+
       const anchor = h('span', {
         ref: anchorRef,
         'data-composer-prediction-anchor': '',
@@ -1397,7 +1430,11 @@ window.__ModuleLoader__.load({
 
       if (!visible) return anchor
 
-      const statusText = view.kind === 'pending' ? t('predicting') : view.kind === 'error' ? t('predictError') : view.suffix
+      const statusText = view.kind === 'pending'
+        ? t('predicting')
+        : view.kind === 'error'
+          ? t(view.reason === 'model-unavailable' ? 'error.modelUnavailable' : 'predictError')
+          : view.suffix
 
       return h(React.Fragment, null,
         h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: LIVE_REGION_STYLE }, view.kind === 'suggestion' ? t(view.count > 1 ? 'ready' : 'readyOne').replace('{text}', view.candidate) : statusText),
@@ -1582,6 +1619,15 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function effortsForModel(catalog, provider, model, fallback) {
+      const options = Array.isArray(fallback) ? fallback : []
+      if (!provider || !model || !Array.isArray(catalog)) return options
+      const group = catalog.find(entry => entry?.id === provider)
+      const found = Array.isArray(group?.models) ? group.models.find(entry => entry?.id === model) : undefined
+      if (!found || !Array.isArray(found.efforts)) return options
+      return options.filter(key => key === '' || found.efforts.includes(key))
+    }
+
     function saveErrorKey(error) {
       if (error?.reason === 'invalid-model') return 'config.error.invalidModel'
       if (error?.reason === 'models-unavailable') return 'config.error.modelsUnavailable'
@@ -1763,6 +1809,8 @@ window.__ModuleLoader__.load({
             onChange: (route) => {
               update(section, 'provider', route.provider)
               update(section, 'model', route.model)
+              const supported = effortsForModel(catalog, route.provider, route.model, saved.efforts)
+              if (!supported.includes(form[section].reasoningEffort)) update(section, 'reasoningEffort', '')
             },
           }))
       }
@@ -1796,7 +1844,8 @@ window.__ModuleLoader__.load({
               })) : null,
             h(Field, { id, label: t(`config.${section}.reasoning`), invalid },
               h(EffortSelect, {
-                id, invalid, t, value: values.reasoningEffort, options: saved.efforts, disabled: saving,
+                id, invalid, t, value: values.reasoningEffort,
+                options: effortsForModel(catalog, values.provider, values.model, saved.efforts), disabled: saving,
                 onChange: (value) => update(section, 'reasoningEffort', value),
               })),
             h('div', { className: 'dep-cache-warning', role: 'status' }, custom ? t('config.cacheWarning') : null)))
@@ -1839,6 +1888,8 @@ window.__ModuleLoader__.load({
         validateForm,
         sameSettings,
         saveErrorKey,
+        effortsForModel,
+        plainDraftOf,
         modelKey,
         routeKey,
         splitRouteKey,

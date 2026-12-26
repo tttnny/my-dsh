@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Button, IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
 import { ModelPicker } from './ModelPicker.tsx';
@@ -29,7 +29,7 @@ import {
 } from './recent.ts';
 import { storageOf } from './safe-storage.ts';
 import { modelKey, reasoningOf } from './rows.ts';
-import { commitSelection, currentCatalogModel, selectionOf } from './selection.ts';
+import { commitSelection, selectionOf } from './selection.ts';
 import type { PickerStore } from './picker-state.ts';
 import css from './ModelOptions.module.css';
 
@@ -71,12 +71,13 @@ export function ModelPickerHost({
 
   useEffect(() => {
     if (!open) return;
+    factsSource.refresh();
     loadRef.current();
     const storage = storageOf();
     setFavorites(readFavorites(storage));
     setMemory(readEfforts(storage));
     setRecent(readRecent(storage));
-  }, [open]);
+  }, [open, factsSource]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
@@ -112,24 +113,26 @@ export function ModelPickerHost({
     toastSeq.current += 1;
     setToast({ seq: toastSeq.current, text });
   };
-  const isKnown = useMemo(() => {
+  const keepRecord = useMemo(() => {
     const known = new Set<string>();
     for (const group of state.groups) {
       for (const model of group.models) known.add(modelKey(group.id, model.id));
     }
-    return (provider: string, model: string): boolean => known.has(modelKey(provider, model));
-  }, [state.groups]);
-  const canCleanup = state.status === 'ready' && state.error === null && state.failures.length === 0;
+    const failed = new Set<string>(state.failures.map((failure: { id: string }) => failure.id));
+    return (provider: string, model: string): boolean =>
+      failed.has(provider) || known.has(modelKey(provider, model));
+  }, [state.groups, state.failures]);
+  const canCleanup = state.status === 'ready' && state.error === null;
   const staleCount = canCleanup
-    ? favorites.length - keepKnownFavorites(favorites, isKnown).length
-      + memory.length - keepKnownEfforts(memory, isKnown).length
-      + recent.length - keepKnownRecent(recent, isKnown).length
+    ? favorites.length - keepKnownFavorites(favorites, keepRecord).length
+      + memory.length - keepKnownEfforts(memory, keepRecord).length
+      + recent.length - keepKnownRecent(recent, keepRecord).length
     : 0;
   const cleanupStale = (): void => {
     const storage = storageOf();
-    const nextFavorites = keepKnownFavorites(readFavorites(storage), isKnown);
-    const nextMemory = keepKnownEfforts(readEfforts(storage), isKnown);
-    const nextRecent = keepKnownRecent(readRecent(storage), isKnown);
+    const nextFavorites = keepKnownFavorites(readFavorites(storage), keepRecord);
+    const nextMemory = keepKnownEfforts(readEfforts(storage), keepRecord);
+    const nextRecent = keepKnownRecent(readRecent(storage), keepRecord);
     writeFavorites(storage, nextFavorites);
     writeEfforts(storage, nextMemory);
     writeRecent(storage, nextRecent);
@@ -183,17 +186,4 @@ export function ModelPickerHost({
       }}
     />}
   </div>;
-}
-
-export function ModelPickerFallback({ sessionId, picker, available, directory, t }: Pick<
-  ModelPickerHostProps, 'sessionId' | 'picker' | 'available' | 'directory' | 't'
->) {
-  const state = useSyncExternalStore((listener) => directory.subscribe(listener), () => directory.getSnapshot());
-  if (!available || currentCatalogModel(state) !== undefined) return null;
-
-  return <Button variant="toolbar" size="sm" aria-haspopup="dialog" disabled={state.pending !== null} onClick={(event) => {
-    if (directory.getSnapshot().pending === null) picker.open(sessionId, event.currentTarget);
-  }}>
-    {t('picker.browse')}
-  </Button>;
 }

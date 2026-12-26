@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { dshSourceDir, git, sourceTag, sourceTags } from './lib/dsh-source.mjs';
-import { declaredRanges, installedKernels, listPackages, repoRoot } from './lib/repo.mjs';
+import { compareVersions, declaredRanges, installedKernels, kernelPresetsDir, listPackages, readJson, repoRoot, resolveKernelPackageDir, resolvePackageDirFrom } from './lib/repo.mjs';
 
 const FLAGS = new Set(['--from-source', '--declared', '--presets', '--all', '--all-paths', '--list']);
 
@@ -138,11 +138,17 @@ if (fromSource) {
 
   function packagesAt(tag) {
     const found = new Map();
-    const result = git(source, ['grep', '-n', '"name"', tag, '--', 'packages/*/*/package.json']);
+    const result = git(source, ['ls-tree', '-r', '--name-only', tag, '--', 'packages']);
     if (result.status !== 0) return found;
-    for (const line of result.stdout.split('\n')) {
-      const match = /^[^:]+:(packages\/[^:]+\/package\.json):\d+:\s*"name":\s*"([^"]+)"/.exec(line);
-      if (match !== null) found.set(match[1].replace(/\/package\.json$/, ''), match[2]);
+    for (const path of result.stdout.split('\n')) {
+      if (!path.endsWith('/package.json') || path.includes('node_modules')) continue;
+      const blob = git(source, ['show', `${tag}:${path}`]);
+      if (blob.status !== 0) continue;
+      try {
+        const pkg = JSON.parse(blob.stdout);
+        if (typeof pkg.name === 'string') found.set(path.slice(0, -'/package.json'.length), pkg.name);
+      } catch {
+      }
     }
     return found;
   }
@@ -154,7 +160,7 @@ if (fromSource) {
       if (status === undefined || path === undefined || !path.startsWith('packages/')) continue;
       const parts = path.split('/');
       let dir;
-      for (let depth = Math.min(parts.length - 1, 4); depth >= 3; depth -= 1) {
+      for (let depth = Math.min(parts.length - 1, 5); depth >= 2; depth -= 1) {
         const candidate = parts.slice(0, depth).join('/');
         if (dirs.has(candidate)) {
           dir = candidate;
@@ -181,7 +187,7 @@ if (fromSource) {
     console.error(`kernel-diff: git diff 失败：${diff.stderr.trim()}`);
     process.exit(2);
   }
-  const groups = groupByPackage(diff.stdout.split('\n').filter(Boolean), newerDirs);
+  const groups = groupByPackage(diff.stdout.split('\n').filter(Boolean), new Map([...olderDirs, ...newerDirs]));
   const olderNames = new Set(olderDirs.values());
   const newerNames = new Set(newerDirs.values());
   const added = [...newerNames].filter((name) => !olderNames.has(name) && wanted(name)).sort();
@@ -200,7 +206,10 @@ if (fromSource) {
   if (declaredOnly) console.log(`  只比本仓声明过的 ${declared.size} 个包`);
   console.log(`  包数 ${olderDirs.size} → ${newerDirs.size}；内容有差异的 ${changed.length}，新版新装 ${added.length}，新版没有 ${removed.length}`);
   if (added.length > 0) console.log(`  新版新装：${added.join('、')}`);
-  if (removed.length > 0) console.log(`  新版没有：${removed.join('、')}`);
+  if (removed.length > 0) {
+    console.log(`  新版没有：${removed.join('、')}`);
+    console.log(`  退役包列表（${removed.length}）：${removed.join('、')}`);
+  }
   for (const item of changed) {
     console.log(`\n${item.name}`);
     for (const entry of item.entries) console.log(`  ${entry.status} ${entry.file}`);
@@ -211,12 +220,31 @@ if (fromSource) {
   if (listPresets) {
     const presets = git(source, ['diff', '--no-renames', '--name-status', olderTag, newerTag, '--', 'packages/bundle/web-app/presets']);
     const lines = presets.status === 0 ? presets.stdout.split('\n').filter(Boolean) : [];
+    const listed = git(source, ['ls-tree', '--name-only', `${newerTag}:packages/bundle/web-app/presets`]);
+    const officialCount = listed.status === 0 ? listed.stdout.split('\n').filter((name) => name.endsWith('.patch.yml')).length : 0;
     console.log('\n官方 preset：');
-    if (lines.length === 0) console.log('  四份官方 preset 一字未动');
+    if (lines.length === 0) console.log(officialCount > 0 ? `  ${officialCount} 份官方 preset 一字未动` : '  官方 preset 均未变动');
     for (const line of lines) {
       const [status, path] = line.split('\t');
       console.log(`  ${status} ${path === undefined ? '' : path.split('/').pop()}`);
     }
+  }
+
+  const guidesDiff = git(source, ['diff', '--name-status', '--no-renames', olderTag, newerTag, '--', 'docs/upgrade-guide']);
+  if (guidesDiff.status === 0) {
+    const guideLines = guidesDiff.stdout.split('\n').filter(Boolean)
+      .map((line) => line.split('\t')).filter(([, path]) => path && (path.endsWith('/guide.md') || path.endsWith('/README.md')));
+    const guideAdded = guideLines.filter(([status]) => status === 'A').map(([, path]) => path);
+    const guideChanged = guideLines.filter(([status]) => status !== 'A').map(([status, path]) => `${status} ${path}`);
+    console.log(`\n升级指南（docs/upgrade-guide）${olderVersion} → ${newerVersion}：新增 ${guideAdded.length} 篇、变更/删除 ${guideChanged.length} 项`);
+    for (const path of guideAdded) {
+      const dirVer = path.split('/')[2] ?? '';
+      const ver = dirVer.startsWith('v') ? dirVer.slice(1) : '';
+      const inRange = ver !== '' && compareVersions(ver, olderVersion) >= 0 && compareVersions(ver, newerVersion) < 0;
+      const isGuide = path.endsWith('/guide.md');
+      console.log(`  + ${path}${isGuide && !inRange ? '   ← 不在标准 SemVer 区间目录内，极易漏读！' : ''}`);
+    }
+    for (const line of guideChanged) console.log(`  ${line}`);
   }
 
   const outside = git(source, ['diff', '--no-renames', '--name-only', olderTag, newerTag, '--', '.', ':(exclude)packages']);
@@ -241,20 +269,13 @@ for (const [version, kernel] of [[olderVersion, older], [newerVersion, newer]]) 
     process.exit(2);
   }
 }
-if (older.dir === newer.dir) {
+if (older.dir === newer.dir && older.pkgDir === newer.pkgDir) {
   console.error(`kernel-diff: 新旧是同一份内核（${olderVersion}）`);
   process.exit(2);
 }
 
 function presetsDirOf(kernel) {
-  const store = join(kernel.dir, 'node_modules/.pnpm');
-  if (!isDirectory(store)) return undefined;
-  for (const entry of readdirSync(store)) {
-    if (!entry.startsWith('@deepseek-ai+dsh-web-app@')) continue;
-    const dir = join(store, entry, 'node_modules/@deepseek-ai/dsh-web-app/presets');
-    if (isDirectory(dir)) return dir;
-  }
-  return undefined;
+  return kernelPresetsDir(kernel);
 }
 
 if (listPresets) {
@@ -272,29 +293,42 @@ if (listPresets) {
     if (before !== after) moved.push(name);
   }
   console.log(`kernel-diff: 官方 preset ${olderVersion} → ${newerVersion}`);
-  if (moved.length === 0) console.log('  四份官方 preset 一字未动');
+  const presetCount = Math.max(
+    ...(olderPresets === undefined ? [0] : [readdirSync(olderPresets).filter((n) => n.endsWith('.patch.yml')).length]),
+    ...(newerPresets === undefined ? [0] : [readdirSync(newerPresets).filter((n) => n.endsWith('.patch.yml')).length]),
+  );
+  if (moved.length === 0) console.log(presetCount > 0 ? `  ${presetCount} 份官方 preset 一字未动` : '  官方 preset 均未变动');
   for (const name of moved) console.log(`  ${name}`);
   process.exit(0);
 }
 
-function packagesOf(store) {
+function packagesOf(kernel) {
   const found = new Map();
-  const walk = (dir, depth) => {
-    if (depth > 4) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const path = join(dir, entry.name);
-      let pkg;
-      try {
-        pkg = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
-      } catch {
-        walk(path, depth + 1);
-        continue;
-      }
-      if (typeof pkg.name === 'string' && !found.has(pkg.name)) found.set(pkg.name, path);
+  const startDir = kernel.pkgDir ?? join(kernel.dir, 'node_modules/@deepseek-ai/dsh');
+  const queue = [startDir];
+  const visited = new Set();
+  while (queue.length > 0) {
+    const dir = queue.shift();
+    if (visited.has(dir)) continue;
+    visited.add(dir);
+    let pkg;
+    try {
+      pkg = readJson(join(dir, 'package.json'));
+    } catch {
+      continue;
     }
-  };
-  walk(store, 0);
+    if (typeof pkg.name === 'string' && !found.has(pkg.name)) found.set(pkg.name, dir);
+    for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })) {
+      const depDir = resolvePackageDirFrom(dir, dep);
+      if (depDir !== undefined && !visited.has(depDir)) queue.push(depDir);
+    }
+  }
+  for (const name of only) {
+    if (!found.has(name)) {
+      const extra = resolveKernelPackageDir(kernel, name);
+      if (extra !== undefined) found.set(name, extra);
+    }
+  }
   return found;
 }
 
@@ -321,10 +355,13 @@ function filesOf(dir, prefix = '') {
   return out;
 }
 
-const olderStore = join(older.dir, 'node_modules/.pnpm');
-const newerStore = join(newer.dir, 'node_modules/.pnpm');
-const olderPackages = packagesOf(olderStore);
-const newerPackages = packagesOf(newerStore);
+const olderPackages = packagesOf(older);
+const newerPackages = packagesOf(newer);
+const depCountOf = (map) => [...map.keys()].filter((name) => name !== '@deepseek-ai/dsh').length;
+if (depCountOf(olderPackages) === 0 || depCountOf(newerPackages) === 0) {
+  console.error(`kernel-diff: 内核依赖包解析为空（${olderVersion}: ${depCountOf(olderPackages)} 个，${newerVersion}: ${depCountOf(newerPackages)} 个）——拒绝输出假绿结论`);
+  process.exit(2);
+}
 const unknown = only.filter((name) => !newerPackages.has(name) && !olderPackages.has(name));
 if (unknown.length > 0) {
   console.error(`kernel-diff: 包仓里没有这些包（名字拼错了？）：${unknown.join('、')}`);

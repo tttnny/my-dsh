@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events'
 
 import { apply, __testing } from '../upstream/index.js'
 import { inject } from '../index.js'
-import { restoreHistory } from '../upstream/history.js'
+import { clearHistoryCache, restoreHistory } from '../upstream/history.js'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 
 const { SYSTEM_TEMPLATE } = __testing
 
@@ -59,6 +60,7 @@ function harness({
   sessionData,
   defaultRoute,
   prepareCall,
+  listModels,
 } = {}) {
   const routes = new Map()
   const prepareCalls = []
@@ -75,6 +77,7 @@ function harness({
     },
     connection: { admit },
     llm: {
+      ...listModels === undefined ? {} : { listModels },
       prepareCall: async (...args) => {
         prepareCalls.push(args)
         return prepareCall(...args)
@@ -418,14 +421,16 @@ test('follow mode rejects changed resolved controls before streaming', async () 
   assert.equal(result.status, 409)
 })
 
-test('stored session read failure never falls through to a different default model', async () => {
+test('stored session read failure reports history-unavailable and never uses a different model', async () => {
+  clearHistoryCache()
   const { handler, prepareCalls } = harness({
     sessionData: { async open() { throw new Error('unavailable') } },
     defaultRoute: { provider: 'other', model: 'unrelated' },
   })
   const result = await call(handler, { sessionId: 's1', text: 'draft' })
   assert.equal(prepareCalls.length, 0)
-  assert.equal(result.status, 409)
+  assert.equal(result.status, 500)
+  assert.deepEqual(JSON.parse(result.chunks.join('')), { reason: 'history-unavailable' })
 })
 
 test('stored history replays on a detached copy and yields to a live session', async () => {
@@ -454,10 +459,12 @@ test('stored history replays on a detached copy and yields to a live session', a
       Object.assign(this, log)
     }
   }
+  clearHistoryCache()
   const replay = await restoreHistory(ctx, 's1', signal, async () => MemoryData)
   assert.equal(replay.header.id, 's1')
   assert.equal(replay.events.length, 2)
   assert.equal(events.length, 1)
+  clearHistoryCache()
   const raced = await restoreHistory(ctx, 's1', signal, async () => {
     live = { id: 's1' }
     return MemoryData
@@ -474,11 +481,17 @@ test('double follow never dispatches with inaccessible history or incomplete par
       { role: 'tool', toolCallId: 'a' },
     ],
   }
-  for (const session of [undefined, pending]) {
+  clearHistoryCache()
+  for (const [session, status, reason] of [
+    [undefined, 500, 'history-unavailable'],
+    [pending, 409, 'prefix-unavailable'],
+  ]) {
+    clearHistoryCache()
     const { handler, prepareCalls } = harness({ session, defaultRoute: { provider: 'p', model: 'other' } })
     const result = await call(handler, { sessionId: 's1', text: 'draft' })
     assert.equal(prepareCalls.length, 0)
-    assert.equal(result.status, 409)
+    assert.equal(result.status, status)
+    assert.equal(JSON.parse(result.chunks.join('')).reason, reason)
   }
 })
 
@@ -727,4 +740,109 @@ test('repair keeps the better attempt and restores missing leading @ tokens afte
   const secondResponse = await call(droppedAll.handler, { text: source, sessionId: 's1' })
   assert.equal(droppedAllRequests.length, 2)
   assert.equal(sseEvents(secondResponse).at(-1).text, `${token} 评估这个插件是否有保留的必要`)
+})
+
+function historyCtx() {
+  clearHistoryCache()
+  const state = { seq: 2, inheritedEventCount: 0, events: [{ type: 'turn/end', seq: 2 }], reads: 0, prepares: 0 }
+  const service = {
+    async open(id) {
+      return {
+        header: { id },
+        inheritedEventCount: state.inheritedEventCount,
+        seq: state.seq,
+        isEmpty: false,
+        readEvents: async () => { state.reads += 1; return state.events },
+      }
+    },
+  }
+  const ctx = {
+    get: name => name === 'sessionData' ? service : undefined,
+    sessions: {
+      get: () => undefined,
+      prepare(data) {
+        state.prepares += 1
+        assert.ok(data instanceof ArraySessionData)
+        data.events.push({ type: 'session/end-seed' })
+        return { id: data.header.id, tag: state.prepares }
+      },
+    },
+  }
+  return { ctx, state }
+}
+
+test('restoreHistory statically loads ArraySessionData and caches cold replays by seq and inherited cut', async () => {
+  const signal = new AbortController().signal
+  const { ctx, state } = historyCtx()
+
+  const first = await restoreHistory(ctx, 's1', signal)
+  assert.equal(first.tag, 1)
+  assert.equal(state.reads, 1)
+  assert.equal(await restoreHistory(ctx, 's1', signal), first)
+  assert.equal(state.reads, 1)
+  assert.equal(state.prepares, 1)
+
+  state.seq = 3
+  state.events = [...state.events, { type: 'turn/end', seq: 3 }]
+  const advanced = await restoreHistory(ctx, 's1', signal)
+  assert.notEqual(advanced, first)
+  assert.equal(advanced.tag, 2)
+  assert.equal(state.reads, 2)
+
+  state.inheritedEventCount = 1
+  await restoreHistory(ctx, 's1', signal)
+  assert.equal(state.prepares, 3)
+
+  clearHistoryCache()
+  const fresh = historyCtx()
+  const a = await restoreHistory(fresh.ctx, 'a', signal)
+  await restoreHistory(fresh.ctx, 'b', signal)
+  await restoreHistory(fresh.ctx, 'c', signal)
+  assert.equal(await restoreHistory(fresh.ctx, 'a', signal), a)
+  await restoreHistory(fresh.ctx, 'd', signal)
+  assert.equal(fresh.state.prepares, 4)
+  assert.equal(await restoreHistory(fresh.ctx, 'a', signal), a)
+  assert.equal(fresh.state.prepares, 4)
+  await restoreHistory(fresh.ctx, 'b', signal)
+  assert.equal(fresh.state.prepares, 5)
+})
+
+test('a configured model missing from the catalog returns model-unavailable without dispatching', async () => {
+  const { handler, prepareCalls } = harness({
+    config: { provider: 'mock', model: 'removed-model' },
+    listModels: async () => [{ id: 'still-here' }],
+    prepareCall: streamCall([{ type: 'finish', reason: { kind: 'stop' } }]),
+  })
+  const response = await call(handler, { sessionId: '', text: 'draft' })
+  assert.equal(response.status, 409)
+  assert.deepEqual(JSON.parse(response.chunks.join('')), { reason: 'model-unavailable' })
+  assert.equal(prepareCalls.length, 0)
+
+  const present = harness({
+    config: { provider: 'mock', model: 'still-here' },
+    listModels: async () => [{ id: 'still-here' }],
+    prepareCall: streamCall([
+      { type: 'text-delta', text: '<rewritten_prompt>ok</rewritten_prompt>' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]),
+  })
+  const ok = await call(present.handler, { sessionId: '', text: 'draft' })
+  assert.equal(ok.status, 200)
+  assert.equal(present.prepareCalls.length, 1)
+})
+
+test('classifyFailure recognizes removed models and statusOf maps the new codes', () => {
+  const { classifyFailure, statusOf } = __testing
+  assert.equal(classifyFailure({ code: 'MODEL_NOT_FOUND', message: 'not found' }), 'model-unavailable')
+  assert.equal(classifyFailure({ status: 404, message: 'Model gpt-5 does not exist' }), 'model-unavailable')
+  assert.equal(statusOf('model-unavailable'), 409)
+  assert.equal(statusOf('history-unavailable'), 500)
+})
+
+test('withWebServices injects connection, connection:authentication (used internally by admit) and webServer', async () => {
+  const { withWebServices } = await import('../upstream/transport.js')
+  const seen = []
+  const scope = { connection: {}, webServer: {} }
+  withWebServices({ inject(keys, cb) { seen.push(keys); cb(scope) } }, (value) => assert.equal(value, scope))
+  assert.deepEqual(seen, [['connection', 'connection:authentication', 'webServer']])
 })

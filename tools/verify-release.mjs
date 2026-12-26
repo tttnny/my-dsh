@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -23,8 +23,12 @@ const USAGE = `用法：node tools/verify-release.mjs <发布记录 JSON> [选�
 
 选项：
   -h, --help          显示本帮助并退出
+  --dsh <版本>         指定验收内核版本（默认取工具基线快照或 engines.dsh 下界）
   --dsh-bin <路径>     用本机已有的 dsh，不安装内核
   --registry <URL>     注册表，默认 ${defaultRegistry}
+
+验收范围：隔离 profile 安装与 dsh plugin 参数透传、Web 首页清单与客户端 bundle HTTP 下载核对、
+启动日志中的版本不符跳过/插件禁用/加载失败拒绝关键字；不在浏览器里执行 client.js 或校验渲染（页面交互请用 ego-browser）。
 
 会联网（下载发布包）；会启动 npm 与 dsh 子进程；临时工作区建在仓库 tmp/ 下，结束时删除。`;
 
@@ -56,7 +60,7 @@ export function fetchVerifiedArchive(registry, entry, options = {}) {
   });
 }
 
-function selectReleasedPackages(root, receipt) {
+export function selectReleasedPackages(root, receipt, options = {}) {
   const packages = new Map(listPackages(root).map(({ pkg }) => [pkg.name, pkg]));
   if (!Array.isArray(receipt) || receipt.length === 0) throw new Error('发布记录为空或格式错误');
   const seen = new Set();
@@ -67,11 +71,28 @@ function selectReleasedPackages(root, receipt) {
         typeof tag !== 'string' || tag.trim() === '' || !/^[a-f0-9]{64}$/u.test(sha256)) {
       throw new Error(`发布记录与当前提交不符：${name}@${version}`);
     }
-    const dshVersion = pkg.engines?.dsh?.match(/^>=\s*(\S+)$/u)?.[1];
-    if (!versionPattern.test(dshVersion)) throw new Error(`${name} 的 engines.dsh 需要明确的 >= 版本基线`);
+    const range = pkg.engines?.dsh;
+    const dshVersion = typeof range === 'string' ? range.match(/(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)/u)?.[1] : undefined;
+    if (range !== undefined && (typeof range !== 'string' || range.trim() === '' || !dshVersion || !/^[0-9A-Za-z~^<>=\s.|*+-]+$/u.test(range))) {
+      throw new Error(`${name} 的 engines.dsh 不是合法 SemVer 范围：${JSON.stringify(range)}`);
+    }
+    if (dshVersion === undefined && (options.dsh === undefined || !versionPattern.test(options.dsh))) {
+      throw new Error(`${name} 缺明确的 engines.dsh 版本基线；请用 --dsh <版本> 指定验收内核版本`);
+    }
     seen.add(name);
     return { name, version, tag, sha256, dshVersion, client: Boolean(pkg.dsh.client) };
   });
+}
+
+export function baselineDshVersion(root) {
+  for (const rel of ['tools/lib/host-baseline-snapshot.json', 'scripts/check/host-baseline-snapshot.json']) {
+    const path = join(root, rel);
+    if (existsSync(path)) {
+      const v = readJson(path)?.dshVersion;
+      if (typeof v === 'string' && versionPattern.test(v)) return v;
+    }
+  }
+  return undefined;
 }
 
 async function runChecked(home, label, argv, timeoutMs) {
@@ -106,7 +127,7 @@ async function checkWeb(bin, home, profile, overlay, entries) {
       if (!bundle.ok || (await bundle.arrayBuffer()).byteLength === 0) throw new Error('隔离 Web 客户端包下载失败');
     }
     const failures = bundleLoadErrors(boot.output);
-    if (failures.length > 0) throw new Error('隔离 Web 启动日志存在 bundle 装载错误');
+    if (failures.length > 0) throw new Error(`隔离 Web 启动日志存在 bundle 装载错误（共 ${failures.length} 行）：\n${failures.slice(0, 10).join('\n')}`);
   } catch (error) {
     const tail = redactLogin(boot.output.trim()).split('\n').slice(-30).join('\n');
     throw new Error(`${error.message}\n${tail}`, { cause: error });
@@ -133,15 +154,15 @@ async function main() {
   }
   for (const arg of argv) {
     if (!arg.startsWith('-')) continue;
-    if (arg === '--dsh-bin' || arg === '--registry' || arg.startsWith('--dsh-bin=') || arg.startsWith('--registry=')) continue;
+    if (arg === '--dsh' || arg === '--dsh-bin' || arg === '--registry' || arg.startsWith('--dsh=') || arg.startsWith('--dsh-bin=') || arg.startsWith('--registry=')) continue;
     throw new Error(`认不得的参数 ${arg}；用 --help 看用法`);
   }
   const { values, positionals } = parseArgs({
-    args: argv, allowPositionals: true, options: { 'dsh-bin': { type: 'string' }, registry: { type: 'string' } },
+    args: argv, allowPositionals: true, options: { dsh: { type: 'string' }, 'dsh-bin': { type: 'string' }, registry: { type: 'string' } },
   });
-  if (positionals.length !== 1) throw new Error('用法：verify-release.mjs <发布记录 JSON> [--dsh-bin 路径] [--registry URL]；用 --help 看完整用法');
+  if (positionals.length !== 1) throw new Error('用法：verify-release.mjs <发布记录 JSON> [--dsh 版本] [--dsh-bin 路径] [--registry URL]；用 --help 看完整用法');
   const root = repoRoot(import.meta.dirname);
-  const entries = selectReleasedPackages(root, readJson(positionals[0]));
+  const entries = selectReleasedPackages(root, readJson(positionals[0]), { dsh: values.dsh });
   const registry = (values.registry ?? defaultRegistry).replace(/\/+$/u, '');
   const tmp = join(root, 'tmp');
   mkdirSync(tmp, { recursive: true });
@@ -149,8 +170,9 @@ async function main() {
   const home = join(workspace, 'home');
   const profile = 'release-check';
   try {
-    const versions = entries.map(({ dshVersion }) => dshVersion).sort(compareVersions);
-    const version = versions.at(-1);
+    const declared = entries.map(({ dshVersion }) => dshVersion).filter(Boolean).sort(compareVersions);
+    const version = values.dsh ?? baselineDshVersion(root) ?? declared.at(-1);
+    if (!version || !versionPattern.test(version)) throw new Error(`验收目标内核版本无效或缺失：${version ?? '（无）'}；请用 --dsh <精确版本> 指定`);
     const kernel = join(workspace, 'kernel');
     const bin = values['dsh-bin'] === undefined ? join(kernel, 'node_modules/.bin/dsh') : resolve(values['dsh-bin']);
     const archives = await prepareRelease(entries, async () => {

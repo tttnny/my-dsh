@@ -436,7 +436,7 @@ export function apply(ctx: ClientContext): void {
       }, 'dsh-theme: sidebar hover preview');
     });
 
-    ctx.inject(['workspaces', 'sessions', 'uiSession', 'uiSession.sessionStatus'], (scope) => {
+    ctx.inject(['workspaces', 'sessions', 'uiSession', 'uiSession:sessionStatus'], (scope) => {
       const injected = scope as unknown as ClientServices;
       const enabled = activitySetting(form);
       scope.effect(() => watchWorkspaceActivity(document, {

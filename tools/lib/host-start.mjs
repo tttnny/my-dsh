@@ -54,10 +54,14 @@ export function bootWeb(bin, home, profile, overlayPath) {
 
 export const redactLogin = (text) => text.replace(/([?&]token=)[^\s&#]+/g, '$1[已隐藏]');
 
-export function bundleLoadErrors(output) {
+export function bundleLoadErrors(output, { includeSkippedBundles = true } = {}) {
   const patterns = [
     /Cannot find package/, /plugin tree failed to load/, /failed to import:/, /never started/,
+    /disabling profile plugin/,
+    /startup failed/,
+    /did not activate/,
     /skipping profile bundle "@lynn123411\//,
   ];
+  if (includeSkippedBundles) patterns.push(/skipping profile bundle /);
   return output.split('\n').filter((line) => patterns.some((pattern) => pattern.test(line)));
 }

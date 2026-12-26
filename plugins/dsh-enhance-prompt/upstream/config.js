@@ -54,6 +54,30 @@ export function followsSession(options) {
   return !options.model && !options.reasoningEffort
 }
 
+export const MODELS_CACHE_TTL_MS = 8_000
+
+export function listModelsCached(ctx, cache, providerId, now = Date.now()) {
+  if (cache === undefined) return Promise.resolve().then(() => ctx.llm.listModels(providerId))
+  const cached = cache.get(providerId)
+  if (cached !== undefined && now - cached.at < MODELS_CACHE_TTL_MS) return cached.promise
+  const promise = Promise.resolve().then(() => ctx.llm.listModels(providerId)).catch((error) => {
+    if (cache.get(providerId)?.promise === promise) cache.delete(providerId)
+    throw error
+  })
+  cache.set(providerId, { at: now, promise })
+  return promise
+}
+
+export async function configuredModelAvailable(ctx, cache, options) {
+  if (!options?.provider || !options?.model) return true
+  try {
+    const models = await listModelsCached(ctx, cache, options.provider)
+    return Array.isArray(models) && models.some((item) => item?.id === options.model)
+  } catch {
+    return true
+  }
+}
+
 export function resolveRoute(ctx, current, options) {
   if (options.provider && options.model) return { provider: options.provider, model: options.model }
   if (current?.provider && current.model) return { provider: current.provider, model: current.model }
@@ -184,6 +208,9 @@ export const __testing = {
   ENHANCE_RANGES,
   PREDICT_RANGES,
   resolveOptions,
+  MODELS_CACHE_TTL_MS,
+  listModelsCached,
+  configuredModelAvailable,
   resolveEnhance,
   resolvePredict,
   publicSettings,

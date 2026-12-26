@@ -30,6 +30,9 @@ import {
   LogStore, LOG_KEEP, LOG_PAGE_LIMIT, LOG_FILE_MAX_BYTES, LOG_TASK_MAX_BYTES, LOG_DESCRIPTION_MAX_BYTES,
 } from '../src/server/log-store.ts';
 import { readConfigRows, readConfigState } from '../src/server/config.ts';
+import { readDelegatedTask } from '../src/server/identity.ts';
+import { JudgeBudget } from '../src/server/judge-budget.ts';
+import { createJudgePolicy } from '../src/server/judge-policy.ts';
 import { isInsecureHttpEndpoint, resolveEndpointUrl } from '../src/server/endpoint.ts';
 import {
   createFetchRoutes,
@@ -1185,6 +1188,135 @@ await test('密钥状态路由只返回是否已配置', async () => {
   const route = routeFor(KEY_STATUS_ROUTE_PATH, { keyConfigured: async () => true });
   const response = await route.fetch(new Request(`http://host${KEY_STATUS_ROUTE_PATH}`), {});
   assert.deepEqual(await response.json(), { configured: true });
+});
+
+function policyRefs(overrides = {}) {
+  const value = {
+    enabled: true,
+    takeoverMode: 'fixed',
+    forceRoute: true,
+    sessionOverrides: {},
+    logEnabled: true,
+    logDetails: false,
+    endpointUrl: '',
+    judgeModel: '',
+    fixedRoute: { provider: 'p1', model: 'm1', effort: 'low', useDefaultEffort: false },
+    rows: [],
+    ...overrides,
+  };
+  return Object.fromEntries(Object.keys(value).map((key) => [key, { get: () => value[key] }]));
+}
+
+function budgetRun(fn) {
+  const budget = new JudgeBudget();
+  return Promise.resolve().then(() => fn(budget)).finally(() => budget.dispose());
+}
+
+await test('listModels 缓存：TTL 内复用、过期刷新，且应用前最终目录检查始终实时查询', async () => {
+  let clock = 0;
+  const events = [];
+  const llm = {
+    listModels: async (provider) => { events.push(`list:${provider}`); return [{ id: 'm1' }]; },
+    resolveCallConfig: async () => { events.push('resolve'); },
+  };
+  const policy = createJudgePolicy({
+    refs: policyRefs(), llm: () => llm, resolveKey: async () => 'key',
+    now: () => clock, catalogCacheTtlMs: 3000,
+  });
+  const plan = policy.prepare(policy.settings());
+  assert.notEqual(typeof plan, 'string');
+  const runPipeline = () => budgetRun(async (budget) => {
+    const result = await policy.evaluateFixed(plan, budget, {});
+    if (result.kind !== 'ready') return result;
+    const reason = await policy.checkFinalRoute(plan, result.match.route, budget);
+    return { ...result, finalReason: reason };
+  });
+
+  const first = await runPipeline();
+  assert.equal(first.kind, 'ready');
+  assert.equal(first.finalReason, undefined);
+  assert.deepEqual(events, ['list:p1', 'resolve', 'list:p1']);
+
+  clock = 1000;
+  events.length = 0;
+  const cached = await runPipeline();
+  assert.equal(cached.kind, 'ready');
+  assert.deepEqual(events, ['resolve', 'list:p1'], 'TTL 内预检复用目录，最终检查仍实时查询一次');
+
+  clock = 4500;
+  events.length = 0;
+  await runPipeline();
+  assert.deepEqual(events, ['list:p1', 'resolve', 'list:p1'], 'TTL 过期后预检重新拉取目录');
+});
+
+await test('listModels 缓存：并发共享在途请求、失败结果不缓存', async () => {
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const llm = {
+    listModels: async () => {
+      calls += 1;
+      await gate.promise;
+      return [{ id: 'm1' }];
+    },
+    resolveCallConfig: async () => {},
+  };
+  const policy = createJudgePolicy({ refs: policyRefs(), llm: () => llm, resolveKey: async () => 'key' });
+  const plan = policy.prepare(policy.settings());
+  const running = [
+    budgetRun((budget) => policy.evaluateFixed(plan, budget, {})),
+    budgetRun((budget) => policy.evaluateFixed(plan, budget, {})),
+  ];
+  await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+  assert.equal(calls, 1, '同一波并发评估共享同一次 listModels');
+  gate.resolve();
+  const results = await Promise.all(running);
+  assert.deepEqual(results.map((result) => result.kind), ['ready', 'ready']);
+
+  let failNext = true;
+  let failCalls = 0;
+  const failingLlm = {
+    listModels: async () => {
+      failCalls += 1;
+      if (failNext) { failNext = false; throw new Error('catalog boom'); }
+      return [{ id: 'm1' }];
+    },
+    resolveCallConfig: async () => {},
+  };
+  const failingPolicy = createJudgePolicy({ refs: policyRefs(), llm: () => failingLlm, resolveKey: async () => 'key' });
+  const failPlan = failingPolicy.prepare(failingPolicy.settings());
+  const failed = await budgetRun((budget) => failingPolicy.evaluateFixed(failPlan, budget, {}));
+  assert.equal(failed.kind, 'keep');
+  assert.equal(failed.reason, 'catalog-unavailable');
+  const retried = await budgetRun((budget) => failingPolicy.evaluateFixed(failPlan, budget, {}));
+  assert.equal(retried.kind, 'ready', '失败的 listModels 立即失效，下次重新拉取');
+  assert.equal(failCalls, 2);
+});
+
+await test('显式路由参数：model、provider、reasoning_effort 任一非空均算显式指定', () => {
+  const task = { description: '查一下', prompt: '检查目录结构' };
+  const parentOf = (args, name = 'subagent') => ({
+    header: { id: 'session-main' },
+    snapshotEvents: () => [{ type: 'tool/call', data: { name, callId: 'c-1', arguments: JSON.stringify({ ...task, ...args }) } }],
+  });
+  const child = {
+    id: 'child-1', options: { subagentDepth: 1 },
+    session: {
+      header: { id: 'child-1', parentSession: 'session-main', delegationDepth: 1 },
+      snapshotEvents: () => [{ type: 'subagent/descriptor', data: { label: task.description } }],
+    },
+  };
+  const cases = [
+    [{}, false],
+    [{ model: '' }, false],
+    [{ provider: '', reasoning_effort: '' }, false],
+    [{ model: 'explicit-model' }, true],
+    [{ provider: 'explicit-provider' }, true],
+    [{ reasoning_effort: 'high' }, true],
+  ];
+  for (const [extra, expected] of cases) {
+    const parent = parentOf(extra, extra.reasoning_effort ? 'subagent_fork' : 'subagent');
+    assert.equal(readDelegatedTask(child, () => parent, false)?.hasExplicitModel, expected, JSON.stringify(extra));
+  }
 });
 
 console.log(`${passed}/${total} passed`);

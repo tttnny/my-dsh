@@ -7,7 +7,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 
-import { fetchVerifiedArchive, prepareRelease } from '../../tools/verify-release.mjs';
+import { fetchVerifiedArchive, prepareRelease, selectReleasedPackages } from '../../tools/verify-release.mjs';
+import { bundleLoadErrors } from '../../tools/lib/host-start.mjs';
 
 delete process.env.GITHUB_STEP_SUMMARY;
 
@@ -101,6 +102,51 @@ test('delayed version and tag visibility are recorded once even when the archive
   const milestones = [];
   await fetchVerifiedArchive(url, entry, { ...retry, onVisible: (label) => milestones.push(label) });
   assert.deepEqual(milestones, ['版本首次可见', '版本和标签首次匹配']);
+});
+
+test('bundleLoadErrors captures disabling, skipping and startup failure diagnostics', () => {
+  const log = [
+    'dsh web: http://127.0.0.1:3088/?token=secret',
+    'dsh: disabling profile plugin "row-x": incompatible with dsh 0.4.0-rc.1',
+    'dsh: skipping profile bundle "foo": Plugin foo is incompatible',
+    'dsh: startup failed: 1 required plugin did not activate',
+    'some normal info line',
+  ].join('\n');
+  const hits = bundleLoadErrors(log);
+  assert.equal(hits.length, 3);
+  assert.ok(hits.some((l) => l.includes('disabling profile plugin')));
+  assert.ok(hits.some((l) => l.includes('skipping profile bundle "foo"')));
+  assert.ok(hits.some((l) => l.includes('startup failed')));
+
+  const relaxed = bundleLoadErrors(log + '\ndsh: skipping profile bundle "@lynn123411/my-pkg": bad\n', { includeSkippedBundles: false });
+  assert.ok(relaxed.some((l) => l.includes('disabling profile plugin')));
+  assert.ok(!relaxed.some((l) => l.includes('"foo"')));
+  assert.ok(relaxed.some((l) => l.includes('"@lynn123411/my-pkg"')));
+});
+
+test('selectReleasedPackages accepts caret engines.dsh and validates missing range clearly', (t) => {
+  const tmp = resolve(import.meta.dirname, '../../tmp');
+  mkdirSync(tmp, { recursive: true });
+  const fixtureRoot = mkdtempSync(join(tmp, 'verify-select-'));
+  t.after(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+  const pkgDir = join(fixtureRoot, 'plugins', 'dsh-fixture');
+  mkdirSync(pkgDir, { recursive: true });
+  const basePkg = {
+    name: '@fixture/plugin', version: '1.2.3', dsh: { bundle: { patch: './cordis.patch.yml' } },
+  };
+  writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ ...basePkg, engines: { dsh: '^0.4.0-rc.1' } }));
+  const receipt = [{ name: '@fixture/plugin', version: '1.2.3', tag: 'preview', sha256: entry.sha256 }];
+
+  const caretPlan = selectReleasedPackages(fixtureRoot, receipt);
+  assert.equal(caretPlan.length, 1);
+  assert.equal(caretPlan[0].dshVersion, '0.4.0-rc.1');
+
+  writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ ...basePkg, engines: { dsh: '>=0.4.0-rc.1' } }));
+  assert.equal(selectReleasedPackages(fixtureRoot, receipt)[0].dshVersion, '0.4.0-rc.1');
+
+  writeFileSync(join(pkgDir, 'package.json'), JSON.stringify(basePkg));
+  assert.throws(() => selectReleasedPackages(fixtureRoot, receipt), /--dsh/);
+  assert.equal(selectReleasedPackages(fixtureRoot, receipt, { dsh: '0.4.0-rc.1' }).length, 1);
 });
 
 function runUpload(t, fail = '') {

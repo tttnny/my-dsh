@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { dshSourceDir, git, readOfficialPreset, sourceTag, sourceTags } from './lib/dsh-source.mjs';
 import { allDifferences, findPresetOrder, loadCopies, normalize, replacePresetOrder } from './lib/preset-copies.mjs';
-import { currentKernel, kernelPresetsDir, repoRoot } from './lib/repo.mjs';
+import { currentKernel, kernelPresetsDir, repoRoot, resolveKernelPackageDir } from './lib/repo.mjs';
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -92,12 +92,14 @@ if (!existsSync(copyPath)) stop(`缺 ${copyPath.slice(root.length + 1)}`);
 const copyText = readFileSync(copyPath, 'utf8');
 
 let kernelCache;
+const requireKernel = process.env.DSH_REQUIRE_KERNEL === '1' || process.env.DSH_REQUIRE_KERNEL === 'true';
 function kernel() {
   if (kernelCache !== undefined) return kernelCache.value;
   try {
     kernelCache = { value: currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined) };
-  } catch {
+  } catch (error) {
     kernelCache = { value: undefined };
+    kernelCache.error = error.message;
   }
   return kernelCache.value;
 }
@@ -112,6 +114,7 @@ function installedOfficial() {
 if (mode === 'diff') {
   const officialPath = installedOfficial();
   if (officialPath === undefined || !existsSync(officialPath)) {
+    if (requireKernel) stop(`要求 DSH_REQUIRE_KERNEL 内核与官方 preset 可用（${kernelCache?.error ?? '内核缺官方 preset'}）`);
     console.log('preset-copy: 跳过（这台机器没有已装内核或内核里没有官方 preset）——比对对象就在内核里；看两版官方之间的差异用 --official-diff');
     process.exit(0);
   }
@@ -236,20 +239,11 @@ if (mode === 'recopy') {
 if (mode === 'variables') {
   const installed = kernel();
   if (installed === undefined) {
+    if (requireKernel) stop(`要求 DSH_REQUIRE_KERNEL 内核可用（${kernelCache?.error ?? '找不到内核'}）`);
     console.log('preset-copy: 跳过（这台机器没有已装内核）——变量的注册表在 agent-loop 里');
     process.exit(0);
   }
-  const store = join(installed.dir, 'node_modules/.pnpm');
-  if (!isDirectory(store)) stop(`内核包里没有 ${store}`);
-  let loopDir;
-  for (const entry of readdirSync(store)) {
-    if (!entry.startsWith('@deepseek-ai+dsh-agent-loop@')) continue;
-    const candidate = join(store, entry, 'node_modules/@deepseek-ai/dsh-agent-loop');
-    if (isDirectory(candidate)) {
-      loopDir = candidate;
-      break;
-    }
-  }
+  const loopDir = resolveKernelPackageDir(installed, '@deepseek-ai/dsh-agent-loop');
   if (loopDir === undefined || !existsSync(join(loopDir, 'lib/index.js'))) {
     stop(`内核 ${installed.version} 里找不到 @deepseek-ai/dsh-agent-loop 的实现`);
   }

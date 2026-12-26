@@ -1024,7 +1024,11 @@ await test('强制路由关闭时仅在未指定模型时接管，父代理点�
       ]);
     }
 
-    for (const call of [task, { ...task, model: '' }]) {
+    for (const extra of [{ provider: 'explicit-p' }, { reasoning_effort: 'high' }, { provider: '', reasoning_effort: 'low' }]) {
+      const explicitField = mount({ takeoverMode: 'judge', forceRoute: false }, { parentSession: parentCalls([{ ...task, ...extra }]) });
+      assert.equal(await judgeOnce(explicitField.handlers, freshChildAgent('child-partial-explicit'), fetchJudge), undefined);
+    }
+    for (const call of [task, { ...task, model: '' }, { ...task, provider: '', reasoning_effort: '' }]) {
       const unspecified = mount({ takeoverMode: 'judge', forceRoute: false }, { parentSession: parentCalls([call]) });
       const inherited = freshChildAgent('child-unspecified', task.description, INHERITED);
       assert.equal((await judgeOnce(unspecified.handlers, inherited, fetchJudge))?.model, 'kimi-k3');

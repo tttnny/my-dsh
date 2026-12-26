@@ -26,8 +26,6 @@ html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-
   --dsh-np-bubble-shadow: var(--dsw-shadow-lv1);
   --dsh-np-question-divider: var(--dsw-alias-border-l1);
   --dsh-np-process-ink: var(--dsw-alias-label-tertiary);
-  --dsh-np-card-border: var(--dsw-alias-border-l2);
-  --dsh-np-card-shadow: var(--dsw-shadow-lv2);
 }`;
 
 const ENHANCEMENT_RULES = `:is(
@@ -71,7 +69,7 @@ const ENHANCEMENT_RULES = `:is(
 :is(
     html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
     html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) [data-code-block-banner] .Cv2Uha_infostring { color: inherit;}
+  ) [data-code-block-banner] :is([data-text-interaction-exclude], [class*='_language']) { color: inherit;}
 :is(
     html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
     html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
@@ -101,29 +99,29 @@ const ENHANCEMENT_RULES = `:is(
 :is(
   html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
   html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) .hz8-rW_title { color: var(--dsw-alias-label-primary); font-weight: 600;}
+) [class*='_header'] [class*='_title']:not([class*='_titles']) { color: var(--dsw-alias-label-primary); font-weight: 600;}
 :is(
   html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
   html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) :is(.hz8-rW_row, .hz8-rW_path) { color: var(--dsh-np-changed-ink);}
+) :is([class*='_row'], [class*='_path']) { color: var(--dsh-np-changed-ink);}
 :is(
   html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
   html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) .hz8-rW_row:hover { background-color: var(--dsh-np-changed-hover);}
+) [class*='_row']:hover { background-color: var(--dsh-np-changed-hover);}
 :is(
   html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
   html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) .hz8-rW_tile { border-color: var(--dsh-np-changed-tile-border); color: var(--dsw-alias-link);}
+) [class*='_tile'] { border-color: var(--dsh-np-changed-tile-border); color: var(--dsw-alias-link);}
 :is(
   html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
   html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) .hz8-rW_added { color: var(--dsh-np-added-ink);}
+) [class*='_added'] { color: var(--dsh-np-added-ink);}
 :is(
   html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
   html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) .hz8-rW_toggle:hover { color: var(--dsw-alias-link);}`;
+) [class*='_toggle']:hover { color: var(--dsw-alias-link);}`;
 
-const ENHANCEMENT_SURFACE_RULES = `html[data-dsh-theme][data-native-plus='on'][data-np-bubbles] body:not([data-ds-dark-theme]) :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-chat-flow-kind='question-reply']) .ve6bba_bubble {
+const ENHANCEMENT_SURFACE_RULES = `html[data-dsh-theme][data-native-plus='on'][data-np-bubbles] body:not([data-ds-dark-theme]) :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-chat-flow-kind='question-reply']) :is([data-message-bubble], [data-question-reply] > [class*='_bubbleWidth'] > div) {
   color: var(--dsh-np-bubble-ink);
   border: 1px solid var(--dsh-np-bubble-border);
   box-shadow: var(--dsh-np-bubble-shadow);}
@@ -143,7 +141,6 @@ html[data-dsh-theme][data-native-plus='on'][data-np-question-reply] body:not([da
   margin-top: 6px;
   color: var(--dsh-np-bubble-ink);
   font-weight: 500;}
-html[data-dsh-theme] [role='switch'][aria-checked='true'] { background-color: #000000;}
 html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-process-activity] { font-size: var(--dsh-content-font-size-secondary, 13px);}
 html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-process-activity],
 html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-chat-flow-kind] [data-disclosure-row] {
@@ -152,10 +149,6 @@ html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([
 html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-process-activity]:is(:hover, :focus-visible),
 html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-chat-flow-kind] [data-disclosure-row]:is(:hover, :focus-visible) {
   --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);}
-html[data-dsh-theme][data-native-plus='on'][data-np-cards] body:not([data-ds-dark-theme]) .uV2eYG_card {
-  background-color: var(--dsw-specific-input-major);
-  border: 1px solid var(--dsh-np-card-border);
-  box-shadow: var(--dsh-np-card-shadow);}
 html[data-dsh-theme][data-native-plus='on'][data-np-settings-nav] body:not([data-ds-dark-theme]) [data-shortcut-modal='settings'] nav button[aria-current='true'] {
   box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border);}`;
 

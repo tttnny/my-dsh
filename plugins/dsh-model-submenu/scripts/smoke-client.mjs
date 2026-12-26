@@ -157,9 +157,10 @@ const clientBundle = await readFile(join(root, 'lib/client.js'), 'utf8')
 check('the picker renders through the shared Modal', clientBundle.includes('Modal'))
 check('the plugin paints no surface fill of its own', !clientBundle.includes('--dsw-specific-menu'))
 check('the bundle no longer imports the removed anchoring primitive', !clientBundle.includes('useAnchoredPosition'))
-check('the bundle takes over the native model row with its anchor CSS',
-  clientBundle.includes('--dsh-quick-model-row') && clientBundle.includes('anchor-name')
-  && clientBundle.includes('position-anchor'))
+check('the modelBrowse quick button and its anchor CSS are gone',
+  !clientBundle.includes('modelBrowse') && !clientBundle.includes('--dsh-quick-model-row'))
+check('the native model row takeover still targets the quick models pane',
+  clientBundle.includes('lynn-quick-models') && clientBundle.includes('data-model-menu-pane'))
 check('model information HoverCard and its elevated styles are gone',
    !clientBundle.includes('HoverCard') && !clientBundle.includes('data-model-hovercard')
    && !clientBundle.includes('hoverContent') && !/z-index:\s*1001/.test(clientBundle))
@@ -200,13 +201,13 @@ check('overlay dialog exports a component', typeof host?.component === 'function
 
 const fallback = registrations.find((entry) => entry.name === 'conversation.input.right')
 const quick = registrations.find((entry) => entry.key === 'lynn-quick-models')
-check('the fallback is registered in the composer toolbar', fallback?.id === 'model-picker-fallback')
+check('no toolbar fallback button is registered in the composer',
+  fallback === undefined && registrations.every((entry) => entry.id !== 'model-picker-fallback'))
 const panes = registrations.filter((entry) => entry.name === 'conversation.input.model.pane')
 check('quick selection is the only plugin-owned model menu pane', panes.length === 1 && panes[0] === quick)
 const overlays = registrations.filter((entry) => entry.name === 'conversation.input.overlay')
 check('the model picker is the only plugin-owned composer overlay', overlays.length === 1 && overlays[0] === host)
 check('all picker entries share one store', option?.inject?.('s').picker === host?.inject?.('s').picker
-  && option?.inject?.('s').picker === fallback?.inject?.('s').picker
   && option?.inject?.('s').picker === quick?.inject?.('s').picker)
 
 const dictionaries = locales.find((entry) => entry.ns === 'modelSubmenu')?.dictionaries
@@ -236,7 +237,11 @@ check('an unavailable session does not load the catalog', directoryCalls.length 
 check('an unavailable session resolves no selection', await addressed?.select({ provider: 'aliyun', model: 'deepseek-v4.1-flash' }) === undefined)
 
 await new Promise((resolve) => setTimeout(resolve, 0))
-check('the metadata source reads the host model-facts route', factsRequests.length > 0 && factsRequests[0] === '/api/dsh-model-submenu/model-facts')
+check('apply and directory load do not prefetch model facts', factsRequests.length === 0)
+face?.factsSource?.refresh()
+await new Promise((resolve) => setTimeout(resolve, 0))
+check('refreshing the metadata source reads the host model-facts route',
+  factsRequests.length === 1 && factsRequests[0] === '/api/dsh-model-submenu/model-facts')
 const facts = face?.factsSource?.getSnapshot()
 check('the metadata lookup answers per model', typeof facts === 'function')
 check('the metadata lookup answers per model from the host route', JSON.stringify(facts?.('magpie', 'any')) === JSON.stringify({ contextWindow: 262144, images: 'yes' }))

@@ -12,7 +12,8 @@ function resolveInclude(pkgPath) {
 }
 
 function resolveKernelInclude(kernel) {
-  return resolveInclude(join(kernel.dir, 'node_modules/@deepseek-ai/dsh/package.json'));
+  const anchor = kernel.pkgDir ? join(kernel.pkgDir, 'package.json') : join(kernel.dir, 'node_modules/@deepseek-ai/dsh/package.json');
+  return resolveInclude(anchor);
 }
 
 export async function loadPresetYamlParser(root, kernel) {

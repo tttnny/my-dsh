@@ -52,7 +52,7 @@ async function bootHost(llm = fakeLlm()) {
   const transport = ctx.plugin(applyConnection)
   await setImmediate()
   const connection = ctx.get('connection')
-  const authentication = ctx.get('connection.authentication')
+  const authentication = ctx.get('connection:authentication')
   const unregister = authentication.register({ authenticate: ({ headers }) => {
     if (headers.authorization === 'owner') return connection.browserPeer
     return undefined
@@ -63,6 +63,7 @@ async function bootHost(llm = fakeLlm()) {
   const handler = connection.createSharedFetchHandler('/api')
   const owner = authentication.authenticate({ headers: { authorization: 'owner' } }).peer
   return {
+    ctx,
     connection,
     handler,
     owner,
@@ -147,6 +148,84 @@ await test('the route answers 503 when the provider list itself throws', async (
   } finally { await boot.dispose() }
 })
 
+await test('listModels inputModalities fill in when resolveModelInfo omits them', async () => {
+  const boot = await bootHost(fakeLlm({
+    async listModels() { return [{ id: 'a', inputModalities: ['text'] }] },
+    async resolveModelInfo() { return { context: { contextWindow: 1234 } } },
+  }))
+  try {
+    const response = await boot.handler.fetch(new Request(`http://localhost${MODEL_FACTS_PATH}`), boot.owner)
+    const rows = await response.json()
+    assert.ok(rows.every((row) => row.inputModalities?.join(',') === 'text'))
+  } finally { await boot.dispose() }
+})
+
+await test('host caches facts across requests, coalesces concurrent misses, and invalidates on llm events', async () => {
+  const gate = Promise.withResolvers()
+  let resolves = 0
+  let listCalls = 0
+  const boot = await bootHost(fakeLlm({
+    async listModels(provider) {
+      listCalls += 1
+      return provider === 'magpie' ? [{ id: 'a' }, { id: 'b' }] : [{ id: 'kimi' }]
+    },
+    async resolveModelInfo(provider, id, signal) {
+      resolves += 1
+      assert.ok(signal instanceof AbortSignal)
+      await gate.promise
+      return modelInfos[`${provider}/${id}`]
+    },
+  }))
+  const get = () => boot.handler.fetch(new Request(`http://localhost${MODEL_FACTS_PATH}`), boot.owner)
+  try {
+    const pending = Promise.all([get(), get(), get(), get(), get()])
+    await setImmediate()
+    assert.equal(resolves, 2, '并发请求尚未进入第二个供应商时只有一轮解析在跑')
+    gate.resolve()
+    for (const response of await pending) {
+      assert.equal(response.status, 200)
+      assert.equal((await response.json()).length, 3)
+    }
+    assert.equal(resolves, 3, '5 个并发请求共享同一次扫描，总解析数只算一轮')
+    assert.equal(listCalls, 2)
+    assert.equal((await (await get()).json()).length, 3)
+    assert.equal(resolves, 3, 'TTL 内再次请求命中服务端缓存')
+    assert.equal(listCalls, 2)
+
+    boot.ctx.emit('llm/models-updated', 'magpie')
+    assert.equal((await (await get()).json()).length, 3)
+    assert.equal(resolves, 6, 'llm/models-updated 使缓存失效')
+
+    boot.ctx.emit('llm/adapters-updated')
+    assert.equal((await (await get()).json()).length, 3)
+    assert.equal(resolves, 9, 'llm/adapters-updated 使缓存失效')
+  } finally { await boot.dispose() }
+})
+
+await test('partial listModels failure is not cached so a later request can retry the failed provider', async () => {
+  let fail = true
+  let resolves = 0
+  const boot = await bootHost(fakeLlm({
+    async listModels(provider) {
+      if (provider === 'a6api' && fail) throw new Error('provider offline')
+      return provider === 'magpie' ? [{ id: 'a' }, { id: 'b' }] : [{ id: 'kimi' }]
+    },
+    async resolveModelInfo(provider, id) {
+      resolves += 1
+      return modelInfos[`${provider}/${id}`]
+    },
+  }))
+  const get = () => boot.handler.fetch(new Request(`http://localhost${MODEL_FACTS_PATH}`), boot.owner)
+  try {
+    assert.equal((await (await get()).json()).length, 2)
+    fail = false
+    assert.equal((await (await get()).json()).length, 3, '上次不完整结果未入缓存，下次立即补拉成功供应商')
+    assert.equal(resolves, 5)
+    assert.equal((await (await get()).json()).length, 3)
+    assert.equal(resolves, 5, '完整结果随后正常缓存')
+  } finally { await boot.dispose() }
+})
+
 await test('the authenticated host route is owner-only and is withdrawn on unload', async () => {
   const boot = await bootHost()
   const request = () => new Request(`http://localhost${MODEL_FACTS_PATH}`)
@@ -202,13 +281,16 @@ await test('factsFromRows answers known facts and keeps missing fields unknown',
   })
 })
 
-await test('createFactsSource reads once at start and publishes the lookup', async () => {
+await test('createFactsSource is lazy at start and reads on refresh', async () => {
   let reads = 0
   const facts = createFactsSource({
     loadFacts: async () => { reads += 1; return [{ provider: 'magpie', model: 'a', contextWindow: 1000000 }] },
   })
   const stop = facts.start()
   try {
+    await setImmediate()
+    assert.equal(reads, 0, 'start 只订阅失效事件，不预拉全量模型元数据')
+    facts.source.refresh()
     await setImmediate()
     assert.equal(reads, 1)
     assert.deepEqual(facts.source.getSnapshot()('magpie', 'a'), { contextWindow: 1000000, images: 'unknown' })
@@ -230,6 +312,12 @@ await test('invalidation rereads facts and overlapping reads coalesce into one f
   const stop = facts.start()
   try {
     invalidate()
+    await setImmediate()
+    assert.equal(reads, 0, '首次打开弹窗前的失效事件不触发预拉')
+    facts.refresh()
+    await setImmediate()
+    assert.equal(reads, 1)
+    invalidate()
     assert.equal(reads, 1)
     first.resolve([{ provider: 'magpie', model: 'a', contextWindow: 1000000 }])
     await setImmediate()
@@ -247,6 +335,7 @@ await test('disposal prevents a late facts response from publishing', async () =
   const pending = Promise.withResolvers()
   const facts = createFactsSource({ loadFacts: () => pending.promise })
   const stop = facts.start()
+  facts.refresh()
   await setImmediate()
   const before = facts.source.getSnapshot()
   stop()
@@ -265,6 +354,7 @@ await test('a failed facts read leaves the previous lookup in place', async () =
   })
   const stop = facts.start()
   try {
+    facts.refresh()
     await setImmediate()
     fail = true
     facts.refresh()

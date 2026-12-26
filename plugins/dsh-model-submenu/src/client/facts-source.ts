@@ -6,6 +6,7 @@ export type ModelFactsLookup = (provider: string, model: string) => ModelFacts
 export interface FactsSource {
   getSnapshot(): ModelFactsLookup
   subscribe(listener: () => void): () => void
+  refresh(): void
 }
 
 const EMPTY: ModelFactsLookup = () => ({ contextWindow: undefined, images: 'unknown' })
@@ -30,11 +31,13 @@ export function createFactsSource(deps: {
         listeners.add(listener)
         return () => { listeners.delete(listener) }
       },
+      refresh: () => readOnDemand?.(),
     },
     refresh: () => readOnDemand?.(),
     start: () => {
       stop?.()
       const lifetime = new AbortController()
+      let requested = false
       let reading = false
       let queued = false
       const publish = (rows: readonly ModelFactsRow[]) => {
@@ -60,8 +63,13 @@ export function createFactsSource(deps: {
           }
         })()
       }
-      const offInvalidation = deps.subscribeInvalidation?.(() => read(true))
-      readOnDemand = () => read(false)
+      const offInvalidation = deps.subscribeInvalidation?.(() => {
+        if (requested) read(true)
+      })
+      readOnDemand = () => {
+        requested = true
+        read(false)
+      }
       stop = () => {
         if (lifetime.signal.aborted) return
         lifetime.abort()
@@ -70,7 +78,6 @@ export function createFactsSource(deps: {
         readOnDemand = undefined
         stop = undefined
       }
-      read(false)
       return stop
     },
   }

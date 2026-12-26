@@ -1,20 +1,25 @@
-import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection';
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '@deepseek-ai/dsh-agent';
+import type {} from '@deepseek-ai/dsh-client-connection';
+import type {} from '@deepseek-ai/dsh-credentials';
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
+import type { SessionId } from '@deepseek-ai/dsh-session';
+import type {} from '@deepseek-ai/dsh-session-persistence';
+import type {} from '@deepseek-ai/dsh-settings';
 import type { ProbeResult } from './contract.ts';
 import { choiceFor, SETTINGS_NAMESPACE, type SessionChoice } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
-import type { CredentialsServiceLike } from './server/credentials.ts';
 import {
   hasRecordedRoute,
   isSubagent,
   readDelegatedTask,
   resolveRootSessionId,
-  type SessionHeaderLike,
   type SessionLike,
 } from './server/identity.ts';
 import { JudgeBudget } from './server/judge-budget.ts';
 import { probeJudge } from './server/judge-client.ts';
 import { createJudgeCredentials } from './server/judge-credentials.ts';
-import { createJudgePolicy, type JudgeLlm } from './server/judge-policy.ts';
+import { createJudgePolicy } from './server/judge-policy.ts';
 import { LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
 import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings, TypeRow } from './server/types.ts';
@@ -25,22 +30,6 @@ export const inject = ['credentials', 'sessions'];
 
 export { Config } from './server/config.ts';
 
-interface SettingsLike {
-  configure(presentation: { auto?: boolean }, owner?: unknown): () => void;
-}
-
-interface HostContext {
-  credentials: CredentialsServiceLike;
-  sessions: { get(id: string): unknown };
-  settings: SettingsLike;
-  fiber: unknown;
-  get(name: 'sessionPersistence'): { stat(id: string): Promise<{ header: SessionHeaderLike } | undefined> } | undefined;
-  get(name: 'llm'): JudgeLlm | undefined;
-  on(event: string, listener: (...args: any[]) => unknown): () => void;
-  effect(factory: () => void | (() => void | Promise<void>), label?: string): unknown;
-  inject(names: string[] | string, callback: (ctx: HostContext) => void | (() => void)): void;
-}
-
 interface ModelRoute {
   provider: string;
   model: string;
@@ -48,18 +37,6 @@ interface ModelRoute {
 
 interface RouteSelection extends ModelRoute {
   reasoningEffort?: string;
-}
-
-interface AgentModelLike {
-  current(): RouteSelection | undefined;
-  select(selection: RouteSelection): void;
-}
-
-interface RequestAgent {
-  id: string;
-  options: { subagentDepth?: number };
-  session: SessionLike;
-  model: AgentModelLike;
 }
 
 const JUDGED_LIMIT = 500;
@@ -79,7 +56,7 @@ class JudgedChildren {
   }
 }
 
-export function apply(ctx: HostContext, config: PluginConfigRefs): void {
+export function apply(ctx: Context, config: PluginConfigRefs): void {
   const log = new LogStore();
   const lifetime = new AbortController();
   const judged = new JudgedChildren();
@@ -102,9 +79,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
     );
   });
 
-  ctx.on('agent/created', async ({ agent, source, signal }: {
-    agent?: RequestAgent; source: string; signal?: AbortSignal;
-  }) => {
+  ctx.on('agent/created', async ({ agent, source, signal }): Promise<undefined> => {
     const cancellation = cancelWith(signal);
     if (agent === undefined || !isSubagent(agent) || judged.has(agent.id) || cancellation.aborted) return;
     if (source !== 'startup' && source !== 'resume') return;
@@ -129,12 +104,13 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       status: DispatchLogStatus, reason?: DispatchLogReason, matched?: TypeRow, metrics?: JudgeMetrics, selected?: RouteSelection,
     ) => {
       const now = policy.settings();
-      if (cancellation.aborted || !now.logEnabled || !dispatchEnabled(now)) return;
+      if (cancellation.aborted || !now.logEnabled || !dispatchEnabled(now)) return undefined;
       log.append(buildEntry({
         route: selected ?? agent.model.current(), status, stage, reason, matched, metrics,
         taskText: now.logDetails ? taskText : undefined, details: now.logDetails,
         timings, latencyMs: budget.elapsed(),
       }));
+      return undefined;
     };
 
     try {
@@ -142,12 +118,12 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
       const resolveRoot = hasOverrides(settings);
       if (!resolveRoot && !settings.enabled) return;
       if (resumed && hasRecordedRoute(agent.session, resumed)) return;
-      const lookup = (id: string) => ctx.sessions.get(id) as SessionLike | undefined;
+      const lookup = (id: string) => ctx.sessions.get(id as SessionId) as SessionLike | undefined;
       const parentId = agent.session.header.parentSession;
       if (resolveRoot && parentId) {
         rootId = await budget.run(() => resolveRootSessionId(parentId, async (id) => {
           budget.check();
-          return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id))?.header;
+          return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id as SessionId))?.header;
         }));
         settings = policy.settings();
       }
@@ -211,7 +187,11 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
           const current = readSession();
           reason = current === undefined || !policy.planIsCurrent(plan, current) ? 'settings-changed' : checkTask();
         }
-        if (reason === undefined) agent.model.select(route);
+        if (reason === undefined) agent.model.select({
+          provider: route.provider,
+          model: route.model,
+          ...(route.reasoningEffort !== undefined ? { reasoningEffort: route.reasoningEffort as ReasoningEffortId } : {}),
+        });
       } catch {
         reason = budget.expired() ? 'timeout' : 'unavailable-route';
       } finally {
@@ -249,9 +229,7 @@ export function apply(ctx: HostContext, config: PluginConfigRefs): void {
         }
       },
     });
-    const disposers = routes.map((route) =>
-      (connectionCtx as HostContext & { connection: HostConnectionHandle }).connection.fetch.register(route)
-    );
+    const disposers = routes.map((route) => connectionCtx.connection.fetch.register(route));
     return () => {
       for (const dispose of disposers) void Promise.resolve(dispose()).catch(() => {});
     };

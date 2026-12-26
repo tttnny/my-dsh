@@ -72,6 +72,9 @@ function assertNoHoverHide(list) {
   }
 }
 assertNoHoverHide(rules);
+const hoverFade = rules.find((rule) => rule.selectorText === `${rowSelector}:hover::after`);
+assert.equal(hoverFade?.style.getPropertyValue('opacity'), '0', 'hover fades the running marker for row actions');
+assert.equal(hoverFade?.style.getPropertyValue('animation'), 'none', 'hover stops opacity keyframes so the fade wins');
 const menu = rules.find((rule) => rule.selectorText === `${rowSelector}:has([aria-expanded='true'])::after`);
 assert.equal(menu.style.getPropertyValue('visibility'), 'hidden');
 const reducedMotion = rules.find((rule) => rule.conditionText === '(prefers-reduced-motion: reduce)').cssRules[0];

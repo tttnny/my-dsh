@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 import { dshSourceDir, git, sourceTag } from './lib/dsh-source.mjs';
 import {
@@ -54,7 +54,13 @@ for (const key of Object.keys(args)) {
 }
 const root = repoRoot(resolve(join(import.meta.dirname, '..')));
 const home = dshHome();
-const kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : process.env.DSH_KERNEL_VERSION);
+let kernel;
+try {
+  kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : process.env.DSH_KERNEL_VERSION);
+} catch (error) {
+  console.error(`dsh-env: ${error.message}`);
+  process.exit(1);
+}
 const installed = installedKernels();
 const baselines = kernelBaselines(kernel);
 const launcher = launcherDir();
@@ -62,25 +68,60 @@ const activeProfile = process.env.DSH_PROFILE ?? 'web';
 const profile = profiles(home).find((entry) => entry.name === activeProfile);
 const running = runningInstances().filter((instance) => instance.profile === activeProfile);
 const sourceDir = dshSourceDir(root);
-let sourceGit = { head: null, tag: null, ahead: null };
-if (sourceDir) {
-  const head = git(sourceDir, ['rev-parse', '--short', 'HEAD']);
-  const tag = sourceTag(kernel.version);
-  const found = git(sourceDir, ['rev-parse', '--verify', '--quiet', 'refs/tags/' + tag]);
-  let ahead = null;
-  if (head.status === 0 && found.status === 0) {
-    const count = git(sourceDir, ['rev-list', '--count', tag + '..HEAD']);
-    if (count.status === 0) ahead = Number(count.stdout.trim());
+
+function findPnpmStore(pkgDir) {
+  for (let cur = pkgDir; ; cur = join(cur, '..')) {
+    const candidates = basename(cur) === 'node_modules' ? [join(cur, '.pnpm')] : [join(cur, 'node_modules/.pnpm')];
+    for (const candidate of candidates) {
+      try {
+        if (statSync(candidate).isDirectory()) return candidate;
+      } catch {
+      }
+    }
+    if (resolve(cur, '..') === resolve(cur)) break;
   }
-  sourceGit = { head: head.status === 0 ? head.stdout.trim() : null, tag: found.status === 0 ? tag : null, ahead };
+  return null;
 }
 
-let sourceGuideExtra = [];
-if (sourceDir && sourceGit.tag) {
-  const guideDirs = (rev) => git(sourceDir, ['ls-tree', '--name-only', rev + ':docs/upgrade-guide']).stdout
-    .split('\n').filter(Boolean);
-  const inTag = guideDirs(sourceGit.tag);
-  sourceGuideExtra = guideDirs('HEAD').filter((name) => !inTag.includes(name));
+function computeSourceState(dir, tag) {
+  if (!dir) return { git: { head: null, tag: null, ahead: null }, added: [], topDirs: [], guideOk: false };
+  const head = git(dir, ['rev-parse', '--short', 'HEAD']);
+  const headFull = git(dir, ['rev-parse', 'HEAD']);
+  const tagCommit = git(dir, ['rev-parse', '--verify', '--quiet', tag + '^{commit}']);
+  let ahead = null;
+  let behind = null;
+  let diverged = false;
+  if (headFull.status === 0 && tagCommit.status === 0) {
+    const lr = git(dir, ['rev-list', '--left-right', '--count', `${tag}...HEAD`]);
+    if (lr.status === 0) {
+      const [l, r] = lr.stdout.trim().split(/\s+/u).map(Number);
+      if (Number.isFinite(l) && Number.isFinite(r)) {
+        behind = l;
+        ahead = r;
+        diverged = ahead > 0 && behind > 0;
+      }
+    }
+  }
+  const gitState = {
+    head: head.status === 0 ? head.stdout.trim() : null,
+    headSha: headFull.status === 0 ? headFull.stdout.trim() : null,
+    tag: tagCommit.status === 0 ? tag : null,
+    tagSha: tagCommit.status === 0 ? tagCommit.stdout.trim() : null,
+    ahead,
+    behind,
+    diverged,
+  };
+  if (!gitState.tag) return { git: gitState, added: [], topDirs: [], guideOk: false };
+  const lsTag = git(dir, ['ls-tree', '--name-only', tag + ':docs/upgrade-guide']);
+  const lsHead = git(dir, ['ls-tree', '--name-only', 'HEAD:docs/upgrade-guide']);
+  const topDirs = lsTag.status === 0 && lsHead.status === 0
+    ? lsHead.stdout.split('\n').filter(Boolean).filter((name) => !lsTag.stdout.split('\n').includes(name))
+    : [];
+  const diff = git(dir, ['diff', '--name-status', '--no-renames', tag, 'HEAD', '--', 'docs/upgrade-guide']);
+  if (diff.status !== 0) return { git: gitState, added: [], topDirs, guideOk: false };
+  const added = diff.stdout.split('\n').filter(Boolean).map((line) => line.split('\t'))
+    .filter(([status, path]) => status === 'A' && path && path.endsWith('/guide.md')).map(([, path]) => path);
+  return { git: gitState, added, topDirs, guideOk: true };
 }
 
 function newestMtime(dir) {
@@ -112,6 +153,10 @@ function instanceOrigin(value) {
   }
 }
 
+const sourceState = computeSourceState(sourceDir, sourceTag(kernel.version));
+const sourceGit = sourceState.git;
+const store = findPnpmStore(kernel.pkgDir);
+
 const report = {
   repo: root,
   dshHome: home,
@@ -120,10 +165,11 @@ const report = {
   profileExists: profile !== undefined,
   kernelVersion: kernel.version,
   kernelDir: kernel.dir,
+  kernelPkgDir: kernel.pkgDir,
   installedKernels: installed.map((entry) => entry.version),
-  kernelPkg: join(kernel.dir, 'node_modules/@deepseek-ai/dsh/package.json'),
-  kernelReal: realpathSync(join(kernel.dir, 'node_modules/@deepseek-ai/dsh')),
-  kernelStore: join(kernel.dir, 'node_modules/.pnpm'),
+  kernelPkg: join(kernel.pkgDir, 'package.json'),
+  kernelReal: realpathSync(kernel.pkgDir),
+  kernelStore: store,
   kernelPresetsDir: kernelPresetsDir(kernel) ?? null,
   dshBin: kernel.bin,
   dshBinExists: existsSync(kernel.bin),
@@ -133,7 +179,12 @@ const report = {
   sourceHead: sourceGit.head,
   sourceTag: sourceGit.tag,
   sourceAhead: sourceGit.ahead,
-  sourceGuideExtra,
+  sourceBehind: sourceGit.behind ?? null,
+  sourceDiverged: sourceGit.diverged ?? false,
+  sourceHeadSha: sourceGit.headSha ?? null,
+  sourceTagSha: sourceGit.tagSha ?? null,
+  sourceGuideExtra: sourceState.topDirs,
+  sourceGuideAddedFiles: sourceState.added,
   running: running.map((instance) => ({
     url: instanceOrigin(instance.url),
     log: instance.logPath,
@@ -142,6 +193,28 @@ const report = {
   })),
 };
 
+function sourceStatusText(r) {
+  if (!r.sourceDir) return '（源码目录不存在）';
+  if (!r.sourceTag) return 'HEAD ' + r.sourceHead + '；找不到 dsh-v' + r.kernelVersion + ' tag——不能当该版本源码读';
+  if (r.sourceAhead === null || r.sourceBehind === null) return r.sourceHead + '；无法计算与 ' + r.sourceTag + ' 的提交差异';
+  if (r.sourceAhead === 0 && r.sourceBehind === 0) {
+    if (r.sourceHeadSha && r.sourceHeadSha === r.sourceTagSha) return r.sourceHead + '；HEAD 与 ' + r.sourceTag + ' 指向同一提交';
+    return r.sourceHead + '；HEAD 与 ' + r.sourceTag + ' 无相互独有提交（不同 SHA）';
+  }
+  if (r.sourceBehind > 0 && r.sourceAhead === 0) return r.sourceHead + '；HEAD 落后于 ' + r.sourceTag + ' 共 ' + r.sourceBehind + ' 个提交——读运行版本请用 git show ' + r.sourceTag + ':<路径>';
+  if (r.sourceAhead > 0 && r.sourceBehind === 0) return r.sourceHead + '；HEAD 比 ' + r.sourceTag + ' 多 ' + r.sourceAhead + ' 个提交——读运行版本请用 git show ' + r.sourceTag + ':<路径> 或已安装内核';
+  return r.sourceHead + '；HEAD 与 ' + r.sourceTag + ' 已分叉（HEAD 独有 ' + r.sourceAhead + '、tag 侧独有 ' + r.sourceBehind + '）';
+}
+
+function sourceGuideText(r) {
+  if (!r.sourceTag) return '（没有源码 tag，不比较）';
+  if (r.sourceGuideAddedFiles.length > 0) {
+    const sample = r.sourceGuideAddedFiles.slice(0, 3).map((p) => p.split('/').slice(2, 4).join('/')).join('、');
+    return `HEAD 比 ${r.sourceTag} 在 docs/upgrade-guide 新增 ${r.sourceGuideAddedFiles.length} 篇指南（如 ${sample}）。若目标为未发布 checkout，请按 upgrading.md rule 5 对照目标代码核实是否已生效`;
+  }
+  return `docs/upgrade-guide 与 ${r.sourceTag} 无文件级新增`;
+}
+
 if (args.json === true) {
   console.log(JSON.stringify(report, null, 2));
 } else {
@@ -149,21 +222,23 @@ if (args.json === true) {
     ['仓库根', report.repo],
     ['DSH_HOME', report.dshHome],
     ['profile', `${report.profile}${report.profileExists ? '' : '（不存在）'} → ${report.profileDir}`],
-    ['内核', `${report.kernelVersion}（${report.kernelDir}）`],
-    ['已装内核', report.installedKernels.map((version) => (version === report.kernelVersion ? `${version} ← 在用` : version)).join('、')],
+    ['内核', `${report.kernelVersion}（${report.kernelPkgDir}）`],
+    ['已装内核', report.installedKernels.map((version) => (version === report.kernelVersion ? `${version} ← 在用` : version)).join('、') || '（无）'],
     ['内核实现', report.kernelReal],
-    ['内核包仓', report.kernelStore],
+    ['内核包仓', report.kernelStore ?? '（非 pnpm 布局（npm node_modules））'],
     ['官方 preset', report.kernelPresetsDir ?? '（这台机器没装 @deepseek-ai/dsh-web-app）'],
     ['dsh 二进制', `${report.dshBin}${report.dshBinExists ? '' : '（不存在）'}`],
-    ['内核对齐目标', `engines.dsh >=${report.baselines.dsh} · cordis ${report.baselines.cordis ?? '（内核未声明）'} · schemastery ${report.baselines.schemastery ?? '（内核未声明）'}`],
+    ['内核对齐目标', `engines.dsh ^${report.baselines.dsh} · cordis ${report.baselines.cordis ?? '（内核未声明）'} · schemastery ${report.baselines.schemastery ?? '（内核未声明）'}`],
     ['启动器', report.launcherDir ?? '（找不到）'],
     ['DSH 源码', report.sourceDir ?? '（找不到：默认找仓库同级的 ../github/deepseek-harness，或设 DSH_SOURCE）'],
-    ['DSH 源码状态', !report.sourceDir ? '（源码目录不存在）' : report.sourceTag ? (report.sourceHead + (report.sourceAhead > 0 ? '；HEAD 比 ' + report.sourceTag + ' 多 ' + report.sourceAhead + ' 个提交——读运行版本用 git show ' + report.sourceTag + ':<路径> 或已安装内核' : '；HEAD 与 ' + report.sourceTag + ' 对齐')) : 'HEAD ' + report.sourceHead + '；找不到 dsh-v' + report.kernelVersion + ' tag——不能当该版本源码读'],
-    ['源码指南', !report.sourceTag ? '（没有源码 tag，不比较）' : report.sourceGuideExtra.length > 0 ? 'HEAD 比 ' + report.sourceTag + ' 多 ' + report.sourceGuideExtra.join('、') + ' —— post-tag 指南，不当本次升级依据；按 tag 的 docs/upgrade-guide 读' : '与 ' + report.sourceTag + ' 的 docs/upgrade-guide 对齐'],
+    ['DSH 源码状态', sourceStatusText(report)],
+    ['源码指南', sourceGuideText(report)],
   ];
   for (const instance of report.running) {
     lines.push(['运行中实例', `${instance.url ?? '（没有 HTTP 地址）'}\n${' '.repeat(16)}实例日志 ${instance.log}`]);
-    if (instance.stale.length > 0) {
+    if (instance.startedAt === null) {
+      lines.push(['实例产物', '无法确认实例本次启动时间，跳过新旧判断']);
+    } else if (instance.stale.length > 0) {
       lines.push(['实例产物', `${instance.stale.length} 个包的 lib/ 比实例启动新（宿主半边需在插件管理器重组 profile 才生效）`]);
     }
   }

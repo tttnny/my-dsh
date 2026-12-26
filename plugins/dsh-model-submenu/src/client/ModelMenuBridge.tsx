@@ -1,11 +1,8 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { createPortal } from 'react-dom'
-import { IconChevronRightOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { QUICK_MODELS_PANE, QuickModelsOption } from './QuickModels.tsx'
 import type { PickerStore } from './picker-state.ts'
-import css from './ModelOptions.module.css'
 
 const ROW_READY_TIMEOUT_MS = 120
 
@@ -22,12 +19,10 @@ type ModelMenuBridgeProps = PropsRuntime<'conversation.input.model.options'>
   & { readonly sessionId: string; readonly picker: PickerStore }
 
 export function ModelMenuBridge(props: ModelMenuBridgeProps) {
-  const { available, directory, dismiss, locked, openPane, picker, sessionId, t } = props
+  const { available, directory, locked, openPane, t } = props
   const marker = useRef<HTMLSpanElement>(null)
   const activate = useRef<() => void>(() => {})
-  const [override, setOverride] = useState<HTMLSpanElement | 'fallback' | null>(null)
-  const pending = useSyncExternalStore((listener) => directory.subscribe(listener), () => directory.getSnapshot().pending)
-  const busy = locked || pending !== null
+  const [fallback, setFallback] = useState(false)
 
   useLayoutEffect(() => {
     activate.current = () => {
@@ -39,7 +34,7 @@ export function ModelMenuBridge(props: ModelMenuBridgeProps) {
 
   useLayoutEffect(() => {
     if (!available) {
-      setOverride(null)
+      setFallback(false)
       return
     }
 
@@ -67,17 +62,13 @@ export function ModelMenuBridge(props: ModelMenuBridgeProps) {
       settled = true
       stopWaiting()
       restore()
-      setOverride('fallback')
+      setFallback(true)
     }
     const attempt = (): boolean => {
       if (cancelled || settled) return true
       const row = findModelRow(marker.current)
       if (row === null) return false
       try {
-        const mount = row.ownerDocument.createElement('span')
-        mount.style.display = 'contents'
-        row.after(mount)
-        undo.push(() => mount.remove())
         for (const [name, value] of [['data-model-menu-pane', QUICK_MODELS_PANE], ['aria-haspopup', 'menu']] as const) {
           const previous = row.getAttribute(name)
           row.setAttribute(name, value)
@@ -96,7 +87,7 @@ export function ModelMenuBridge(props: ModelMenuBridgeProps) {
         undo.push(() => row.removeEventListener('click', redirect, true))
         settled = true
         stopWaiting()
-        setOverride(mount)
+        setFallback(false)
         return true
       } catch {
         restore()
@@ -146,25 +137,6 @@ export function ModelMenuBridge(props: ModelMenuBridgeProps) {
   if (!available) return null
   return <>
     <span ref={marker} hidden />
-    {override === 'fallback' ? <QuickModelsOption {...props} /> : override !== null && createPortal(
-      <Tooltip label={t('picker.browseAll')} delayMs={300} disabled={busy} portal>
-        <button
-          className={css.modelBrowse}
-          type="button"
-          role="menuitem"
-          aria-haspopup="dialog"
-          aria-label={t('picker.browseAll')}
-          disabled={busy}
-          onClick={() => {
-            if (locked || directory.getSnapshot().pending !== null) return
-            dismiss()
-            picker.open(sessionId)
-          }}
-        >
-          <IconChevronRightOutlineRegular size={12} />
-        </button>
-      </Tooltip>,
-      override,
-    )}
+    {fallback && <QuickModelsOption {...props} />}
   </>
 }

@@ -6,7 +6,7 @@ export function webServerOf(ctx) {
 
 export function withWebServices(ctx, callback) {
   if (typeof ctx.inject === 'function') {
-    ctx.inject(['connection', 'connection.authentication', 'webServer'], (scope) => {
+    ctx.inject(['connection', 'connection:authentication', 'webServer'], (scope) => {
       callback(scope)
     })
     return

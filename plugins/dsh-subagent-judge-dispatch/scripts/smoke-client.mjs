@@ -131,8 +131,8 @@ const services = {
       } };
     } },
   },
-  'remote.models': tolerant,
-  'remote.credentials': tolerant,
+  'remote:models': tolerant,
+  'remote:credentials': tolerant,
 };
 
 function makeCtx(declared = []) {
@@ -200,9 +200,9 @@ check('卡片只读取本插件配置表单', formLookups.every(namespace => nam
 await exported.dispatchCardStore.loadModels();
 check('模型选项来自 remote.models.catalog()', catalogReads === 1
   && exported.dispatchCardStore.getState().models.some(option => option.provider === 'p' && option.model === 'm'));
-check('卡片声明了 models 服务且不依赖 session 服务', (exported.inject ?? []).includes('remote.models')
-  && !exported.inject.includes('remote.session'));
-check('卡片声明了凭据服务（判断密钥的写入通道）', (exported.inject ?? []).includes('remote.credentials'));
+check('卡片声明了 models 服务且不依赖 session 服务', (exported.inject ?? []).includes('remote:models')
+  && !exported.inject.includes('remote:session'));
+check('卡片声明了凭据服务（判断密钥的写入通道）', (exported.inject ?? []).includes('remote:credentials'));
 check('卡片以「宿主在服务本插件条目」为挂载条件', JSON.stringify(servedWatches[0]) === '["dsh-subagent-judge-dispatch"]');
 check('store 订阅了共享配置表单', formSubscribes > 0);
 check('加载期间表单订阅仍然活跃', activeFormSubscriptions === 1);
@@ -274,6 +274,7 @@ check('模型菜单摘要行按宿主团队样式：34px、左右 8px、tertiary
   summaryRule.includes('height: 34px') && summaryRule.includes('padding: 0 8px')
     && /\.dsh-judge-summary-label\s*\{[^}]*flex:\s*1[^}]*text-overflow:\s*ellipsis/.test(cssText)
     && /\.dsh-judge-summary-state, \.dsh-judge-summary-chevron\s*\{[^}]*--dsw-alias-label-tertiary/.test(cssText));
+check('模型菜单开启态不标蓝不加粗，与宿主菜单值一致', !cssText.includes('.dsh-judge-summary-state[data-enabled]'));
 const paneChoiceRule = /\.dsh-judge-pane-choice\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
 check('设置 pane 的四选一行按宿主团队样式，不再带摘要与说明的样式',
   paneChoiceRule.includes('min-height: 34px') && paneChoiceRule.includes('padding: 0 8px')

@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { versionInRange } from './dsh-range.mjs';
 
 export const AGENT_DOCS = [
   'AGENTS.md',
@@ -11,6 +12,7 @@ export const AGENT_DOCS = [
 
 const ABSOLUTE_PATH = /(?:^|[\s`"'(])(?:\/Users\/|\/home\/|~\/|[A-Za-z]:\\Users\\)/u;
 const VERSION = /\bdsh-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/gu;
+const README_KERNEL_VERSION = /\bDSH\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/gu;
 const IGNORE = /<!--\s*agent-docs:\s*ignore\s*-->/u;
 const IGNORE_NEXT = /<!--\s*agent-docs:\s*ignore-next-line\s*-->/u;
 
@@ -79,7 +81,7 @@ function linkedPath(raw) {
 
 function linksIn(text) {
   const out = [];
-  const source = linesOutsideFences(text).map(row => row.visible ? row.line : '').join('\n');
+  const source = linesOutsideFences(text).map(row => row.visible ? row.line.replace(/`[^`]*`/gu, '') : '').join('\n');
   const pattern = /!?\[[^\]]*\]\(((?:<[^>]+>|[^()]|\([^()]*\))+)\)/gu;
   for (const match of source.matchAll(pattern)) out.push(match[1].trim());
   return out;
@@ -116,7 +118,8 @@ function scriptsIn(text) {
 }
 
 function packageScripts(root) {
-  const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const rootPkgPath = join(root, 'package.json');
+  const rootPkg = existsSync(rootPkgPath) ? JSON.parse(readFileSync(rootPkgPath, 'utf8')) : {};
   const rootScripts = new Set(Object.keys(rootPkg.scripts ?? {}));
   const anyScripts = new Set(rootScripts);
   const packages = [];
@@ -135,37 +138,49 @@ function packageScripts(root) {
   return { rootScripts, anyScripts, packages };
 }
 
-function declaredVersions(root) {
-  const { packages } = packageScripts(root);
-  const versions = new Set();
-  for (const pkg of packages) {
-    for (const range of [pkg.engines?.dsh, ...Object.entries(pkg.peerDependencies ?? {})
-      .filter(([name]) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
-      .map(([, range]) => range)]) {
-      if (typeof range !== 'string') continue;
-      for (const match of range.matchAll(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/gu)) versions.add(match[0]);
+export function collectMarkdownDocs(root, packages = []) {
+  const out = new Set();
+  const baseIgnored = new Set(['node_modules', 'lib', 'dist', 'tmp', '.git', 'skills', 'upstream', 'archive']);
+  const walk = (dir, ignoredDirs, vendoredDir) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || ignoredDirs.has(entry.name)) continue;
+      const path = join(dir, entry.name);
+      if (vendoredDir && path === vendoredDir) continue;
+      if (entry.isDirectory()) walk(path, ignoredDirs, vendoredDir);
+      else if (entry.name.endsWith('.md')) out.add(relative(root, path).split('\\').join('/'));
     }
+  };
+  walk(join(root, 'docs'), baseIgnored);
+  const packageIgnored = new Set(baseIgnored);
+  packageIgnored.delete('skills');
+  for (const entry of packages) {
+    const dir = entry.dir ?? join(root, `plugins/${String(entry.pkg?.name ?? '').split('/')[1]}`);
+    if (!dir || !existsSync(dir)) continue;
+    const lock = join(dir, 'upstream-lock.json');
+    let vendored;
+    try {
+      vendored = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')).vendored : undefined;
+    } catch {
+      vendored = undefined;
+    }
+    const vendoredDir = typeof vendored === 'string' ? resolve(dir, vendored) : undefined;
+    walk(dir, packageIgnored, vendoredDir);
   }
-  return versions;
+  for (const file of ['README.md', 'AGENTS.md', 'tools/README.md']) {
+    if (existsSync(join(root, file))) out.add(file);
+  }
+  return [...out].sort();
 }
 
-export function checkAgentDocs({ root = resolve(import.meta.dirname, '../..') } = {}) {
+export function checkAgentDocs({ root = resolve(import.meta.dirname, '../..'), packages: packageEntries } = {}) {
   const errors = [];
   const stats = [];
-  const declared = declaredVersions(root);
-  const { rootScripts, anyScripts } = packageScripts(root);
+  const { rootScripts, anyScripts, packages } = packageScripts(root);
+  const ranges = [...new Set(packages.map(pkg => pkg.engines?.dsh).filter(range => typeof range === 'string' && range.trim() !== ''))];
+  const versionOk = version => ranges.some(range => versionInRange(version, range));
 
-  for (const doc of AGENT_DOCS) {
-    const path = join(root, doc);
-    if (!existsSync(path)) {
-      errors.push(`${doc}: 文件不存在`);
-      continue;
-    }
-    const text = readFileSync(path, 'utf8');
-    stats.push({ path: doc, bytes: Buffer.byteLength(text) });
-    const rows = linesOutsideFences(text);
-    const skipped = ignored(rows);
-
+  function checkLinks(doc, text) {
     const ownAnchors = anchors(text);
     for (const raw of linksIn(text)) {
       let parsed;
@@ -182,7 +197,7 @@ export function checkAgentDocs({ root = resolve(import.meta.dirname, '../..') } 
         continue;
       }
       if (/^[a-z][a-z0-9+.-]*:/iu.test(parsed.path)) continue;
-      const target = resolve(dirname(path), parsed.path);
+      const target = resolve(root, dirname(doc), parsed.path);
       if (!existsSync(target)) {
         errors.push(`${doc}: 链接目标不存在 ${parsed.path}`);
         continue;
@@ -192,6 +207,20 @@ export function checkAgentDocs({ root = resolve(import.meta.dirname, '../..') } 
         if (!targetAnchors.has(parsed.anchor)) errors.push(`${doc}: 链接锚点不存在 ${parsed.path}#${parsed.anchor}`);
       }
     }
+  }
+
+  for (const doc of AGENT_DOCS) {
+    const path = join(root, doc);
+    if (!existsSync(path)) {
+      errors.push(`${doc}: 文件不存在`);
+      continue;
+    }
+    const text = readFileSync(path, 'utf8');
+    stats.push({ path: doc, bytes: Buffer.byteLength(text) });
+    const rows = linesOutsideFences(text);
+    const skipped = ignored(rows);
+
+    checkLinks(doc, text);
 
     for (const target of commandPaths(text)) {
       if (target.startsWith('<') || target.includes('*')) continue;
@@ -208,24 +237,63 @@ export function checkAgentDocs({ root = resolve(import.meta.dirname, '../..') } 
       if (!row.visible || skipped.has(row.index) || IGNORE.test(row.line)) continue;
       if (ABSOLUTE_PATH.test(row.line)) errors.push(`${doc}:${row.index + 1}: 机器特定绝对路径`);
       for (const match of row.line.matchAll(VERSION)) {
-        if (!declared.has(match[1])) errors.push(`${doc}:${row.index + 1}: 未声明的 DSH 版本 ${match[1]}`);
+        if (!versionOk(match[1])) errors.push(`${doc}:${row.index + 1}: 未声明的 DSH 版本 ${match[1]}`);
       }
     }
+  }
+
+  const readmePath = join(root, 'README.md');
+  if (existsSync(readmePath)) {
+    const text = readFileSync(readmePath, 'utf8');
+    checkLinks('README.md', text);
+    const skipped = ignored(linesOutsideFences(text));
+    for (const row of linesOutsideFences(text)) {
+      if (!row.visible || skipped.has(row.index) || IGNORE.test(row.line)) continue;
+      if (ABSOLUTE_PATH.test(row.line)) errors.push(`README.md:${row.index + 1}: 机器特定绝对路径`);
+      for (const match of row.line.matchAll(VERSION)) {
+        if (!versionOk(match[1])) errors.push(`README.md:${row.index + 1}: 未声明的 DSH 版本 ${match[1]}`);
+      }
+      for (const match of row.line.matchAll(README_KERNEL_VERSION)) {
+        if (!versionOk(match[1])) errors.push(`README.md:${row.index + 1}: 未声明的 DSH 版本 ${match[1]}`);
+      }
+    }
+  }
+
+  const known = new Set([...AGENT_DOCS, 'README.md']);
+  const mdPackages = packageEntries ?? [];
+  const mdFiles = packageEntries
+    ? collectMarkdownDocs(root, mdPackages)
+    : collectMarkdownDocsFromAllPackages(root);
+  for (const doc of mdFiles) {
+    if (known.has(doc)) continue;
+    const path = join(root, doc);
+    if (existsSync(path)) checkLinks(doc, readFileSync(path, 'utf8'));
   }
 
   return { ok: errors.length === 0, errors, stats };
 }
 
+function collectMarkdownDocsFromAllPackages(root) {
+  const packages = [];
+  for (const top of ['plugins', 'presets']) {
+    const base = join(root, top);
+    if (!existsSync(base)) continue;
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (entry.isDirectory()) packages.push({ dir: join(base, entry.name), pkg: {} });
+    }
+  }
+  return collectMarkdownDocs(root, packages);
+}
+
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log('用法 node scripts/check/agent-docs.mjs');
-    console.log('检查 agent 文档的链接、锚点、命令路径、package 脚本、机器绝对路径与 DSH 版本声明。');
-    process.exitCode = 0;
+    console.log('检查 agent 文档的链接、锚点、命令路径、package 脚本、机器绝对路径与 DSH 版本声明（并统一检查仓库 Markdown 链接）。');
   } else {
     const result = checkAgentDocs();
     if (result.ok) {
       const total = result.stats.reduce((sum, item) => sum + item.bytes, 0);
-      console.log(`✓ ${result.stats.length} 份 agent 文档，${total} 字节`);
+      console.log(`✓ ${result.stats.length} 份 agent 文档与仓库 Markdown 链接，${total} 字节`);
     } else {
       for (const error of result.errors) console.error(`✗ ${error}`);
       process.exitCode = 1;

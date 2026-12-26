@@ -5,6 +5,7 @@ import {
   PREDICT_RANGES,
   REASONING_EFFORT_SET,
   isRecord,
+  listModelsCached,
   migrateLegacyConfig,
   resolveOptions,
   settingsPayload,
@@ -31,7 +32,7 @@ export function registerSettings(ctx, state) {
     scope.effect(() => scope.webServer.register({
       kind: 'exact',
       path: MODELS_ENDPOINT,
-      handler: (request, response) => serveModels(ctx, scope, request, response),
+      handler: (request, response) => serveModels(ctx, scope, state, request, response),
     }))
   })
 }
@@ -109,14 +110,14 @@ async function serveSettings(ctx, requestCtx, state, request, response) {
   }
 
   if (changesPair(enhanceChanges, state.options.enhance, nextEnhance)) {
-    const modelError = await validateModelPair(ctx, nextEnhance.provider, nextEnhance.model)
+    const modelError = await validateModelPair(ctx, state.modelCache, nextEnhance.provider, nextEnhance.model)
     if (modelError !== undefined) {
       respondJson(response, modelError.status, modelError.body)
       return
     }
   }
   if (changesPair(predictChanges, state.options.predict, nextPredict)) {
-    const modelError = await validateModelPair(ctx, nextPredict.provider, nextPredict.model)
+    const modelError = await validateModelPair(ctx, state.modelCache, nextPredict.provider, nextPredict.model)
     if (modelError !== undefined) {
       respondJson(response, modelError.status, modelError.body)
       return
@@ -200,7 +201,7 @@ function changesPair(changes, current, next) {
   return next.provider !== current.provider || next.model !== current.model
 }
 
-async function validateModelPair(ctx, provider, model) {
+async function validateModelPair(ctx, cache, provider, model) {
   const providerText = provider.trim()
   const modelText = model.trim()
   if (providerText === '' && modelText === '') return undefined
@@ -216,7 +217,7 @@ async function validateModelPair(ctx, provider, model) {
   if (!Array.isArray(providers) || !providers.some((item) => item.id === providerText)) {
     return { status: 400, body: { reason: 'invalid-model', field: 'provider' } }
   }
-  const models = await ctx.llm.listModels(providerText).catch(() => null)
+  const models = await listModelsCached(ctx, cache, providerText).catch(() => null)
   if (models === null) return { status: 503, body: { reason: 'models-unavailable' } }
   if (!Array.isArray(models) || !models.some((item) => item.id === modelText)) {
     return { status: 400, body: { reason: 'invalid-model', field: 'model' } }
@@ -224,7 +225,13 @@ async function validateModelPair(ctx, provider, model) {
   return undefined
 }
 
-async function serveModels(ctx, requestCtx, request, response) {
+function modelEfforts(model) {
+  const efforts = model?.reasoning?.efforts
+  if (!Array.isArray(efforts)) return undefined
+  return efforts.map((item) => (typeof item === 'string' ? item : item?.id)).filter((id) => typeof id === 'string' && id !== '')
+}
+
+async function serveModels(ctx, requestCtx, state, request, response) {
   const rejection = ownerRejection(requestCtx, request)
   if (rejection !== undefined) {
     respondJson(response, rejection.status, { reason: rejection.error })
@@ -241,9 +248,17 @@ async function serveModels(ctx, requestCtx, request, response) {
     respondJson(response, 503, { reason: 'models-unavailable' })
     return
   }
+  const cache = state?.modelCache
   const catalog = await Promise.allSettled(providers.map(async ({ id, name }) => {
-    const models = await ctx.llm.listModels(id)
-    return { id, name, models: models.map((model) => ({ id: model.id, name: model.name })) }
+    const models = await listModelsCached(ctx, cache, id)
+    return {
+      id,
+      name,
+      models: models.map((model) => {
+        const efforts = modelEfforts(model)
+        return { id: model.id, name: model.name, ...efforts === undefined ? {} : { efforts } }
+      }),
+    }
   }))
   if (catalog.length > 0 && catalog.every((item) => item.status === 'rejected')) {
     respondJson(response, 503, { reason: 'models-unavailable' })

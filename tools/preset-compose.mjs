@@ -24,6 +24,7 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+const requireKernel = process.env.DSH_REQUIRE_KERNEL === '1' || process.env.DSH_REQUIRE_KERNEL === 'true';
 const profile = typeof args.profile === 'string' ? args.profile : process.env.DSH_PROFILE ?? 'web';
 const ids = args.all === true ? undefined : args._;
 if (args.all !== true && (ids === undefined || ids.length === 0)) {
@@ -35,6 +36,10 @@ let kernel;
 try {
   kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined);
 } catch (error) {
+  if (requireKernel) {
+    console.error(`preset-compose: 要求 DSH_REQUIRE_KERNEL 内核可用，但无法定位内核（${error.message}）`);
+    process.exit(2);
+  }
   console.log(`preset-compose: 跳过（${error.message}）——组合解析要本机已装内核，CI 上跑不了`);
   process.exit(0);
 }

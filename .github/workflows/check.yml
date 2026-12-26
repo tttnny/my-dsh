@@ -23,5 +23,13 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Install target DSH kernel for contract checks
+        env:
+          TARGET_DSH: ${{ vars.TARGET_DSH_VERSION || '0.4.0-rc.1' }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dsh-kernel" --no-audit --no-fund "@deepseek-ai/dsh@${TARGET_DSH}"
+          echo "DSH_INSTALL_DIR=$RUNNER_TEMP/dsh-kernel/node_modules/@deepseek-ai/dsh" >> "$GITHUB_ENV"
+          echo "DSH_KERNEL_VERSION=$TARGET_DSH" >> "$GITHUB_ENV"
+
       - name: Check repository
-        run: npm run check
+        run: npm run check -- --install --require-kernel

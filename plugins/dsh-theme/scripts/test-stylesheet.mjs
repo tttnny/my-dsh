@@ -17,7 +17,7 @@ assert.deepEqual(DEFAULT_THEME_CONFIG, {
   palette: 'warm', fontPreset: 'native', markdown: true, typography: true,
   headings: true, quotes: true, tables: true, codeBlocks: true,
   rules: true, images: true, changedFiles: true, presentedFiles: true,
-  bubbles: true, questionReply: true, processActivity: true, cards: true,
+  bubbles: true, questionReply: true, processActivity: true,
   headerTabs: true, settingsNav: true,
   workspaceActivity: true, hoverPreview: true,
 });
@@ -30,6 +30,7 @@ assert.equal(normalizeThemeConfig({ headings: false }).headings, false);
 assert.equal(normalizeThemeConfig({ headerTabs: false }).headerTabs, false);
 assert.equal(normalizeThemeConfig({ headings: 'no' }).headings, true);
 assert.equal('inlineCode' in normalizeThemeConfig({ inlineCode: true }), false, 'removed field stays out of the config');
+assert.equal('cards' in normalizeThemeConfig({ cards: true }), false, 'removed cards field stays out of the config');
 assert.equal(normalizeThemeConfig({ palette: 'native' }).palette, 'native');
 assert.equal(normalizeThemeConfig({ palette: 'bogus' }).palette, 'warm');
 assert.deepEqual(PALETTES, ['native', 'warm', 'green']);
@@ -214,9 +215,10 @@ assert.equal(green['--dsw-alias-bg-layer-1'].light, '#eeeeee');
 assert.ok(ENHANCEMENT_THEME.includes('border-bottom: none;'));
 assert.ok(ENHANCEMENT_THEME.includes("[data-native-plus='on'][data-np-headings]"));
 assert.ok(ENHANCEMENT_THEME.includes("[data-native-plus='on'][data-np-tables]"));
-for (const attribute of ['data-np-bubbles', 'data-np-question-reply', 'data-np-process-activity', 'data-np-cards', 'data-np-settings-nav']) {
+for (const attribute of ['data-np-bubbles', 'data-np-question-reply', 'data-np-process-activity', 'data-np-settings-nav']) {
   assert.ok(ENHANCEMENT_THEME.includes(attribute), attribute);
 }
+assert.ok(!ENHANCEMENT_THEME.includes('data-np-cards'));
 assert.ok(!ENHANCEMENT_THEME.includes('data-np-focus-ring'));
 assert.ok(!ENHANCEMENT_THEME.includes('--dsh-np-focus-ring'));
 assert.ok(!ENHANCEMENT_THEME.includes('data-np-selected-state'));
@@ -234,7 +236,18 @@ assert.ok(!('--dsh-np-selected-fill' in WARM_ENHANCEMENT_VALUES), 'native fallba
 assert.ok(!THEME_COLOR_CSS.includes('data-native-plus'));
 assert.ok(!THEME_COLOR_CSS.includes('data-np-selected-state'));
 assert.ok(!ENHANCEMENT_THEME.includes('data-np-markdown'));
-assert.ok(ENHANCEMENT_THEME.includes("html[data-dsh-theme] [role='switch'][aria-checked='true'] { background-color: #000000;}"));
+assert.ok(!ENHANCEMENT_THEME.includes("[role='switch']"), 'global role=switch override must stay removed');
+for (const deadHash of ['.ve6bba_', '.hz8-rW_', '.Cv2Uha_', '.uV2eYG_']) {
+  assert.ok(!ENHANCEMENT_THEME.includes(deadHash), `dead hash selector removed: ${deadHash}`);
+}
+assert.ok(ENHANCEMENT_THEME.includes(':is([data-message-bubble], [data-question-reply] > [class*=\'_bubbleWidth\'] > div)'));
+assert.ok(ENHANCEMENT_THEME.includes("[class*='_header'] [class*='_title']:not([class*='_titles'])"));
+assert.ok(ENHANCEMENT_THEME.includes(":is([class*='_row'], [class*='_path']) { color: var(--dsh-np-changed-ink);}"));
+assert.ok(ENHANCEMENT_THEME.includes("[class*='_row']:hover { background-color: var(--dsh-np-changed-hover);}"));
+assert.ok(ENHANCEMENT_THEME.includes("[class*='_tile'] { border-color: var(--dsh-np-changed-tile-border);"));
+assert.ok(ENHANCEMENT_THEME.includes("[class*='_added'] { color: var(--dsh-np-added-ink);}"));
+assert.ok(ENHANCEMENT_THEME.includes("[class*='_toggle']:hover { color: var(--dsw-alias-link);}"));
+assert.ok(ENHANCEMENT_THEME.includes("[data-code-block-banner] :is([data-text-interaction-exclude], [class*='_language']) { color: inherit;}"));
 assert.ok(ENHANCEMENT_THEME.includes('border: 0; background-color: var(--dsh-np-body-fill, var(--dsw-alias-bg-layer-1));}'));
 assert.ok(!ENHANCEMENT_THEME.includes("data-native-plus='on'] body:not([data-ds-dark-theme]) [role='switch']"));
 assert.ok(ENHANCEMENT_THEME.includes('--dsh-np-bubble-ink: var(--dsw-alias-label-primary);'));

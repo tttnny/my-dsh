@@ -75,7 +75,8 @@ const fallbackEntry = registrations.find((entry) => entry.options.name === 'conv
 assert.ok(optionEntry !== undefined, '快捷切换模型菜单项没有注册')
 assert.ok(quickEntry !== undefined, '快捷选择详情页没有注册')
 assert.ok(hostEntry !== undefined, '浮层弹窗没有注册')
-assert.ok(fallbackEntry !== undefined, '工具栏兜底入口没有注册')
+assert.equal(fallbackEntry, undefined, '工具栏兜底入口不再注册')
+assert.equal(registrations.some((entry) => entry.options.id === 'model-picker-fallback'), false)
 
 const reasoning = {
   efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }],
@@ -123,7 +124,9 @@ const factListeners = new Set()
 const factsSource = {
   getSnapshot: () => currentFacts,
   subscribe: (fn) => { factListeners.add(fn); return () => { factListeners.delete(fn) } },
+  refresh: () => { factsRefreshes += 1 },
 }
+let factsRefreshes = 0
 const setFacts = (next) => {
   currentFacts = next
   act(() => { for (const listener of [...factListeners]) listener() })
@@ -140,7 +143,6 @@ const closePicker = () => { act(() => { picker.close() }) }
 
 const table = {
   'picker.title': '切换模型',
-  'picker.browse': '浏览模型',
   'picker.browseAll': '浏览全部模型',
   'picker.quick': '快捷切换模型',
   'picker.all': '全部',
@@ -158,6 +160,7 @@ const table = {
   'picker.searchEmpty': '没有匹配的模型。',
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'picker.recent': '最近使用',
+  'picker.favorites': '收藏',
   'picker.cleanupStale': '清理失效记录（{count}）',
   'meta.effort': '思考',
   'meta.images': '图片输入',
@@ -264,7 +267,7 @@ function nativeRow(name, label, onClick) {
   createElement('svg', { className: '_host_cellChevron' }))
 }
 
-await test('默认接管原生模型行：点击进入快捷选择，追加浏览全部触发，推理行保留原生动作', () => {
+await test('默认接管原生模型行：点击进入快捷选择，不渲染 modelBrowse 按钮，推理行保留原生动作', () => {
   panes.length = 0
   dismissals.length = 0
   closePicker()
@@ -277,23 +280,22 @@ await test('默认接管原生模型行：点击进入快捷选择，追加浏�
   assert.equal(model.dataset.modelMenuPane, quickEntry.options.key)
   assert.equal(model.getAttribute('aria-haspopup'), 'menu')
   assert.equal(fallbackOption(), undefined)
+  assert.equal(browseAll(), null, '不再往官方模型行右端渲染 modelBrowse 小箭头按钮')
+  assert.equal(container.querySelector('[class*="modelBrowse"]'), null)
+  assert.equal(container.querySelectorAll('button[role="menuitem"]').length, 2, '菜单内只有模型和推理两行按钮')
+  const rules = Array.from(document.querySelector(pluginStyle).sheet.cssRules)
+  assert.equal(rules.some((rule) => /modelBrowse|--dsh-quick-model-row/.test(rule.cssText)), false, 'modelBrowse 与 anchor 覆盖样式已清理')
   const modelClick = click(model)
   assert.equal(modelClick.defaultPrevented, true)
   assert.deepEqual(nativeActions, [])
   assert.deepEqual(panes, [{ key: quickEntry.options.key, title: '快捷切换模型' }])
+  assert.deepEqual(dismissals, [])
+  assert.equal(picker.getSnapshot().sessionId, null, '点击模型行只进入快捷面板，不打开大弹窗')
   click(container.querySelector('[data-native="effort"]'))
   assert.deepEqual(nativeActions, ['effort'])
-  const browse = browseAll()
-  assert.ok(browse, '原生模型行右侧应追加浏览全部触发')
-  assert.equal(browse.getAttribute('aria-haspopup'), 'dialog')
-  click(browse)
-  assert.deepEqual(dismissals, ['dismiss'])
-  assert.equal(picker.getSnapshot().sessionId, 'session-1')
-  closePicker()
   unmount()
   assert.equal(model.hasAttribute('data-model-menu-pane'), false)
   assert.equal(model.hasAttribute('aria-haspopup'), false)
-  assert.equal(browse.isConnected, false)
   assert.equal(click(model).defaultPrevented, false)
 })
 
@@ -317,7 +319,7 @@ await test('挂载时序里原生模型行稍后才出现时重试接管，不�
   assert.equal(model.dataset.modelMenuPane, quickEntry.options.key)
   assert.equal(model.getAttribute('aria-haspopup'), 'menu')
   assert.equal(fallbackOption(), undefined)
-  assert.ok(browseAll())
+  assert.equal(browseAll(), null)
   click(model)
   assert.deepEqual(panes, [{ key: quickEntry.options.key, title: '快捷切换模型' }])
   click(container.querySelector('[data-native="effort"]'))
@@ -396,9 +398,8 @@ await test('接管安装抛异常时撤销已改属性并立即回退独立入�
   }
 })
 
-await test('宿主锁定或目录保存中时接管入口不打开，浏览触发禁用，子代理会话不渲染', () => {
+await test('宿主锁定或目录保存中时接管入口不打开且不出现 modelBrowse 按钮，子代理会话不渲染', () => {
   panes.length = 0
-  dismissals.length = 0
   closePicker()
   const nativeActions = []
   const menu = (extra) => createElement('div', { role: 'menu', 'data-model-menu': '' },
@@ -409,20 +410,15 @@ await test('宿主锁定或目录保存中时接管入口不打开，浏览触�
   click(container.querySelector('[data-native="model"]'))
   assert.deepEqual(panes, [])
   assert.deepEqual(nativeActions, [])
-  assert.equal(browseAll().disabled, true)
-  click(browseAll())
-  assert.deepEqual(dismissals, [])
-  assert.equal(picker.getSnapshot().sessionId, null)
+  assert.equal(browseAll(), null)
   unmount()
   mount(menu(menuProps))
   setState(snapshot({ pending: { provider: 'magpie', model: 'b' } }))
   click(container.querySelector('[data-native="model"]'))
   assert.deepEqual(panes, [])
-  assert.equal(browseAll().disabled, true)
-  click(browseAll())
-  assert.deepEqual(dismissals, [])
+  assert.equal(browseAll(), null)
   setState(snapshot())
-  assert.equal(browseAll().disabled, false)
+  assert.equal(browseAll(), null)
   click(container.querySelector('[data-native="model"]'))
   assert.deepEqual(panes, [{ key: quickEntry.options.key, title: '快捷切换模型' }])
   unmount()
@@ -473,7 +469,7 @@ await test('升级前的收藏仍可读取，当前模型不重复且选收藏�
   }
 })
 
-await test('目录更新移除模型后，旧选择与收藏不出现在快捷列表或完整目录中', () => {
+await test('目录更新移除模型后，旧选择与收藏不出现在快捷列表或完整目录中', async () => {
   const favorites = '[{"provider":"magpie","model":"a"},{"provider":"magpie","model":"b"},{"provider":"a6api","model":"kimi"}]'
   localStorage.setItem('dsh-model-submenu.favorites', favorites)
   try {
@@ -485,16 +481,15 @@ await test('目录更新移除模型后，旧选择与收藏不出现在快捷�
     setState(before)
     mount([
       createElement(quickEntry.component, { ...menuProps, key: 'quick' }),
-      createElement(fallbackEntry.component, { ...face, key: 'fallback' }),
       createElement(hostEntry.component, { ...face, key: 'picker' }),
     ])
     const quickRows = () => [...container.querySelectorAll('[role="menuitemradio"]')]
     assert.deepEqual(quickRows().map((row) => row.title), ['Model A', 'Model B', 'Kimi K3'])
     setState(after)
     assert.deepEqual(quickRows().map((row) => [row.title, row.getAttribute('aria-checked')]), [['Kimi K3', 'false']])
-    const fallback = [...container.querySelectorAll('button')].find((button) => button.textContent === '浏览模型')
-    assert.ok(fallback, '当前选择指向已移除模型时，仍有工具栏入口')
-    click(fallback)
+    assert.equal([...container.querySelectorAll('button')].some((button) => button.textContent === '浏览模型'), false)
+    openPicker()
+    await flush()
     assert.deepEqual(rowButtons().map((row) => row.title), ['Kimi K3', 'Model C'])
     assert.equal(starOf(rowByName('Kimi K3')).getAttribute('aria-pressed'), 'true')
     assert.equal(localStorage.getItem('dsh-model-submenu.favorites'), favorites)
@@ -867,35 +862,30 @@ await test('关闭按钮把 store 清空', async () => {
   assert.equal(dialog(), null)
 })
 
-await test('当前模型缺失时工具栏入口打开同一个弹窗', async () => {
+await test('工具栏不再渲染兜底浏览模型按钮，弹窗打开时才刷新 facts 而快捷面板不触发', async () => {
   unmount()
   closePicker()
+  factsRefreshes = 0
   setState(snapshot({ current: null }))
   mount([
-    createElement(fallbackEntry.component, { ...face, key: 'fallback' }),
+    createElement(quickEntry.component, { ...menuProps, key: 'quick' }),
     createElement(hostEntry.component, { ...face, key: 'picker' }),
   ])
-  const fallback = () => container.querySelector('button[aria-haspopup="dialog"]')
-  assert.equal(fallback()?.textContent, '浏览模型')
-  click(fallback())
+  await flush()
+  assert.equal(container.querySelector('button[aria-haspopup="dialog"][class*="toolbar"]'), null)
+  assert.equal([...container.querySelectorAll('button')].some((button) => button.textContent === '浏览模型'), false)
+  assert.equal(factsRefreshes, 0, '仅挂载快捷面板与宿主弹窗组件但未打开大弹窗时不拉 facts')
+  click(container.querySelector('.quickFooter button, [class*="quickFooter"] button'))
   await flush()
   assert.notEqual(dialog(), null)
-  search().focus()
-  assert.equal(document.activeElement, search())
+  assert.ok(factsRefreshes >= 1, '打开大弹窗时触发 facts.refresh()')
   click(dialog().querySelector('button[aria-label="关闭"]'))
   assert.equal(dialog(), null)
-  assert.equal(document.activeElement, fallback())
   setState(snapshot({ current: { provider: 'missing-provider', model: 'a' } }))
-  assert.ok(fallback())
-  setState(snapshot({ current: { provider: 'magpie', model: 'missing-model' } }))
-  assert.ok(fallback())
-  setState(snapshot({ current: null, pending: { provider: 'magpie', model: 'a' } }))
-  assert.equal(fallback()?.disabled, true)
   setState(snapshot())
-  assert.equal(fallback(), null)
 })
 
-await test('目录成功加载后才显示清理失效记录（N），点击才写回过滤后的记录（含最近使用）', async () => {
+await test('目录整体加载成功后按健康来源显示清理失效记录（N），失败 provider 的未知记录受保护', async () => {
   localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([
     { provider: 'magpie', model: 'a' },
     { provider: 'offline', model: 'missing' },
@@ -920,13 +910,26 @@ await test('目录成功加载后才显示清理失效记录（N），点击才�
     assert.equal(cleanup(), undefined)
     setState(snapshot({ status: 'error', error: 'offline' }))
     assert.equal(cleanup(), undefined)
+    setState(snapshot({ status: 'ready', error: null, failures: [{ id: 'offline', name: 'Offline', message: 'timeout' }] }))
+    assert.equal(cleanup()?.textContent, '清理失效记录（1）', '部分失败只统计非失败来源的失效项 ghost/x，不计入 offline 未知项')
+    click(cleanup())
+    await flush()
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')), [
+      { provider: 'magpie', model: 'b', effort: 'high' },
+    ], 'ghost 已不在目录且不在 failures 中，可清理')
+    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2, 'offline 加载失败时其记录受保护')
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
+      { provider: 'magpie', model: 'a' },
+      { provider: 'offline', model: 'gone' },
+    ])
+    setState(snapshot({ failures: [] }))
+    assert.equal(cleanup()?.textContent, '清理失效记录（2）', 'offline 恢复（不在 failures）后可安全清理其失效项')
     setState(snapshot({ failures: [{ id: 'offline', name: 'Offline', message: 'timeout' }] }))
-    assert.equal(cleanup(), undefined)
-    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2, '加载失败或局部失败时不删除')
+    assert.equal(cleanup(), undefined, '只剩失败 provider 的未知项时不显示清理按钮')
     setState(snapshot())
-    assert.equal(cleanup()?.textContent, '清理失效记录（3）')
+    assert.equal(cleanup()?.textContent, '清理失效记录（2）')
     assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2)
-    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')).length, 2)
+    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')).length, 1)
     assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')).length, 2)
     click(cleanup())
     await flush()
@@ -965,13 +968,55 @@ await test('最近使用分组过滤当前、收藏和目录外记录，且不�
   try {
     mount(createElement(quickEntry.component, menuProps))
     const groups = [...container.querySelectorAll('[role="group"]')]
-    assert.deepEqual(groups.map((group) => group.getAttribute('aria-label')), ['最近使用', 'Magpie'])
+    assert.deepEqual(groups.map((group) => group.getAttribute('aria-label')), ['收藏', '最近使用', 'Magpie'])
     const recentButtons = [...groups[0].querySelectorAll('[role="menuitemradio"]')]
-    assert.deepEqual(recentButtons.map((button) => button.title), ['Kimi K3'])
+    assert.deepEqual(recentButtons.map((button) => button.title), ['Model B'])
     assert.deepEqual([...container.querySelectorAll('[role="menuitemradio"]')].map((button) => button.title), [
-      'Kimi K3', 'Model A', 'Model B',
+      'Model B', 'Kimi K3', 'Model A',
     ])
     assert.equal(recentButtons[0].getAttribute('aria-checked'), 'false')
+  } finally {
+    unmount()
+    localStorage.removeItem('dsh-model-submenu.favorites')
+    localStorage.removeItem('dsh-model-submenu.recent')
+    localStorage.removeItem('dsh-model-submenu.efforts')
+    setState(snapshot())
+  }
+})
+
+await test('快捷面板顶部集中收藏组，收藏/最近/当前模型互不重复，收藏为空不渲染该组', () => {
+  localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([
+    { provider: 'magpie', model: 'a' },
+    { provider: 'a6api', model: 'kimi' },
+    { provider: 'offline', model: 'missing' },
+  ]))
+  localStorage.setItem('dsh-model-submenu.recent', JSON.stringify([
+    { provider: 'magpie', model: 'b' },
+    { provider: 'a6api', model: 'kimi' },
+  ]))
+  setState(snapshot())
+  try {
+    mount(createElement(quickEntry.component, menuProps))
+    let groups = [...container.querySelectorAll('[role="group"]')]
+    assert.deepEqual(groups.map((group) => group.getAttribute('aria-label')), ['收藏', '最近使用'])
+    assert.deepEqual([...groups[0].querySelectorAll('[role="menuitemradio"]')].map((row) => [row.title, row.getAttribute('aria-checked')]), [
+      ['Model A', 'true'], ['Kimi K3', 'false'],
+    ])
+    assert.deepEqual([...groups[1].querySelectorAll('[role="menuitemradio"]')].map((row) => row.title), ['Model B'])
+    const allRadio = [...container.querySelectorAll('[role="menuitemradio"]')]
+    assert.deepEqual(allRadio.map((row) => row.title), ['Model A', 'Kimi K3', 'Model B'])
+    assert.ok(allRadio.every((row) => row.className.includes('quickOption') && row.querySelector('button') === null),
+      '复用 quickOption 行模板且 menuitemradio 内不嵌套 button')
+    const footerBrowse = container.querySelector('[class*="quickFooter"] button')
+    assert.equal(footerBrowse?.textContent, '浏览全部模型')
+
+    localStorage.removeItem('dsh-model-submenu.favorites')
+    act(() => { window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dsh-model-submenu.favorites' })) })
+    groups = [...container.querySelectorAll('[role="group"]')]
+    assert.deepEqual(groups.map((group) => group.getAttribute('aria-label')), ['最近使用', 'Magpie'])
+    assert.deepEqual([...container.querySelectorAll('[role="menuitemradio"]')].map((row) => [row.title, row.getAttribute('aria-checked')]), [
+      ['Model B', 'false'], ['Kimi K3', 'false'], ['Model A', 'true'],
+    ])
   } finally {
     unmount()
     localStorage.removeItem('dsh-model-submenu.favorites')

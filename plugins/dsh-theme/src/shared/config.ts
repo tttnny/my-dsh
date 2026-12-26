@@ -25,7 +25,6 @@ export const CHAT_ENHANCEMENT_KEYS = [
   'bubbles',
   'questionReply',
   'processActivity',
-  'cards',
 ] as const;
 
 export const TOP_ENHANCEMENT_KEYS = ['headerTabs'] as const;
@@ -56,7 +55,6 @@ export interface ThemeConfig {
   bubbles: boolean;
   questionReply: boolean;
   processActivity: boolean;
-  cards: boolean;
   headerTabs: boolean;
   settingsNav: boolean;
   workspaceActivity: boolean;
@@ -79,7 +77,6 @@ export const DEFAULT_THEME_CONFIG: Readonly<ThemeConfig> = Object.freeze({
   bubbles: true,
   questionReply: true,
   processActivity: true,
-  cards: true,
   headerTabs: true,
   settingsNav: true,
   workspaceActivity: true,

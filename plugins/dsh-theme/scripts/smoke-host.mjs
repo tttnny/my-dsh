@@ -131,7 +131,7 @@ assert.deepEqual(plugin.inject, []);
 assert.equal(typeof plugin.Config, 'function');
 const configDefaults = plugin.Config({});
 const expectedKeys = [
-  'bubbles', 'cards', 'changedFiles', 'codeBlocks', 'fontPreset', 'headerTabs', 'headings',
+  'bubbles', 'changedFiles', 'codeBlocks', 'fontPreset', 'headerTabs', 'headings',
   'hoverPreview', 'images', 'markdown', 'palette', 'presentedFiles', 'processActivity', 'questionReply',
   'quotes', 'rules', 'settingsNav', 'tables', 'typography', 'workspaceActivity',
 ];
@@ -143,6 +143,8 @@ assert.equal(configDefaults.palette.get(), 'warm');
 assert.equal(plugin.Config({ palette: 'green' }).palette.get(), 'green');
 assert.equal(configDefaults.fontPreset.get(), 'native');
 assert.doesNotThrow(() => plugin.Config({ fontPreset: 'obsidian' }), 'legacy font configs must remain activatable');
+assert.doesNotThrow(() => plugin.Config({ cards: true }), 'legacy cards key must not throw schema errors');
+assert.equal(plugin.Config({ cards: true }).cards?.get, undefined, 'legacy cards key is not a schema field');
 assert.equal(configDefaults.markdown.get(), true);
 assert.equal(configDefaults.workspaceActivity.get(), true);
 assert.equal(configDefaults.hoverPreview.get(), true);

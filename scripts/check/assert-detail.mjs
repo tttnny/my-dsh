@@ -61,7 +61,7 @@ function svgElements(source) {
 function checkImage(pkg, image) {
   const path = join(PLUGINS, pkg, image)
   const label = relative(ROOT, path)
-  if (!/\.svg$/i.test(image)) throw new DetailValidationError(`${label} 应为 SVG 文件`)
+  if (!/\.svg$/i.test(image)) throw new DetailValidationError(`${label} 应为 SVG 文件（仓库视觉规范，非宿主硬限制：宿主支持 PNG/JPEG/WebP/AVIF/SVG 等格式）`)
   validateSvg(pkg, label, readFileSync(path, 'utf8'))
 }
 
@@ -83,18 +83,18 @@ function validateSvg(pkg, label, svg) {
     fail(pkg, `${label} 的根元素应为 SVG`)
     return
   }
-  if (canvas.get('width') !== '640' || canvas.get('height') !== '300'
-      || !/^0\s+0\s+640\s+300$/.test(canvas.get('viewBox')?.trim() ?? '')) {
-    fail(pkg, `${label} 不是 640×300 SVG 画布`)
+  if (canvas.get('width') !== '640' || canvas.get('height') !== '360'
+      || !/^0\s+0\s+640\s+360$/.test(canvas.get('viewBox')?.trim() ?? '')) {
+    fail(pkg, `${label} 不是 640×360 SVG 画布（仓库视觉规范，非宿主硬限制：宿主支持 PNG/JPEG/WebP/AVIF/SVG 等格式）`)
   }
   const first = elements.find(({ name, depth }) => depth === 1 && !['defs', 'title', 'desc', 'metadata'].includes(name.split(':').at(-1)))
   const bg = first?.attributes
   if (first?.name.split(':').at(-1) !== 'rect' || bg.get('fill')?.toUpperCase() !== '#F2F5FA'
-      || bg.get('width') !== '640' || bg.get('height') !== '300'
+      || bg.get('width') !== '640' || bg.get('height') !== '360'
       || ['x', 'y', 'rx', 'ry'].some(key => Number(bg.get(key) ?? 0) !== 0)
       || ['transform', 'style', 'mask', 'clip-path', 'filter', 'display', 'visibility'].some(key => bg.has(key))
       || ['opacity', 'fill-opacity'].some(key => Number(bg.get(key) ?? 1) !== 1)) {
-    fail(pkg, `${label} 首个绘制元素应为覆盖 640×300 画布的 #F2F5FA 浅蓝底矩形`)
+    fail(pkg, `${label} 首个绘制元素应为覆盖 640×360 画布的 #F2F5FA 浅蓝底矩形（仓库视觉规范，非宿主硬限制）`)
   }
   for (const { name, attributes } of elements) {
     const element = name.split(':').at(-1)
@@ -114,8 +114,9 @@ function validateSvg(pkg, label, svg) {
 
 function checkPackage(dir) {
   const details = [...pluginDetails(join(PLUGINS, dir))]
-  if (!details.some(({ locale, detail }) => locale === 'locale/en.json' && detail)) {
-    fail(dir, '请在 locale/en.json 指定 meta.detail，避免回退到 README。无需配图时可指向空文档。')
+  const declared = details.some(({ detail }) => Boolean(detail))
+  if (!declared && existsSync(join(PLUGINS, dir, 'docs'))) {
+    fail(dir, '所有 locale 均未声明 meta.detail（由宿主在「概述」回退加载 README），但包内仍留有 docs/ 目录：不配预览图请删掉 docs/；要配图请在 locale 声明 meta.detail 指向只含一行图片引用的文档。')
   }
   const images = new Set()
   for (const { image } of details) {

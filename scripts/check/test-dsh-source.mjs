@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { dshSourceDir } from '../../tools/lib/dsh-source.mjs';
+import { dshSourceDir, git as dshGit } from '../../tools/lib/dsh-source.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 
@@ -47,6 +47,36 @@ test('关联工作树从主 checkout 的兄弟目录发现 DSH 源码', (t) => {
   } finally {
     if (previous === undefined) delete process.env.DSH_SOURCE;
     else process.env.DSH_SOURCE = previous;
+  }
+});
+
+test('dsh-source 的 git 与 checkout 发现不受外部 GIT_DIR 干扰', (t) => {
+  const tmp = join(repo, 'tmp');
+  mkdirSync(tmp, { recursive: true });
+  const root = mkdtempSync(join(tmp, 'dsh-source-gitdir-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repoA = join(root, 'repo-a');
+  const repoB = join(root, 'repo-b');
+  for (const dir of [repoA, repoB]) {
+    mkdirSync(dir, { recursive: true });
+    git(dir, 'init', '-q');
+  }
+  writeFileSync(join(repoA, 'a.txt'), 'a');
+  git(repoA, 'add', 'a.txt');
+  git(repoA, 'commit', '-qm', 'a');
+  writeFileSync(join(repoB, 'b.txt'), 'b');
+  git(repoB, 'add', 'b.txt');
+  git(repoB, 'commit', '-qm', 'b');
+
+  const previousGitDir = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(repoA, '.git');
+  try {
+    const top = dshGit(repoB, ['rev-parse', '--show-toplevel']);
+    assert.equal(top.status, 0);
+    assert.equal(realpathSync(top.stdout.trim()), realpathSync(repoB));
+  } finally {
+    if (previousGitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = previousGitDir;
   }
 });
 

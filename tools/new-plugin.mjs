@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 import { DEV_PROFILE, currentKernel, kernelBaselines, listPackages, repoRoot } from './lib/repo.mjs';
@@ -69,9 +69,19 @@ if (link && profile !== DEV_PROFILE) {
   process.exit(2);
 }
 
-const kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined);
+let kernel;
+try {
+  kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined);
+} catch (error) {
+  console.error(`new-plugin: 找不到目标内核，请设置 DSH_INSTALL_DIR 或用 --dsh <版本> 指定已装内核（${error.message}）`);
+  process.exit(2);
+}
 const baselines = kernelBaselines(kernel);
-const dshRange = `>=${baselines.dsh}`;
+const dshRange = `^${baselines.dsh}`;
+const snapshotPath = join(root, 'tools/lib/host-baseline-snapshot.json');
+const platformModules = existsSync(snapshotPath) && Array.isArray(JSON.parse(readFileSync(snapshotPath, 'utf8')).platformModules)
+  ? JSON.parse(readFileSync(snapshotPath, 'utf8')).platformModules
+  : ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis', 'zod', '@tanstack/react-virtual', '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-slots', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-dockkit'];
 const cordisRange = baselines.cordis;
 if (cordisRange === undefined) {
   console.error(`new-plugin: 内核 ${kernel.version} 没有声明 @deepseek-ai/cordis，读不到要跟随的独立基线`);
@@ -132,7 +142,6 @@ const pkg = {
     ...(withClient ? { client: { platform: 'web', inject: ['@deepseek-ai/dsh-client-locale', ...(configUI ? ['@deepseek-ai/dsh-client-ui-primitives'] : [])] } } : {}),
   },
   peerDependencies: {
-    ...(configUI ? { '@deepseek-ai/dsh-client-ui-primitives': dshRange, react: '^19.3.1' } : {}),
     '@deepseek-ai/cordis': cordisRange,
     '@deepseek-ai/dsh-tools': dshRange,
   },
@@ -151,6 +160,49 @@ const pkg = {
   publishConfig: { access: 'public' },
   icon: './assets/icon.svg',
 };
+
+const readmeText = [
+  `# ${pkgName}`,
+  '',
+  description,
+  '',
+  '## 概述',
+  '',
+  'TODO 一段话讲清这个插件替用户做了什么。',
+  '',
+  '## 安装与开关',
+  '',
+  '```sh',
+  `dsh plugin --profile web add ${pkgName}`,
+  '```',
+  '',
+  'TODO 写装完在哪里开、在哪里关，开关存在哪。',
+  '',
+  '## 配置',
+  '',
+  'TODO 列配置字段（字段 / 默认 / 范围 / 说明）；没有配置面就写「没有配置面」。',
+  '',
+  '## 实现',
+  '',
+  'TODO 写装配形态、注册的座位与关键判据。',
+  '',
+  '## 模型体验',
+  '',
+  'TODO 写模型看到什么：工具描述、参数、注入的文案；没有模型面就写「无」。',
+  '',
+  '## 限制',
+  '',
+  'TODO 写已知边界。',
+  '',
+  '## 验证',
+  '',
+  '```sh',
+  `cd plugins/${dirName} && pnpm check`,
+  '```',
+  '',
+  'TODO 写清 `check` 链上每一步断言什么。',
+  '',
+].join('\n')
 
 const files = {
   'package.json': `${JSON.stringify(pkg, null, 2)}\n`,
@@ -201,55 +253,26 @@ const files = {
     '</svg>',
     '',
   ].join('\n'),
-  'docs/DETAIL.md': '',
+  'docs/DETAIL.md': `![${title.replace(/[\[\]\r\n]/gu, '')} 功能示意](preview.svg)\n`,
+  'docs/preview.svg': [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">',
+    '  <rect width="640" height="360" fill="#F2F5FA"/>',
+    '  <rect x="40" y="78" width="560" height="204" rx="16" fill="#FFFFFF" stroke="#D7E3F7" stroke-width="2"/>',
+    '  <circle cx="92" cy="130" r="22" fill="#4176E6"/>',
+    '  <rect x="132" y="118" width="220" height="10" rx="5" fill="#262523"/>',
+    '  <rect x="132" y="138" width="150" height="8" rx="4" fill="#8A93A3"/>',
+    '  <rect x="64" y="180" width="512" height="72" rx="10" fill="#F2F5FA"/>',
+    '  <rect x="80" y="202" width="180" height="28" rx="6" fill="#4176E6"/>',
+    '</svg>',
+    '',
+  ].join('\n'),
   'locale/en.json': `${JSON.stringify({
     meta: { title, description, detail: 'docs/DETAIL.md' },
   }, null, 2)}\n`,
   'locale/zh.json': `${JSON.stringify({
     meta: { title, description },
   }, null, 2)}\n`,
-  'README.md': [
-    `# ${pkgName}`,
-    '',
-    description,
-    '',
-    '## 概述',
-    '',
-    'TODO 一段话讲清这个插件替用户做了什么。',
-    '',
-    '## 安装与开关',
-    '',
-    '```sh',
-    `dsh plugin --profile web add ${pkgName}`,
-    '```',
-    '',
-    'TODO 写装完在哪里开、在哪里关，开关存在哪。',
-    '',
-    '## 配置',
-    '',
-    'TODO 列配置字段（字段 / 默认 / 范围 / 说明）；没有配置面就写「没有配置面」。',
-    '',
-    '## 实现',
-    '',
-    'TODO 写装配形态、注册的座位与关键判据。',
-    '',
-    '## 模型体验',
-    '',
-    'TODO 写模型看到什么：工具描述、参数、注入的文案；没有模型面就写「无」。',
-    '',
-    '## 限制',
-    '',
-    'TODO 写已知边界。',
-    '',
-    '## 验证',
-    '',
-    '```sh',
-    `cd plugins/${dirName} && pnpm check`,
-    '```',
-    '',
-    'TODO 写清 `check` 链上每一步断言什么。',
-    '',
-  ].join('\n'),
+  'README.md': readmeText,
   'src/index.ts': [
     `import { defineTool } from '@deepseek-ai/dsh-tools';`,
     `import type { Context } from '@deepseek-ai/cordis';`,
@@ -384,15 +407,7 @@ const files = {
     "const pkgName = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name;",
     '',
     'const PLATFORM_MODULES = [',
-    "  'react',",
-    "  'react/jsx-runtime',",
-    "  'react-dom',",
-    "  'react-dom/client',",
-    "  '@deepseek-ai/cordis',",
-    "  '@deepseek-ai/dsh-client-store',",
-    "  '@deepseek-ai/dsh-client-ui-slots',",
-    "  '@deepseek-ai/dsh-client-ui-primitives',",
-    "  '@deepseek-ai/dsh-client-locale',",
+    ...platformModules.map((name) => `  ${JSON.stringify(name)},`),
     '];',
     '',
     'const KERNEL_MODULES = [',

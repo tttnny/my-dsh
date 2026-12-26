@@ -30,7 +30,7 @@ async function test(label, fn) {
 
 function host(existing = []) {
   const ctx = new Context();
-  new SystemPrompt(ctx, {});
+  new SystemPrompt(ctx, SystemPrompt.Config({}));
   new ToolRuntime(ctx);
   ctx.tools.setRoot(new NativeToolRegistry());
   class Agents extends Service {

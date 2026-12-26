@@ -1,5 +1,5 @@
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
-import type { ContentBlock, ContextFormed } from '@deepseek-ai/dsh-llm';
+import type { ContentBlock, ContextFormed } from '@deepseek-ai/dsh-llm/types';
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent';
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session';
 import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools';
@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { isSubagent, type NudgeMode } from './shared/config.ts';
 
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'notify-user-nudge': { kind: 'notify-user-nudge' } & ContextFormed;
   }

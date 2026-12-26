@@ -24,6 +24,10 @@ test('检查凭据、私有路径、硬编码会话、临时诊断和意外发�
   }
   assert.deepEqual(examine(source,'const apiKey = process.env.NATIVE_PLUS_TRANSLATION_OPENAI_API_KEY?.trim()'),[]);
   assert.deepEqual(examine('plugins/demo/test/example.ts','/Users/developer/repo'),[]);
+  assert.ok(examine('tools/debug-helper.mjs','const p = "/Users/realname/work/x"').length);
+  assert.ok(examine('docs/note.md','{"sessionId":"665a72f7-62a7-4f34-a8b1-d948cfbc9217"}').some(x=>x.startsWith('真实会话标识')));
+  assert.ok(examine('scripts/run.mjs','path: "sessions/--Users-dev-proj--/665a72f7-62a7-4f34-a8b1-d948cfbc9217/session.v4.jsonl.zstd"').length);
+  assert.deepEqual(examine('docs/note.md','普通 UUID 引用 665a72f7-62a7-4f34-a8b1-d948cfbc9217 不在会话字段里'),[]);
   assert.ok(examine('plugins/demo/test/example.ts',token).length);
   for(const name of ['package/test/synthetic.mjs','package/session.v4.jsonl.zstd','package/tmp/data.csv','package/scripts/restart.mjs','package/.env']) {
     assert.ok(examine(name,'ok',true).length,name);

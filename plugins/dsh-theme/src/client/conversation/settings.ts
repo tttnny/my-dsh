@@ -15,7 +15,6 @@ export const FEATURE_ATTRIBUTES = {
   bubbles: 'data-np-bubbles',
   questionReply: 'data-np-question-reply',
   processActivity: 'data-np-process-activity',
-  cards: 'data-np-cards',
   headerTabs: 'data-np-header-tabs',
   settingsNav: 'data-np-settings-nav',
 } as const;

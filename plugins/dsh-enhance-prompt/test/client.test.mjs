@@ -995,3 +995,133 @@ test('the plugin is renamed to 输入区增强 while keeping its package identit
   assert.equal(manifest.name, '@lynn123411/dsh-enhance-prompt')
   assert.equal(JSON.stringify(zh).includes('增强提示词与输入预测'), false)
 })
+
+test('reasoning effort options follow the selected model supported efforts', () => {
+  const { effortsForModel } = client.__testing
+  const catalog = [
+    { id: 'p', name: 'P', models: [{ id: 'm', name: 'M', efforts: ['low', 'high'] }, { id: 'plain', name: 'Plain' }] },
+  ]
+  assert.deepEqual(effortsForModel(catalog, 'p', 'm', SERVER_DEFAULTS.efforts), ['', 'low', 'high'])
+  assert.deepEqual(effortsForModel(catalog, 'p', 'plain', SERVER_DEFAULTS.efforts), SERVER_DEFAULTS.efforts)
+  assert.deepEqual(effortsForModel(catalog, 'p', 'missing', SERVER_DEFAULTS.efforts), SERVER_DEFAULTS.efforts)
+  assert.deepEqual(effortsForModel(null, 'p', 'm', SERVER_DEFAULTS.efforts), SERVER_DEFAULTS.efforts)
+
+  const form = { ...formFromSettings(SERVER_DEFAULTS.values), predict: { ...formFromSettings(SERVER_DEFAULTS.values).predict, provider: 'p', model: 'm' } }
+  const nodes = renderConfig(form, SERVER_DEFAULTS, { catalog })
+  const effort = nodes.find(node => node.type === HostMenu && node.props.anchor.props.id === 'dep-predict-effort')
+  assert.deepEqual(effort.props.items.map(item => item.id), ['', 'low', 'high'])
+  assert.equal(effort.props.items.some(item => item.id === 'xhigh' || item.id === 'max'), false)
+})
+
+test('model-unavailable maps to a specific message and prediction error reason', () => {
+  assert.equal(enhanceMessageKey('model-unavailable'), 'error.modelUnavailable')
+  assert.equal(enhanceMessageKey('history-unavailable'), 'error.historyUnavailable')
+  assert.equal(DICTIONARIES.zh['error.modelUnavailable'], '所选模型不在当前模型目录中，请重新选择')
+  assert.ok(DICTIONARIES.en['error.modelUnavailable'].length > 0)
+  const snap = predictionSnapshot({ status: 'error', turn: 2, items: [], reason: 'model-unavailable' })
+  assert.deepEqual(snap, { status: 'error', turn: 2, items: [], reason: 'model-unavailable' })
+  const view = deriveView({ prediction: { ...snap, index: 0 }, draft: '', focused: false, caretAtEnd: null, enabled: true, running: false })
+  assert.deepEqual(view, { kind: 'error', reason: 'model-unavailable' })
+})
+
+test('ComposerPrediction subscribes running through slot useSession without reading useSessionStatus', () => {
+  const runtime = createHookRuntime()
+  const react = {
+    ...React,
+    ...runtime.react,
+    useLayoutEffect: () => {},
+    useEffect: () => {},
+    useSyncExternalStore: (sub, get) => get(),
+  }
+  const clientImpl = createClientInstance(react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const overlay = registrations.find(entry => entry.options?.id === 'enhance-prompt-prediction')
+  const seen = []
+  const useSession = (selector) => {
+    seen.push(selector)
+    return selector({ running: false })
+  }
+  const slotProps = {
+    sessionId: 'session-a',
+    useInput: (selector) => selector({ draft: '' }),
+    useSession,
+    inputActions: {},
+  }
+  const props = new Proxy(slotProps, {
+    get(target, key) {
+      if (key === 'useSessionStatus') throw new Error('useSessionStatus must not be read')
+      return Reflect.get(target, key)
+    },
+  })
+  const element = overlay.component(props)
+  assert.doesNotThrow(() => element.type(element.props))
+  assert.equal(seen.length, 2)
+  assert.equal(seen[0]({ running: true }), true)
+  assert.equal(seen[0]({ running: false }), false)
+  assert.equal(seen[0](undefined), false)
+  assert.equal(seen[1]({ subagent: { address: {} } }), true)
+  assert.equal(seen[1]({ subagent: null }), false)
+  assert.equal(seen[1](undefined), false)
+})
+
+test('ComposerPrediction renders nothing and stays disabled for subagent sessions', () => {
+  const runtime = createHookRuntime()
+  const react = {
+    ...React,
+    ...runtime.react,
+    useLayoutEffect: () => {},
+    useEffect: () => {},
+    useSyncExternalStore: (sub, get) => get(),
+  }
+  const clientImpl = createClientInstance(react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const overlay = registrations.find(entry => entry.options?.id === 'enhance-prompt-prediction')
+  for (const isSubagent of [true, false]) {
+    const element = overlay.component({
+      sessionId: 'session-sub-check',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: isSubagent ? { address: {} } : null }),
+      inputActions: {},
+      t: (key) => key,
+    })
+    const rendered = element.type(element.props)
+    if (isSubagent) assert.equal(rendered, null)
+    else assert.notEqual(rendered, null)
+  }
+})
+
+test('plainDraftOf caches getComputedStyle per call without retaining stale styles', () => {
+  const { plainDraftOf } = client.__testing
+  const editor = { childElementCount: 1, textContent: 'hello' }
+  const block = { tagName: 'DIV', parentElement: editor, _display: 'block', _fontSize: '14px' }
+  const spans = Array.from({ length: 6 }, () => ({ tagName: 'SPAN', parentElement: block, _display: 'inline', _fontSize: '14px' }))
+  editor.querySelectorAll = () => [block, ...spans]
+  const nodes = [block, ...spans]
+  const counts = new Map()
+  const previous = globalThis.window.getComputedStyle
+  globalThis.window.getComputedStyle = (node) => {
+    counts.set(node, (counts.get(node) ?? 0) + 1)
+    return {
+      display: node._display,
+      getPropertyValue(name) {
+        if (/^(padding|margin|border)-/.test(name)) return '0px'
+        return node._fontSize
+      },
+    }
+  }
+  try {
+    assert.equal(plainDraftOf(editor, 'hello'), 'hello')
+    assert.equal(counts.get(block), 1)
+    for (const span of spans) assert.equal(counts.get(span), 1)
+
+    block._fontSize = '20px'
+    assert.equal(plainDraftOf(editor, 'hello'), null)
+    assert.equal(counts.get(block), 2)
+    assert.equal(counts.get(spans[0]), 2)
+  } finally {
+    if (previous === undefined) delete globalThis.window.getComputedStyle
+    else globalThis.window.getComputedStyle = previous
+  }
+})

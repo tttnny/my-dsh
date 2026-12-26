@@ -14,6 +14,7 @@ export function apply(ctx, config) {
     predictStore: undefined,
     lastTurns: new Map(),
     lastTurnAt: new Map(),
+    modelCache: new Map(),
   }
 
   registerEnhance(ctx, state)

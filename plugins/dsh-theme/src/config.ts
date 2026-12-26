@@ -20,7 +20,6 @@ export const Config = z.object({
   bubbles: z.boolean().default(true).volatile(),
   questionReply: z.boolean().default(true).volatile(),
   processActivity: z.boolean().default(true).volatile(),
-  cards: z.boolean().default(true).volatile(),
   headerTabs: z.boolean().default(true).volatile(),
   settingsNav: z.boolean().default(true).volatile(),
   workspaceActivity: z.boolean().default(true).volatile(),

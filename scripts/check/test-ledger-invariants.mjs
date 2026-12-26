@@ -21,6 +21,7 @@ function fixture(t) {
   };
   for (const path of [
     'scripts/check/assert-ledger.mjs',
+    'scripts/check/dsh-range.mjs',
     'tools/lib/plugin-details.mjs',
     'tools/lib/preset-copies.mjs',
     'tools/lib/repo.mjs',
@@ -57,7 +58,8 @@ function fixture(t) {
   put('plugins/dsh-demo/lib/index.js', 'export const name = "dsh-demo";\n');
   put(demoClientPath, 'window.__ModuleLoader__.load({ id: "@lynn123411/dsh-demo", factory: () => ({}) });\n');
   put('plugins/dsh-demo/locale/en.json', JSON.stringify({ meta: { title: 'Demo', detail: 'docs/DETAIL.md' } }));
-  put('plugins/dsh-demo/docs/DETAIL.md', '');
+  put('plugins/dsh-demo/docs/DETAIL.md', '![Demo](preview.svg)\n');
+  put('plugins/dsh-demo/docs/preview.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
   const demoManifest = {
     name: '@lynn123411/dsh-demo',
     version: '0.1.0',
@@ -68,7 +70,7 @@ function fixture(t) {
     license: 'MIT',
     scripts: { build: 'node build.mjs', typecheck: 'tsc --noEmit', check: 'pnpm typecheck && pnpm test' },
     dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
-    engines: { dsh: '>=1.0.0' },
+    engines: { dsh: '^1.0.0' },
     packageManager: 'pnpm@11.7.0',
     publishConfig: { access: 'public' },
   };
@@ -102,16 +104,20 @@ function fixture(t) {
     license: 'MIT',
     scripts: { check: 'node --version' },
     dsh: { bundle: { patch: './demo-preset.patch.yml' } },
-    engines: { dsh: '>=1.0.0' },
+    engines: { dsh: '^1.0.0' },
     packageManager: 'pnpm@11.7.0',
     publishConfig: { access: 'public' },
   }, null, 2));
 
-  const run = (...args) => spawnSync(process.execPath, ['scripts/check/assert-ledger.mjs', '--quiet', ...args], {
-    cwd: root,
-    encoding: 'utf8',
-    env: { ...process.env, DSH_HOME: root, DSH_LAUNCHER_DIR: join(root, 'launcher') },
-  });
+  const run = (...args) => {
+    const env = { ...process.env, DSH_HOME: root, DSH_LAUNCHER_DIR: join(root, 'launcher') };
+    delete env.DSH_INSTALL_DIR;
+    return spawnSync(process.execPath, ['scripts/check/assert-ledger.mjs', '--quiet', '--dsh', '1.0.0', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      env,
+    });
+  };
   return { root, put, putDemoManifest, run };
 }
 
@@ -137,23 +143,72 @@ test('reports both the directory name and npm name of a compressed archive', (t)
   }
 });
 
-test('requires a complete SemVer lower bound and accepts prereleases', (t) => {
-  const { putDemoManifest, run } = fixture(t);
-  for (const dsh of ['>=1bad', '>=01.0.0', '>=1.0.0-alpha.01', '>=1.0.0\n']) {
+test('engines.dsh 接受 ^ 与带 <下一大版本-0 上界的 range，拒绝无上限或跨 minor range', (t) => {
+  const { root, putDemoManifest, run } = fixture(t);
+  const setPresetEngine = (range) => {
+    const p = join(root, 'presets/demo-preset/package.json');
+    const pkg = JSON.parse(readFileSync(p, 'utf8'));
+    pkg.engines = { dsh: range };
+    writeFileSync(p, JSON.stringify(pkg));
+  };
+  for (const dsh of ['>=1.0.0', '>=1.0.0 <1.5.0-0', '>=1bad', '^0.9.0', '^1.0', '>=1.0.0\n']) {
     putDemoManifest({ engines: { dsh } });
     const res = run();
     assert.equal(res.status, 1, `${dsh}\n${res.stderr}`);
-    assert.match(res.stderr, /engines\.dsh 要写成/u);
+    assert.match(res.stderr, /engines\.dsh 须指向目标内核/u);
   }
-  for (const dsh of ['>=0.3.0-alpha.1', '>=1.0.0+build.01']) {
+  for (const dsh of ['^1.0.0', '>=1.0.0 <2.0.0-0']) {
     putDemoManifest({ engines: { dsh } });
     const res = run();
-    assert.equal(res.status, 0, res.stderr);
+    assert.equal(res.status, 0, `${dsh}\n${res.stderr}`);
   }
+  putDemoManifest({ engines: { dsh: '^1.0.0-rc.1' } });
+  setPresetEngine('^1.0.0-rc.1');
+  const prereleaseRes = run('--dsh', '1.0.0-rc.1');
+  assert.equal(prereleaseRes.status, 0, prereleaseRes.stderr);
+});
+
+test('依赖字段角色、版本对齐与 --require-kernel 政策', (t) => {
+  const { put, putDemoManifest, run } = fixture(t);
+  put('plugins/dsh-demo/pnpm-workspace.yaml', 'minimumReleaseAgeExclude:\n  - "@deepseek-ai/*"\n');
+  const base = {
+    '@deepseek-ai/cordis': '^4.3.0',
+  };
+  putDemoManifest({
+    peerDependencies: { ...base },
+    devDependencies: { ...base },
+  });
+  assert.equal(run('--source-only').status, 0, run('--source-only').stderr);
+  putDemoManifest({ devDependencies: { ...base } });
+  assert.match(run('--source-only').stderr, /@deepseek-ai\/cordis 若声明须在 peerDependencies \+ devDependencies/u);
+  putDemoManifest({ peerDependencies: { '@deepseek-ai/dsh-client-ui-primitives': '^1.0.0' } });
+  assert.match(run('--source-only').stderr, /只能放在 devDependencies/u);
+  putDemoManifest({ dependencies: { react: '^19.3.1' } });
+  assert.match(run('--source-only').stderr, /dependencies\.react.*只能放在 devDependencies/u);
+  putDemoManifest({ devDependencies: { '@deepseek-ai/cordis-plugin-include': '1.2.1' } });
+  assert.match(run('--source-only').stderr, /cordis-plugin-include.*主\/次版本/u);
+  putDemoManifest({ optionalDependencies: { '@deepseek-ai/dsh-foo': '^1.0.0' } });
+  assert.match(run('--source-only').stderr, /optionalDependencies\.@deepseek-ai\/dsh-foo 禁止声明/u);
+  putDemoManifest({ devDependencies: { '@deepseek-ai/schemastery': '^3.20.1' } });
+  assert.match(run('--source-only').stderr, /@deepseek-ai\/schemastery.*\^3\.21\.0/u);
+  putDemoManifest({
+    devDependencies: { '@deepseek-ai/dsh-agent': '^1.0.0' },
+  });
+  put('plugins/dsh-demo/src/value.ts', "import { emitAgentEvent } from '@deepseek-ai/dsh-agent';\nconsole.log(emitAgentEvent);\n");
+  assert.match(run('--source-only').stderr, /源码 value import 了 @deepseek-ai\/dsh-agent/u);
+  putDemoManifest({
+    peerDependencies: { '@deepseek-ai/dsh-agent': '^1.0.0' },
+    devDependencies: { '@deepseek-ai/dsh-agent': '^1.0.0' },
+  });
+  const good = run('--source-only');
+  assert.equal(good.status, 0, good.stderr);
+  const requireKernel = run('--source-only', '--require-kernel');
+  assert.equal(requireKernel.status, 1);
+  assert.match(requireKernel.stderr, /要求内核可用（--require-kernel）/u);
 });
 
 test('root README kernel version must match a package engines.dsh', (t) => {
-  const { root, put, run } = fixture(t);
+  const { root, put, putDemoManifest, run } = fixture(t);
   const path = join(root, 'README.md');
   const original = readFileSync(path, 'utf8');
   put('README.md', original + '\n适用于 DSH 1.0.0。\n');
@@ -163,6 +218,15 @@ test('root README kernel version must match a package engines.dsh', (t) => {
   res = run('--source-only');
   assert.equal(res.status, 1, res.stderr);
   assert.match(res.stderr, /README\.md:\d+\n\s+写着内核版本 0\.9\.0/u);
+  putDemoManifest({ engines: { dsh: '^0.4.0-rc.1' } });
+  const presetPkgPath = join(root, 'presets/demo-preset/package.json');
+  const presetPkg = JSON.parse(readFileSync(presetPkgPath, 'utf8'));
+  presetPkg.engines = { dsh: '^0.4.0-rc.1' };
+  writeFileSync(presetPkgPath, JSON.stringify(presetPkg));
+  put('README.md', original + '\n适用于 DSH 0.4.0-rc.1。\n');
+  assert.equal(run('--source-only', '--dsh', '0.4.0-rc.1').status, 0, run('--source-only', '--dsh', '0.4.0-rc.1').stderr);
+  put('README.md', original + '\n适用于 DSH 0.4.0-rc.4。\n');
+  assert.equal(run('--source-only', '--dsh', '0.4.0-rc.1').status, 1);
 });
 
 test('docs DSH version literals follow engines.dsh', (t) => {
@@ -270,7 +334,7 @@ test('enforces README section order, preset DETAILS packaging, and zero-dep pnpm
     license: 'MIT',
     scripts: { check: 'node --version' },
     dsh: { bundle: { patch: './demo-preset.patch.yml' } },
-    engines: { dsh: '>=1.0.0' },
+    engines: { dsh: '^1.0.0' },
     packageManager: 'pnpm@11.7.0',
     publishConfig: { access: 'public' },
   }));
@@ -293,7 +357,7 @@ test('enforces typecheck in check, bare client root insert, detail packaging, an
     license: 'MIT',
     scripts: { build: 'node build.mjs', typecheck: 'tsc --noEmit', check: 'pnpm test' },
     dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
-    engines: { dsh: '>=1.0.0' },
+    engines: { dsh: '^1.0.0' },
     packageManager: 'pnpm@11.7.0',
     publishConfig: { access: 'public' },
   }));
@@ -309,7 +373,7 @@ test('enforces typecheck in check, bare client root insert, detail packaging, an
   assert.match(res.stderr, /把 @deepseek-ai\/cordis 打进包内/u);
 });
 
-test('enforces preset order in JSON registry and rejects broken markdown links', (t) => {
+test('enforces preset order in JSON registry without duplicating markdown link checks', (t) => {
   const { put, run } = fixture(t);
   put('tools/lib/preset-copies.json', JSON.stringify({
     version: 1,
@@ -319,38 +383,7 @@ test('enforces preset order in JSON registry and rejects broken markdown links',
   const res = run();
   assert.equal(res.status, 1);
   assert.match(res.stderr, /order 登记与 demo-preset\.patch\.yml 不一致/u);
-  assert.match(res.stderr, /文档链接指向不存在的路径/u);
-});
-
-test('rejects missing local links in plugin docs and preset details', (t) => {
-  const { put, run } = fixture(t);
-  put('plugins/dsh-demo/docs/DETAIL.md', '# Demo\n![Preview](./missing.svg)\n');
-  put('plugins/dsh-demo/skills/local/SKILL.md', '[Local guide](./missing-guide.md)\n');
-  put('presets/demo-preset/DETAILS.md', '# Details\nSee [the install guide](../../docs/rules/presets.md#install).\n');
-  const res = run('--source-only');
-  assert.equal(res.status, 1, res.stderr);
-  assert.match(res.stderr, /plugins\/dsh-demo\/docs\/DETAIL\.md:2\n\s+文档链接指向不存在的路径：\.\/missing\.svg/u);
-  assert.match(res.stderr, /plugins\/dsh-demo\/skills\/local\/SKILL\.md:1\n\s+文档链接指向不存在的路径：\.\/missing-guide\.md/u);
-  assert.match(res.stderr, /presets\/demo-preset\/DETAILS\.md:2\n\s+文档链接指向不存在的路径：\.\.\/\.\.\/docs\/rules\/presets\.md/u);
-});
-
-test('checks relative paths in owned Markdown and skips examples and vendored sources', (t) => {
-  const { put, run } = fixture(t);
-  put('plugins/dsh-demo/docs/DETAIL.md', [
-    '# Demo',
-    '[Readme](../README.md#install) [Details](../../../presets/demo-preset/DETAILS.md)',
-    '[External](https://example.invalid/guide.md) [Section](#demo)',
-    '`[inline example](./inline-example.md)`',
-    '```md',
-    '[fenced example](./fenced-example.md)',
-    '```',
-  ].join('\n'));
-  put('presets/demo-preset/upstream-lock.json', JSON.stringify({ vendored: 'skills' }));
-  for (const path of ['skills/vendor/SKILL.md', 'upstream/README.md']) {
-    put(`presets/demo-preset/${path}`, '[Upstream path](./upstream-only.md)\n');
-  }
-  const res = run('--source-only');
-  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /文档链接指向不存在的路径/u);
 });
 
 test('rejects tracked lib/ files in built packages', (t) => {

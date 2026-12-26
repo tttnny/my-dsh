@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { ModelMenuBridge } from './ModelMenuBridge.tsx'
-import { ModelPickerFallback, ModelPickerHost } from './ModelPickerHost.tsx'
+import { ModelPickerHost } from './ModelPickerHost.tsx'
 import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
 import { createPickerStore } from './picker-state.ts'
 import { createFactsSource, readModelFacts } from './facts-source.ts'
@@ -66,7 +66,6 @@ export function apply(ctx: ClientContext): void {
         factsSource: facts.source,
         load: () => {
           if (!available) return
-          facts.refresh()
           directory.load().catch(() => {})
         },
         resolveText: (text: Parameters<typeof ctx.locale.resolveText>[0]) => ctx.locale.resolveText(text),
@@ -97,12 +96,5 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: faceOf,
     }, ModelPickerHost))
-    scope.slots.inject('conversation.input.right', () => scope.slots.register({
-      name: 'conversation.input.right',
-      id: 'model-picker-fallback',
-      registrant: '@lynn123411/dsh-model-submenu',
-      locale: NS,
-      inject: faceOf,
-    }, ModelPickerFallback))
   })
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
@@ -8,8 +8,8 @@ const repo = resolve(import.meta.dirname, '../..');
 const checker = 'scripts/check/assert-detail.mjs';
 const plugin = join('plugins', 'dsh-probe');
 const image = 'docs/preview.svg';
-const canvas = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">';
-const background = '<rect width="640" height="300" fill="#F2F5FA"/>';
+const canvas = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">';
+const background = '<rect width="640" height="360" fill="#F2F5FA"/>';
 const svg = `${canvas}${background}</svg>`;
 
 function fixture(t) {
@@ -28,6 +28,7 @@ function fixture(t) {
     copyFileSync(join(repo, path), join(root, path));
   }
   put(`${plugin}/package.json`, '{}');
+  put(`${plugin}/README.md`, '# dsh-probe\n');
   const locale = (language, detail) => put(`${plugin}/locale/${language}.json`, JSON.stringify({ meta: { detail } }));
   const artwork = (content) => put(`${plugin}/${image}`, content);
   const document = (path) => put(`${plugin}/${path}`, '![Feature preview](preview.svg)\n');
@@ -40,7 +41,7 @@ function fixture(t) {
 }
 
 test('an empty default detail prevents README fallback in every language', (t) => {
-  const { put, locale, run } = fixture(t);
+  const { put, locale, document, artwork, run } = fixture(t);
   put(`${plugin}/README.md`, '# Plugin installation and configuration');
   put(`${plugin}/docs/DETAIL.md`, '');
   locale('zh', 'docs/DETAIL.md');
@@ -49,7 +50,24 @@ test('an empty default detail prevents README fallback in every language', (t) =
   assert.match(run(1).stderr, /meta.detail.*README/u);
   locale('en', 'docs/DETAIL.md');
   locale('zh');
+  assert.match(run(1).stderr, /详情页空白|删掉 meta\.detail/u);
+  document('docs/DETAIL.md');
+  locale('en', 'docs/DETAIL.md');
+  locale('zh');
+  artwork(svg);
   run(0);
+});
+
+test('whitespace meta.detail counts as omitted and non-en empty detail files fail', (t) => {
+  const { put, locale, document, artwork, run } = fixture(t);
+  document('docs/DETAIL.md');
+  artwork(svg);
+  locale('en', 'docs/DETAIL.md');
+  put(`${plugin}/locale/zh.json`, JSON.stringify({ meta: { detail: '   ' } }));
+  run(0);
+  put(`${plugin}/docs/EMPTY.md`, '\n\n');
+  locale('zh', 'docs/EMPTY.md');
+  assert.match(run(1).stderr, /详情页空白/u);
 });
 
 test('matches the Host detail path rules and permits shared images', (t) => {
@@ -162,4 +180,38 @@ test('提交钩子只检查暂存的详情图版本', t => {
   const rejected=check();
   assert.equal(rejected.status,1);
   assert.match(rejected.stderr,/临时诊断/);
+});
+
+test('detail only holds one preview image line without duplicating README prose', (t) => {
+  const { locale, document, artwork, run, put } = fixture(t);
+  locale('en', 'docs/DETAIL.md');
+  artwork(svg);
+  document('docs/DETAIL.md');
+  run(0);
+  put(`${plugin}/docs/DETAIL.md`, '![Feature preview](preview.svg)\n\n## 概述\n\n重复的正文\n');
+  assert.match(run(1).stderr, /只放一行/u);
+  put(`${plugin}/docs/DETAIL.md`, '# Feature\n\n![Feature preview](preview.svg)\n');
+  assert.match(run(1).stderr, /只放一行/u);
+});
+
+test('omitting meta.detail for README fallback requires no leftover docs directory', (t) => {
+  const { root, locale, document, artwork, run } = fixture(t);
+  locale('en');
+  run(0);
+  locale('zh');
+  run(0);
+  artwork(svg);
+  assert.match(run(1).stderr, /docs\/ 目录/u);
+  locale('en', 'docs/DETAIL.md');
+  document('docs/DETAIL.md');
+  run(0);
+  assert.ok(existsSync(join(root, plugin, 'docs')));
+});
+
+test('legacy 640x300 canvas fails the 640x360 repository convention', (t) => {
+  const { locale, document, artwork, run } = fixture(t);
+  locale('en', 'docs/DETAIL.md');
+  document('docs/DETAIL.md');
+  artwork('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300"><rect width="640" height="300" fill="#F2F5FA"/></svg>');
+  assert.match(run(1).stderr, /640×360/u);
 });

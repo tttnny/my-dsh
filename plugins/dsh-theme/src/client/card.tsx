@@ -36,7 +36,6 @@ const ENHANCEMENT_COPY: Readonly<Record<EnhancementKey, readonly [string, string
   bubbles: ['field.bubbles', 'hint.bubbles'],
   questionReply: ['field.questionReply', 'hint.questionReply'],
   processActivity: ['field.processActivity', 'hint.processActivity'],
-  cards: ['field.cards', 'hint.cards'],
   headerTabs: ['field.headerTabs', 'hint.headerTabs'],
   settingsNav: ['field.settingsNav', 'hint.settingsNav'],
 };

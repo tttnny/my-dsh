@@ -9,7 +9,7 @@ export interface SessionHeaderLike {
   readonly id: string;
   readonly parentSession?: string;
   readonly delegationDepth?: number;
-  readonly origin?: 'subagent';
+  readonly origin?: string;
 }
 
 export interface SessionEventLike {
@@ -19,7 +19,7 @@ export interface SessionEventLike {
 
 export interface AgentLike {
   readonly id: string;
-  readonly options: { readonly subagentDepth?: number };
+  readonly options?: object;
   readonly session: SessionLike;
 }
 
@@ -29,7 +29,7 @@ function ownEventsOf(session: SessionLike): readonly SessionEventLike[] {
 
 export function isSubagent(agent: AgentLike): boolean {
   const fromHeader = agent.session.header.delegationDepth;
-  const fromOptions = agent.options.subagentDepth;
+  const fromOptions = (agent.options as { readonly subagentDepth?: number } | undefined)?.subagentDepth;
   return Math.max(
     typeof fromHeader === 'number' && Number.isSafeInteger(fromHeader) ? fromHeader : 0,
     typeof fromOptions === 'number' && Number.isSafeInteger(fromOptions) ? fromOptions : 0,
@@ -99,7 +99,8 @@ function matchingCall(data: Record<string, unknown>, label: string): DelegatedTa
   return {
     label,
     text: call.prompt.trim(),
-    hasExplicitModel: typeof call.model === 'string' && call.model !== '',
+    hasExplicitModel: [call.model, call.provider, call.reasoning_effort]
+      .some((value) => typeof value === 'string' && value !== ''),
   };
 }
 

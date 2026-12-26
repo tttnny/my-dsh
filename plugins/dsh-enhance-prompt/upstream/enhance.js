@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs'
 
-import { REASONING_FALLBACKS, followsSession, prepareCall, resolveCallConfig, resolveRoute } from './config.js'
+import {
+  REASONING_FALLBACKS,
+  configuredModelAvailable,
+  followsSession,
+  prepareCall,
+  resolveCallConfig,
+  resolveRoute,
+} from './config.js'
 import { restoreHistory } from './history.js'
 import {
   closeStream,
@@ -28,6 +35,8 @@ const PREFIX_COMPAT_NOTE = [
 const QUOTE_EDGE = /^["'\u201C\u201D\u2018\u2019]|["'\u201C\u201D\u2018\u2019]$/g
 const ERROR_STATUS = {
   'no-model': 409,
+  'model-unavailable': 409,
+  'history-unavailable': 500,
   'session-config-changed': 409,
   'too-short': 400,
   'too-long': 413,
@@ -126,7 +135,13 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
     let session = sessionId === '' ? undefined : ctx.sessions.get(sessionId)
     const follow = followsSession(options)
     if (follow && sessionId && !session) {
-      session = await restoreHistory(ctx, sessionId, deadline.signal)
+      try {
+        session = await restoreHistory(ctx, sessionId, deadline.signal)
+      } catch (error) {
+        if (deadline.signal.aborted || response.destroyed) throw error
+        respondJson(response, 500, { reason: 'history-unavailable' })
+        return
+      }
     }
     deadline.signal.throwIfAborted()
     const header = session?.requestHeader?.()
@@ -139,6 +154,10 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
     const route = resolveRoute(ctx, current, options)
     if (route === undefined) {
       respondJson(response, 409, { reason: 'no-model' })
+      return
+    }
+    if (!await configuredModelAvailable(ctx, state.modelCache, options)) {
+      respondJson(response, 409, { reason: 'model-unavailable' })
       return
     }
     const plan = resolveCallConfig(current, route, options, built.usesPrefix)
@@ -662,6 +681,9 @@ export function classifyFailure(failure) {
     return 'unauthorized'
   }
   if (status === 429 || /rate.?limit|too many|429/.test(text)) return 'rate-limit'
+  if (/model_not_found|model-not-found|model not found|no such model|unknown model/.test(text)
+    || /model[^.]{0,60}does not exist/.test(text)
+    || (status === 404 && /model/.test(text))) return 'model-unavailable'
   if (/timeout|timed out|deadline/.test(text)) return 'timeout'
   if (/network|econn|fetch failed|socket|dns|connection reset/.test(text)) return 'network'
   if (/context|maximum.*token|too long|max.*token|window/.test(text)) return 'too-long'

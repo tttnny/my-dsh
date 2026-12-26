@@ -22,7 +22,7 @@ const signatures = [
   ['访问令牌', /\b(?:npm_[A-Za-z0-9]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16}|sk-[A-Za-z0-9_-]{24,})\b/],
   ['明文认证', /(?:\bBearer\s+|_authToken\s*=\s*|(?:api[_-]?key|access[_-]?token)"?\s*[:=]\s*['"])[a-zA-Z0-9._~+/-]{20,}/i],
   ['带密码的网址', /https?:\/\/[^\s/'"@]+:[^\s/'"@]{6,}@/i],
-  ['真实会话标识', /\bsession-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i],
+  ['真实会话标识', /(?:\bsession-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|["'](?:sessionId|parentSession|parentSessionId)["']\s*:\s*["'](?:session-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}["']|(?:^|[\s"'(])sessions\/[^\s"']+\/(?:session-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/|$))/im],
   ['本机用户路径', /(?:\/(?:Users|home)\/[^/\s'"]+\/|[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+[\\/])/i],
   ['临时诊断', /(?:\bagy-diagnostic[-.]|\bPRIVATE_TEST_VALUE_|\b(?:DEBUG_ONLY|TEMP_DIAGNOSTIC)\b|\bdebugger\s*;)/],
 ];
@@ -40,7 +40,10 @@ export function inspectContent(path, data, archive = false) {
     ? source.replaceAll('/Users/alice/repo/plugins/demo/', './demo/')
       .replaceAll('/Users/alice/projects/acme/plugins/widget-panel/', './widget-panel/')
       .replaceAll('/Users/alice/projects/demo/modules/sync/', './sync/') : source;
-  for (const [label, pattern] of production ? signatures : signatures.slice(0,fixture.test(path) ? 3 : 4)) {
+  const selfRules = path === 'scripts/check/leaks.mjs' || path === 'package/scripts/check/leaks.mjs';
+  const active = production || !fixture.test(path) ? signatures : signatures.slice(0, 3);
+  const entries = selfRules ? active.filter((_, index) => index < 5) : active;
+  for (const [label, pattern] of entries) {
     const match = pattern.exec(content);
     if (match) issues.push(`${label} 第 ${content.slice(0,match.index).split('\n').length} 行`);
   }

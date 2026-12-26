@@ -10,7 +10,6 @@ export type ModelSubmenuLocaleKey =
   | 'error.action'
   | 'error.sessionInUse'
   | 'picker.title'
-  | 'picker.browse'
   | 'picker.browseAll'
   | 'picker.quick'
   | 'picker.close'
@@ -21,6 +20,7 @@ export type ModelSubmenuLocaleKey =
   | 'picker.unfavorite'
   | 'picker.hintFavorites'
   | 'picker.recent'
+  | 'picker.favorites'
   | 'picker.cleanupStale'
   | 'meta.effort'
   | 'meta.images'
@@ -40,7 +40,6 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'error.action': '模型操作失败：{message}',
   'error.sessionInUse': '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。',
   'picker.title': '切换模型',
-  'picker.browse': '浏览模型',
   'picker.browseAll': '浏览全部模型',
   'picker.quick': '快捷切换模型',
   'picker.close': '关闭',
@@ -51,6 +50,7 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'picker.unfavorite': '取消收藏 {model}',
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'picker.recent': '最近使用',
+  'picker.favorites': '收藏',
   'picker.cleanupStale': '清理失效记录（{count}）',
   'meta.effort': '思考',
   'meta.images': '图片输入',
@@ -65,7 +65,6 @@ export const en: Record<ModelSubmenuLocaleKey, string> = {
   'error.action': 'Model operation failed: {message}',
   'error.sessionInUse': 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.',
   'picker.title': 'Switch model',
-  'picker.browse': 'Browse models',
   'picker.browseAll': 'Browse all models',
   'picker.quick': 'Quick model selection',
   'picker.close': 'Close',
@@ -76,6 +75,7 @@ export const en: Record<ModelSubmenuLocaleKey, string> = {
   'picker.unfavorite': 'Remove {model} from favorites',
   'picker.hintFavorites': 'Favorites first, also in the quick menu',
   'picker.recent': 'Recently used',
+  'picker.favorites': 'Favorites',
   'picker.cleanupStale': 'Clean up stale records ({count})',
   'meta.effort': 'Effort',
   'meta.images': 'Images',

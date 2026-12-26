@@ -2,6 +2,8 @@ const TABLE = 'turns'
 export const PREDICTION_STORE_UNIT = 'enhance_prompt_predictions'
 export const PREDICTION_STORE_VERSION = 1
 export const PREDICTION_RETENTION_TURNS = 20
+export const PREDICTION_MAX_SESSIONS = 100
+export const PREDICTION_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 const STATUSES = new Set(['pending', 'ready', 'error', 'none'])
 
@@ -32,12 +34,24 @@ function normalizeRecord(value) {
   }
 }
 
+function indexRemember(bySession, key, record) {
+  const info = bySession.get(record.sessionId)
+  if (info === undefined) {
+    bySession.set(record.sessionId, { count: 1, lastUpdatedAt: record.updatedAt, keys: new Set([key]) })
+    return
+  }
+  info.keys.add(key)
+  info.count = info.keys.size
+  info.lastUpdatedAt = Math.max(info.lastUpdatedAt, record.updatedAt)
+}
+
 function normalizeRecords(tables) {
   const entries = new Map()
   const byTurn = new Map()
   const latest = new Map()
+  const bySession = new Map()
   const rows = tables?.[TABLE]
-  if (rows === null || typeof rows !== 'object' || Array.isArray(rows)) return { entries, byTurn, latest }
+  if (rows === null || typeof rows !== 'object' || Array.isArray(rows)) return { entries, byTurn, latest, bySession }
   for (const [key, value] of Object.entries(rows)) {
     const record = normalizeRecord(value)
     if (record === null) continue
@@ -45,8 +59,9 @@ function normalizeRecords(tables) {
     byTurn.set(turnKey(record.sessionId, record.turn), key)
     const current = latest.get(record.sessionId)
     if (current === undefined || record.turn >= current.turn) latest.set(record.sessionId, record)
+    indexRemember(bySession, key, record)
   }
-  return { entries, byTurn, latest }
+  return { entries, byTurn, latest, bySession }
 }
 
 export function createMemoryPredictionStore(initial) {
@@ -54,7 +69,7 @@ export function createMemoryPredictionStore(initial) {
 }
 
 export function createPredictionStore(unit, initial) {
-  const { entries, byTurn, latest: latestBySession } = normalizeRecords(initial)
+  const { entries, byTurn, latest: latestBySession, bySession } = normalizeRecords(initial)
   let chain = Promise.resolve()
   let closed = false
 
@@ -69,34 +84,53 @@ export function createPredictionStore(unit, initial) {
     byTurn.set(turnKey(record.sessionId, record.turn), key)
     const current = latestBySession.get(record.sessionId)
     if (current === undefined || record.turn >= current.turn) latestBySession.set(record.sessionId, record)
+    indexRemember(bySession, key, record)
   }
 
-  const deleteEntry = (key) => {
-    const record = entries.get(key)
-    if (record === undefined) return Promise.resolve()
-    entries.delete(key)
-    if (byTurn.get(turnKey(record.sessionId, record.turn)) === key) {
-      byTurn.delete(turnKey(record.sessionId, record.turn))
+  const deleteRecords = (keys) => {
+    const unique = [...new Set(keys)].filter((key) => entries.has(key))
+    if (unique.length === 0) return Promise.resolve()
+    const touched = new Set()
+    for (const key of unique) {
+      const record = entries.get(key)
+      entries.delete(key)
+      const slot = turnKey(record.sessionId, record.turn)
+      if (byTurn.get(slot) === key) byTurn.delete(slot)
+      bySession.get(record.sessionId)?.keys.delete(key)
+      touched.add(record.sessionId)
     }
-    if (latestBySession.get(record.sessionId) === record) {
+    for (const sessionId of touched) {
+      const info = bySession.get(sessionId)
+      if (info === undefined) continue
+      info.count = info.keys.size
+      info.lastUpdatedAt = 0
       let next
-      for (const candidate of entries.values()) {
-        if (candidate.sessionId !== record.sessionId) continue
+      for (const entryKey of info.keys) {
+        const candidate = entries.get(entryKey)
+        if (candidate === undefined) continue
+        info.lastUpdatedAt = Math.max(info.lastUpdatedAt, candidate.updatedAt)
         if (next === undefined || candidate.turn >= next.turn) next = candidate
       }
-      if (next === undefined) latestBySession.delete(record.sessionId)
-      else latestBySession.set(record.sessionId, next)
+      if (next === undefined) {
+        bySession.delete(sessionId)
+        latestBySession.delete(sessionId)
+      } else {
+        latestBySession.set(sessionId, next)
+      }
     }
     if (unit === undefined) return Promise.resolve()
-    if (typeof unit.deleteRecords === 'function') return enqueue(() => unit.deleteRecords(TABLE, [key]))
-    if (typeof unit.deleteRecord === 'function') return enqueue(() => unit.deleteRecord(TABLE, key))
+    if (typeof unit.deleteRecords === 'function') return enqueue(() => unit.deleteRecords(TABLE, unique))
+    if (typeof unit.deleteRecord === 'function') {
+      return enqueue(() => Promise.all(unique.map((key) => unit.deleteRecord(TABLE, key))))
+    }
     return Promise.resolve()
   }
 
   const pruneSession = (sessionId) => {
     const candidates = []
-    for (const [key, record] of entries) {
-      if (record.sessionId === sessionId) candidates.push({ key, record })
+    for (const key of bySession.get(sessionId)?.keys ?? []) {
+      const record = entries.get(key)
+      if (record !== undefined) candidates.push({ key, record })
     }
     if (candidates.length <= PREDICTION_RETENTION_TURNS) return Promise.resolve()
     candidates.sort((left, right) => right.record.turn - left.record.turn)
@@ -104,15 +138,29 @@ export function createPredictionStore(unit, initial) {
     for (const candidate of candidates.slice(PREDICTION_RETENTION_TURNS)) {
       // A pending record is the idempotency guard for an in-flight turn; never drop it.
       if (candidate.record.status === 'pending') continue
-      removals.push(deleteEntry(candidate.key).catch(() => {}))
+      removals.push(candidate.key)
     }
-    return Promise.all(removals)
+    return deleteRecords(removals)
+  }
+
+  const pruneGlobal = (now = Date.now()) => {
+    const cutoff = now - PREDICTION_SESSION_TTL_MS
+    const ranked = [...bySession.entries()]
+      .sort((left, right) => right[1].lastUpdatedAt - left[1].lastUpdatedAt || left[0].localeCompare(right[0]))
+    const removals = []
+    for (const [index, [, meta]] of ranked.entries()) {
+      if (meta.lastUpdatedAt >= cutoff && index < PREDICTION_MAX_SESSIONS) continue
+      for (const key of meta.keys) {
+        if (entries.get(key)?.status === 'pending') continue
+        removals.push(key)
+      }
+    }
+    return deleteRecords(removals)
   }
 
   const pruneAll = async () => {
-    const sessions = new Set()
-    for (const record of entries.values()) sessions.add(record.sessionId)
-    for (const sessionId of sessions) await pruneSession(sessionId)
+    for (const sessionId of [...bySession.keys()]) await pruneSession(sessionId)
+    await pruneGlobal()
   }
 
   const store = {
@@ -155,6 +203,7 @@ export function createPredictionStore(unit, initial) {
       remember(key, record)
       if (unit !== undefined) await enqueue(() => unit.putRecord(TABLE, key, record))
       await pruneSession(sessionId)
+      await pruneGlobal()
       return record
     },
 
@@ -219,6 +268,8 @@ export const __testing = {
   PREDICTION_STORE_UNIT,
   PREDICTION_STORE_VERSION,
   PREDICTION_RETENTION_TURNS,
+  PREDICTION_MAX_SESSIONS,
+  PREDICTION_SESSION_TTL_MS,
   createMemoryPredictionStore,
   createPredictionStore,
   normalizeRecord,

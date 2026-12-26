@@ -17,7 +17,6 @@
         bubbles: true
         questionReply: true
         processActivity: true
-        cards: true
         headerTabs: true
         settingsNav: true
         workspaceActivity: true

@@ -48,16 +48,24 @@ interface JudgePolicyOptions {
   refs: PluginConfigRefs;
   llm(): JudgeLlm | undefined;
   resolveKey(endpoint: string): Promise<string>;
+  catalogCacheTtlMs?: number;
+  now?(): number;
 }
 
-function serviceIdentity(llm: JudgeLlm | undefined): unknown {
-  return (llm as (JudgeLlm & { [key: symbol]: unknown }) | undefined)?.[symbols.original] ?? llm;
+const CATALOG_CACHE_TTL_MS = 3000;
+const CATALOG_CACHE_MAX_PER_SERVICE = 64;
+
+function serviceIdentity(llm: JudgeLlm | undefined): object {
+  return ((llm as (JudgeLlm & { [key: symbol]: unknown }) | undefined)?.[symbols.original] ?? llm) as object;
 }
 
 export function createJudgePolicy(options: JudgePolicyOptions) {
   let previousRows: readonly StoredRow[] | undefined;
   let previousSignature = '';
   let rules: readonly TypeRow[] = [];
+  const ttlMs = options.catalogCacheTtlMs ?? CATALOG_CACHE_TTL_MS;
+  const now = options.now ?? Date.now;
+  const catalogCache = new WeakMap<object, Map<string, { expiresAt: number; promise: Promise<readonly { id: string }[]> }>>();
 
   const settings = () => readConfigState(options.refs);
   const isCurrentLlm = (llm: JudgeLlm) => serviceIdentity(options.llm()) === serviceIdentity(llm);
@@ -75,10 +83,42 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     return rules;
   }
 
-  async function readCatalog(provider: string, llm: JudgeLlm | undefined, budget: JudgeBudget): Promise<Set<string> | undefined> {
+  function cachedListModels(llm: JudgeLlm, provider: string, fresh: boolean): Promise<readonly { id: string }[]> {
+    const identity = serviceIdentity(llm);
+    let entries = catalogCache.get(identity);
+    if (entries === undefined) {
+      entries = new Map();
+      catalogCache.set(identity, entries);
+    }
+    const cached = entries.get(provider);
+    if (fresh !== true && cached !== undefined) {
+      if (cached.expiresAt > now()) {
+        entries.delete(provider);
+        entries.set(provider, cached);
+        return cached.promise;
+      }
+      entries.delete(provider);
+    }
+    const promise = Promise.resolve().then(() => llm.listModels(provider));
+    const entry = { expiresAt: now() + ttlMs, promise };
+    entries.delete(provider);
+    if (entries.size >= CATALOG_CACHE_MAX_PER_SERVICE) {
+      const oldest = entries.keys().next();
+      if (!oldest.done) entries.delete(oldest.value);
+    }
+    entries.set(provider, entry);
+    void promise.catch(() => {
+      if (entries.get(provider) === entry) entries.delete(provider);
+    });
+    return promise;
+  }
+
+  async function readCatalog(
+    provider: string, llm: JudgeLlm | undefined, budget: JudgeBudget, fresh = false,
+  ): Promise<Set<string> | undefined> {
     if (llm === undefined) return undefined;
     try {
-      const models = await budget.run(() => llm.listModels(provider));
+      const models = await budget.run(() => cachedListModels(llm, provider, fresh));
       return new Set(models.map(({ id }) => id));
     } catch (error) {
       budget.check();
@@ -102,8 +142,8 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     };
   }
 
-  async function checkCatalog(route: RouteRewrite, llm: JudgeLlm | undefined, budget: JudgeBudget) {
-    const catalog = await readCatalog(route.provider, llm, budget);
+  async function checkCatalog(route: RouteRewrite, llm: JudgeLlm | undefined, budget: JudgeBudget, fresh = false) {
+    const catalog = await readCatalog(route.provider, llm, budget, fresh);
     if (llm === undefined || catalog === undefined || !isCurrentLlm(llm)) return 'catalog-unavailable';
     return catalog.has(route.model) ? undefined : 'unavailable-route';
   }
@@ -163,7 +203,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     try {
       const changed = stale();
       if (changed !== undefined) return changed;
-      const reason = await checkCatalog(route, options.llm(), budget);
+      const reason = await checkCatalog(route, options.llm(), budget, true);
       return stale() ?? reason;
     } catch {
       return budget.expired() ? 'timeout' : 'unavailable-route';
