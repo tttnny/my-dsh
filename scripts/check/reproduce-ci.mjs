@@ -89,6 +89,22 @@ function main(argv) {
     cpSync(join(root, entry.name), join(workRepo, entry.name), { recursive: true, filter: copyFilter });
   }
 
+  mkdirSync(join(work, 'git-hooks'), { recursive: true });
+  const gitBase = [
+    '-c', 'user.name=ci-check',
+    '-c', 'user.email=ci-check@example.invalid',
+    '-c', 'commit.gpgsign=false',
+    '-c', `core.hooksPath=${join(work, 'git-hooks')}`,
+  ];
+  const git = (...gitArgs) => spawnSync('git', [...gitBase, ...gitArgs], { cwd: workRepo, encoding: 'utf8' });
+  for (const step of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-qm', 'ci-check 副本基线']]) {
+    const result = git(...step);
+    if (result.status === 0) continue;
+    console.error(`ci-check: 副本 git ${step[0]} 失败：${(result.stderr || result.error?.message || result.status).toString().trim()}`);
+    return 2;
+  }
+  const snapshot = git('rev-parse', '--short', 'HEAD').stdout.trim();
+
   const baseEnv = ciChildEnv(workHome);
   const run = (executable, commandArgs, cwd, env) => {
     const result = spawnSync(executable, commandArgs, { cwd, env, stdio: 'inherit' });
@@ -102,6 +118,7 @@ function main(argv) {
   let failed = 0;
   console.log(`ci-check: 干净 HOME ${workHome}（DSH_LAUNCHER_DIR 已隔离为空目录）`);
   console.log(`ci-check: 工作区副本 ${workRepo}`);
+  console.log(`ci-check: 副本 git 快照 ${snapshot}（模拟干净检出，让 ls-files 与真实仓库一致）`);
 
   const runNoKernel = () => {
     console.log('\n=== [no-kernel] 无 DSH_INSTALL_DIR 时 --require-kernel 必须失败关闭 ===');
