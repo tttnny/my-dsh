@@ -97,16 +97,16 @@ test('源码 checkout 区分落后/分叉并检出文件级新增指南', (t) =>
   mkdirSync(emptyLauncher, { recursive: true });
 
   function run(...args) {
+    const env = {
+      ...process.env,
+      DSH_INSTALL_DIR: kernelDir,
+      DSH_SOURCE: source,
+      DSH_LAUNCHER_DIR: emptyLauncher,
+      DSH_HOME: join(fixture, 'home'),
+    };
+    delete env.DSH_KERNEL_VERSION;
     return spawnSync(process.execPath, [join(root, 'tools/dsh-env.mjs'), ...args], {
-      cwd: root,
-      env: {
-        ...process.env,
-        DSH_INSTALL_DIR: kernelDir,
-        DSH_SOURCE: source,
-        DSH_LAUNCHER_DIR: emptyLauncher,
-        DSH_HOME: join(fixture, 'home'),
-      },
-      encoding: 'utf8',
+      cwd: root, env, encoding: 'utf8',
     });
   }
 
