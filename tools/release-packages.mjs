@@ -82,10 +82,6 @@ function pack(planFile, outputDir) {
   } catch (error) {
     throw new Error('发布打包前需要可用的目标内核（设置 DSH_INSTALL_DIR 或安装内核）：' + error.message, { cause: error });
   }
-  const baseline = spawnSync(process.execPath, [join(root, 'tools/dsh-baseline.mjs'), '--check', '--strict-all'], {
-    cwd: root, stdio: 'inherit',
-  });
-  if (baseline.status !== 0) throw new Error('发布前全仓基线一致性（--strict-all）检查未通过：' + (baseline.signal ?? baseline.status));
   const checked = startTimer('安装依赖与发布前检查');
   const checkStarted = Date.now();
   const checkArgs = ['run', 'check', '--', '--install', '--packages', selected.map(({ rel }) => rel).join(',')];
@@ -95,6 +91,10 @@ function pack(planFile, outputDir) {
   });
   checked();
   if (check.status !== 0) throw new Error('待发包检查失败：' + (check.error?.message ?? check.signal ?? check.status));
+  const baseline = spawnSync(process.execPath, [join(root, 'tools/dsh-baseline.mjs'), '--check', '--strict-all'], {
+    cwd: root, stdio: 'inherit',
+  });
+  if (baseline.status !== 0) throw new Error('发布前全仓基线一致性（--strict-all）检查未通过：' + (baseline.signal ?? baseline.status));
 
   mkdirSync(outputDir, { recursive: true });
   const archives = selected.map((entry) => {
