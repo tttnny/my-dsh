@@ -22,10 +22,12 @@ test('脚手架生成符合 ^ 与字段角色政策的包，详情文档与 SVG 
   }));
 
   const outRoot = join(scratch, 'out');
+  const env = { ...process.env, DSH_INSTALL_DIR: kernelDir, DSH_LAUNCHER_DIR: join(scratch, 'no-launcher') };
+  delete env.DSH_KERNEL_VERSION;
   for (const [name, extra] of [['dsh-fixture-ui', ['--config-ui']], ['dsh-fixture-host', ['--host-only']]]) {
     const run = spawnSync(process.execPath, [join(repo, 'tools/new-plugin.mjs'), name, '--no-install', '--out', outRoot, ...extra], {
       cwd: repo,
-      env: { ...process.env, DSH_INSTALL_DIR: kernelDir, DSH_LAUNCHER_DIR: join(scratch, 'no-launcher') },
+      env,
       encoding: 'utf8',
     });
     assert.equal(run.status, 0, run.stdout + run.stderr);

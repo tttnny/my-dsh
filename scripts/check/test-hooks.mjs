@@ -41,6 +41,7 @@ function fixture(t, { withKernel = true, baselineExit = 0 } = {}) {
   const run = (env = {}) => {
     const clean = { ...process.env, HOME: home, DSH_HOME: join(home, '.dsh'), DSH_LAUNCHER_DIR: launcher };
     delete clean.DSH_INSTALL_DIR;
+    delete clean.DSH_KERNEL_VERSION;
     return spawnSync(process.execPath, ['--input-type=module', '-e',
       "import { checkStaged } from './scripts/check/hooks.mjs'; process.exitCode = checkStaged(process.cwd());"],
     { cwd: root, encoding: 'utf8', env: { ...clean, ...env } });
