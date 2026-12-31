@@ -180,7 +180,7 @@ export function migrateLegacyConfig(config) {
   const predict = source.predict
   if (!isRecord(predict) || !Object.hasOwn(predict, 'nextEnabled')) return source
   const { nextEnabled, ...rest } = predict
-  if (nextEnabled === false) rest.enabled = false
+  if (nextEnabled === false && typeof rest.enabled !== 'boolean') rest.enabled = false
   return { ...source, predict: rest }
 }
 

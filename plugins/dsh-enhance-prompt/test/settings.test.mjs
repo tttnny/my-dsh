@@ -244,7 +244,14 @@ test('a profile with the removed nextEnabled key keeps its disabled state and lo
 
   const explicit = mount({ config: { predict: { enabled: true, nextEnabled: false } } })
   const explicitRead = await call(explicit.routes, SETTINGS, undefined, { method: 'GET' })
-  assert.equal(json(explicitRead).values.predict.enabled, false)
+  assert.equal(json(explicitRead).values.predict.enabled, true)
+})
+
+test('oversized request bodies are rejected with 413', async () => {
+  const { routes } = mount({})
+  const response = await call(routes, SETTINGS, 'x'.repeat(256 * 1024 + 1))
+  assert.equal(response.status, 413)
+  assert.deepEqual(json(response), { reason: 'body-too-large' })
 })
 
 test('settings validate a changed model pair against the catalog', async () => {
@@ -315,6 +322,11 @@ test('the model catalog is grouped and owner-only', async () => {
   const guest = mount({ admission: { peer: { principal: { kind: 'guest' } } } })
   const forbidden = await call(guest.routes, MODELS, undefined, { method: 'GET' })
   assert.equal(forbidden.status, 403)
+
+  const broken = mount({ llm: { listProviders: () => undefined } })
+  const unavailable = await call(broken.routes, MODELS, undefined, { method: 'GET' })
+  assert.equal(unavailable.status, 503)
+  assert.deepEqual(json(unavailable), { reason: 'models-unavailable' })
 })
 
 test('the model catalog caches listModels and exposes model reasoning efforts', async () => {

@@ -10,6 +10,7 @@ import {
 } from './config.js'
 import { restoreHistory } from './history.js'
 import {
+  bodyFailureOf,
   closeStream,
   isJsonRequest,
   openStream,
@@ -91,7 +92,14 @@ async function serveEnhance(ctx, requestCtx, state, request, response) {
     return
   }
 
-  const body = await readJsonBody(request).catch(() => null)
+  let body
+  try {
+    body = await readJsonBody(request)
+  } catch (error) {
+    const failure = bodyFailureOf(error)
+    respondJson(response, failure.status, { reason: failure.reason })
+    return
+  }
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     respondJson(response, 400, { reason: 'invalid-body' })
     return
@@ -687,7 +695,7 @@ export function classifyFailure(failure) {
   if (/timeout|timed out|deadline/.test(text)) return 'timeout'
   if (/network|econn|fetch failed|socket|dns|connection reset/.test(text)) return 'network'
   if (/context|maximum.*token|too long|max.*token|window/.test(text)) return 'too-long'
-  if (status >= 500 || /5\d\d|server|unavailable|overloaded|internal/.test(text)) return 'server'
+  if (status >= 500 || /5xx|\b5\d\d\b|server|unavailable|overloaded|internal/.test(text)) return 'server'
   return 'default'
 }
 

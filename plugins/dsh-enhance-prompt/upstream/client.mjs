@@ -100,6 +100,8 @@ window.__ModuleLoader__.load({
         'config.enhance.reasoning': 'Reasoning effort',
         'config.predict.reasoning': 'Reasoning effort',
         'config.save': 'Save',
+        'config.on': 'On',
+        'config.off': 'Off',
         'config.saving': 'Saving...',
         'config.saved': 'Saved',
         'config.saveFailed': 'Could not save the settings. Please try again.',
@@ -163,7 +165,7 @@ window.__ModuleLoader__.load({
         'error.noModel': '没有可用的模型，请先在输入框选择模型',
         'error.modelUnavailable': '所选模型不在当前模型目录中，请重新选择',
         'error.historyUnavailable': '读取会话历史失败，请重试或先打开该会话',
-        'error.draftChanged': '增强期间草稿已改动，请重新增强。',
+        'error.draftChanged': '增强期间草稿已改动，请重新增强',
         'config.label': '输入区增强',
         'config.predict.title': '输入预测',
         'config.predict.enabled': '启用输入预测',
@@ -174,6 +176,8 @@ window.__ModuleLoader__.load({
         'config.enhance.reasoning': '思考强度',
         'config.predict.reasoning': '思考强度',
         'config.save': '保存',
+        'config.on': '开启',
+        'config.off': '关闭',
         'config.saving': '正在保存...',
         'config.saved': '已保存',
         'config.saveFailed': '配置保存失败，请稍后重试',
@@ -496,7 +500,10 @@ window.__ModuleLoader__.load({
       const before = range.cloneRange()
       before.selectNodeContents(editor)
       before.setEnd(range.startContainer, range.startOffset)
-      return before.toString().length >= draft.length
+      const length = typeof before.cloneContents === 'function'
+        ? draftFlowTextOf(before.cloneContents()).length
+        : before.toString().length
+      return length >= draft.length
     }
 
     function cssName(property) {
@@ -510,9 +517,39 @@ window.__ModuleLoader__.load({
       return map
     }
 
+    // The editor draws line breaks as <br> or as separate blocks; the replica draws the same
+    // draft as one paragraph, so both are read as the newline-joined text the input state holds.
+    function draftTextOf(node) {
+      if (node === null || node === undefined) return ''
+      if (node.nodeType === 3) return node.nodeValue ?? ''
+      if (node.nodeType === 1 && node.tagName === 'BR') {
+        return typeof node.getAttribute === 'function' && node.getAttribute('data-lexical-managed-linebreak') !== null ? '' : '\n'
+      }
+      const children = node.childNodes
+      if (children === undefined || children === null) return node.textContent ?? ''
+      let text = ''
+      for (const child of children) text += draftTextOf(child)
+      return text
+    }
+
+    function draftFlowTextOf(root) {
+      const children = root.childNodes
+      if (children === undefined || children === null) return root.textContent ?? ''
+      let text = ''
+      let blocks = 0
+      for (const child of children) {
+        if (child.nodeType === 1) {
+          if (blocks > 0) text += '\n'
+          blocks += 1
+        }
+        text += draftTextOf(child)
+      }
+      return text
+    }
+
     // The replica only lines up when the editor shows the draft as one flow of plain text.
     function plainDraftOf(editor, draft) {
-      if (editor.childElementCount > 1 || editor.textContent !== draft) return null
+      if (draftFlowTextOf(editor) !== draft) return null
       const computedByNode = new Map()
       const neutralByNode = new Map()
       const computedOf = (node) => {
@@ -533,11 +570,15 @@ window.__ModuleLoader__.load({
         }
         return map
       }
+      let blockStyle = null
       for (const element of editor.querySelectorAll('*')) {
         if (element.tagName === 'BR') continue
         const style = computedOf(element)
         if (element.parentElement === editor) {
           if (style.display !== 'block') return null
+          const current = BLOCK_PROPS.map((property) => style.getPropertyValue(cssName(property)))
+          if (blockStyle === null) blockStyle = current
+          else if (current.some((value, index) => value !== blockStyle[index])) return null
           continue
         }
         if (style.display !== 'inline') return null
@@ -616,12 +657,29 @@ window.__ModuleLoader__.load({
     }
 
     // The ghost replica is absolutely positioned, so it cannot grow the editor
-    // by itself. When its wrapped content is taller than the editor box, the
-    // caller grows the editor to this height instead of letting overflow clip it.
-    function predictionReserveHeight(contentHeight, editorHeight) {
-      if (!Number.isFinite(contentHeight) || !Number.isFinite(editorHeight)) return 0
-      const needed = Math.ceil(contentHeight)
-      return needed > editorHeight + 0.5 ? needed : 0
+    // by itself. Its own box is sized to the editor height, so the content height
+    // has to come from the paragraph inside it (plus the replica's own padding and
+    // borders); otherwise a previously taller editor would never shrink back.
+    function replicaContentHeight(host) {
+      if (host === null || host === undefined) return 0
+      const paragraph = host.firstElementChild
+      if (paragraph === null || paragraph === undefined || typeof paragraph.getBoundingClientRect !== 'function') {
+        const height = Number(host.scrollHeight)
+        return Number.isFinite(height) ? height : 0
+      }
+      const box = paragraph.getBoundingClientRect()
+      const height = Number(box?.height)
+      if (!Number.isFinite(height)) return 0
+      const hostStyle = window.getComputedStyle(host)
+      const paragraphStyle = window.getComputedStyle(paragraph)
+      const px = (style, name) => {
+        const value = Number.parseFloat(style.getPropertyValue(name))
+        return Number.isFinite(value) ? value : 0
+      }
+      return height
+        + px(paragraphStyle, 'margin-top') + px(paragraphStyle, 'margin-bottom')
+        + px(hostStyle, 'padding-top') + px(hostStyle, 'padding-bottom')
+        + px(hostStyle, 'border-top-width') + px(hostStyle, 'border-bottom-width')
     }
 
     const SUGGESTION_HINT_KEYS = ['Tab', 'Alt+↓', 'Alt+↑']
@@ -1215,7 +1273,7 @@ window.__ModuleLoader__.load({
       const { sessionId, useInput, useSession, inputActions, t } = props
       const settings = useSettings()
       const prediction = settings?.values?.predict
-      const predictionsEnabled = prediction?.enabled === true
+      const predictionsEnabled = prediction?.enabled !== false
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const running = typeof useSession === 'function' ? useSession((state) => state?.running === true) : false
       const subagent = typeof useSession === 'function' ? useSession((state) => state?.subagent != null) : false
@@ -1326,7 +1384,16 @@ window.__ModuleLoader__.load({
       // The replica mirrors the editor's own text; it only exists while the editor shows the draft as plain text.
       React.useLayoutEffect(() => {
         const found = wanted ? elements() : null
-        setMirror(found === null ? null : plainDraftOf(found.editor, draft))
+        if (found === null) {
+          setMirror(null)
+          return undefined
+        }
+        const update = () => setMirror(plainDraftOf(found.editor, draft))
+        update()
+        if (typeof MutationObserver !== 'function') return undefined
+        const observer = new MutationObserver(update)
+        observer.observe(found.editor, { childList: true, characterData: true, subtree: true })
+        return () => observer.disconnect()
       }, [wanted, draft, sessionId, view.kind, focused])
 
       React.useLayoutEffect(() => {
@@ -1404,18 +1471,38 @@ window.__ModuleLoader__.load({
 
       const visible = wanted && mirror !== null && frame !== null
 
+      const reservationRef = React.useRef(null)
+
       React.useLayoutEffect(() => {
         if (!visible) return undefined
+        return () => {
+          const reserved = reservationRef.current
+          if (reserved === null) return
+          reserved.editor.style.minHeight = reserved.previous
+          reservationRef.current = null
+        }
+      }, [visible])
+
+      React.useLayoutEffect(() => {
+        if (!visible) return
         const host = replicaRef.current
         const found = elements()
-        if (host === null || found === null) return undefined
-        const needed = predictionReserveHeight(host.scrollHeight, found.editor.getBoundingClientRect().height)
-        if (needed === 0) return undefined
-        const previous = found.editor.style.minHeight
-        found.editor.style.minHeight = `${needed}px`
-        return () => {
-          found.editor.style.minHeight = previous
+        if (host === null || found === null) return
+        const contentHeight = replicaContentHeight(host)
+        const needed = Number.isFinite(contentHeight) && contentHeight > 0.5 ? Math.ceil(contentHeight) : 0
+        let reserved = reservationRef.current
+        if (reserved === null || reserved.editor !== found.editor) {
+          if (reserved !== null) reserved.editor.style.minHeight = reserved.previous
+          reserved = {
+            editor: found.editor,
+            previous: found.editor.style.minHeight,
+            floor: found.editor.getBoundingClientRect().height,
+          }
+          reservationRef.current = reserved
         }
+        const floor = Number.isFinite(reserved.floor) ? reserved.floor : 0
+        const target = needed > floor ? `${needed}px` : reserved.previous
+        if (found.editor.style.minHeight !== target) found.editor.style.minHeight = target
       }, [visible, frame, view.suffix, view.count, view.index])
 
       React.useEffect(() => {
@@ -2009,12 +2096,21 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dep-config-card' },
             section === 'predict' ? h('div', { className: 'dep-field' },
               h('span', { className: 'dep-field-label' }, t('config.predict.enabled')),
-              Switch === undefined ? null : h(Switch, {
-                checked: values.enabled !== false,
-                disabled: saving,
-                label: t('config.predict.enabled'),
-                onChange: (next) => update('predict', 'enabled', next === true),
-              })) : null,
+              Switch === undefined
+                ? h(Button, {
+                    size: 'sm',
+                    variant: 'outline',
+                    disabled: saving,
+                    'aria-label': t('config.predict.enabled'),
+                    'aria-pressed': values.enabled !== false,
+                    onClick: () => update('predict', 'enabled', values.enabled === false),
+                  }, t(values.enabled !== false ? 'config.on' : 'config.off'))
+                : h(Switch, {
+                    checked: values.enabled !== false,
+                    disabled: saving,
+                    label: t('config.predict.enabled'),
+                    onChange: (next) => update('predict', 'enabled', next === true),
+                  })) : null,
             modelField(section),
             section === 'predict' ? h(Field, { id: countId, label: t('config.predict.maxSuggestions'), invalid: countInvalid },
               h('input', {
@@ -2081,6 +2177,7 @@ window.__ModuleLoader__.load({
         saveErrorKey,
         effortsForModel,
         plainDraftOf,
+        caretAtDraftEnd,
         modelKey,
         routeKey,
         splitRouteKey,
@@ -2093,7 +2190,7 @@ window.__ModuleLoader__.load({
         REPLICA_PROPS,
         BLOCK_PROPS,
         cssName,
-        predictionReserveHeight,
+        replicaContentHeight,
         suggestionHintKeys,
         suggestionHintText,
         HINT_GROUP_STYLE,

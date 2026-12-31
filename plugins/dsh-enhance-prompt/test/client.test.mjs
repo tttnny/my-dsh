@@ -78,7 +78,7 @@ const {
   REPLICA_PROPS,
   BLOCK_PROPS,
   cssName,
-  predictionReserveHeight,
+  replicaContentHeight,
   suggestionHintKeys,
   suggestionHintText,
   HINT_GROUP_STYLE,
@@ -244,7 +244,7 @@ function collectText(node) {
   return collectText(node.children)
 }
 
-function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog = [], modelDirectories } = {}) {
+function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog = [], modelDirectories, primitives } = {}) {
   const saved = { ...server, values: form }
   const runtime = createHookRuntime([phase, saved, form, catalog, validateForm(form, server).errors])
   const react = {
@@ -254,7 +254,7 @@ function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog
       return { type, props, children }
     },
   }
-  const clientImpl = createClientInstance(react)
+  const clientImpl = createClientInstance(react, primitives)
   const registrations = []
   clientImpl.apply(createCtx(registrations, [], modelDirectories === undefined ? {} : { modelDirectories }))
   const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
@@ -384,6 +384,19 @@ test('config exposes model, reasoning effort, and the prediction suggestion coun
   const effortOptions = byType(HostMenu)[3].props.items.map(item => item.id)
   assert.deepEqual(effortOptions, SERVER_DEFAULTS.efforts)
   assert.equal(effortOptions.includes('xhigh'), true)
+
+  const fallback = renderConfig(form, SERVER_DEFAULTS, { primitives: 'throw' })
+  const toggle = fallback.find((node) => node.type === 'button' && node.props['aria-label'] === 'config.predict.enabled')
+  assert.ok(toggle)
+  assert.equal(toggle.props['aria-pressed'], true)
+  assert.equal(toggle.props.size, 'sm')
+  assert.equal(toggle.props.variant, 'outline')
+  assert.deepEqual(toggle.children, ['config.on'])
+  assert.equal(fallback.some((node) => node.type === HostSwitch), false)
+  const unchecked = renderConfig({ ...form, predict: { ...form.predict, enabled: false } }, SERVER_DEFAULTS, { primitives: 'throw' })
+  const offToggle = unchecked.find((node) => node.type === 'button' && node.props['aria-label'] === 'config.predict.enabled')
+  assert.equal(offToggle.props['aria-pressed'], false)
+  assert.deepEqual(offToggle.children, ['config.off'])
 })
 
 test('model menus group names, disambiguate routes and retain unavailable selections', () => {
@@ -964,11 +977,32 @@ test('candidate hint keycaps scale with the composer font and align on the text 
   assert.match(HINT_SEPARATOR_STYLE.margin, /em/)
 })
 
-test('the prediction replica reserves the height that would otherwise be clipped', () => {
-  assert.equal(predictionReserveHeight(52, 36), 52)
-  assert.equal(predictionReserveHeight(36, 36), 0)
-  assert.equal(predictionReserveHeight(35.6, 36), 0)
-  assert.equal(predictionReserveHeight(Number.NaN, 36), 0)
+test('the prediction replica measures the ghost paragraph instead of its own editor-sized box', (t) => {
+  const previous = globalThis.window.getComputedStyle
+  const host = {
+    firstElementChild: { getBoundingClientRect: () => ({ height: 40 }) },
+    scrollHeight: 400,
+  }
+  globalThis.window.getComputedStyle = (node) => ({
+    getPropertyValue: (name) => {
+      if (node === host) {
+        return {
+          'padding-top': '4px',
+          'padding-bottom': '6px',
+          'border-top-width': '1px',
+          'border-bottom-width': '2px',
+        }[name] ?? '0px'
+      }
+      return { 'margin-top': '3px', 'margin-bottom': '5px' }[name] ?? '0px'
+    },
+  })
+  t.after(() => {
+    if (previous === undefined) delete globalThis.window.getComputedStyle
+    else globalThis.window.getComputedStyle = previous
+  })
+  assert.equal(replicaContentHeight(host), 40 + 3 + 5 + 4 + 6 + 1 + 2)
+  assert.equal(replicaContentHeight({ firstElementChild: null, scrollHeight: 20 }), 20)
+  assert.equal(replicaContentHeight(null), 0)
   assert.equal(initialEnhancePanelX(1000, 390), 305)
   assert.equal(initialEnhancePanelX(300, 390), 0)
 })
@@ -1139,6 +1173,95 @@ test('plainDraftOf caches getComputedStyle per call without retaining stale styl
   } finally {
     if (previous === undefined) delete globalThis.window.getComputedStyle
     else globalThis.window.getComputedStyle = previous
+  }
+})
+
+test('plainDraftOf reads line breaks and blocks as newlines', () => {
+  const { plainDraftOf } = client.__testing
+  const textNode = (value) => ({ nodeType: 3, nodeValue: value })
+  const lineBreak = (managed) => ({
+    nodeType: 1,
+    tagName: 'BR',
+    getAttribute: (name) => (managed && name === 'data-lexical-managed-linebreak' ? '' : null),
+    childNodes: [],
+  })
+  const paragraph = (children) => ({ nodeType: 1, tagName: 'P', parentElement: null, childNodes: children, _display: 'block' })
+  const editor = { childElementCount: 1, childNodes: [], textContent: '', querySelectorAll: () => [] }
+  const first = paragraph([textNode('第一行'), lineBreak(false), textNode('第二行')])
+  first.parentElement = editor
+  editor.childNodes = [first]
+  editor.querySelectorAll = () => [first]
+  const previous = globalThis.window.getComputedStyle
+  globalThis.window.getComputedStyle = (node) => ({
+    display: node._display,
+    getPropertyValue(name) {
+      if (/^(padding|margin|border)-/.test(name)) return '0px'
+      return '14px'
+    },
+  })
+  try {
+    assert.equal(plainDraftOf(editor, '第一行\n第二行'), '第一行\n第二行')
+    assert.equal(plainDraftOf(editor, '第一行第二行'), null)
+
+    first.childNodes = [textNode('第一行'), lineBreak(false), lineBreak(true)]
+    assert.equal(plainDraftOf(editor, '第一行\n'), '第一行\n')
+
+    first.childNodes = [textNode('第一行')]
+    const second = paragraph([textNode('第二行')])
+    second.parentElement = editor
+    editor.childNodes = [first, second]
+    editor.childElementCount = 2
+    editor.querySelectorAll = () => [first, second]
+    assert.equal(plainDraftOf(editor, '第一行\n第二行'), '第一行\n第二行')
+
+    second._display = 'flex'
+    assert.equal(plainDraftOf(editor, '第一行\n第二行'), null)
+    second._display = 'block'
+    second._margin = '8px'
+    const original = globalThis.window.getComputedStyle
+    globalThis.window.getComputedStyle = (node) => ({
+      display: node._display,
+      getPropertyValue(name) {
+        if (name === 'margin-top') return node._margin ?? '0px'
+        if (/^(padding|margin|border)-/.test(name)) return '0px'
+        return '14px'
+      },
+    })
+    assert.equal(plainDraftOf(editor, '第一行\n第二行'), null)
+    globalThis.window.getComputedStyle = original
+  } finally {
+    if (previous === undefined) delete globalThis.window.getComputedStyle
+    else globalThis.window.getComputedStyle = previous
+  }
+})
+
+test('caretAtDraftEnd counts line breaks and block gaps', () => {
+  const { caretAtDraftEnd } = client.__testing
+  const textNode = (value) => ({ nodeType: 3, nodeValue: value })
+  const lineBreak = () => ({ nodeType: 1, tagName: 'BR', getAttribute: () => null, childNodes: [] })
+  const paragraph = (children) => ({ nodeType: 1, tagName: 'P', childNodes: children })
+  const editor = { contains: () => true }
+  const fragment = { childNodes: [paragraph([textNode('第一行'), lineBreak(), textNode('第二行')])] }
+  const previous = globalThis.window.getSelection
+  const range = {
+    startContainer: editor,
+    startOffset: 0,
+    cloneRange: () => ({
+      selectNodeContents() {},
+      setEnd() {},
+      cloneContents: () => fragment,
+      toString: () => '第一行第二行',
+    }),
+  }
+  globalThis.window.getSelection = () => ({ rangeCount: 1, isCollapsed: true, getRangeAt: () => range })
+  try {
+    assert.equal(caretAtDraftEnd(editor, '第一行\n第二行'), true)
+    assert.equal(caretAtDraftEnd(editor, '第一行\n第二行继续'), false)
+    fragment.childNodes = [paragraph([textNode('第一行')]), paragraph([textNode('第二行')])]
+    assert.equal(caretAtDraftEnd(editor, '第一行\n第二行'), true)
+  } finally {
+    if (previous === undefined) delete globalThis.window.getSelection
+    else globalThis.window.getSelection = previous
   }
 })
 
@@ -1356,6 +1479,53 @@ test('config Switch edits predict.enabled in draft and saves through the footer 
   assert.equal(posts[0].predict.maxSuggestions, 1)
 })
 
+test('config fallback button edits predict.enabled when Switch is missing', async (t) => {
+  const server = settingsPayload(resolveOptions({ predict: { enabled: true } }))
+  const posts = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (url !== '/enhance-prompt/settings') throw new Error('unexpected fetch ' + url)
+    if (init.method !== 'POST') return jsonResponse(server)
+    const body = JSON.parse(init.body)
+    posts.push(body)
+    return jsonResponse({
+      ...server,
+      values: {
+        ...server.values,
+        predict: { ...server.values.predict, ...body.predict },
+      },
+    })
+  })
+  const runtime = createFullHookRuntime()
+  const clientImpl = createClientInstance(runtime.react, 'throw')
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
+  const tFn = (key) => DICTIONARIES.zh[key] ?? key
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({ t: tFn })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render())
+  const toggleOf = () => findAllNodes(tree, (node) => node.type === 'button' && node.props['aria-label'] === 'config.predict.enabled')[0]
+  let toggle = toggleOf()
+  assert.ok(toggle)
+  assert.equal(toggle.props['aria-pressed'], true)
+  assert.deepEqual(toggle.children, ['config.on'])
+  toggle.props.onClick()
+  await settleRenders(() => render(), 2)
+  toggle = toggleOf()
+  assert.equal(toggle.props['aria-pressed'], false)
+  assert.deepEqual(toggle.children, ['config.off'])
+  const saveButton = findAllNodes(tree, (node) => node.type === 'button' && node.props.variant === 'primary')[0]
+  saveButton.props.onClick()
+  await settleRenders(() => render())
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].predict.enabled, false)
+})
+
 test('config prefers cached modelDirectories and lazy-loads /models only when opened without cache', async (t) => {
   const cachedValue = {
     groups: [{
@@ -1530,6 +1700,187 @@ test('ComposerPrediction shows error and retry button again when manual retry fa
   assert.equal(findAllNodes(tree, (node) => node?.props?.['data-composer-prediction'] === 'next' && node.props['data-state'] === 'error').length, 1)
   assert.equal(findAllNodes(tree, (node) => node.type === 'button' && node.props.className === 'dep-predict-retry').length, 1)
 });
+
+test('ComposerPrediction shrinks the reserved editor height and keeps it across scroll frames', async (t) => {
+  const dom = setupPredictionDom(t)
+  let paragraphHeight = 200
+  const paragraph = { getBoundingClientRect: () => ({ height: paragraphHeight }) }
+  const minHeightLog = []
+  dom.fakeEditor.style = new Proxy({}, {
+    set(target, property, value) {
+      if (property === 'minHeight') minHeightLog.push(value)
+      target[property] = value
+      return true
+    },
+  })
+  dom.fakeEditor.style.minHeight = ''
+  const scrollHandlers = []
+  dom.fakeCard.addEventListener = (type, handler) => {
+    if (type === 'scroll') scrollHandlers.push(handler)
+  }
+  const visibilityHandlers = []
+  globalThis.document.addEventListener = (type, handler) => {
+    if (type === 'visibilitychange') visibilityHandlers.push(handler)
+  }
+  globalThis.document.removeEventListener = () => {}
+  let pollState = { status: 'ready', turn: 1, items: ['很长的第一条预测候选'] }
+  publishSettings(SERVER_DEFAULTS)
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    return jsonResponse(pollState)
+  })
+
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor, replicaNode: { firstElementChild: paragraph, scrollHeight: 20 } })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  const render = () => {
+    runtime.beginRender()
+    slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+  }
+  await settleRenders(() => render(), 5)
+  assert.equal(dom.fakeEditor.style.minHeight, '200px')
+
+  paragraphHeight = 80
+  pollState = { status: 'ready', turn: 2, items: ['短预测'] }
+  for (const handler of visibilityHandlers) handler()
+  await settleRenders(() => render(), 5)
+  assert.equal(dom.fakeEditor.style.minHeight, '80px')
+
+  paragraphHeight = 18
+  pollState = { status: 'ready', turn: 3, items: ['更短'] }
+  for (const handler of visibilityHandlers) handler()
+  await settleRenders(() => render(), 5)
+  assert.equal(dom.fakeEditor.style.minHeight, '')
+
+  paragraphHeight = 80
+  pollState = { status: 'ready', turn: 4, items: ['短预测'] }
+  for (const handler of visibilityHandlers) handler()
+  await settleRenders(() => render(), 5)
+  assert.equal(dom.fakeEditor.style.minHeight, '80px')
+  const loggedBeforeScroll = minHeightLog.length
+
+  dom.fakeEditor.getBoundingClientRect().top = -30
+  for (const handler of scrollHandlers) handler()
+  await settleRenders(() => render(), 4)
+  assert.equal(dom.fakeEditor.style.minHeight, '80px')
+  assert.equal(minHeightLog.slice(loggedBeforeScroll).includes(''), false)
+});
+
+test('ComposerPrediction rebuilds the mirror when the editor text settles after composition', async (t) => {
+  const dom = setupPredictionDom(t)
+  const editor = dom.fakeEditor
+  const draft = '提交'
+  editor.childElementCount = 1
+  editor.textContent = draft + '\u200b'
+  editor.querySelectorAll = () => []
+  editor.contains = () => true
+  globalThis.document.activeElement = editor
+  globalThis.window.getSelection = () => ({
+    rangeCount: 1,
+    isCollapsed: true,
+    getRangeAt: () => ({
+      startContainer: editor,
+      startOffset: draft.length,
+      cloneRange: () => ({ selectNodeContents() {}, setEnd() {}, toString: () => draft }),
+    }),
+  })
+  const observers = []
+  const previousObserver = globalThis.MutationObserver
+  globalThis.MutationObserver = class {
+    constructor(callback) {
+      this.callback = callback
+      this.target = null
+      observers.push(this)
+    }
+    observe(target) {
+      this.target = target
+    }
+    disconnect() {
+      this.disconnected = true
+    }
+  }
+  t.after(() => {
+    if (previousObserver === undefined) delete globalThis.MutationObserver
+    else globalThis.MutationObserver = previousObserver
+  })
+  publishSettings(SERVER_DEFAULTS)
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    return jsonResponse({ status: 'ready', turn: 1, items: ['提交并推送'] })
+  })
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor, replicaNode: { firstElementChild: null, scrollHeight: 20 } })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+  }
+  await settleRenders(() => render(), 5)
+  assert.equal(observers.length, 1)
+  assert.equal(observers[0].target, editor)
+  assert.equal(findAllNodes(tree, (node) => node?.props?.['data-composer-prediction'] === 'next').length, 0)
+
+  editor.textContent = draft
+  observers[0].callback()
+  await settleRenders(() => render(), 4)
+  const overlays = findAllNodes(tree, (node) => node?.props?.['data-composer-prediction'] === 'next')
+  assert.equal(overlays.length, 1)
+  assert.equal(overlays[0].props['data-state'], 'ready')
+  assert.ok(collectText(tree).includes('并推送'))
+});
+
+test('ComposerPrediction stays enabled with defaults until settings load', async (t) => {
+  const dom = setupPredictionDom(t)
+  publishSettings(null)
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    return jsonResponse({ status: 'ready', turn: 1, items: ['继续'] })
+  })
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+  }
+  await settleRenders(() => render(), 5)
+  const overlays = findAllNodes(tree, (node) => node?.props?.['data-composer-prediction'] === 'next')
+  assert.equal(overlays.length, 1)
+  assert.equal(overlays[0].props['data-state'], 'ready')
+  publishSettings(SERVER_DEFAULTS)
+})
 
 test('fetchPredictionRetry sends action retry and maps non-OK responses to null', async (t) => {
   const bodies = []

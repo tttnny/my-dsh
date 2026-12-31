@@ -63,7 +63,9 @@ export function readJsonBody(request) {
       if (settled) return
       size += chunk.length
       if (size > MAX_BODY_BYTES) {
-        fail(new Error('body-too-large'))
+        const error = new Error('body-too-large')
+        error.code = 'body-too-large'
+        fail(error)
         return
       }
       chunks.push(chunk)
@@ -81,6 +83,12 @@ export function readJsonBody(request) {
     request.on('aborted', () => fail(new Error('request-aborted')))
     request.on('close', () => fail(new Error('request-closed')))
   })
+}
+
+export function bodyFailureOf(error) {
+  return error?.code === 'body-too-large'
+    ? { status: 413, reason: 'body-too-large' }
+    : { status: 400, reason: 'invalid-body' }
 }
 
 export function openStream(response) {

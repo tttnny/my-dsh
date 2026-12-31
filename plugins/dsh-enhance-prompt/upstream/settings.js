@@ -11,6 +11,7 @@ import {
   settingsPayload,
 } from './config.js'
 import {
+  bodyFailureOf,
   isJsonRequest,
   ownerRejection,
   readJsonBody,
@@ -56,7 +57,14 @@ async function serveSettings(ctx, requestCtx, state, request, response) {
     return
   }
 
-  const body = await readJsonBody(request).catch(() => null)
+  let body
+  try {
+    body = await readJsonBody(request)
+  } catch (error) {
+    const failure = bodyFailureOf(error)
+    respondJson(response, failure.status, { reason: failure.reason })
+    return
+  }
   if (!isRecord(body)) {
     respondJson(response, 400, { reason: 'invalid-body' })
     return
@@ -245,6 +253,9 @@ async function serveModels(ctx, requestCtx, state, request, response) {
   try {
     providers = ctx.llm.listProviders()
   } catch {
+    providers = undefined
+  }
+  if (!Array.isArray(providers)) {
     respondJson(response, 503, { reason: 'models-unavailable' })
     return
   }

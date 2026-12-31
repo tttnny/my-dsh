@@ -672,6 +672,10 @@ test('request shape is validated', async () => {
 
   const longSession = await call(handler, { text: 'hello', sessionId: 's'.repeat(201) })
   assert.equal(longSession.status, 400)
+
+  const tooLargeBody = await call(handler, 'x'.repeat(256 * 1024 + 1))
+  assert.equal(tooLargeBody.status, 413)
+  assert.deepEqual(JSON.parse(tooLargeBody.chunks.join('')), { reason: 'body-too-large' })
 })
 
 test('a closed Client aborts the in-flight model call', async () => {

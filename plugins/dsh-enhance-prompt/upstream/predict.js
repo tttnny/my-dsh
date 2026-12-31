@@ -1,4 +1,5 @@
 import {
+  bodyFailureOf,
   describeError,
   isJsonRequest,
   ownerRejection,
@@ -323,8 +324,9 @@ async function serveState(ctx, requestCtx, state, request, response) {
     let body
     try {
       body = await readJsonBody(request)
-    } catch {
-      respondJson(response, 400, { status: 'idle', turn: 0, items: [], reason: 'invalid-body' })
+    } catch (error) {
+      const failure = bodyFailureOf(error)
+      respondJson(response, failure.status, { status: 'idle', turn: 0, items: [], reason: failure.reason })
       return
     }
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {

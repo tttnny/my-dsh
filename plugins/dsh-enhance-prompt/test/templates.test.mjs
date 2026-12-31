@@ -308,7 +308,8 @@ test('settings payload exposes one source of defaults, ranges, and effort levels
 
 test('the legacy predict.nextEnabled key is migrated once and then removed', () => {
   assert.deepEqual(migrateLegacyConfig({ predict: { nextEnabled: false } }), { predict: { enabled: false } })
-  assert.deepEqual(migrateLegacyConfig({ predict: { enabled: true, nextEnabled: false } }), { predict: { enabled: false } })
+  assert.deepEqual(migrateLegacyConfig({ predict: { enabled: true, nextEnabled: false } }), { predict: { enabled: true } })
+  assert.deepEqual(migrateLegacyConfig({ predict: { enabled: 'yes', nextEnabled: false } }), { predict: { enabled: false } })
   assert.deepEqual(migrateLegacyConfig({ predict: { nextEnabled: true } }), { predict: {} })
   const untouched = { predict: { enabled: false } }
   assert.equal(migrateLegacyConfig(untouched), untouched)
@@ -346,6 +347,8 @@ test('classifyFailure maps provider and transport failures to UI codes', () => {
   assert.equal(classifyFailure({ code: 'TIMEOUT', message: 'timed out' }), 'timeout')
   assert.equal(classifyFailure({ code: 'CONTEXT_LENGTH', message: 'maximum context length exceeded' }), 'too-long')
   assert.equal(classifyFailure({ status: 503, message: 'service unavailable' }), 'server')
+  assert.equal(classifyFailure({ message: 'upstream returned 502' }), 'server')
+  assert.equal(classifyFailure({ code: 'WHATEVER', message: 'request id 1500 not found' }), 'default')
   assert.equal(classifyFailure({ code: 'WHATEVER', message: 'odd' }), 'default')
 })
 
