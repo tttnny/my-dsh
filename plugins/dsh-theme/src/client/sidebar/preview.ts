@@ -21,6 +21,7 @@ type Preview = {
   guard: HTMLElement;
   opener: HTMLElement;
   clickGuard: DOMRect | null;
+  openerRect: DOMRect;
   mode: 'rail' | 'drawer';
 };
 
@@ -36,6 +37,9 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   let closeTimer: number | undefined;
   let preview: Preview | undefined;
   let pin: HTMLButtonElement | undefined;
+  let dismissedOpener: HTMLElement | undefined;
+  let dismissedRect: DOMRect | undefined;
+  let pointer: { x: number; y: number } | undefined;
   const observer = new view.MutationObserver(sync);
   let frameSize: ResizeObserver | undefined;
 
@@ -166,6 +170,8 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
 
   function open(trigger: HTMLElement, keyboard = false): boolean {
     cancelOpen();
+    dismissedOpener = undefined;
+    dismissedRect = undefined;
     const focused = keyboard && doc.activeElement === trigger;
     if (!trigger.isConnected || (!focused && !trigger.matches(':hover'))) return false;
     const geometry = previewGeometry(trigger);
@@ -180,7 +186,8 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     guard.style.height = `${bounds.height}px`;
     guard.style.pointerEvents = 'none';
     doc.body.append(guard);
-    preview = { frame, column, guard, opener: trigger, clickGuard: trigger.getBoundingClientRect(), mode };
+    const openerRect = trigger.getBoundingClientRect();
+    preview = { frame, column, guard, opener: trigger, clickGuard: openerRect, openerRect, mode };
     dismissHostTooltip(trigger);
     if (mode === 'rail') {
       column.style.setProperty('--sbp-preview-width', `${width}px`);
@@ -207,19 +214,35 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     return preview !== undefined;
   }
 
+  function isPointOver(x: number, y: number, rect: DOMRect): boolean {
+    return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+  }
+
   function isOverOpener(event: MouseEvent, rect: DOMRect): boolean {
-    return event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom;
+    return isPointOver(event.clientX, event.clientY, rect);
   }
 
   function trackPointer(event: PointerEvent): void {
     if (event.pointerType !== 'mouse') return;
+    pointer = { x: event.clientX, y: event.clientY };
     const target = event.target instanceof view.Element ? event.target : null;
     if (preview === undefined) {
       const trigger = target?.closest<HTMLElement>(OPENER) ?? undefined;
+      if (dismissedOpener !== undefined && dismissedRect !== undefined && pointer !== undefined
+          && isPointOver(pointer.x, pointer.y, dismissedRect)) {
+        if (trigger !== hoverOpener) {
+          cancelOpen();
+          hoverOpener = trigger;
+        }
+        return;
+      }
+      dismissedOpener = undefined;
+      dismissedRect = undefined;
       if (trigger !== hoverOpener) {
         cancelOpen();
         hoverOpener = trigger;
-        if (trigger != null && event.buttons === 0 && view.matchMedia('(any-hover: hover)').matches && previewGeometry(trigger)) {
+        if (trigger != null && event.buttons === 0
+            && view.matchMedia('(any-hover: hover)').matches && previewGeometry(trigger)) {
           trigger.setAttribute(HOVER_OPENER, '');
           openTimer = view.setTimeout(() => { open(trigger); }, OPEN_DELAY_MS);
         }
@@ -246,6 +269,9 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
 
   function leaveWindow(event: PointerEvent): void {
     if (event.pointerType !== 'mouse' || event.relatedTarget !== null) return;
+    pointer = undefined;
+    dismissedOpener = undefined;
+    dismissedRect = undefined;
     cancelOpen();
     if (preview !== undefined) closeTimer ??= view.setTimeout(close, CLOSE_DELAY_MS);
   }
@@ -264,7 +290,13 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
     }
     if (preview === undefined || event.key !== 'Escape') return;
     const popup = doc.activeElement?.closest(POPUP);
-    if ((popup == null || popup.matches('[data-shortcut-modal="sidebar"]')) && !doc.querySelector('[aria-modal="true"]')) close();
+    if ((popup == null || popup.matches('[data-shortcut-modal="sidebar"]')) && !doc.querySelector('[aria-modal="true"]')) {
+      if (pointer !== undefined && isPointOver(pointer.x, pointer.y, preview.openerRect)) {
+        dismissedOpener = preview.opener;
+        dismissedRect = preview.openerRect;
+      }
+      close();
+    }
   }
 
   function cancelOpen(): void {
@@ -275,14 +307,23 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   }
 
   function cancelPreview(): void {
+    pointer = undefined;
+    dismissedOpener = undefined;
+    dismissedRect = undefined;
     cancelOpen();
     close();
+  }
+
+  function onPointerDown(): void {
+    dismissedOpener = undefined;
+    dismissedRect = undefined;
+    cancelOpen();
   }
 
   const stopLabel = label.subscribe(updateLabel);
   doc.addEventListener('pointerover', trackPointer);
   doc.addEventListener('pointermove', trackPointer);
-  doc.addEventListener('pointerdown', cancelOpen, true);
+  doc.addEventListener('pointerdown', onPointerDown, true);
   doc.addEventListener('click', guardOpenerClick, true);
   doc.addEventListener('pointerout', leaveWindow);
   doc.addEventListener('keydown', onKey);
@@ -291,7 +332,7 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   return () => {
     doc.removeEventListener('pointerover', trackPointer);
     doc.removeEventListener('pointermove', trackPointer);
-    doc.removeEventListener('pointerdown', cancelOpen, true);
+    doc.removeEventListener('pointerdown', onPointerDown, true);
     doc.removeEventListener('click', guardOpenerClick, true);
     doc.removeEventListener('pointerout', leaveWindow);
     doc.removeEventListener('keydown', onKey);

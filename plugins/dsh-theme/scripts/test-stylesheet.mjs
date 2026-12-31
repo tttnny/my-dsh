@@ -96,12 +96,15 @@ assert.deepEqual(preloadFiles({ fontPreset: 'claude' }), ['AnthropicSerifWebText
 
 assert.equal(WARM_THEME_VALUES['--dsw-alias-bg-base'], '#faf8f5');
 assert.equal(WARM_THEME_VALUES['--dsw-alias-brand-primary'], '#1d4bb3');
+assert.equal(WARM_THEME_VALUES['--dsw-alias-markdown-inline-code'], '#f0ece5');
+assert.equal(GREEN_THEME_VALUES['--dsw-alias-markdown-inline-code'], '#dfe3df');
+assert.equal(GREEN_THEME_VALUES['--dsw-focus-ring-color'], '#4176e6');
 assert.equal(WARM_ENHANCEMENT_VALUES['--np-quote-bar'], '#1d4bb3');
 assert.equal(GREEN_ENHANCEMENT_VALUES['--np-quote-bar'], '#4176e6');
 assert.equal(WARM_THEME_VALUES['--dsh-np-selected-fill'], 'rgb(29 75 179 / 11%)');
 const warm = warmThemeTokens(undefined);
 const green = greenThemeTokens(undefined);
-assert.equal(Object.keys(warm).length, Object.keys(green).length, 'warm and green layers share the same token key set');
+assert.deepEqual(Object.keys(warm).sort(), Object.keys(green).sort(), 'warm and green layers share the same token key set');
 assert.equal('--dsh-np-quote-shadow' in warm, false, 'quote card shadow token removed');
 assert.equal('--dsh-np-heading-ink' in warm, false, 'heading ink override token removed');
 assert.ok(Object.keys(warm).every((name) => name.startsWith('--')));

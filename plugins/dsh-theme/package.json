@@ -43,7 +43,7 @@
     "build": "node build.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-stylesheet.mjs && node scripts/test-fonts.mjs && node scripts/test-projection.mjs && node scripts/test-sidebar.mjs && node scripts/smoke-client.mjs",
+    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/test-stylesheet.mjs && node scripts/test-fonts.mjs && node scripts/test-projection.mjs && node scripts/test-sidebar.mjs && node scripts/test-preview.mjs && node scripts/smoke-client.mjs",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
   },
