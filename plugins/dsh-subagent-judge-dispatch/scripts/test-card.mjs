@@ -233,15 +233,62 @@ await test('模型目录授权被拒绝时标为不可用，重新读取成功�
   assert.deepEqual(store.getState().models.map(({ provider, model }) => [provider, model]), [['p', 'm']]);
 });
 
-await test('连续两次提交合并成一次写，写的是最新值', async () => {
+await test('连续两次提交直接交给官方 form.mutate 排队，最新值都落盘不丢', async () => {
   const { store, host } = makeStore();
   store.field('endpointUrl', 'http://a.invalid/v1/systemone');
   const first = store.commit('judge');
   store.field('judgeModel', '另一个判断模型');
   const second = store.commit('judge');
   await Promise.all([first, second]);
-  assert.equal(host.writes.length, 1, '排队的那一次读到的是最新草稿，不必再写一遍');
-  assert.deepEqual(host.writes[0].map((op) => op.path[0]).sort(), ['endpointUrl', 'judgeModel']);
+  assert.equal(host.form.getSnapshot().value.endpointUrl, 'http://a.invalid/v1/systemone');
+  assert.equal(host.form.getSnapshot().value.judgeModel, '另一个判断模型');
+  assert.equal(store.getState().endpointUrl, 'http://a.invalid/v1/systemone');
+  assert.equal(store.getState().judgeModel, '另一个判断模型');
+  assert.deepEqual(store.getState().writeErrors, {});
+});
+
+await test('跨字段并发写与分区并发写走官方队列与 revision 栅栏不互相覆盖', async () => {
+  let value = { enabled: true, logEnabled: true, logDetails: true, takeoverMode: 'judge', forceRoute: true };
+  let revision = 1;
+  const writes = [];
+  const listeners = new Set();
+  let tail = Promise.resolve();
+  let pendingRevision;
+  let writeGeneration = 0;
+  const form = {
+    getSnapshot: () => ({ status: 'ready', value, writable: true, revision }),
+    subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+    mutate: (ops) => {
+      const generation = ++writeGeneration;
+      const task = tail.then(async () => {
+        await new Promise((resolveTick) => setTimeout(resolveTick, 1));
+        revision += 1;
+        writes.push(ops);
+        for (const op of ops) value = { ...value, [op.path[0]]: op.value };
+        if (generation === writeGeneration) {
+          pendingRevision = undefined;
+          for (const listener of [...listeners]) listener();
+        } else {
+          pendingRevision = revision;
+        }
+        return true;
+      });
+      tail = task.then(() => {}, () => {});
+      return task;
+    },
+  };
+  const store = new DispatchCardStore();
+  store.attach({ form, models: null, remote: null, credentials: null, t: (key) => key });
+  store.toggle('logEnabled', false);
+  store.toggle('forceRoute', false);
+  store.setDefaultChoice('off');
+  store.field('judgeModel', 'queued-model');
+  await Promise.all([store.commit('logEnabled'), store.commit('forceRoute'), store.commit('defaultChoice'), store.commit('judge')]);
+  assert.deepEqual(value, {
+    enabled: false, logEnabled: false, logDetails: true, takeoverMode: 'judge', forceRoute: false, judgeModel: 'queued-model',
+  });
+  assert.deepEqual(store.getState().writeErrors, {});
+  assert.equal(store.getState().writing, '');
 });
 
 await test('第一次保存未完成时切回原值，仍保存最后一次选择', async () => {
@@ -406,6 +453,22 @@ await test('密钥值从不进页面状态，只在写入那一刻交给凭据�
 await test('已经存了密钥时状态栏说已存', async () => {
   const { store } = makeStore({ keyOptions: { configured: true } });
   await store.refreshKeyStatus();
+  assert.equal(store.getState().key.configured, true);
+});
+
+await test('密钥状态读取直接走已注入的 credentials.describe，不再请求 HTTP 接口', async () => {
+  assert.deepEqual(Object.keys(createDispatchRemote()).sort(), ['log', 'probe']);
+  const { store, keys } = makeStore({ keyOptions: { configured: true } });
+  await store.refreshKeyStatus();
+  assert.equal(store.getState().key.configured, true);
+  const ref = await judgeKeyRef(store.getState().committed.endpointUrl);
+  let described = [];
+  keys.credentials.describe = async (refs) => {
+    described = refs;
+    return { ok: true, value: { [refs[0]]: { configured: true, writable: true } } };
+  };
+  await store.refreshKeyStatus();
+  assert.deepEqual(described, [ref]);
   assert.equal(store.getState().key.configured, true);
 });
 
@@ -730,12 +793,18 @@ await test('路由键能原样拆回来（分隔符不会撞进 id）', () => {
 
 await test('模型目录保留全部供应商、模型显示名和各自声明的强度', () => {
   const options = buildModelOptions([
-    { id: 'd1api', name: 'D1 API', models: [{ id: 'flash', name: 'DeepSeek Flash', reasoning: { efforts: [{ id: 'low' }] } }] },
+    { id: 'd1api', name: 'D1 API', models: [{ id: 'flash', name: 'DeepSeek Flash', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'max' }] } }] },
     { id: 'a6api', name: 'A6 API', models: [{ id: 'flash', name: 'DeepSeek Flash' }] },
   ]);
   assert.deepEqual(options, [
-    { provider: 'd1api', providerName: 'D1 API', model: 'flash', label: 'DeepSeek Flash', efforts: ['low'] },
-    { provider: 'a6api', providerName: 'A6 API', model: 'flash', label: 'DeepSeek Flash', efforts: [] },
+    {
+      provider: 'd1api', providerName: 'D1 API', model: 'flash', label: 'DeepSeek Flash',
+      efforts: ['low', 'max'], effortLabels: { low: 'Low', max: 'max' },
+    },
+    {
+      provider: 'a6api', providerName: 'A6 API', model: 'flash', label: 'DeepSeek Flash',
+      efforts: [], effortLabels: {},
+    },
   ]);
 });
 
@@ -792,7 +861,11 @@ await test('模型默认、旧 default 强度和空强度各自保存并可导�
   ];
   const { store, host } = makeStore({ config: { rows } });
   assert.deepEqual(store.getState().rows, rows);
-  assert.deepEqual(parseRowsJson(exportRowsJson(rows)), { ok: true, rows });
+  const dirtyDefault = { ...rows[2], effort: 'default' };
+  assert.deepEqual(parseRowsJson(exportRowsJson([...rows, dirtyDefault])), {
+    ok: true,
+    rows: [...rows, { ...rows[2], effort: '' }],
+  }, 'useDefaultEffort 行导出时强制 effort 为空串，即使草稿里残留旧 default');
 
   store.chooseEffort(0, undefined);
   await store.commit('rows');

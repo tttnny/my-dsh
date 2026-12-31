@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { commitSelection, planModelCommit, sameModel } from '../src/client/selection.ts'
+import { isEffortOffered, modelSelectable, rememberedEffortLabel, resolveEffortRestore } from '../src/client/model-policy.ts'
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'))
 
@@ -80,6 +81,41 @@ await test('a model with no reasoning takes no remembered level', () => {
     { provider: 'magpie', model: 'a', reasoningEffort: 'high' },
     'magpie', 'c', (provider, model) => models[`${provider}/${model}`], 'high',
   ), { provider: 'magpie', model: 'c' })
+})
+
+await test('modelSelectable matches official ordinary and continuable rules', () => {
+  assert.equal(modelSelectable(undefined), true)
+  assert.equal(modelSelectable({ mode: 'continuable' }), true)
+  assert.equal(modelSelectable({ mode: 'one-shot' }), false)
+  assert.equal(modelSelectable({ mode: 'unknown' }), false)
+})
+
+await test('deepseek non-default off is filtered and falls back to defaultEffort', () => {
+  const deepseek = { efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'High' }], defaultEffort: 'high' }
+  for (const provider of ['deepseek-official', 'deepseek-account']) {
+    assert.equal(isEffortOffered(provider, deepseek, 'off'), false)
+    assert.equal(isEffortOffered(provider, deepseek, 'high'), true)
+    assert.equal(resolveEffortRestore(provider, deepseek, 'off'), 'high')
+    assert.deepEqual(planModelCommit(null, provider, 'm', () => deepseek, 'off'), {
+      provider, model: 'm', reasoningEffort: 'high',
+    })
+  }
+  assert.equal(isEffortOffered('custom-gateway', deepseek, 'off'), true)
+  assert.equal(resolveEffortRestore('custom-gateway', deepseek, 'off'), 'off')
+  assert.equal(isEffortOffered('deepseek-official', { ...deepseek, defaultEffort: 'off' }, 'off'), true)
+  assert.equal(resolveEffortRestore('deepseek-official', { ...deepseek, defaultEffort: 'off' }, 'off'), 'off')
+  assert.equal(resolveEffortRestore('deepseek-official', deepseek, 'missing'), 'high')
+  assert.equal(resolveEffortRestore('deepseek-official', { ...deepseek, defaultEffort: undefined }, 'off'), undefined)
+})
+
+await test('rememberedEffortLabel names only non-default restorable remembered levels', () => {
+  const deepseek = { efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], defaultEffort: 'high' }
+  assert.equal(rememberedEffortLabel('deepseek-official', deepseek, 'max'), 'Max')
+  assert.equal(rememberedEffortLabel('deepseek-official', deepseek, 'high'), undefined)
+  assert.equal(rememberedEffortLabel('deepseek-official', deepseek, 'off'), undefined)
+  assert.equal(rememberedEffortLabel('deepseek-official', deepseek, 'missing'), undefined)
+  assert.equal(rememberedEffortLabel('custom-gateway', deepseek, 'off'), 'Off')
+  assert.equal(rememberedEffortLabel('deepseek-official', undefined, 'max'), undefined)
 })
 
 await test('a first selection with no live model still restores the remembered level', () => {

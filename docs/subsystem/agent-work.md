@@ -2,9 +2,14 @@
 
 ## 运行与升级
 
-- 运行版版本号用 `cordis_inspect`（`platform: 'host'`, `provider: 'Runtime'`, `method: 'getVersion'`）；源码位置和 checkout 超前提交数用 `node tools/dsh-env.mjs`。
-- 预设服务缺失但当前会话有该能力时，先查 Agent Preset 隔离服务：`ctx.get('agentPresets')?.serviceFor(agent, 'compaction') ?? ctx.get('compaction')`。
-- 升级先定精确起止版本（不能拿 `engines.dsh` 下界当旧版）：npm 安装版按目标包内 `docs/upgrade-guide/README.md` 索引读起止区间内的 `guide.zh.md`，源码 tag 树没有该索引，直接扫各条目 `guide.zh.md` 的 `description`。因 rc.4 分支切点，`v0.3.0-rc.2/`、`v0.3.0-rc.3/` 目录下有晚入库指南（含破坏性变更），除按区间读外必须用 `git diff --name-only --diff-filter=A <旧tag> <新tag> -- docs/upgrade-guide` 补查落在低版本目录的新增条目；post-tag 指南按官方 rule 5 对照目标代码核实是否已包含，不一概跳过。基线对齐用 `node tools/dsh-baseline.mjs`（`engines.dsh` 为 `^` 有界区间，`--help` 看模式）。
+- 运行版版本号用 `cordis_inspect`（`platform: 'host'`, `provider: 'Runtime'`, `method: 'getVersion'`）；源码位置和 checkout 相对目标 tag 的提交数用 `node tools/dsh-env.mjs`。
+- 预设服务缺失但当前会话有该能力时，先查 Agent Preset 隔离服务：`ctx.get('agentPresets')?.serviceFor(agent, 'compaction') ?? ctx.get('compaction')`（签名 `serviceFor(agent: { ctx }, name)` 在 0.4.1 保持）。
+- 升级先定精确起止版本：声明的 `engines` 范围只是下界（宿主匹配带 `includePrerelease: true`，旧预发布下界也能接受更高预发布版），不能据它推断实际旧版。升级区间目录取 `(旧版, 目标版]`（含目标自身目录 `v<目标>`）。
+  - 已发布目标 tag（含预发布 tag）的 `docs/upgrade-guide/v<T>/` 实际收录随 `T` 交付的变更；npm 安装版索引 `docs/upgrade-guide/README.md` 表头与 `upgrading.md` rule 4 写的“从 vT 到下一版、不含目标目录”与实测 tag 树不符，按它排除目标目录会漏掉整版指南。npm 安装版按索引读区间各节 `guide.zh.md`，源码 tag 树无索引、按目录直读。
+  - 有源码 checkout 时用 `git diff --name-only --diff-filter=A <旧tag> <新tag> -- docs/upgrade-guide` 列出全部新增 `guide.zh.md`（含误落低版本目录的条目）并逐篇阅读，再抽查指南所述代码提交已进目标 tag（`git merge-base --is-ancestor`）。
+  - 起点 0.4.0-rc.1 → 目标 0.4.1-alpha.1 实测：新增指南 18 篇（目录 v0.4.0-rc.2 下 1 篇、v0.4.1-alpha.1 下 17 篇），v0.3.0-rc.2/ 与 v0.3.0-rc.3/ 新增 0 篇；旧文写的“因 rc.4 切点专门补查这两目录”属于历史区间经验，已由上面的通用 diff 规则覆盖。
+  - 仅当源码 checkout 超前其版本 tag 时，超出的指南才按 `upgrading.md` rule 5 对照目标代码核实。`node tools/dsh-env.mjs` 的“源码指南”行比较的正是运行版 tag 到源码 HEAD 的这段增量，不是旧版到目标版的升级区间。相邻指南覆盖同一接口时以目标代码签名为准（如 0644 默认权限一篇对 `ctx.fs.writeText`/`writeBytes` 的要求已被 file-creation-mode 的必填 `createMode` 取代，`scripts/check/retired-api-contract.mjs` 已做静态检查）。
+  - 基线对齐用 `node tools/dsh-baseline.mjs`（`^` 有界区间指向目标版，`--help` 看模式）；宿主离线快照用 `node tools/export-host-snapshot.mjs --from-source <源码树> --tag <目标tag> --from-tag <旧tag>` 先写 `--out tmp/...` 核对 guides 字段，再 `--write` 并带同参数 `--check`（`--from-tag` 默认等于目标 tag，漏传会把新增指南数算成 0）。
 
 | 现象 | 优先检查 |
 |---|---|

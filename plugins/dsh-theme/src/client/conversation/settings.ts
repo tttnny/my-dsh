@@ -3,20 +3,11 @@ import { DEFAULT_THEME_CONFIG, type ThemeConfig } from '../../shared/config.ts';
 export const ROOT_ATTRIBUTE = 'data-native-plus';
 
 export const FEATURE_ATTRIBUTES = {
-  typography: 'data-np-typography',
-  headings: 'data-np-headings',
-  quotes: 'data-np-quotes',
-  tables: 'data-np-tables',
+  blocks: 'data-np-blocks',
   codeBlocks: 'data-np-code',
-  rules: 'data-np-rules',
-  images: 'data-np-images',
-  changedFiles: 'data-np-changed-files',
-  presentedFiles: 'data-np-presented-files',
   bubbles: 'data-np-bubbles',
-  questionReply: 'data-np-question-reply',
-  processActivity: 'data-np-process-activity',
+  changedFiles: 'data-np-changed-files',
   headerTabs: 'data-np-header-tabs',
-  settingsNav: 'data-np-settings-nav',
 } as const;
 
 export type FeatureKey = keyof typeof FEATURE_ATTRIBUTES;
@@ -30,14 +21,13 @@ export interface Projection {
   attributes: Record<string, string | null>;
 }
 
-export type EnhancementSelection = Pick<ThemeConfig, 'markdown' | FeatureKey>;
+export type EnhancementSelection = Pick<ThemeConfig, FeatureKey>;
 
-export function projectSettings(config: Partial<EnhancementSelection> | boolean = {}): Projection {
-  const state = { ...DEFAULT_THEME_CONFIG, ...(typeof config === 'boolean' ? { markdown: config } : config) };
-  const attributes: Record<string, string | null> = {};
-  attributes[ROOT_ATTRIBUTE] = state.markdown ? 'on' : null;
+export function projectSettings(config: Partial<EnhancementSelection> = {}): Projection {
+  const state = { ...DEFAULT_THEME_CONFIG, ...config };
+  const attributes: Record<string, string | null> = { [ROOT_ATTRIBUTE]: 'on' };
   for (const key of Object.keys(FEATURE_ATTRIBUTES) as FeatureKey[]) {
-    attributes[FEATURE_ATTRIBUTES[key]] = (key === 'headerTabs' || state.markdown) && state[key] ? 'on' : null;
+    attributes[FEATURE_ATTRIBUTES[key]] = state[key] ? 'on' : null;
   }
   return { attributes };
 }
@@ -50,5 +40,5 @@ export function applyProjection(root: HTMLElement, projection: Projection): void
 }
 
 export function clearProjection(root: HTMLElement): void {
-  applyProjection(root, projectSettings({ markdown: false }));
+  for (const attribute of ENABLED_ATTRIBUTES) root.removeAttribute(attribute);
 }

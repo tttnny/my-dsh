@@ -189,6 +189,24 @@ export function createPredictionStore(unit, initial) {
       return true
     },
 
+    async retry(sessionId, turn) {
+      const slot = turnKey(sessionId, turn)
+      const currentKey = byTurn.get(slot)
+      if (currentKey !== undefined && entries.get(currentKey)?.status === 'pending') return false
+      const key = currentKey ?? (entries.has(recordKey(sessionId, turn)) ? `${recordKey(sessionId, turn)}_${Date.now()}` : recordKey(sessionId, turn))
+      const record = {
+        sessionId,
+        turn,
+        status: 'pending',
+        items: [],
+        reason: undefined,
+        updatedAt: Date.now(),
+      }
+      remember(key, record)
+      if (unit !== undefined) await enqueue(() => unit.putRecord(TABLE, key, record))
+      return true
+    },
+
     async finish(sessionId, turn, patch) {
       const key = byTurn.get(turnKey(sessionId, turn)) ?? recordKey(sessionId, turn)
       const previous = entries.get(key) ?? { sessionId, turn, status: 'pending', items: [], updatedAt: 0 }

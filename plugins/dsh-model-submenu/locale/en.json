@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Model picker",
-    "description": "Open Quick model selection in the model menu to switch among current, recently used and starred models, search across providers and restore each model's last reasoning effort.",
+    "description": "Click Model in the model menu to open quick switching among current, recently used and starred models, browse and search all providers, and restore each model's last reasoning effort.",
     "detail": "docs/DETAIL.md"
   }
 }

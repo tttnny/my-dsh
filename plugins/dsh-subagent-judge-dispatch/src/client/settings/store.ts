@@ -2,7 +2,7 @@ import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client';
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import { DEFAULT_ENABLED, type SessionChoice } from '../../enablement.ts';
 import {
-  DEFAULT_FORCE_ROUTE, DEFAULT_TAKEOVER_MODE, KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PROBE_ROUTE_PATH,
+  DEFAULT_FORCE_ROUTE, DEFAULT_TAKEOVER_MODE, LOG_ROUTE_PATH, PROBE_ROUTE_PATH,
   resolveTakeoverSettings,
   type LogResult, type TakeoverMode,
 } from '../../contract.ts';
@@ -35,6 +35,7 @@ export interface ModelOption {
   model: string;
   label: string;
   efforts: string[];
+  effortLabels: Record<string, string>;
 }
 
 export type { LogEntry as LogRow } from '../../server/types.ts';
@@ -110,7 +111,6 @@ export type ModelsRemoteLike = Pick<ClientRemote['models'], 'catalog'>;
 export interface DispatchRemoteLike {
   log(): Promise<LogResult>;
   probe(): Promise<{ ok: boolean; latencyMs: number; reason?: string; httpStatus?: number }>;
-  keyConfigured?(): Promise<boolean>;
 }
 
 async function readJson(response: Response): Promise<any> {
@@ -146,11 +146,6 @@ export function createDispatchRemote(): DispatchRemoteLike {
       } catch {
         return { ok: false, latencyMs: 0, reason: 'unreachable' };
       }
-    },
-    async keyConfigured(): Promise<boolean> {
-      const response = await fetch(KEY_STATUS_ROUTE_PATH);
-      if (!response.ok) throw new Error('Credential status request failed');
-      return (await readJson(response))?.configured === true;
     },
   };
 }
@@ -228,12 +223,14 @@ export function buildModelOptions(groups: readonly ModelProviderGroup[]): ModelO
   const byRoute = new Map<string, ModelOption>();
   for (const group of groups) {
     for (const model of group.models) {
+      const efforts = model.reasoning?.efforts ?? [];
       byRoute.set(routeKey(group.id, model.id), {
         provider: group.id,
         providerName: group.name || group.id,
         model: model.id,
         label: model.name || model.id,
-        efforts: (model.reasoning?.efforts ?? []).map((effort) => effort.id),
+        efforts: efforts.map((effort) => effort.id),
+        effortLabels: Object.fromEntries(efforts.map((effort) => [effort.id, effort.name || effort.id])),
       });
     }
   }
@@ -307,7 +304,7 @@ export function exportRowsJson(rows: readonly TypeRowDraft[]): string {
       description: row.description,
       provider: row.provider,
       model: row.model,
-      effort: row.effort,
+      effort: row.useDefaultEffort === true ? '' : row.effort,
       enabled: row.enabled,
       ...(row.useDefaultEffort === true ? { useDefaultEffort: true } : {}),
     })),
@@ -448,8 +445,8 @@ export class DispatchCardStore {
   private state: PageState = initialState();
 
   private listeners = new Set<() => void>();
-  private queue: Promise<void> = Promise.resolve();
-  private pendingOps: readonly SettingsPathOpLike[] = [];
+  private activeWrites = new Map<number, { section: Section; ops: SettingsPathOpLike[] }>();
+  private nextWriteId = 0;
   private form: ConfigFormLike | null = null;
   private generation = 0;
   private modelLoadRevision = 0;
@@ -462,6 +459,10 @@ export class DispatchCardStore {
   private keyStatusRevision = 0;
   private offForm: (() => void) | null = null;
   private translate: (key: string) => string = (key) => key;
+
+  private get pendingOps(): SettingsPathOpLike[] {
+    return [...this.activeWrites.values()].flatMap((entry) => entry.ops);
+  }
 
   attach(options: {
     form: ConfigFormLike | null;
@@ -482,8 +483,7 @@ export class DispatchCardStore {
     this.credentials = options.credentials;
     this.translate = options.t;
     this.keyInputOrigin = undefined;
-    this.pendingOps = [];
-    this.queue = Promise.resolve();
+    this.activeWrites.clear();
     this.state = initialState();
     this.state = { ...this.state, key: { ...this.state.key, unavailable: options.credentials === null } };
     if (this.form !== null) {
@@ -507,8 +507,7 @@ export class DispatchCardStore {
     this.logRefreshing = false;
     this.keyStatusRevision++;
     this.keyInputOrigin = undefined;
-    this.pendingOps = [];
-    this.queue = Promise.resolve();
+    this.activeWrites.clear();
     this.listeners.clear();
     this.state = initialState();
   }
@@ -544,14 +543,11 @@ export class DispatchCardStore {
     const endpoint = this.state.committed.endpointUrl;
     let configured = false;
     try {
-      if (judgeOrigin(endpoint) !== undefined) {
-        if (this.remote?.keyConfigured !== undefined) configured = await this.remote.keyConfigured();
-        else if (this.credentials !== null) {
-          const ref = await judgeKeyRef(endpoint);
-          if (ref !== undefined) {
-            const response = await this.credentials.describe([ref]);
-            configured = response.ok && response.value[ref]?.configured === true;
-          }
+      if (judgeOrigin(endpoint) !== undefined && this.credentials !== null) {
+        const ref = await judgeKeyRef(endpoint);
+        if (ref !== undefined) {
+          const response = await this.credentials.describe([ref]);
+          configured = response.ok && response.value[ref]?.configured === true;
         }
       }
     } catch {
@@ -763,65 +759,48 @@ export class DispatchCardStore {
   }
 
   commit(section: Section): Promise<void> {
-    const generation = this.generation;
-    this.queue = this.queue.then(() => {
-      if (generation !== this.generation) return;
-      return this.write(section);
-    }).catch(() => {
-      if (generation !== this.generation) return;
-      this.pendingOps = [];
-      this.state = { ...this.state, writing: '', writeErrors: {
-        ...this.state.writeErrors, [section]: this.translate('write.invalid'),
-      } };
-      this.notify();
-    });
-    return this.queue;
+    return this.runWrite(section);
   }
 
   flush(): Promise<void> {
-    void this.commit('judge');
-    void this.commit('fixedRoute');
-    return this.commit('rows');
+    return Promise.all([this.commit('judge'), this.commit('fixedRoute'), this.commit('rows')]).then(() => undefined);
   }
 
-  private async write(section: Section): Promise<void> {
+  private sectionOps(section: Section): SettingsPathOpLike[] {
+    const fields: readonly (keyof PageState['committed'])[] = section === 'judge'
+      ? ['endpointUrl', 'judgeModel', 'enabled']
+      : section === 'defaultChoice' ? ['enabled', 'takeoverMode'] : [section];
+    const ops: SettingsPathOpLike[] = [];
+    for (const field of fields) {
+      if (field === 'rows') {
+        if (!this.fieldDirty(field, this.state.rows)) continue;
+        const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
+        this.state = { ...this.state, rows };
+        ops.push({ op: 'set', path: ['rows'], value: rows });
+        continue;
+      }
+      const value = field === 'fixedRoute' ? readFixedRoute(this.state.fixedRoute) : this.state[field];
+      if (this.fieldDirty(field, value)) ops.push({ op: 'set', path: [field], value });
+    }
+    return ops;
+  }
+
+  private fieldDirty(field: keyof PageState['committed'], value: unknown): boolean {
+    const same = (left: unknown, right: unknown): boolean => field === 'rows' || field === 'fixedRoute'
+      ? JSON.stringify(left) === JSON.stringify(right) : Object.is(left, right);
+    const latest = this.pendingOps.filter((op) => op.path[0] === field).at(-1);
+    if (latest !== undefined && latest.op === 'set') return !same(value, latest.value);
+    return !same(value, this.state.committed[field]);
+  }
+
+  private async runWrite(section: Section): Promise<void> {
     const generation = this.generation;
     const form = this.form;
     if (form === null || !this.state.writable) return;
 
-    const ops: SettingsPathOpLike[] = [];
-    if (section === 'judge') {
-      if (this.state.endpointUrl !== this.state.committed.endpointUrl) {
-        ops.push({ op: 'set', path: ['endpointUrl'], value: this.state.endpointUrl });
-      }
-      if (this.state.judgeModel !== this.state.committed.judgeModel) {
-        ops.push({ op: 'set', path: ['judgeModel'], value: this.state.judgeModel });
-      }
-      if (this.state.enabled !== this.state.committed.enabled) {
-        ops.push({ op: 'set', path: ['enabled'], value: this.state.enabled });
-      }
-    } else if (section === 'rows') {
-      if (JSON.stringify(this.state.rows) !== JSON.stringify(this.state.committed.rows)) {
-        const rows = this.state.rows.map((row) => readRow({ ...row, stableId: row.stableId || crypto.randomUUID() }));
-        this.state = { ...this.state, rows };
-        ops.push({ op: 'set', path: ['rows'], value: rows });
-      }
-    } else if (section === 'fixedRoute') {
-      if (JSON.stringify(this.state.fixedRoute) !== JSON.stringify(this.state.committed.fixedRoute)) {
-        ops.push({ op: 'set', path: ['fixedRoute'], value: readFixedRoute(this.state.fixedRoute) });
-      }
-    } else if (section === 'defaultChoice') {
-      if (this.state.enabled !== this.state.committed.enabled) {
-        ops.push({ op: 'set', path: ['enabled'], value: this.state.enabled });
-      }
-      if (this.state.takeoverMode !== this.state.committed.takeoverMode) {
-        ops.push({ op: 'set', path: ['takeoverMode'], value: this.state.takeoverMode });
-      }
-    } else if (this.state[section] !== this.state.committed[section]) {
-      ops.push({ op: 'set', path: [section], value: this.state[section] });
-    }
+    const ops = this.sectionOps(section);
 
-    let rawKey = section === 'judge' ? this.state.key.text : '';
+    let rawKey = section === 'judge' && !this.state.key.writing ? this.state.key.text : '';
     if (rawKey.trim() !== '' && this.keyInputOrigin !== undefined
       && judgeOrigin(this.state.endpointUrl) !== this.keyInputOrigin) {
       rawKey = '';
@@ -843,7 +822,8 @@ export class DispatchCardStore {
       return;
     }
 
-    this.pendingOps = ops;
+    const writeId = ++this.nextWriteId;
+    this.activeWrites.set(writeId, { section, ops });
     this.state = { ...this.state, writing: section };
     this.notify();
 
@@ -867,12 +847,14 @@ export class DispatchCardStore {
         failure = error instanceof Error && error.message !== '' ? error.message : this.translate('write.invalid');
       }
     }
+    if (generation !== this.generation) return;
     if (failure === '') this.deriveCommitted(false);
-    this.pendingOps = [];
+    this.activeWrites.delete(writeId);
     const writeErrors = { ...this.state.writeErrors };
     if (failure === '') delete writeErrors[section];
     else if (!keyFailed) writeErrors[section] = failure;
-    this.state = { ...this.state, writing: '', writeErrors };
+    const writing = [...this.activeWrites.values()].at(-1)?.section ?? '';
+    this.state = { ...this.state, writing, writeErrors };
     this.notify();
   }
 

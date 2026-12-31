@@ -26,6 +26,7 @@ const primitives = primitivesStub({
   Button: ({ children, variant, size, ...rest }) => createElement('button', { type: 'button', ...rest }, children),
   Tooltip: ({ children }) => children,
   IconChevronRightOutlineRegular: ({ className, size, ...rest }) => createElement('span', { className, 'data-chevron': 'true', ...rest }),
+  DisclosureRow: ({ title, children }) => createElement('div', null, title, children),
   IconInfoOutlineRegular: () => createElement('span', { 'aria-hidden': 'true' }),
 });
 

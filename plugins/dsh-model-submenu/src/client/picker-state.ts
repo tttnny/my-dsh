@@ -1,13 +1,12 @@
 
 export interface PickerSnapshot {
   readonly sessionId: string | null
-  readonly returnFocus?: HTMLButtonElement
 }
 
 export interface PickerStore {
   readonly getSnapshot: () => PickerSnapshot
   readonly subscribe: (listener: () => void) => () => void
-  readonly open: (sessionId: string, returnFocus?: HTMLButtonElement) => void
+  readonly open: (sessionId: string) => void
   readonly close: () => void
 }
 
@@ -27,8 +26,8 @@ export function createPickerStore(): PickerStore {
         listeners.delete(listener);
       };
     },
-    open: (sessionId, returnFocus) => {
-      publish(returnFocus === undefined ? { sessionId } : { sessionId, returnFocus });
+    open: (sessionId) => {
+      publish({ sessionId });
     },
     close: () => {
       publish({ sessionId: null });

@@ -5,14 +5,21 @@ import {
   checkClientManifestSurface,
   checkModuleSurface,
   checkPatchPackageNames,
+  checkWorkflowTargetDsh,
   loadSnapshot,
 } from './host-package-contract.mjs';
+import { declaredVersionOfRange } from './dsh-range.mjs';
+import { listPackages, repoRoot } from '../../tools/lib/repo.mjs';
 
 const ts = requireParser()('typescript');
 const snapshot = loadSnapshot();
 
 test('快照包含目标包且不含已删 workflow 包', () => {
-  assert.equal(snapshot.dshVersion, '0.4.0-rc.1');
+  const ranges = listPackages(repoRoot(import.meta.dirname)).map(entry => entry.pkg.engines?.dsh).filter(Boolean);
+  assert.ok(ranges.length > 0);
+  assert.equal(declaredVersionOfRange(ranges[0]), snapshot.dshVersion);
+  assert.equal(snapshot.sourceTag, `dsh-v${snapshot.dshVersion}`);
+  assert.ok(snapshot.packageNames.includes('@deepseek-ai/dsh-tool-cua'));
   assert.ok(snapshot.packageNames.includes('@deepseek-ai/dsh-client-store'));
   assert.ok(!snapshot.packageNames.includes('@deepseek-ai/dsh-workflow-ptc'));
 });
@@ -62,4 +69,15 @@ test('declare module dsh-llm 类型映射表合并被拦截且 /types 放行', (
 test('已删子路径 import/require 被检出', () => {
   assert.equal(checkModuleSurface('a.ts', `import x from '@deepseek-ai/dsh-ptc-runtime-node/configuration'`, ts).length, 1);
   assert.equal(checkModuleSurface('b.mjs', `require('@deepseek-ai/dsh-agent-tool-presentation/client')`, ts).length, 1);
+  assert.equal(checkModuleSurface('c.ts', `import patch from '@deepseek-ai/dsh-web-app/presets/cordis.patch.yml'`, ts).length, 1);
+  assert.equal(checkModuleSurface('d.ts', `import patch from '@deepseek-ai/dsh-sdk-preset/presets/cordis.patch.yml'`, ts).length, 1);
+  assert.equal(checkModuleSurface('e.ts', `import patch from '@deepseek-ai/dsh-web-app/presets/ptc.patch.yml'`, ts).length, 0);
+});
+
+test('CI 默认 TARGET_DSH 与离线快照一致，旧版本回退被拦截', () => {
+  const good = 'TARGET_DSH: ${{ vars.TARGET_DSH_VERSION || \'' + snapshot.dshVersion + '\' }}';
+  assert.deepEqual(checkWorkflowTargetDsh('check.yml', good, snapshot), []);
+  const bad = checkWorkflowTargetDsh('check.yml', "TARGET_DSH: ${{ vars.TARGET_DSH_VERSION || '0.4.0-rc.1' }}", snapshot);
+  assert.equal(bad.length, 1);
+  assert.equal(checkWorkflowTargetDsh('check.yml', 'run: npm run check', snapshot).length, 1);
 });

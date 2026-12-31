@@ -14,6 +14,7 @@ import {
   dshHome,
   hasDependencies,
   kernelPresetsDir,
+  kernelBaselines,
   listPackages,
   profiles,
   readJson,
@@ -164,25 +165,32 @@ const snapshotPath = join(root, 'tools/lib/host-baseline-snapshot.json');
 const baselineSnapshot = existsSync(snapshotPath) ? readJson(snapshotPath) : undefined;
 const safeHostExports = baselineSnapshot?.safeHostDependencyExports ?? {};
 
-function fallbackTargetVersion() {
-  if (typeof args.dsh === 'string') return args.dsh;
-  if (typeof baselineSnapshot?.dshVersion === 'string') return baselineSnapshot.dshVersion;
-  try {
-    return currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined).version;
-  } catch {
-    for (const entry of packages) {
-      const v = declaredVersionOfRange(entry.pkg.engines?.dsh);
-      if (v) return v;
-    }
-  }
-  return undefined;
+const wantKernelVersion = typeof args.dsh === 'string' ? args.dsh : undefined;
+let targetKernel;
+let kernelError;
+try {
+  targetKernel = currentKernel(wantKernelVersion);
+} catch (error) {
+  kernelError = error;
 }
-
-const targetDsh = fallbackTargetVersion();
+const requireKernel = args['require-kernel'] === true;
+if (requireKernel && targetKernel === undefined) {
+  fail('（目标内核）', `要求内核可用（--require-kernel），但无法定位目标 DSH 内核：${kernelError?.message ?? '未知错误'}（不回退离线快照版本）`);
+}
+const kernelBase = targetKernel === undefined ? undefined : kernelBaselines(targetKernel);
+const targetDsh = targetKernel !== undefined
+  ? targetKernel.version
+  : requireKernel ? undefined : (wantKernelVersion ?? baselineSnapshot?.dshVersion);
 const dshRangeExpected = targetDsh ? `^${targetDsh}` : undefined;
-const cordisExpected = typeof args.cordis === 'string' ? args.cordis : '^4.3.0';
-const schemasteryExpected = typeof args.schemastery === 'string' ? args.schemastery : '^3.21.0';
+const cordisExpected = typeof args.cordis === 'string' ? args.cordis : (kernelBase?.cordis ?? '^4.3.0');
+const schemasteryExpected = typeof args.schemastery === 'string' ? args.schemastery : (kernelBase?.schemastery ?? '^3.21.0');
 const cordisPluginExpected = new Set(['~1.3.0', '1.3.0']);
+const CORDIS_PLUGIN_BASELINE_KEYS = {
+  '@deepseek-ai/cordis-plugin-include': 'cordisInclude',
+  '@deepseek-ai/cordis-plugin-loader': 'cordisLoader',
+  '@deepseek-ai/cordis-plugin-group': 'cordisGroup',
+};
+const majorMinorOf = range => /^\D*(\d+\.\d+)/u.exec(range)?.[1];
 
 function rootNameOf(spec) {
   const parts = spec.split('/');
@@ -238,7 +246,7 @@ for (const entry of packages) {
   const file = `${entry.rel}/package.json`;
   const engine = entry.pkg.engines?.dsh;
   const engineOk = typeof targetDsh === 'string' && validDshEngineRange(engine, targetDsh);
-  if (!engineOk) {
+  if (targetDsh !== undefined && !engineOk) {
     fail(file, `engines.dsh 须指向目标内核 ${targetDsh ?? '（未确定目标基线）'} 的有界区间 ^${targetDsh} 或 >=${targetDsh} <下一大版本-0（不接受无上限 >= 或跨 minor 范围），现为 ${JSON.stringify(engine)}`);
   }
 
@@ -261,6 +269,7 @@ for (const entry of packages) {
 
   const allDecls = declaredRangesAll(entry.pkg, (name) => name.startsWith('@deepseek-ai/dsh-') || name === 'react' || name === 'react-dom' || name.startsWith('@deepseek-ai/cordis-plugin-') || name === '@deepseek-ai/cordis' || name === '@deepseek-ai/schemastery');
   for (const name of [...new Set(allDecls.map(d => d.name))]) {
+    if (targetDsh === undefined) continue;
     const decls = allDecls.filter(d => d.name === name);
     if (name === '@deepseek-ai/cordis') {
       const ranges = new Set(decls.map(d => d.range));
@@ -291,8 +300,12 @@ for (const entry of packages) {
       continue;
     }
     if (name.startsWith('@deepseek-ai/cordis-plugin-')) {
+      const baseKey = CORDIS_PLUGIN_BASELINE_KEYS[name];
+      const baseRange = baseKey === undefined || kernelBase === undefined ? undefined : kernelBase[baseKey];
       for (const d of decls) {
-        if (d.field === 'devDependencies' && !cordisPluginExpected.has(d.range)) {
+        if (baseRange !== undefined && majorMinorOf(d.range) !== majorMinorOf(baseRange)) {
+          fail(file, `${d.field}.${name} = ${d.range}，主/次版本须匹配内核基线 ${baseRange}`);
+        } else if (baseRange === undefined && d.field === 'devDependencies' && !cordisPluginExpected.has(d.range)) {
           fail(file, `devDependencies.${name} = ${d.range}，主/次版本须匹配内核基线（~1.3.0 或 1.3.0）`);
         }
       }
@@ -880,15 +893,9 @@ if (!existsSync(copiesPath)) {
       fail('tools/lib/preset-copies.json', `presets/${id} 没有登记——抄自官方就登记 official 与 order，自写把 official 写成 null`);
     }
   }
-  let kernel;
-  try {
-    kernel = currentKernel(typeof args.dsh === 'string' ? args.dsh : undefined);
-  } catch (error) {
-    if (args['require-kernel'] === true) {
-      fail('（抄本）', `要求内核可用（--require-kernel），但无法定位已安装 DSH 内核：${error.message}`);
-    } else if (!quiet) {
-      console.log(`assert-ledger: 跳过抄本比对（${error.message}）`);
-    }
+  const kernel = targetKernel;
+  if (kernel === undefined && kernelError !== undefined && !quiet && !requireKernel) {
+    console.log(`assert-ledger: 跳过抄本比对（${kernelError.message}）`);
   }
   if (kernel !== undefined) {
     const presetsDir = kernelPresetsDir(kernel);

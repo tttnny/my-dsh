@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button, MarkdownText, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ConfigError, ConfigGroup, ConfigPage, ConfigRow, ConfigSwitch } from '../../../../tools/ui/config-page.js';
-import { CHAT_ENHANCEMENT_KEYS, FONT_PRESETS, GLOBAL_ENHANCEMENT_KEYS, PALETTES, TOP_ENHANCEMENT_KEYS, normalizeThemeConfig, type EnhancementKey } from '../shared/config.ts';
+import { BEHAVIOR_ENHANCEMENT_KEYS, CHAT_ENHANCEMENT_KEYS, DEFAULT_THEME_CONFIG, FONT_PRESETS, PALETTES, configWriteOps, normalizeThemeConfig, resetConfigOps, type ThemeConfig } from '../shared/config.ts';
 import { projectSettings } from './conversation/settings.ts';
 import type { PreviewDegradeReason, PreviewStatus } from './sidebar/preview-status.ts';
 import type { SnapshotSource } from './sidebar/workspace-activity.ts';
@@ -14,45 +14,34 @@ export interface ConfigFormSnapshot {
   readonly revision?: number;
 }
 
+type ConfigOp = { op: 'set'; path: readonly string[]; value: unknown };
+
 export interface ConfigForm {
   getSnapshot(): ConfigFormSnapshot;
   subscribe(listener: () => void): () => void;
   set?(field: string, value: unknown): Promise<boolean>;
-  mutate?(ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[]): Promise<boolean>;
+  mutate?(ops: readonly ConfigOp[]): Promise<boolean>;
 }
 
-type BooleanField = 'markdown' | 'workspaceActivity' | 'hoverPreview' | EnhancementKey;
-
-const ENHANCEMENT_COPY: Readonly<Record<EnhancementKey, readonly [string, string]>> = {
-  typography: ['field.typography', 'hint.typography'],
-  headings: ['field.headings', 'hint.headings'],
-  quotes: ['field.quotes', 'hint.quotes'],
-  tables: ['field.tables', 'hint.tables'],
-  codeBlocks: ['field.codeBlocks', 'hint.codeBlocks'],
-  rules: ['field.rules', 'hint.rules'],
-  images: ['field.images', 'hint.images'],
-  changedFiles: ['field.changedFiles', 'hint.changedFiles'],
-  presentedFiles: ['field.presentedFiles', 'hint.presentedFiles'],
-  bubbles: ['field.bubbles', 'hint.bubbles'],
-  questionReply: ['field.questionReply', 'hint.questionReply'],
-  processActivity: ['field.processActivity', 'hint.processActivity'],
-  headerTabs: ['field.headerTabs', 'hint.headerTabs'],
-  settingsNav: ['field.settingsNav', 'hint.settingsNav'],
-};
+type BooleanField = keyof Pick<ThemeConfig, 'blocks' | 'codeBlocks' | 'bubbles' | 'changedFiles' | 'headerTabs' | 'workspaceActivity' | 'hoverPreview'>;
 
 const SWITCH_COPY: Readonly<Record<BooleanField, readonly [string, string]>> = {
-  markdown: ['field.markdown', 'hint.markdown'],
-  ...ENHANCEMENT_COPY,
+  blocks: ['field.blocks', 'hint.blocks'],
+  codeBlocks: ['field.codeBlocks', 'hint.codeBlocks'],
+  bubbles: ['field.bubbles', 'hint.bubbles'],
+  changedFiles: ['field.changedFiles', 'hint.changedFiles'],
+  headerTabs: ['field.headerTabs', 'hint.headerTabs'],
   workspaceActivity: ['workspaceActivity.label', 'workspaceActivity.hint'],
   hoverPreview: ['hoverPreview.label', 'hoverPreview.hint'],
 };
 
 const PREVIEW_IMAGE_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='32'%3E%3Crect width='48' height='32' rx='4' fill='%23c6d4ec'/%3E%3C/svg%3E";
 
-async function writeField(form: ConfigForm, field: string, value: unknown): Promise<boolean> {
-  if (typeof form.set === 'function') return form.set(field, value);
-  if (typeof form.mutate === 'function') return form.mutate([{ op: 'set', path: [field], value }]);
-  return false;
+async function runMutate(form: ConfigForm, ops: readonly ConfigOp[]): Promise<boolean> {
+  if (typeof form.mutate === 'function') return form.mutate(ops);
+  if (typeof form.set !== 'function') return false;
+  const results = await Promise.all(ops.map((item) => form.set?.(item.path.join('.'), item.value) ?? Promise.resolve(false)));
+  return results.every(Boolean);
 }
 
 function degradeMessage(reason: PreviewDegradeReason, t: Translate): string {
@@ -119,7 +108,7 @@ const IDLE_PREVIEW: SnapshotSource<PreviewStatus> = {
 
 export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps): ReactElement {
   const snapshot = useSyncExternalStore(listener => form.subscribe(listener), () => form.getSnapshot());
-  const [failed, setFailed] = useState<Record<string, boolean | string>>({});
+  const [failed, setFailed] = useState<Record<string, readonly ConfigOp[] | undefined>>({});
   const previewStore = preview ?? IDLE_PREVIEW;
   const previewStatus = useSyncExternalStore(listener => previewStore.subscribe(listener), () => previewStore.getSnapshot());
   const labels = useMemo(() => ({ code: { copyLabel: t('preview.copy'), copiedLabel: t('preview.copied') }, footnotes: t('preview.footnotes') }), [t]);
@@ -131,38 +120,40 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
   const config = normalizeThemeConfig(snapshot.value);
   const editable = snapshot.status === 'ready' && snapshot.writable !== false;
   const disabled = !editable;
+  const isDefault = (Object.keys(DEFAULT_THEME_CONFIG) as (keyof ThemeConfig)[])
+    .every((key) => config[key] === DEFAULT_THEME_CONFIG[key]);
 
-  const write = (field: string, value: boolean | string): void => {
+  const writeOps = (key: string, ops: readonly ConfigOp[]): void => {
     if (!editable) return;
     setFailed((previous) => {
       const next = { ...previous };
-      delete next[field];
+      delete next[key];
       return next;
     });
-    void writeField(form, field, value).then((ok) => {
-      if (!ok) setFailed((previous) => ({ ...previous, [field]: value }));
+    void runMutate(form, ops).then((ok) => {
+      if (!ok) setFailed((previous) => ({ ...previous, [key]: ops }));
     });
   };
-  const field = (key: BooleanField, locked = false) => (
+  const field = (key: BooleanField) => (
     <ConfigSwitch
       key={key}
       field={key}
       label={t(SWITCH_COPY[key][0])}
       hint={t(SWITCH_COPY[key][1])}
       checked={config[key]}
-      disabled={disabled || locked}
-      onChange={(next) => { write(key, next); }}
+      disabled={disabled}
+      onChange={(next) => { writeOps(key, configWriteOps(key, next)); }}
     />
   );
   const errorFor = (key: string): ReactElement | null => {
-    const value = failed[key];
-    if (value === undefined) return null;
+    const ops = failed[key];
+    if (ops === undefined) return null;
     return (
       <ConfigError
         message={t('state.saveFailed')}
         retryLabel={t('action.retry')}
         disabled={disabled}
-        onRetry={() => { write(key, value); }}
+        onRetry={() => { writeOps(key, ops); }}
       />
     );
   };
@@ -175,7 +166,17 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
       {snapshot.status === 'ready' && snapshot.writable === false && (
         <p className="dsh-cf-state" role="status">{t('state.readOnly')}</p>
       )}
-      <ConfigGroup title={t('theme.title')}>
+      <div className="dsh-cf-toolbar">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || isDefault}
+          onClick={() => { writeOps('reset', resetConfigOps()); }}
+        >{t('action.resetDefault')}</Button>
+      </div>
+      {errorFor('reset')}
+      <ConfigGroup title={t('appearance.title')}>
         <ConfigRow label={t('field.palette')} field="palette">
           {({ label, describedBy }) => (
             <ChoiceSelect
@@ -185,14 +186,12 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
               labelKey="palette"
               value={config.palette}
               disabled={disabled}
-              onChange={(next) => { write('palette', next); }}
+              onChange={(next) => { writeOps('palette', [{ op: 'set', path: ['palette'], value: next }]); }}
               t={t}
             />
           )}
         </ConfigRow>
         {errorFor('palette')}
-      </ConfigGroup>
-      <ConfigGroup title={t('fonts.title')} hint={t('hint.fontPreset')}>
         <ConfigRow label={t('field.fontPreset')} field="fontPreset">
           {({ label, describedBy }) => (
             <ChoiceSelect
@@ -202,35 +201,19 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
               labelKey="fontPreset"
               value={config.fontPreset}
               disabled={disabled}
-              onChange={(next) => { write('fontPreset', next); }}
+              onChange={(next) => { writeOps('fontPreset', [{ op: 'set', path: ['fontPreset'], value: next }]); }}
               t={t}
             />
           )}
         </ConfigRow>
         <div className="dsh-cf-sample">
-          <p className="dsh-cf-sample-line dsh-cf-sample-prose">{t('preview.prose')}</p>
-          <p className="dsh-cf-sample-line dsh-cf-sample-ui">{t('preview.ui')}</p>
-          <p className="dsh-cf-sample-line dsh-cf-sample-code">{t('preview.code')}</p>
+          <p className="dsh-cf-sample-line">{t('preview.fontSample')}</p>
         </div>
         {errorFor('fontPreset')}
       </ConfigGroup>
-      <ConfigGroup title={t('conv.markdownTitle')} hint={t('conv.featuresHint')}>
-        {field('markdown')}
-        {errorFor('markdown')}
-      </ConfigGroup>
-      <ConfigGroup title={t('conv.chatTitle')} hint={t('conv.chatHint')}>
+      <ConfigGroup title={t('conv.chatTitle')}>
         <div className="dsh-cf-enhance-grid" data-enhance-group="chat">
           {CHAT_ENHANCEMENT_KEYS.map((key) => (
-            <Fragment key={key}>
-              {field(key, !config.markdown)}
-              {errorFor(key)}
-            </Fragment>
-          ))}
-        </div>
-      </ConfigGroup>
-      <ConfigGroup title={t('conv.topTitle')} hint={t('conv.topHint')}>
-        <div className="dsh-cf-enhance-grid" data-enhance-group="top">
-          {TOP_ENHANCEMENT_KEYS.map((key) => (
             <Fragment key={key}>
               {field(key)}
               {errorFor(key)}
@@ -238,46 +221,39 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
           ))}
         </div>
       </ConfigGroup>
-      <ConfigGroup title={t('conv.globalTitle')} hint={t('conv.globalHint')}>
-        <div className="dsh-cf-enhance-grid" data-enhance-group="global">
-          {GLOBAL_ENHANCEMENT_KEYS.map((key) => (
-            <Fragment key={key}>
-              {field(key, !config.markdown)}
-              {errorFor(key)}
-            </Fragment>
-          ))}
-        </div>
+      <ConfigGroup title={t('conv.behaviorTitle')}>
+        {BEHAVIOR_ENHANCEMENT_KEYS.map((key) => (
+          <Fragment key={key}>
+            {field(key)}
+            {errorFor(key)}
+          </Fragment>
+        ))}
       </ConfigGroup>
       <ConfigGroup title={t('conv.previewTitle')}>
         <div className="dsh-np-preview" {...previewAttributes}>
           <MarkdownText text={t('preview.markdown')} labels={labels} />
-          <div className="dsh-np-preview-samples">
+          <div className="dsh-np-preview-blocks">
             <img className="dsh-np-preview-image" alt={t('preview.imageAlt')} width={48} height={32} src={PREVIEW_IMAGE_SRC} />
-            <div className="dsh-np-preview-file" data-changed-files="true">
-              <span className="dsh-np-preview-tile" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-                  <path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 13h8m-8 4h5" />
-                </svg>
-              </span>
-              <span className="dsh-np-preview-name">{t('preview.changedFiles')}</span>
-            </div>
-            <div className="dsh-np-preview-file" data-presented-file="true">
-              <span className="dsh-np-preview-tile" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-                  <rect x="2" y="5" width="20" height="14" rx="2" />
-                  <path d="M6 15V9l3 4 3-4v6m5-6v6m-2-2 2 2 2-2" />
-                </svg>
-              </span>
-              <span className="dsh-np-preview-name">{t('preview.presentedFile')}</span>
+            <div data-changed-files="" data-single="true">
+              <div>
+                <span aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                    <path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 13h8m-8 4h5" />
+                  </svg>
+                </span>
+                <span>
+                  <span>{t('preview.changedFiles')}</span>
+                  <span>
+                    <span>
+                      <span>+12</span>
+                      <span>-2</span>
+                    </span>
+                  </span>
+                </span>
+              </div>
             </div>
           </div>
         </div>
-      </ConfigGroup>
-      <ConfigGroup title={t('sidebar.behaviorTitle')}>
-        {field('workspaceActivity')}
-        {errorFor('workspaceActivity')}
-        {field('hoverPreview')}
-        {errorFor('hoverPreview')}
       </ConfigGroup>
       {previewStatus.state === 'degraded' && (
         <div role="status" className="dsh-sbp-settings-degraded">

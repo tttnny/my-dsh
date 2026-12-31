@@ -10,6 +10,7 @@ window.__ModuleLoader__.load({
     const HoverCard = primitives?.HoverCard
     const Button = primitives?.Button ?? 'button'
     const Menu = primitives?.Menu
+    const Switch = primitives?.Switch
 
     const CONFIG_CSS = [
       '.dep-config{--dep-delta:var(--dsh-content-font-delta,0px);container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:680px;padding:8px 0;min-width:0;color:var(--dsw-alias-label-primary);font-size:calc(14px + var(--dep-delta));line-height:calc(20px + var(--dep-delta));overflow-wrap:anywhere}',
@@ -91,6 +92,7 @@ window.__ModuleLoader__.load({
         'error.draftChanged': 'The draft changed during enhancement. Run it again for the current draft.',
         'config.label': 'Composer enhancements',
         'config.predict.title': 'Composer prediction',
+        'config.predict.enabled': 'Enable composer prediction',
         'config.predict.model': 'Prediction model',
         'config.predict.maxSuggestions': 'Suggestion count',
         'config.enhance.title': 'Prompt enhancement',
@@ -164,6 +166,7 @@ window.__ModuleLoader__.load({
         'error.draftChanged': '增强期间草稿已改动，请重新增强。',
         'config.label': '输入区增强',
         'config.predict.title': '输入预测',
+        'config.predict.enabled': '启用输入预测',
         'config.predict.model': '预测模型',
         'config.predict.maxSuggestions': '候选数量',
         'config.enhance.title': '增强提示词',
@@ -253,6 +256,8 @@ window.__ModuleLoader__.load({
 
     // The placeholder sits where the ghost starts, so it hides exactly while a ghost is on screen.
     const PREDICTION_CSS = '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important}'
+      + '.dep-predict-retry{box-sizing:border-box;display:inline-flex;align-items:center;height:22px;padding:0 8px;margin-left:8px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,6px);background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px;cursor:pointer;pointer-events:auto;vertical-align:middle;user-select:none}'
+      + '.dep-predict-retry:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}'
 
     const NO_PREDICTION = { status: 'idle', turn: 0, items: [], index: 0 }
     const HIDDEN_VIEW = { kind: 'hidden' }
@@ -448,6 +453,16 @@ window.__ModuleLoader__.load({
       if (snapshot.status !== 'ready' || snapshot.items.length === 0) return { ...snapshot, index: 0 }
       const index = snapshot.turn === previous.turn ? Math.min(previous.index, snapshot.items.length - 1) : 0
       return { ...snapshot, index }
+    }
+
+    async function fetchPredictionRetry({ sessionId, turn }) {
+      const response = await fetch(PREDICTION_STATE_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sessionId, action: 'retry', ...(Number.isInteger(turn) && turn > 0 ? { turn } : {}) }),
+      })
+      if (!response.ok) return null
+      return predictionSnapshot(await response.json().catch(() => null))
     }
 
     // What the user sees is a pure function of the snapshot, the draft, and the caret.
@@ -1368,6 +1383,22 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const retryingRef = React.useRef(false)
+      const retryPrediction = () => {
+        if (sessionId === undefined || sessionId === null || retryingRef.current) return
+        retryingRef.current = true
+        setSnapshot((previous) => ({ status: 'pending', turn: previous.turn, items: [], index: 0 }))
+        fetchPredictionRetry({ sessionId, turn: snapshot.turn })
+          .then((fetched) => {
+            if (fetched !== null) setSnapshot((previous) => applySnapshot(previous, fetched))
+          })
+          .catch(() => {})
+          .finally(() => {
+            retryingRef.current = false
+            setRevision((value) => value + 1)
+          })
+      }
+
       const handlers = React.useRef(null)
       handlers.current = { accept, cycle, view }
 
@@ -1438,36 +1469,67 @@ window.__ModuleLoader__.load({
 
       return h(React.Fragment, null,
         h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: LIVE_REGION_STYLE }, view.kind === 'suggestion' ? t(view.count > 1 ? 'ready' : 'readyOne').replace('{text}', view.candidate) : statusText),
-        h('div',
-          {
-            ref: replicaRef,
-            'aria-hidden': 'true',
-            'data-composer-prediction': 'next',
-            'data-state': view.kind === 'suggestion' ? 'ready' : view.kind,
-            style: {
-              ...REPLICA_STYLE,
-              ...frame.root,
-              left: frame.left,
-              top: frame.top,
-              width: frame.width,
-              height: frame.height,
-              clipPath: frame.clip === null
-                ? undefined
-                : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
-            },
-          },
-          h('p', { dir: 'auto', style: frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' } },
-            mirror,
-            h('span', { style: GHOST_TEXT_STYLE }, statusText),
-            view.kind === 'suggestion' && view.count > 1 ? h('span', { style: BADGE_STYLE }, `${view.index + 1}/${view.count}`) : null,
-            view.kind === 'suggestion'
-              ? h('span', { style: HINT_GROUP_STYLE },
-                suggestionHintKeys(view.count).map((key, index) => h(React.Fragment, { key },
-                  index > 0 ? h('span', { style: HINT_SEPARATOR_STYLE }, '/') : null,
-                  h('kbd', { style: KEYCAP_STYLE }, key))))
-              : null,
-          ),
-        ),
+        view.kind === 'error'
+          ? h('div',
+              {
+                ref: replicaRef,
+                'data-composer-prediction': 'next',
+                'data-state': 'error',
+                style: {
+                  ...REPLICA_STYLE,
+                  ...frame.root,
+                  left: frame.left,
+                  top: frame.top,
+                  width: frame.width,
+                  height: frame.height,
+                  pointerEvents: 'none',
+                  clipPath: frame.clip === null
+                    ? undefined
+                    : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
+                },
+              },
+              h('p', { dir: 'auto', style: frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' } },
+                h('span', { style: GHOST_TEXT_STYLE }, statusText),
+                h('button', {
+                  type: 'button',
+                  className: 'dep-predict-retry',
+                  onMouseDown: (event) => event.preventDefault(),
+                  onClick: (event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    retryPrediction()
+                  },
+                }, t('retry'))))
+          : h('div',
+              {
+                ref: replicaRef,
+                'aria-hidden': 'true',
+                'data-composer-prediction': 'next',
+                'data-state': view.kind === 'suggestion' ? 'ready' : view.kind,
+                style: {
+                  ...REPLICA_STYLE,
+                  ...frame.root,
+                  left: frame.left,
+                  top: frame.top,
+                  width: frame.width,
+                  height: frame.height,
+                  clipPath: frame.clip === null
+                    ? undefined
+                    : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
+                },
+              },
+              h('p', { dir: 'auto', style: frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' } },
+                mirror,
+                h('span', { style: GHOST_TEXT_STYLE }, statusText),
+                view.kind === 'suggestion' && view.count > 1 ? h('span', { style: BADGE_STYLE }, `${view.index + 1}/${view.count}`) : null,
+                view.kind === 'suggestion'
+                  ? h('span', { style: HINT_GROUP_STYLE },
+                    suggestionHintKeys(view.count).map((key, index) => h(React.Fragment, { key },
+                      index > 0 ? h('span', { style: HINT_SEPARATOR_STYLE }, '/') : null,
+                      h('kbd', { style: KEYCAP_STYLE }, key))))
+                  : null,
+              ),
+            ),
         anchor,
       )
     }
@@ -1491,7 +1553,11 @@ window.__ModuleLoader__.load({
       })
       return {
         enhance: selection(value?.enhance),
-        predict: { ...selection(value?.predict), maxSuggestions: value?.predict?.maxSuggestions ?? 1 },
+        predict: {
+          ...selection(value?.predict),
+          enabled: typeof value?.predict?.enabled === 'boolean' ? value.predict.enabled : true,
+          maxSuggestions: value?.predict?.maxSuggestions ?? 1,
+        },
       }
     }
 
@@ -1516,6 +1582,9 @@ window.__ModuleLoader__.load({
       if (!Number.isInteger(count) || count < countRange[0] || count > countRange[1]) {
         errors['predict.maxSuggestions'] = true
       }
+      if (typeof form.predict?.enabled !== 'boolean') {
+        errors['predict.enabled'] = true
+      }
       return { errors, payload: formFromSettings(form), valid: Object.keys(errors).length === 0 }
     }
 
@@ -1523,7 +1592,7 @@ window.__ModuleLoader__.load({
       return JSON.stringify(left) === JSON.stringify(right)
     }
 
-    function ChoiceMenu({ id, selectedId, text, items, disabled, invalid, onChange, search }) {
+    function ChoiceMenu({ id, selectedId, text, items, disabled, invalid, onChange, search, onOpen }) {
       const [open, setOpen] = React.useState(false)
       React.useEffect(() => { if (disabled) setOpen(false) }, [disabled])
       const close = () => {
@@ -1543,7 +1612,13 @@ window.__ModuleLoader__.load({
           'aria-haspopup': 'menu', 'aria-expanded': open && !disabled,
           'aria-labelledby': `${id}-label ${id}-value`,
           'aria-invalid': invalid ? 'true' : undefined,
-          onClick: () => open ? close() : setOpen(true),
+          onClick: () => {
+            if (open) close()
+            else {
+              onOpen?.()
+              setOpen(true)
+            }
+          },
         }, h('span', { id: `${id}-value` }, text)),
       })
     }
@@ -1560,7 +1635,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function ModelSelect({ id, value, saved, catalog, disabled, invalid, t, onChange }) {
+    function ModelSelect({ id, value, saved, catalog, disabled, invalid, t, onChange, onOpen }) {
       const [query, setQuery] = React.useState('')
       const selectedId = modelKey(value)
       const savedKey = modelKey(saved)
@@ -1597,7 +1672,7 @@ window.__ModuleLoader__.load({
       }
       const searchable = groups.reduce((count, group) => count + group.models.length, 0) > 12
       return h(ChoiceMenu, {
-        id, selectedId, text, items, invalid, disabled: disabled || catalog === null,
+        id, selectedId, text, items, invalid, disabled, onOpen,
         onChange: key => onChange(splitRouteKey(key)),
         search: searchable ? {
           value: query, onChange: setQuery, skipAutoFocusOnTouch: true,
@@ -1635,19 +1710,58 @@ window.__ModuleLoader__.load({
       return 'config.saveFailed'
     }
 
-    function PluginConfig({ t }) {
+    function modelEffortsOf(model) {
+      const raw = Array.isArray(model?.efforts) ? model.efforts : model?.reasoning?.efforts
+      if (!Array.isArray(raw)) return undefined
+      const efforts = raw
+        .map(item => typeof item === 'string' ? item : item?.id)
+        .filter(id => typeof id === 'string' && id !== '')
+      return efforts.length > 0 ? efforts : undefined
+    }
+
+    function catalogFromModelCatalog(value, pickerGroups) {
+      if (!Array.isArray(value?.groups)) return null
+      const source = typeof pickerGroups === 'function' ? pickerGroups(value.groups) : value.groups
+      return source
+        .filter(group => group && typeof group.id === 'string')
+        .map(group => ({
+          id: group.id,
+          name: group.name || group.id,
+          models: (Array.isArray(group.models) ? group.models : [])
+            .filter(model => model && typeof model.id === 'string')
+            .map(model => {
+              const efforts = modelEffortsOf(model)
+              return { id: model.id, name: model.name || model.id, ...(efforts === undefined ? {} : { efforts }) }
+            }),
+        }))
+        .filter(group => group.models.length > 0)
+    }
+
+    function cachedCatalogOf(modelDirectories) {
+      try {
+        return catalogFromModelCatalog(modelDirectories?.catalogState?.getSnapshot?.()?.value)
+      } catch {
+        return null
+      }
+    }
+
+    function PluginConfig({ t, getModelDirectories }) {
+      const modelDirectories = typeof getModelDirectories === 'function' ? getModelDirectories() : undefined
       const [phase, setPhase] = React.useState('loading')
       const [saved, setSaved] = React.useState(null)
       const [form, setForm] = React.useState(null)
-      const [catalog, setCatalog] = React.useState(null)
+      const [catalog, setCatalog] = React.useState(() => cachedCatalogOf(modelDirectories))
       const [settingsAttempt, retrySettings] = React.useReducer((count) => count + 1, 0)
       const [modelsAttempt, retryModels] = React.useReducer((count) => count + 1, 0)
       const [errors, setErrors] = React.useState({})
       const [notice, setNotice] = React.useState(null)
       const [failure, setFailure] = React.useState(null)
       const [saving, setSaving] = React.useState(false)
+      const [modelsLoading, setModelsLoading] = React.useState(false)
       const dirtyRef = React.useRef(false)
       const panel = React.useRef(null)
+      const modelsRequestRef = React.useRef(null)
+      const modelsFirstRunRef = React.useRef(true)
 
       React.useEffect(() => {
         if (notice !== 'invalid' || !panel.current) return
@@ -1694,21 +1808,105 @@ window.__ModuleLoader__.load({
       }, [settingsAttempt])
 
       React.useEffect(() => {
+        if (!modelDirectories) return undefined
         let cancelled = false
-        const controller = new AbortController()
-        setCatalog(null)
-        fetchJson(MODELS_ENDPOINT, { signal: controller.signal }).then(
-          (groups) => {
-            if (!cancelled) setCatalog(Array.isArray(groups) ? groups : false)
-          },
-          () => {
-            if (!cancelled) setCatalog(false)
-          },
-        )
+        const applyState = (state) => {
+          if (cancelled) return
+          const groups = catalogFromModelCatalog(
+            state?.value,
+            modelDirectories.pickerGroups?.bind(modelDirectories),
+          )
+          if (groups !== null) {
+            setCatalog(groups)
+            setModelsLoading(false)
+          }
+        }
+        applyState(modelDirectories.catalogState?.getSnapshot?.())
+        const unsubscribe = modelDirectories.catalogState?.subscribe?.(() => {
+          applyState(modelDirectories.catalogState?.getSnapshot?.())
+        })
+        Promise.resolve(modelDirectories.readCatalog?.()).then(applyState, () => {}).finally(() => {
+          if (!cancelled) setModelsLoading(false)
+        })
         return () => {
           cancelled = true
-          controller.abort()
+          if (typeof unsubscribe === 'function') unsubscribe()
         }
+      }, [modelDirectories])
+
+      React.useEffect(() => () => {
+        const controller = modelsRequestRef.current
+        modelsRequestRef.current = null
+        controller?.abort()
+      }, [])
+
+      const loadRemoteModels = () => {
+        modelsRequestRef.current?.abort()
+        const controller = new AbortController()
+        modelsRequestRef.current = controller
+        setModelsLoading(true)
+        fetchJson(MODELS_ENDPOINT, { signal: controller.signal }).then(
+          (groups) => {
+            if (modelsRequestRef.current !== controller) return
+            modelsRequestRef.current = null
+            setCatalog(Array.isArray(groups) ? groups : [])
+            setModelsLoading(false)
+          },
+          () => {
+            if (modelsRequestRef.current !== controller) return
+            modelsRequestRef.current = null
+            setCatalog(false)
+            setModelsLoading(false)
+          },
+        )
+      }
+
+      const ensureCatalog = () => {
+        if (catalog !== null || modelsLoading) return
+        if (typeof modelDirectories?.readCatalog === 'function') {
+          setModelsLoading(true)
+          Promise.resolve(modelDirectories.readCatalog()).then(
+            (state) => {
+              const groups = catalogFromModelCatalog(state?.value, modelDirectories.pickerGroups?.bind(modelDirectories))
+              if (groups !== null) {
+                setCatalog(groups)
+                setModelsLoading(false)
+              } else {
+                loadRemoteModels()
+              }
+            },
+            () => loadRemoteModels(),
+          )
+          return
+        }
+        loadRemoteModels()
+      }
+
+      React.useEffect(() => {
+        if (modelsFirstRunRef.current) {
+          modelsFirstRunRef.current = false
+          return
+        }
+        if (typeof modelDirectories?.refreshCatalog === 'function') {
+          setModelsLoading(true)
+          Promise.resolve(modelDirectories.refreshCatalog()).then(
+            () => modelDirectories.readCatalog(),
+            () => null,
+          ).then(
+            (state) => {
+              const groups = catalogFromModelCatalog(state?.value, modelDirectories.pickerGroups?.bind(modelDirectories))
+              if (groups !== null) {
+                setCatalog(groups)
+                setModelsLoading(false)
+              } else {
+                loadRemoteModels()
+              }
+            },
+            () => loadRemoteModels(),
+          )
+          return
+        }
+        loadRemoteModels()
       }, [modelsAttempt])
 
       if (phase === 'loading') {
@@ -1806,6 +2004,7 @@ window.__ModuleLoader__.load({
         return h(Field, { id, label: t(`config.${section}.model`), invalid },
           h(ModelSelect, {
             id, value: form[section], saved: saved.values[section], catalog, disabled: saving, invalid, t,
+            onOpen: ensureCatalog,
             onChange: (route) => {
               update(section, 'provider', route.provider)
               update(section, 'model', route.model)
@@ -1827,6 +2026,14 @@ window.__ModuleLoader__.load({
         return h('section', { 'aria-labelledby': title },
           h('h3', { className: 'dep-config-section-title', id: title }, t(`config.${section}.title`)),
           h('div', { className: 'dep-config-card' },
+            section === 'predict' ? h('div', { className: 'dep-field' },
+              h('span', { className: 'dep-field-label' }, t('config.predict.enabled')),
+              Switch === undefined ? null : h(Switch, {
+                checked: values.enabled !== false,
+                disabled: saving,
+                label: t('config.predict.enabled'),
+                onChange: (next) => update('predict', 'enabled', next === true),
+              })) : null,
             modelField(section),
             section === 'predict' ? h(Field, { id: countId, label: t('config.predict.maxSuggestions'), invalid: countInvalid },
               h('input', {
@@ -1852,7 +2059,7 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'dep-config', ref: panel },
-        catalog === null ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsLoading')) : null,
+        modelsLoading && catalog === null ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsLoading')) : null,
         modelsFailed ? h('div', { className: 'dep-config-status', role: 'status' }, t('config.modelsFailed'),
           h(Button, { size: 'sm', variant: 'outline', onClick: retryModels }, t('config.retry'))) : null,
 
@@ -1878,6 +2085,9 @@ window.__ModuleLoader__.load({
         predictionSnapshot,
         predictionPollStep,
         applySnapshot,
+        fetchPredictionRetry,
+        catalogFromModelCatalog,
+        cachedCatalogOf,
         deriveView,
         buttonState,
         enhanceMessageKey,
@@ -1915,6 +2125,14 @@ window.__ModuleLoader__.load({
       },
       apply(ctx) {
         const t = ctx.locale.bind(NS)
+        const getModelDirectories = () => {
+          if (typeof ctx.get !== 'function') return undefined
+          try {
+            return ctx.get('modelDirectories')
+          } catch {
+            return undefined
+          }
+        }
         ctx.effect(() => ctx.locale.register(NS, DICTIONARIES))
         ctx.effect(() => {
           if (typeof document === 'undefined') return undefined
@@ -1955,7 +2173,7 @@ window.__ModuleLoader__.load({
           name: CONFIG_SLOT,
           key: PACKAGE_NAME,
           label: () => t('config.label'),
-        }, (slotProps) => h(PluginConfig, { ...slotProps, t })))
+        }, (slotProps) => h(PluginConfig, { ...slotProps, t, getModelDirectories })))
       },
     }
   },

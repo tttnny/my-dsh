@@ -5,6 +5,7 @@ const require = createRequire(import.meta.url);
 
 const primitives = {
   Button: () => null,
+  DisclosureRow: (props) => props.children,
   IconChevronDownOutlineRegular: () => null,
   IconInfoOutlineRegular: () => null,
   Input: () => null,

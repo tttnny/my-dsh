@@ -180,7 +180,7 @@ await test('host caches facts across requests, coalesces concurrent misses, and 
   try {
     const pending = Promise.all([get(), get(), get(), get(), get()])
     await setImmediate()
-    assert.equal(resolves, 2, '并发请求尚未进入第二个供应商时只有一轮解析在跑')
+    assert.equal(resolves, 3, '供应商并发拉取后 3 个模型一起进入解析且共享同一轮扫描')
     gate.resolve()
     for (const response of await pending) {
       assert.equal(response.status, 200)
@@ -200,6 +200,44 @@ await test('host caches facts across requests, coalesces concurrent misses, and 
     assert.equal((await (await get()).json()).length, 3)
     assert.equal(resolves, 9, 'llm/adapters-updated 使缓存失效')
   } finally { await boot.dispose() }
+})
+
+await test('listModels across providers runs concurrently instead of serially', async () => {
+  const magpieCalled = Promise.withResolvers()
+  const a6apiCalled = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const boot = await bootHost(fakeLlm({
+    async listModels(provider) {
+      if (provider === 'magpie') {
+        magpieCalled.resolve()
+        await gate.promise
+      } else {
+        a6apiCalled.resolve()
+      }
+      return provider === 'magpie' ? [{ id: 'a' }, { id: 'b' }] : [{ id: 'kimi' }]
+    },
+  }))
+  let timer
+  try {
+    const responsePromise = boot.handler.fetch(new Request(`http://localhost${MODEL_FACTS_PATH}`), boot.owner)
+    await Promise.race([
+      Promise.all([magpieCalled.promise, a6apiCalled.promise]),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('listModels ran serially')), 300) }),
+    ])
+    clearTimeout(timer)
+    gate.resolve()
+    const response = await responsePromise
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), [
+      { provider: 'magpie', model: 'a', contextWindow: 1000000, inputModalities: ['text', 'image'] },
+      { provider: 'magpie', model: 'b' },
+      { provider: 'a6api', model: 'kimi', contextWindow: 1048576, inputModalities: ['text'] },
+    ])
+  } finally {
+    clearTimeout(timer)
+    gate.resolve()
+    await boot.dispose()
+  }
 })
 
 await test('partial listModels failure is not cached so a later request can retry the failed provider', async () => {

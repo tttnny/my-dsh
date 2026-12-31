@@ -48,12 +48,9 @@ interface JudgePolicyOptions {
   refs: PluginConfigRefs;
   llm(): JudgeLlm | undefined;
   resolveKey(endpoint: string): Promise<string>;
-  catalogCacheTtlMs?: number;
-  now?(): number;
 }
 
-const CATALOG_CACHE_TTL_MS = 3000;
-const CATALOG_CACHE_MAX_PER_SERVICE = 64;
+type CatalogSnapshot = Map<string, Promise<Set<string> | undefined>>;
 
 function serviceIdentity(llm: JudgeLlm | undefined): object {
   return ((llm as (JudgeLlm & { [key: symbol]: unknown }) | undefined)?.[symbols.original] ?? llm) as object;
@@ -63,9 +60,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   let previousRows: readonly StoredRow[] | undefined;
   let previousSignature = '';
   let rules: readonly TypeRow[] = [];
-  const ttlMs = options.catalogCacheTtlMs ?? CATALOG_CACHE_TTL_MS;
-  const now = options.now ?? Date.now;
-  const catalogCache = new WeakMap<object, Map<string, { expiresAt: number; promise: Promise<readonly { id: string }[]> }>>();
+  const catalogSnapshots = new WeakMap<DispatchPlan, CatalogSnapshot>();
 
   const settings = () => readConfigState(options.refs);
   const isCurrentLlm = (llm: JudgeLlm) => serviceIdentity(options.llm()) === serviceIdentity(llm);
@@ -83,57 +78,41 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     return rules;
   }
 
-  function cachedListModels(llm: JudgeLlm, provider: string, fresh: boolean): Promise<readonly { id: string }[]> {
-    const identity = serviceIdentity(llm);
-    let entries = catalogCache.get(identity);
-    if (entries === undefined) {
-      entries = new Map();
-      catalogCache.set(identity, entries);
-    }
-    const cached = entries.get(provider);
-    if (fresh !== true && cached !== undefined) {
-      if (cached.expiresAt > now()) {
-        entries.delete(provider);
-        entries.set(provider, cached);
-        return cached.promise;
-      }
-      entries.delete(provider);
-    }
-    const promise = Promise.resolve().then(() => llm.listModels(provider));
-    const entry = { expiresAt: now() + ttlMs, promise };
-    entries.delete(provider);
-    if (entries.size >= CATALOG_CACHE_MAX_PER_SERVICE) {
-      const oldest = entries.keys().next();
-      if (!oldest.done) entries.delete(oldest.value);
-    }
-    entries.set(provider, entry);
-    void promise.catch(() => {
-      if (entries.get(provider) === entry) entries.delete(provider);
-    });
-    return promise;
-  }
-
   async function readCatalog(
-    provider: string, llm: JudgeLlm | undefined, budget: JudgeBudget, fresh = false,
+    plan: DispatchPlan, provider: string, llm: JudgeLlm | undefined, budget: JudgeBudget,
   ): Promise<Set<string> | undefined> {
     if (llm === undefined) return undefined;
-    try {
-      const models = await budget.run(() => cachedListModels(llm, provider, fresh));
-      return new Set(models.map(({ id }) => id));
-    } catch (error) {
-      budget.check();
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'NO_ADAPTER') {
-        return new Set();
+    const known = catalogSnapshots.get(plan);
+    const snapshot: CatalogSnapshot = known ?? new Map();
+    if (known === undefined) catalogSnapshots.set(plan, snapshot);
+    const cached = snapshot.get(provider);
+    if (cached !== undefined) return cached;
+    const task = (async () => {
+      try {
+        const models = await budget.run(() => llm.listModels(provider));
+        return new Set(models.map(({ id }) => id));
+      } catch (error) {
+        budget.check();
+        if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'NO_ADAPTER') {
+          return new Set<string>();
+        }
+        return undefined;
       }
-      return undefined;
-    }
+    })();
+    snapshot.set(provider, task);
+    void task.then((value) => {
+      if (value === undefined && snapshot.get(provider) === task) snapshot.delete(provider);
+    }, () => {
+      if (snapshot.get(provider) === task) snapshot.delete(provider);
+    });
+    return task;
   }
 
-  async function eligibleRows(rows: readonly TypeRow[], budget: JudgeBudget) {
+  async function eligibleRows(plan: DispatchPlan, rows: readonly TypeRow[], budget: JudgeBudget) {
     const llm = options.llm();
     const providers = new Set(rows.map((row) => row.provider.trim()));
     const catalogs = new Map(await Promise.all(Array.from(providers, async (provider) =>
-      [provider, await readCatalog(provider, llm, budget)] as const,
+      [provider, await readCatalog(plan, provider, llm, budget)] as const,
     )));
     if (llm === undefined || !isCurrentLlm(llm)) return { rows: [], failed: providers.size > 0 };
     return {
@@ -142,8 +121,8 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     };
   }
 
-  async function checkCatalog(route: RouteRewrite, llm: JudgeLlm | undefined, budget: JudgeBudget, fresh = false) {
-    const catalog = await readCatalog(route.provider, llm, budget, fresh);
+  async function checkCatalog(plan: DispatchPlan, route: RouteRewrite, llm: JudgeLlm | undefined, budget: JudgeBudget) {
+    const catalog = await readCatalog(plan, route.provider, llm, budget);
     if (llm === undefined || catalog === undefined || !isCurrentLlm(llm)) return 'catalog-unavailable';
     return catalog.has(route.model) ? undefined : 'unavailable-route';
   }
@@ -203,7 +182,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     try {
       const changed = stale();
       if (changed !== undefined) return changed;
-      const reason = await checkCatalog(route, options.llm(), budget, true);
+      const reason = await checkCatalog(plan, route, options.llm(), budget);
       return stale() ?? reason;
     } catch {
       return budget.expired() ? 'timeout' : 'unavailable-route';
@@ -211,14 +190,14 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
   }
 
   async function validateRoute(
-    route: RouteRewrite, budget: JudgeBudget, stale: () => DispatchLogReason | undefined,
+    plan: DispatchPlan, route: RouteRewrite, budget: JudgeBudget, stale: () => DispatchLogReason | undefined,
   ): Promise<{ reason?: DispatchLogReason; resolvedEffort?: string }> {
     try {
       const changed = stale();
       if (changed !== undefined) return { reason: changed };
       const llm = options.llm();
       if (llm === undefined) return { reason: 'catalog-unavailable' };
-      const catalogReason = await checkCatalog(route, llm, budget);
+      const catalogReason = await checkCatalog(plan, route, llm, budget);
       if (catalogReason !== undefined) return { reason: catalogReason };
       const changedAfterLookup = stale();
       if (changedAfterLookup !== undefined) return { reason: changedAfterLookup };
@@ -255,7 +234,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
       }
       const changed = stale();
       if (changed !== undefined) return { kind: 'keep', stage: 'judge', reason: changed };
-      const candidates = await eligibleRows(plan.rules, budget);
+      const candidates = await eligibleRows(plan, plan.rules, budget);
       const changedAfterLookup = stale();
       if (changedAfterLookup !== undefined || candidates.rows.length === 0) {
         return { kind: 'keep', stage: 'judge', reason: changedAfterLookup ?? (candidates.failed ? 'catalog-unavailable' : 'no-authorized-route') };
@@ -283,7 +262,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     const match = { row: outcome.row, route: decision.rewrite };
     const preflightStarted = performance.now();
     try {
-      const validation = await validateRoute(match.route, budget, stale);
+      const validation = await validateRoute(plan, match.route, budget, stale);
       if (validation.reason !== undefined) {
         return { kind: 'keep', stage: 'preflight', reason: validation.reason, match, metrics };
       }
@@ -304,7 +283,7 @@ export function createJudgePolicy(options: JudgePolicyOptions) {
     };
     const preflightStarted = performance.now();
     try {
-      const validation = await validateRoute(plan.route, budget, stale);
+      const validation = await validateRoute(plan, plan.route, budget, stale);
       if (validation.reason !== undefined) return { kind: 'keep', stage: 'preflight', reason: validation.reason };
       return { kind: 'ready', match: { route: plan.route, resolvedEffort: validation.resolvedEffort } };
     } finally {

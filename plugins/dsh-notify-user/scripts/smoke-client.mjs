@@ -201,10 +201,16 @@ const styleKeys = () => [...document.head.querySelectorAll(`style[data-plugin="$
 const expectedStyles = ['ConfigCard.css', 'EnabledToggle.css', 'NotifyCard.css'].map((file) => `${pkgName}/${file}`);
 check('启用后每张样式各有一份', JSON.stringify(styleKeys()) === JSON.stringify(expectedStyles));
 const cardCss = document.head.querySelector(`style[data-plugin-css="${pkgName}/NotifyCard.css"]`)?.textContent ?? '';
-const titleRule = /[.]dsh-notify-title\s*\{([^}]*)\}/.exec(cardCss)?.[1] ?? '';
-check('进度标题跟随 DSH 内容字号和工具摘要行高',
+const titleRule = /\.dsh-notify-card \.dsh-notify-title\s*\{([^}]*)\}/.exec(cardCss)?.[1] ?? '';
+check('进度标题用蓝色加粗并跟随 DSH 内容字号和工具摘要行高',
   titleRule.includes('font-size: var(--dsh-content-font-size, 14px)')
-    && titleRule.includes('line-height: calc(24px + var(--dsh-content-font-delta, 0px))'));
+    && titleRule.includes('line-height: calc(24px + var(--dsh-content-font-delta, 0px))')
+    && titleRule.includes('font-weight: 600')
+    && titleRule.includes('color: var(--dsw-alias-state-business-primary)'));
+check('折叠样式交给 DisclosureRow，不再保留自绘折叠按钮与圆点悬停切换 CSS',
+  !cardCss.includes('.dsh-notify-toggle')
+    && !cardCss.includes('.dsh-notify-head')
+    && !cardCss.includes('dsh-notify-dot-idle'));
 const toggleCss = document.head.querySelector(`style[data-plugin-css="${pkgName}/EnabledToggle.css"]`)?.textContent ?? '';
 const paneActionsRule = /\.dsh-notify-pane-actions\s*\{([^}]*)\}/.exec(toggleCss)?.[1] ?? '';
 const settingsRule = /\.dsh-notify-pane-settings\s*\{([^}]*)\}/.exec(toggleCss)?.[1] ?? '';

@@ -227,6 +227,7 @@ for (const spec of FONT_SPECS) {
     tables = parseSfntTables(buf);
   }
   assert.equal(readWeightClass(tables), spec.osWeight, `${spec.file} OS/2 weight mismatch`);
+  assert.equal(spec.cssWeight, String(spec.osWeight), `${spec.file} cssWeight must declare its exact static weight`);
   const names = readNames(tables);
   const allNameStrings = [...names.values()].flatMap((set) => [...set]);
   const cmap = readCmap(tables);

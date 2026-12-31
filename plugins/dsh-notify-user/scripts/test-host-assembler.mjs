@@ -215,4 +215,115 @@ test('宿主 chat 分组把 notify-user 放在 process 组外，不会落进 dat
   assert.equal(entriesNow[index + 1]?.kind, 'group');
 });
 
+function freshAssembler() {
+  const instance = new conversation.ConversationNodeAssembler(
+    { entries: () => [...events.map(normalize), notifyDefinition], fallbackEntry: () => fallback },
+    { entries: () => views },
+    { entries: () => groups, forTarget: target => groups.find(group => group.target === target) },
+  );
+  return instance;
+}
+
+const ptcSubSpecs = [
+  { subCallId: 'ptc-ok-1', isError: false, args: { title: 'PTC 汇报一', message: '第一段' }, format: 'structured' },
+  { subCallId: 'ptc-ok-2', isError: false, args: { title: 'PTC 汇报二' }, format: 'summary' },
+  { subCallId: 'ptc-err-1', isError: true, args: { title: 'PTC 失败' }, format: 'structured' },
+];
+const ptcEntries = [
+  entry({ type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } }),
+  entry({ type: 'step/start', seq: 2, time: 1000, data: { turn: 1, step: 1 } }),
+  entry({ type: 'tool/call', seq: 3, time: 1050, data: { turn: 1, step: 1, callId: 'run-root', name: 'run_code', arguments: '{}' } }),
+];
+ptcSubSpecs.forEach((spec, index) => {
+  const baseSeq = 10 + index * 3;
+  const meta = {
+    dshNotifyUser: true,
+    format: spec.format,
+    title: spec.args.title,
+    ...spec.args.message === undefined ? {} : { message: spec.args.message },
+  };
+  ptcEntries.push(entry({
+    type: 'tool/ptc-dispatch-start', seq: baseSeq, time: 2000 + index * 100,
+    data: {
+      rootCallId: 'run-root', parentCallId: 'run-root', subCallId: spec.subCallId,
+      name: 'notify_user', arguments: spec.args,
+    },
+  }));
+  ptcEntries.push(entry({
+    type: 'tool/ptc-dispatch', seq: baseSeq + 1, time: 2050 + index * 100,
+    data: {
+      rootCallId: 'run-root', parentCallId: 'run-root', subCallId: spec.subCallId,
+      name: 'notify_user', arguments: spec.args,
+      isError: spec.isError,
+      content: spec.isError ? [{ type: 'text', text: 'Missing message' }] : [],
+      ...(spec.isError ? { error: { name: 'InvalidArguments', code: 'INVALID_ARGUMENTS' } } : {}),
+      meta,
+    },
+  }));
+});
+ptcEntries.push(entry({
+  type: 'tool/result', seq: 30, time: 3000, surfaceOp: 'append',
+  data: { turn: 1, step: 1, message: resultMessage('run-root') },
+}));
+
+const ptcAssembler = freshAssembler();
+ptcAssembler.replaceWindow(ptcEntries, false);
+ptcAssembler.activateTarget('chat');
+ptcAssembler.flush();
+const ptcNodes = ptcAssembler.snapshot('chat').nodes.values();
+const ptcToolNodes = ptcNodes.filter(node => node.kind === 'tool-call');
+const ptcGrouped = ptcAssembler.grouped('chat');
+
+test('PTC 2 成功 + 1 失败都进入 run_code 子调用树与结果，顶层可见进度卡恰好 2 张', () => {
+  assert.equal(ptcToolNodes.length, 1, '只有 run_code 根工具节点，不为子调用另建根工具节点');
+  const subCalls = ptcToolNodes[0].data.root.subCalls;
+  assert.deepEqual(subCalls.map(call => call.callId), ['ptc-ok-1', 'ptc-ok-2', 'ptc-err-1']);
+  assert.deepEqual(subCalls.map(call => call.isError === true), [false, false, true]);
+  assert.deepEqual(subCalls.map(call => call.meta?.dshNotifyUser), [true, true, true]);
+
+  const notifyNodes = ptcNodes.filter(node => node.kind === 'notify-user');
+  assert.equal(notifyNodes.filter(node => node.visibility === 'visible').length, 2, '2 张成功进度卡可见');
+  assert.equal(notifyNodes.filter(node => node.visibility === 'hidden').length, 1, '1 张失败进度卡隐藏交给原生子调用行');
+  const renderedNotifyKeys = ptcGrouped.entries
+    .filter(item => item.kind === 'node')
+    .map(item => ptcNodes.find(node => node.key === item.key))
+    .filter(node => node?.kind === 'notify-user' && node.visibility === 'visible')
+    .map(node => node.key);
+  assert.equal(renderedNotifyKeys.length, 2, '顶层渲染项里进度卡不重复');
+  assert.equal(new Set(renderedNotifyKeys).size, 2);
+});
+
+const halfEntries = [
+  entry({ type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } }),
+  entry({ type: 'step/start', seq: 2, time: 1000, data: { turn: 1, step: 1 } }),
+  entry({
+    type: 'tool/result', seq: 5, time: 1200, surfaceOp: 'append',
+    data: {
+      turn: 1, step: 1, message: resultMessage('half-ok'),
+      meta: { dshNotifyUser: true, format: 'structured', title: '半窗口成功', message: '只有结果也出卡' },
+    },
+  }),
+  entry({
+    type: 'tool/result', seq: 6, time: 1300, surfaceOp: 'append',
+    data: {
+      turn: 1, step: 1,
+      message: { role: 'tool', content: [{ type: 'text', text: '参数校验失败' }], source: { callId: 'half-err' }, isError: true },
+      meta: { dshNotifyUser: true, format: 'structured' },
+    },
+  }),
+];
+const halfAssembler = freshAssembler();
+halfAssembler.replaceWindow(halfEntries, false);
+halfAssembler.activateTarget('chat');
+halfAssembler.flush();
+const halfNodes = halfAssembler.snapshot('chat').nodes.values().filter(node => node.kind === 'notify-user');
+
+test('半窗口 result-only 经宿主 assembler 渲染成功卡与失败卡，不残留原生工具行', () => {
+  assert.equal(halfNodes.filter(node => node.visibility === 'visible').length, 2);
+  assert.equal(halfNodes.find(node => node.id === 'half-ok')?.data.message, '只有结果也出卡');
+  assert.deepEqual(halfNodes.find(node => node.id === 'half-err')?.data.failure, { detail: '参数校验失败' });
+  assert.equal(halfAssembler.snapshot('chat').nodes.values().filter(node => node.kind === 'tool-call').length, 0);
+});
+
 console.log('\nhost-assembler: ' + passed + '/' + total + ' passed');
+

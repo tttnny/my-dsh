@@ -91,7 +91,7 @@ export function extractGuidesBetweenTags(sourceDir, prevTag, tag) {
   const treeRes = git(sourceDir, ['ls-tree', '--name-only', `${tag}:docs/upgrade-guide`]);
   const dirs = treeRes.status === 0 ? treeRes.stdout.split('\n').filter(Boolean) : [];
   const inRangeDirs = new Set(dirs.filter((d) => d.startsWith('v')
-    && compareVersions(d.slice(1), prevVer) >= 0 && compareVersions(d.slice(1), newVer) < 0));
+    && compareVersions(d.slice(1), prevVer) >= 0 && compareVersions(d.slice(1), newVer) <= 0));
   const diffRes = git(sourceDir, ['diff', '--name-only', '--diff-filter=A', prevTag, tag, '--', 'docs/upgrade-guide']);
   const added = diffRes.status === 0 ? diffRes.stdout.split('\n').filter((p) => p.endsWith('/guide.md')) : [];
   const ancestors = new Set((git(sourceDir, ['rev-list', prevTag]).stdout ?? '').split('\n').filter(Boolean));

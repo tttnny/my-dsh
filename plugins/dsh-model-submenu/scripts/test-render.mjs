@@ -14,8 +14,9 @@ const primitives = primitivesStub({
   Modal: ({ open, onClose, closeLabel, contentClassName, children }) => open
     ? createElement('div', { role: 'dialog' },
       createElement('div', { className: contentClassName },
-        createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, '×'),
-        createElement('div', { 'data-modal-body': '' }, createElement('div', { 'data-added-wrapper': '' }, children)),
+        createElement('div', { 'data-modal-header': '' },
+          createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, '×')),
+        createElement('div', { 'data-modal-body': '' }, children),
         createElement('div', { 'data-added-sibling': '' })))
     : null,
   Button: ({ variant, size, ...props }) => createElement('button', { type: 'button', ...props }),
@@ -158,6 +159,7 @@ const table = {
   'picker.favorite': '收藏 {model}',
   'picker.unfavorite': '取消收藏 {model}',
   'picker.searchEmpty': '没有匹配的模型。',
+  'picker.showMore': '显示更多',
   'picker.hintFavorites': '收藏的模型置顶，并加入快捷菜单',
   'picker.recent': '最近使用',
   'picker.favorites': '收藏',
@@ -602,17 +604,39 @@ await test('Modal 正文后有兄弟元素时，搜索、标签、列表和页�
   const body = dialog().querySelector('[data-modal-body]')
   const layout = body.querySelector('[class*="pickerBody"]')
   assert.ok(body.nextElementSibling.hasAttribute('data-added-sibling'))
-  assert.ok(layout?.parentElement.hasAttribute('data-added-wrapper'))
+  assert.ok(body.previousElementSibling.hasAttribute('data-modal-header'))
+  assert.equal(layout?.parentElement, body)
   assert.ok(layout?.contains(search()))
   assert.ok(layout.contains(dialog().querySelector('[role="tablist"]')))
   const list = dialog().querySelector('[class*="pickerList"]')
   assert.ok(layout.contains(list))
   assert.ok(layout.contains(dialog().querySelector('[class*="pickerFooter"]')))
   const rules = Array.from(document.querySelector(pluginStyle).sheet.cssRules)
-  const bodyRule = rules.find((rule) => /pickerContent\s*:has\([^)]*pickerBody/.test(rule.selectorText ?? ''))
+  const bodyHasRules = rules.filter((rule) => /pickerContent>div:has\(>[^)]*pickerBody\)/.test(rule.selectorText ?? ''))
+  const bodyReset = bodyHasRules.find((rule) => rule.style.getPropertyValue('padding') !== '')
+  const bodyFlex = bodyHasRules.find((rule) => rule.style.getPropertyValue('flex') !== '')
+  assert.equal(bodyReset?.style.getPropertyValue('padding'), '0')
+  assert.equal(bodyReset?.style.getPropertyValue('margin-top'), '0')
+  assert.equal(bodyFlex?.style.getPropertyValue('flex'), '1')
+  assert.ok(['0', '0px'].includes(bodyFlex?.style.getPropertyValue('min-height')))
+  const styleOf = (suffix, prop) => rules.find((rule) => rule.selectorText?.endsWith(suffix) && rule.style.getPropertyValue(prop) !== '')?.style
+  assert.equal(styleOf('pickerSearch', 'padding')?.getPropertyValue('padding'), '0 24px 12px')
+  assert.equal(styleOf('pickerSearchInput', 'width')?.getPropertyValue('width'), '100%')
+  assert.equal(styleOf('pickerTabs', 'padding')?.getPropertyValue('padding'), '0 14px')
+  assert.ok(styleOf('pickerTabs', 'border-bottom')?.getPropertyValue('border-bottom'))
+  assert.equal(styleOf('pickerTab', 'padding')?.getPropertyValue('padding'), '6px 10px')
+  assert.equal(styleOf('pickerFooter', 'padding')?.getPropertyValue('padding'), '10px 24px')
+  assert.ok(styleOf('pickerFooter', 'border-top')?.getPropertyValue('border-top'))
+  assert.equal(styleOf('rowPick', 'min-height')?.getPropertyValue('min-height'), '38px')
+  assert.equal(styleOf('rowPick', 'padding')?.getPropertyValue('padding'), '4px 8px')
+  assert.equal(styleOf('rowName', 'font-size')?.getPropertyValue('font-size'), '13px')
+  assert.equal(styleOf('rowName', 'line-height')?.getPropertyValue('line-height'), '18px')
+  assert.equal(styleOf('rowMeta', 'font-size')?.getPropertyValue('font-size'), '12px')
+  assert.equal(styleOf('rowMeta', 'line-height')?.getPropertyValue('line-height'), '16px')
+  assert.equal(Number(styleOf('starButton', 'opacity')?.getPropertyValue('opacity')), 0.45)
   const listRule = rules.find((rule) => rule.selectorText?.endsWith('pickerList'))
-  assert.equal(bodyRule?.style.getPropertyValue('flex'), '1')
   assert.equal(listRule?.style.getPropertyValue('overflow-y'), 'auto')
+  assert.equal(listRule?.style.getPropertyValue('padding'), '8px 24px')
 })
 
 await test('弹窗列出全部供应商的模型', () => {
@@ -885,7 +909,7 @@ await test('工具栏不再渲染兜底浏览模型按钮，弹窗打开时才�
   setState(snapshot())
 })
 
-await test('目录整体加载成功后按健康来源显示清理失效记录（N），失败 provider 的未知记录受保护', async () => {
+await test('仅在目录 ready、无整体错误且无供应商失败时显示清理失效记录（N）', async () => {
   localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([
     { provider: 'magpie', model: 'a' },
     { provider: 'offline', model: 'missing' },
@@ -911,25 +935,16 @@ await test('目录整体加载成功后按健康来源显示清理失效记录�
     setState(snapshot({ status: 'error', error: 'offline' }))
     assert.equal(cleanup(), undefined)
     setState(snapshot({ status: 'ready', error: null, failures: [{ id: 'offline', name: 'Offline', message: 'timeout' }] }))
-    assert.equal(cleanup()?.textContent, '清理失效记录（1）', '部分失败只统计非失败来源的失效项 ghost/x，不计入 offline 未知项')
-    click(cleanup())
-    await flush()
-    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')), [
-      { provider: 'magpie', model: 'b', effort: 'high' },
-    ], 'ghost 已不在目录且不在 failures 中，可清理')
-    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2, 'offline 加载失败时其记录受保护')
-    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
-      { provider: 'magpie', model: 'a' },
-      { provider: 'offline', model: 'gone' },
-    ])
+    assert.equal(cleanup(), undefined, '有供应商局部失败时即使有失效项也不渲染清理按钮')
+    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2, '未点击时记录保持不变')
     setState(snapshot({ failures: [] }))
-    assert.equal(cleanup()?.textContent, '清理失效记录（2）', 'offline 恢复（不在 failures）后可安全清理其失效项')
+    assert.equal(cleanup()?.textContent, '清理失效记录（3）', 'offline 恢复（不在 failures）后可安全清理全部 3 条失效项')
     setState(snapshot({ failures: [{ id: 'offline', name: 'Offline', message: 'timeout' }] }))
-    assert.equal(cleanup(), undefined, '只剩失败 provider 的未知项时不显示清理按钮')
+    assert.equal(cleanup(), undefined, '供应商再次失败时不显示清理按钮')
     setState(snapshot())
-    assert.equal(cleanup()?.textContent, '清理失效记录（2）')
+    assert.equal(cleanup()?.textContent, '清理失效记录（3）')
     assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.favorites')).length, 2)
-    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')).length, 1)
+    assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.efforts')).length, 2)
     assert.equal(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')).length, 2)
     click(cleanup())
     await flush()
@@ -1143,6 +1158,109 @@ await test('window storage 事件把另一个标签页的收藏变化同步进�
   unmount()
   localStorage.removeItem('dsh-model-submenu.favorites')
   setState(snapshot())
+})
+
+await test('「全部」标签首屏渲染 80 行，显示更多/滚到底加载更多，搜索直接给出完整匹配', async () => {
+  unmount()
+  closePicker()
+  localStorage.removeItem('dsh-model-submenu.favorites')
+  localStorage.removeItem('dsh-model-submenu.recent')
+  localStorage.removeItem('dsh-model-submenu.efforts')
+  const bulkModels = Array.from({ length: 150 }, (_, i) => ({
+    id: `m${i}`, name: `Bulk ${String(i).padStart(3, '0')}`,
+  }))
+  setState(snapshot({ groups: [{ id: 'bulk', name: 'Bulk', models: bulkModels }] }))
+  const moreButton = () => [...(dialog()?.querySelectorAll('button') ?? [])]
+    .find((button) => button.textContent === '显示更多')
+  try {
+    mount(createElement(hostEntry.component, face))
+    openPicker()
+    await flush()
+    assert.equal(rowButtons().length, 80)
+    assert.ok(moreButton(), '还有剩余行时渲染显示更多按钮')
+    click(moreButton())
+    assert.equal(rowButtons().length, 150, '点显示更多后展开全部 150 行')
+    assert.equal(moreButton(), undefined)
+
+    closePicker()
+    openPicker()
+    await flush()
+    assert.equal(rowButtons().length, 80, '重开弹窗重置回首屏 80 行')
+    const list = dialog().querySelector('[class*="pickerList"]')
+    Object.defineProperty(list, 'scrollHeight', { value: 4000, configurable: true })
+    Object.defineProperty(list, 'clientHeight', { value: 400, configurable: true })
+    list.scrollTop = 3600
+    act(() => { list.dispatchEvent(new dom.window.Event('scroll', { bubbles: true })) })
+    assert.ok(rowButtons().length > 80, '滚动接近底部时自动增加渲染行数')
+
+    closePicker()
+    openPicker()
+    await flush()
+    assert.equal(rowButtons().length, 80)
+    const input = search()
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'Bulk 149')
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    assert.deepEqual(rowButtons().map((row) => row.title), ['Bulk 149'], '搜索跨过分页直接命中末行模型')
+    assert.equal(moreButton(), undefined)
+    closePicker()
+  } finally {
+    closePicker()
+    unmount()
+    setState(snapshot())
+  }
+})
+
+await test('快捷列表行显示将恢复的非默认推理档位，并随 storage 事件同步', () => {
+  localStorage.setItem('dsh-model-submenu.favorites', JSON.stringify([{ provider: 'magpie', model: 'b' }]))
+  localStorage.setItem('dsh-model-submenu.efforts', JSON.stringify([
+    { provider: 'magpie', model: 'b', effort: 'max' },
+    { provider: 'magpie', model: 'a', effort: 'high' },
+  ]))
+  localStorage.removeItem('dsh-model-submenu.recent')
+  setState(snapshot())
+  const rowOf = (title) => [...container.querySelectorAll('[role="menuitemradio"]')].find((row) => row.title === title)
+  const effortOf = (title) => rowOf(title)?.querySelector('[class*="quickEffort"]')?.textContent
+  try {
+    mount(createElement(quickEntry.component, menuProps))
+    assert.equal(effortOf('Model B'), 'Max')
+    assert.equal(effortOf('Model A'), undefined, '默认档记忆不显示标签')
+    assert.equal(effortOf('Model C'), undefined, '无推理档位的模型不显示标签')
+    const label = rowOf('Model B').querySelector('[class*="quickEffort"]')
+    assert.ok(label.previousElementSibling.className.includes('quickCopy'))
+    assert.ok(label.nextElementSibling.className.includes('quickCheck'))
+    const rules = Array.from(document.querySelector(pluginStyle).sheet.cssRules)
+    const effStyle = rules.find((rule) => rule.selectorText?.endsWith('quickEffort'))?.style
+    assert.equal(effStyle?.getPropertyValue('flex'), 'none')
+    assert.equal(effStyle?.getPropertyValue('max-width'), '64px')
+    assert.equal(effStyle?.getPropertyValue('font-size'), '11px')
+    assert.equal(effStyle?.getPropertyValue('margin-inline-start'), 'auto')
+    assert.equal(rules.find((rule) => rule.selectorText?.endsWith('quickOption'))?.style.getPropertyValue('min-height'), '34px')
+
+    localStorage.setItem('dsh-model-submenu.efforts', JSON.stringify([{ provider: 'magpie', model: 'b', effort: 'low' }]))
+    act(() => { window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dsh-model-submenu.efforts' })) })
+    assert.equal(effortOf('Model B'), 'Low')
+
+    localStorage.setItem('dsh-model-submenu.efforts', JSON.stringify([{ provider: 'magpie', model: 'b', effort: 'bogus' }]))
+    act(() => { window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dsh-model-submenu.efforts' })) })
+    assert.equal(effortOf('Model B'), undefined, '不可恢复的档位不显示标签')
+  } finally {
+    unmount()
+    localStorage.removeItem('dsh-model-submenu.favorites')
+    localStorage.removeItem('dsh-model-submenu.recent')
+    localStorage.removeItem('dsh-model-submenu.efforts')
+    setState(snapshot())
+  }
+})
+
+await test('picker store 只记录 sessionId，不再保留 returnFocus', () => {
+  const store = exported.createPickerStore()
+  store.open('session-x', document.createElement('button'))
+  assert.deepEqual({ ...store.getSnapshot() }, { sessionId: 'session-x' })
+  store.close()
+  assert.deepEqual({ ...store.getSnapshot() }, { sessionId: null })
 })
 
 await test('样式随客户端启用和停用，清理仅移除该次启用的样式', () => {

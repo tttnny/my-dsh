@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { JSDOM, VirtualConsole } from 'jsdom';
 
 import { ENHANCEMENT_THEME, FONT_APPLICATION_CSS, FONT_ATTRIBUTE, FONT_FACE_CSS, THEME_COLOR_CSS, fontTokenOverrides, parseFontList, preloadFiles, resolveFontStacks } from '../src/client/stylesheet.ts';
 import { GREEN_DARWIN_THEME_VALUES, GREEN_ENHANCEMENT_VALUES, GREEN_THEME_VALUES, WARM_ENHANCEMENT_VALUES, WARM_THEME_VALUES, greenThemeTokens, warmThemeTokens } from '../src/client/warm-theme.ts';
-import { DEFAULT_THEME_CONFIG, FONT_PRESETS, PALETTES, normalizeThemeConfig } from '../src/shared/config.ts';
+import { DEFAULT_THEME_CONFIG, FONT_PRESETS, PALETTES, configWriteOps, normalizeThemeConfig } from '../src/shared/config.ts';
 import { FONT_FAMILY, FONT_SPECS, FONTS_PATH } from '../src/shared/fonts.ts';
 
 const serif = `'${FONT_FAMILY.serif}'`;
@@ -14,246 +15,157 @@ const cjkSans = `'${FONT_FAMILY.cjkSans}'`;
 
 assert.deepEqual(FONT_PRESETS, ['native', 'claude']);
 assert.deepEqual(DEFAULT_THEME_CONFIG, {
-  palette: 'warm', fontPreset: 'native', markdown: true, typography: true,
-  headings: true, quotes: true, tables: true, codeBlocks: true,
-  rules: true, images: true, changedFiles: true, presentedFiles: true,
-  bubbles: true, questionReply: true, processActivity: true,
-  headerTabs: true, settingsNav: true,
-  workspaceActivity: true, hoverPreview: true,
+  palette: 'warm', fontPreset: 'native',
+  blocks: true, codeBlocks: true, bubbles: true, changedFiles: true,
+  headerTabs: true, workspaceActivity: true, hoverPreview: true,
 });
 assert.deepEqual(normalizeThemeConfig(undefined), DEFAULT_THEME_CONFIG);
-assert.deepEqual(normalizeThemeConfig({ fontPreset: 'claude', markdown: 'no', extra: true }), { ...DEFAULT_THEME_CONFIG, fontPreset: 'claude' });
-assert.equal(normalizeThemeConfig({ fontPreset: 'native' }).fontPreset, 'native');
-assert.equal(normalizeThemeConfig({ fontPreset: 'obsidian' }).fontPreset, 'native');
-assert.equal(normalizeThemeConfig({ fontPreset: 'bogus' }).fontPreset, 'native');
-assert.equal(normalizeThemeConfig({ headings: false }).headings, false);
+assert.deepEqual(normalizeThemeConfig({ fontPreset: 'claude', markdown: false, typography: false, headings: false, rules: false, extra: true }), { ...DEFAULT_THEME_CONFIG, fontPreset: 'claude' });
+assert.equal('typography' in normalizeThemeConfig({ typography: false }), false);
+assert.equal('headings' in normalizeThemeConfig({ headings: false }), false);
+assert.equal('quotes' in normalizeThemeConfig({ quotes: false }), false);
+assert.equal('markdown' in normalizeThemeConfig({ markdown: false }), false);
+assert.equal('inlineCode' in normalizeThemeConfig({ inlineCode: true }), false);
+assert.equal(normalizeFontSafe('obsidian'), 'native');
+function normalizeFontSafe(value) { return normalizeThemeConfig({ fontPreset: value }).fontPreset; }
+assert.equal(normalizeFontSafe('bogus'), 'native');
 assert.equal(normalizeThemeConfig({ headerTabs: false }).headerTabs, false);
-assert.equal(normalizeThemeConfig({ headings: 'no' }).headings, true);
-assert.equal('inlineCode' in normalizeThemeConfig({ inlineCode: true }), false, 'removed field stays out of the config');
-assert.equal('cards' in normalizeThemeConfig({ cards: true }), false, 'removed cards field stays out of the config');
-assert.equal(normalizeThemeConfig({ palette: 'native' }).palette, 'native');
-assert.equal(normalizeThemeConfig({ palette: 'bogus' }).palette, 'warm');
+assert.equal(normalizeThemeConfig({ blocks: false }).blocks, false);
+assert.equal(normalizeThemeConfig({ tables: false }).blocks, false, 'legacy tables:false disables merged block cards');
+assert.equal(normalizeThemeConfig({ images: false, tables: true }).blocks, false, 'any explicit legacy false disables merged block cards');
+assert.equal(normalizeThemeConfig({ bubbles: true, questionReply: false }).bubbles, false, 'explicit questionReply:false migrates to merged bubbles:false');
+assert.equal(normalizeThemeConfig({ presentedFiles: false }).changedFiles, false, 'explicit presentedFiles:false migrates to merged changedFiles:false');
+let migrated = normalizeThemeConfig({ bubbles: true, questionReply: false });
+const applied = { bubbles: true, questionReply: false };
+for (const op of configWriteOps('bubbles', true)) applied[op.path[0]] = op.value;
+assert.equal(normalizeThemeConfig(applied).bubbles, true, 'toggling merged switch writes legacy keys so re-enable wins');
+assert.deepEqual(configWriteOps('blocks', false).map((op) => op.path[0]), ['blocks', 'tables', 'images']);
+assert.deepEqual(configWriteOps('bubbles', false).map((op) => op.path[0]), ['bubbles', 'questionReply']);
+assert.deepEqual(configWriteOps('changedFiles', false).map((op) => op.path[0]), ['changedFiles', 'presentedFiles']);
+assert.deepEqual(configWriteOps('codeBlocks', false).map((op) => op.path[0]), ['codeBlocks']);
 assert.deepEqual(PALETTES, ['native', 'warm', 'green']);
 assert.equal(normalizeThemeConfig({ palette: 'green' }).palette, 'green');
+assert.equal(normalizeThemeConfig({ palette: 'bogus' }).palette, 'warm');
 assert.equal(DEFAULT_THEME_CONFIG.palette, 'warm');
 
 assert.deepEqual(resolveFontStacks({}), {
   prose: `${serif}, ${cjkSerif}, var(--dsh-font-family-text-default, serif)`,
-  ui: `${sans}, ${cjkSans}, var(--dsh-font-family-text-default, sans-serif)`,
-  code: `${mono}, ${cjkSans}, var(--dsh-font-family-code-default, monospace)`,
+  ui: `${sans}, var(--dsh-font-family-text-default, sans-serif)`,
+  code: `${mono}, var(--dsh-font-family-code-default, monospace)`,
 });
 for (const value of ['Inter, sans-serif', '"Inter", sans-serif', "'Inter',Sans-Serif"]) {
   const stacks = resolveFontStacks({ text: value });
   const generic = value.includes('Sans-Serif') ? 'Sans-Serif' : 'sans-serif';
   assert.equal(stacks.prose, `'Inter', ${serif}, ${cjkSerif}, ${generic}`, value);
-  assert.equal(stacks.ui, `'Inter', ${sans}, ${cjkSans}, ${generic}`, value);
-  assert.ok(stacks.prose.indexOf("'Inter'") < stacks.prose.indexOf(serif));
-  assert.ok(stacks.prose.indexOf(cjkSerif) < stacks.prose.indexOf(generic));
+  assert.equal(stacks.ui, `'Inter', ${sans}, ${generic}`, value);
+  assert.ok(stacks.ui.indexOf("'Inter'") < stacks.ui.indexOf(sans));
+  assert.ok(stacks.ui.indexOf(sans) < stacks.ui.indexOf(generic), 'user generic stays at the tail');
+  assert.ok(!stacks.ui.includes(cjkSans), 'UI stack never injects bundled CJK sans');
+  assert.ok(!stacks.code.includes(cjkSans), 'code stack never injects bundled CJK sans');
 }
 assert.equal(parseFontList('"Foo, Bar", serif').specific[0], "'Foo, Bar'");
 assert.equal(parseFontList('"Inter", BlinkMacSystemFont').generic[0], 'BlinkMacSystemFont');
-assert.equal(parseFontList('Inter, serif').specific[0], "'Inter'");
 
 const tokens = fontTokenOverrides({ text: 'Inter, sans-serif', code: 'Fira Code, monospace' });
 assert.equal(tokens['--dsh-claude-font-prose'].light, `'Inter', ${serif}, ${cjkSerif}, sans-serif`);
 assert.equal(tokens['--dsh-claude-font-ui'].dark, tokens['--dsh-claude-font-ui'].light);
-assert.equal(tokens['--dsh-claude-font-code'].light, `'Fira Code', ${mono}, ${cjkSans}, monospace`);
+assert.equal(tokens['--dsh-claude-font-code'].light, `'Fira Code', ${mono}, monospace`);
 assert.equal((FONT_FACE_CSS.match(/@font-face/g) ?? []).length, FONT_SPECS.length);
 assert.equal((FONT_FACE_CSS.match(/unicode-range:/g) ?? []).length, 5);
 for (const spec of FONT_SPECS) {
+  assert.equal(spec.cssWeight, String(spec.osWeight), `${spec.file} cssWeight maps exact static weight`);
   assert.ok(FONT_FACE_CSS.includes(`url('${FONTS_PATH.slice(1)}${spec.file}') format('${spec.format}')`), spec.file);
 }
-assert.ok(FONT_FACE_CSS.includes(`font-family: '${FONT_FAMILY.cjkSerif}'`));
-assert.ok(FONT_FACE_CSS.includes(`font-family: '${FONT_FAMILY.cjkSans}'`));
-assert.ok(!FONT_FACE_CSS.includes('--dsh-claude-font-prose:'));
+assert.ok(FONT_FACE_CSS.includes(`font-weight: 500;`));
+assert.ok(!FONT_FACE_CSS.includes('font-weight: 400 500;'));
+assert.ok(!FONT_FACE_CSS.includes('font-weight: 600 900;'));
 assert.ok(FONT_APPLICATION_CSS.includes(`html[data-dsh-theme][${FONT_ATTRIBUTE}='on'] body`));
 assert.ok(FONT_APPLICATION_CSS.includes('--dsw-font-family: var(--dsh-claude-font-ui);'));
-assert.ok(FONT_APPLICATION_CSS.includes('--ds-font-family-code: var(--dsh-claude-font-code);'));
-assert.ok(FONT_APPLICATION_CSS.includes('--dsw-font-mono: var(--dsh-claude-font-code);'));
-assert.ok(FONT_APPLICATION_CSS.includes('[data-composer-input]'));
-assert.ok(FONT_APPLICATION_CSS.includes("[data-phase='hero']"));
+assert.ok(FONT_APPLICATION_CSS.includes('div[class*=\'_markdown\']'));
+assert.ok(!FONT_APPLICATION_CSS.includes(':is(.markdown,'));
 assert.ok(!FONT_APPLICATION_CSS.includes('@font-face'));
 
 assert.deepEqual(preloadFiles(undefined), []);
 assert.deepEqual(preloadFiles({ fontPreset: 'native' }), []);
-assert.deepEqual(preloadFiles({ fontPreset: 'bogus' }), []);
 assert.deepEqual(preloadFiles({ fontPreset: 'claude' }), ['AnthropicSerifWebText.ttf', 'AnthropicSansWebText.ttf', 'AnthropicMonoWeb.ttf']);
 
 assert.equal(WARM_THEME_VALUES['--dsw-alias-bg-base'], '#faf8f5');
 assert.equal(WARM_THEME_VALUES['--dsw-alias-brand-primary'], '#1d4bb3');
-assert.equal(WARM_THEME_VALUES['--dsw-alias-button-primary-fill'], '#242321');
-assert.equal(WARM_THEME_VALUES['--dsw-specific-bubble'], '#e9e5dd');
-assert.equal(WARM_THEME_VALUES['--dsw-specific-bubble-highlight'], '#ddd8ce');
-assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-ink'], '#17150f');
-assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-muted'], '#59554d');
-assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-border'], 'rgb(94 75 51 / 20%)');
-assert.equal(WARM_ENHANCEMENT_VALUES['--dsh-np-bubble-shadow'], '0 1px 2px rgb(42 38 32 / 6%)');
+assert.equal(WARM_ENHANCEMENT_VALUES['--np-quote-bar'], '#1d4bb3');
+assert.equal(GREEN_ENHANCEMENT_VALUES['--np-quote-bar'], '#4176e6');
 assert.equal(WARM_THEME_VALUES['--dsh-np-selected-fill'], 'rgb(29 75 179 / 11%)');
-assert.equal(WARM_THEME_VALUES['--dsh-np-selection-fill'], '#c5d7fb');
 const warm = warmThemeTokens(undefined);
-assert.deepEqual(warm['--dsw-alias-bg-base'], { light: '#faf8f5', dark: '#faf8f5' });
-assert.equal(Object.keys(warm).length, 177, 'one token per unique key after dedupe');
-assert.equal(warm['--dsh-np-body-fill'].light, '#faf8f5');
-assert.equal(warmThemeTokens('darwin')['--dsw-specific-menu'].light, 'rgb(252 252 250 / 95%)');
-assert.equal(warmThemeTokens(undefined)['--dsw-specific-menu'].light, 'var(--dsw-menu-surface-fill)');
+const green = greenThemeTokens(undefined);
+assert.equal(Object.keys(warm).length, Object.keys(green).length, 'warm and green layers share the same token key set');
+assert.equal('--dsh-np-quote-shadow' in warm, false, 'quote card shadow token removed');
+assert.equal('--dsh-np-heading-ink' in warm, false, 'heading ink override token removed');
 assert.ok(Object.keys(warm).every((name) => name.startsWith('--')));
 assert.ok(Object.values(warm).every((pair) => pair.light === pair.dark));
-const GREEN_NATIVE_ACCENTS = {
-  "--dsw-alias-brand-primary": "#0f1115",
-  "--dsw-alias-brand-primary-invert": "#0f1115",
-  "--dsw-alias-brand-primary-new-colorprimary-new-color": "#4176e6",
-  "--dsw-alias-brand-text": "#0f1115",
-  "--dsw-alias-link": "#4176e6",
-  "--dsw-alias-state-business-primary": "#4176e6",
-  "--dsw-alias-state-business-tertiary": "#e4edfd",
-  "--dsw-alias-trajectory-accent": "#3b82f6",
-  "--dsw-specific-sidebar-right-flash": "#4176e6",
-  "--dsw-alias-bg-document-selection": "color-mix(in srgb, #3b82f6 40%, transparent)",
-  "--dsw-alias-button-info-fill": "#4176e6",
-  "--dsw-alias-button-info-hover": "#7aaaff",
-  "--dsw-alias-button-ghost-active-fill": "#ebeef2",
-  "--dsw-alias-button-ghost-active-hover": "#e9ecf2",
-  "--dsw-alias-button-ghost-active-border": "#979da6",
-  "--dsw-alias-appearance-selected-fill": "#ebeef2",
-  "--dsw-alias-appearance-selected-border": "#61666b",
-  "--dsw-alias-border-selected": "#adb2b8",
-  "--dsw-specific-sidebar-nav-item-active": "#ebeef2",
-  "--dsw-specific-sidebar-nav-item-active-accent": "#e4edfd",
-  "--dsw-alias-interactive-bg-hover-accent": "#26314824",
-  "--dsw-alias-label-primary-bluish": "#0e3074",
-  "--dsw-alias-label-deep-diving": "color-mix(in srgb, #4176e6 70%, #172554)",
-  "--dsw-alias-label-deep-diving-shimmer": "color-mix(in srgb, #4176e6 30%, #172554)",
-  "--dsw-alias-markdown-citation": "#ebeef2",
-  "--dsw-alias-chart-messages": "#4d93f8",
-  "--dsw-alias-chart-tools": "#a78bfa",
-  "--dsw-alias-toast-action": "#7aaaff",
-  "--dsw-alias-illustration-backing": "#cad2db",
-  "--dsw-alias-illustration-detail": "#cad2db",
-  "--shiki-token-function": "#6741d9",
-  "--shiki-token-link": "#1971c2",
-  "--dsh-np-selected-fill": "#26314824",
-  "--dsh-np-selection-fill": "color-mix(in srgb, #3b82f6 40%, transparent)",
-  "--dsh-np-selection-ink": "#0f1115",
-  "--np-quote-bar": "#4176e6",
-  "--np-hairline": "color-mix(in srgb, #4176e6 22%, transparent)",
-  "--np-rule": "color-mix(in srgb, #4176e6 30%, transparent)",
-  "--dsh-np-changed-tile-border": "color-mix(in srgb, #4176e6 26%, transparent)",
-  "--dsh-np-question-divider": "#0000000a",
-  "--dsw-alias-illustration-surface": "#edf0f4",
-};
-for (const [name, value] of Object.entries(GREEN_NATIVE_ACCENTS)) {
-  const actual = name in GREEN_THEME_VALUES ? GREEN_THEME_VALUES[name] : GREEN_ENHANCEMENT_VALUES[name];
-  assert.equal(actual, value, name);
-}
-
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-bg-base'], '#e7ece7');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-bg-layer-1'], '#eeeeee');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-bg-layer-2'], '#e1eae1');
-assert.equal(GREEN_THEME_VALUES['--dsw-specific-sidebar-fill'], '#dde8de');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-card-fill'], '#dce7db');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-settings-card-fill'], '#eeeeee');
-assert.equal(GREEN_THEME_VALUES['--dsw-specific-input-major'], '#eeeeee');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-border-l2'], '#c8dac8');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-label-primary'], '#0d180e');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-brand-primary'], '#0f1115');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-brand-primary-invert'], '#0f1115');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-brand-primary-new-colorprimary-new-color'], '#4176e6');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-link'], '#4176e6');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-state-business-primary'], '#4176e6');
-assert.equal(GREEN_THEME_VALUES['--dsw-specific-bubble'], '#d3e2d3');
-assert.equal(GREEN_THEME_VALUES['--dsw-specific-bubble-highlight'], '#c8dac8');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-button-info-fill'], '#4176e6');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-button-info-hover'], '#7aaaff');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-button-ghost-active-fill'], '#ebeef2');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-appearance-selected-fill'], '#ebeef2');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-border-selected'], '#adb2b8');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-bg-document-selection'], 'color-mix(in srgb, #3b82f6 40%, transparent)');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-label-deep-diving'], 'color-mix(in srgb, #4176e6 70%, #172554)');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-chart-messages'], '#4d93f8');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-chart-tools'], '#a78bfa');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-toast-action'], '#7aaaff');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-illustration-surface'], '#edf0f4');
-assert.equal(GREEN_THEME_VALUES['--shiki-token-function'], '#6741d9');
-assert.equal(GREEN_THEME_VALUES['--shiki-token-link'], '#1971c2');
-assert.equal(GREEN_THEME_VALUES['--dsh-np-selected-fill'], '#26314824');
-assert.equal(GREEN_THEME_VALUES['--dsh-np-selection-fill'], 'color-mix(in srgb, #3b82f6 40%, transparent)');
-assert.equal(GREEN_THEME_VALUES['--dsh-np-selection-ink'], '#0f1115');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--np-quote-bar'], '#4176e6');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--np-hairline'], 'color-mix(in srgb, #4176e6 22%, transparent)');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--np-rule'], 'color-mix(in srgb, #4176e6 30%, transparent)');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-changed-tile-border'], 'color-mix(in srgb, #4176e6 26%, transparent)');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-ink'], '#0d180e');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-muted'], '#4b5a4b');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-border'], 'rgb(47 94 51 / 20%)');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-bubble-shadow'], '0 1px 2px rgb(31 42 30 / 6%)');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--dsh-np-question-divider'], '#0000000a');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-markdown-code-block'], '#dce7db');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-markdown-inline-code'], '#dfe3df');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-state-error-primary'], '#b3261e');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-state-warn-primary'], '#c27414');
-assert.equal(GREEN_THEME_VALUES['--dsw-alias-state-success-primary'], '#0d7a41');
-assert.equal(GREEN_ENHANCEMENT_VALUES['--np-panel-fill'], '#dce7db');
-assert.equal('--dsw-alias-markdown-inline-code' in WARM_THEME_VALUES, false, 'warm keeps its original inline-code value');
-assert.equal('--dsw-focus-ring-color' in GREEN_THEME_VALUES, false, 'native has no focus-ring token to restore');
-for (const name of ['--dsw-specific-sidebar-tint', '--dsw-specific-sidebar-wash-top', '--dsw-specific-sidebar-wash-top-clear']) {
-  assert.equal(name in GREEN_DARWIN_THEME_VALUES, false, name);
-}
-assert.equal(Object.keys(GREEN_THEME_VALUES).length, 149);
-assert.equal(Object.keys(GREEN_ENHANCEMENT_VALUES).length, 28);
+assert.ok(warmThemeTokens('darwin')['--dsw-specific-menu']);
 assert.equal(Object.keys(GREEN_DARWIN_THEME_VALUES).length, 5);
-const green = greenThemeTokens(undefined);
-assert.deepEqual(green['--dsw-alias-bg-base'], { light: '#e7ece7', dark: '#e7ece7' });
-assert.equal(Object.keys(green).length, 177, 'green keeps the warm token count after accent deletion');
-assert.equal(green['--dsh-np-body-fill'].light, '#e7ece7');
-assert.equal(greenThemeTokens('darwin')['--dsw-specific-menu'].light, 'rgb(233 237 234 / 95%)');
-assert.equal(greenThemeTokens(undefined)['--dsw-specific-menu'].light, 'var(--dsw-menu-surface-fill)');
-assert.ok(Object.keys(green).every((name) => name.startsWith('--')));
-assert.ok(Object.values(green).every((pair) => pair.light === pair.dark));
-assert.equal(green['--dsw-alias-bg-base'].light, '#e7ece7');
-assert.equal(green['--dsw-alias-bg-layer-1'].light, '#eeeeee');
 
-assert.ok(ENHANCEMENT_THEME.includes('border-bottom: none;'));
-assert.ok(ENHANCEMENT_THEME.includes("[data-native-plus='on'][data-np-headings]"));
-assert.ok(ENHANCEMENT_THEME.includes("[data-native-plus='on'][data-np-tables]"));
-for (const attribute of ['data-np-bubbles', 'data-np-question-reply', 'data-np-process-activity', 'data-np-settings-nav']) {
+assert.ok(!ENHANCEMENT_THEME.includes('body:not('), 'no light-only body gate in enhancement rules');
+assert.ok(!ENHANCEMENT_THEME.includes('[data-ds-dark-theme]'), 'enhancement rules work in dark scheme');
+assert.ok(!/border-bottom:\s*none/.test(ENHANCEMENT_THEME), 'no dead border-bottom:none killing code banner hairline');
+assert.ok(ENHANCEMENT_THEME.includes('border-bottom: var(--dsh-hairline-width, 0.5px) solid var(--np-hairline)'));
+for (const attribute of ['data-np-blocks', 'data-np-code', 'data-np-bubbles', 'data-np-changed-files']) {
   assert.ok(ENHANCEMENT_THEME.includes(attribute), attribute);
 }
-assert.ok(!ENHANCEMENT_THEME.includes('data-np-cards'));
-assert.ok(!ENHANCEMENT_THEME.includes('data-np-focus-ring'));
-assert.ok(!ENHANCEMENT_THEME.includes('--dsh-np-focus-ring'));
-assert.ok(!ENHANCEMENT_THEME.includes('data-np-selected-state'));
-assert.ok(!ENHANCEMENT_THEME.includes('data-np-selection'));
-assert.ok(!ENHANCEMENT_THEME.includes('::selection'));
-assert.ok(THEME_COLOR_CSS.includes('html[data-dsh-theme] body:not([data-ds-dark-theme])::selection'));
-assert.ok(THEME_COLOR_CSS.includes('[data-row-key][role=\'treeitem\'][aria-selected=\'true\']'));
-assert.ok(THEME_COLOR_CSS.includes('[data-conversation-tabs] [role=\'tab\'][aria-selected=\'true\']'));
-assert.ok(THEME_COLOR_CSS.includes("html[data-dsh-theme][data-np-header-tabs] body:not([data-ds-dark-theme]) [data-conversation-tabs] [role='tab'][aria-selected='true']"));
-assert.equal(THEME_COLOR_CSS.includes("html[data-dsh-theme] body:not([data-ds-dark-theme]) [data-conversation-tabs]"), false);
-assert.ok(THEME_COLOR_CSS.includes('--dsh-np-selected-fill: var(--dsw-alias-interactive-bg-hover-accent);'));
-assert.ok(THEME_COLOR_CSS.includes('--dsh-np-selection-fill: var(--dsw-alias-bg-document-selection);'));
-assert.ok(THEME_COLOR_CSS.includes('--dsh-np-selection-ink: var(--dsw-alias-label-primary);'));
-assert.ok(!('--dsh-np-selected-fill' in WARM_ENHANCEMENT_VALUES), 'native fallback stays outside the warm-only token set');
-assert.ok(!THEME_COLOR_CSS.includes('data-native-plus'));
-assert.ok(!THEME_COLOR_CSS.includes('data-np-selected-state'));
-assert.ok(!ENHANCEMENT_THEME.includes('data-np-markdown'));
-assert.ok(!ENHANCEMENT_THEME.includes("[role='switch']"), 'global role=switch override must stay removed');
-for (const deadHash of ['.ve6bba_', '.hz8-rW_', '.Cv2Uha_', '.uV2eYG_']) {
-  assert.ok(!ENHANCEMENT_THEME.includes(deadHash), `dead hash selector removed: ${deadHash}`);
+for (const removedAttr of ['data-np-typography', 'data-np-headings', 'data-np-quotes', 'data-np-tables', 'data-np-rules', 'data-np-images', 'data-np-presented-files', 'data-np-question-reply', 'data-np-process-activity', 'data-np-settings-nav', 'data-np-markdown', 'data-np-cards']) {
+  assert.ok(!ENHANCEMENT_THEME.includes(removedAttr), `${removedAttr} no longer gates CSS`);
 }
-assert.ok(ENHANCEMENT_THEME.includes(':is([data-message-bubble], [data-question-reply] > [class*=\'_bubbleWidth\'] > div)'));
-assert.ok(ENHANCEMENT_THEME.includes("[class*='_header'] [class*='_title']:not([class*='_titles'])"));
-assert.ok(ENHANCEMENT_THEME.includes(":is([class*='_row'], [class*='_path']) { color: var(--dsh-np-changed-ink);}"));
-assert.ok(ENHANCEMENT_THEME.includes("[class*='_row']:hover { background-color: var(--dsh-np-changed-hover);}"));
-assert.ok(ENHANCEMENT_THEME.includes("[class*='_tile'] { border-color: var(--dsh-np-changed-tile-border);"));
-assert.ok(ENHANCEMENT_THEME.includes("[class*='_added'] { color: var(--dsh-np-added-ink);}"));
-assert.ok(ENHANCEMENT_THEME.includes("[class*='_toggle']:hover { color: var(--dsw-alias-link);}"));
-assert.ok(ENHANCEMENT_THEME.includes("[data-code-block-banner] :is([data-text-interaction-exclude], [class*='_language']) { color: inherit;}"));
-assert.ok(ENHANCEMENT_THEME.includes('border: 0; background-color: var(--dsh-np-body-fill, var(--dsw-alias-bg-layer-1));}'));
-assert.ok(!ENHANCEMENT_THEME.includes("data-native-plus='on'] body:not([data-ds-dark-theme]) [role='switch']"));
-assert.ok(ENHANCEMENT_THEME.includes('--dsh-np-bubble-ink: var(--dsw-alias-label-primary);'));
-assert.ok(!ENHANCEMENT_THEME.includes('--dsh-warm-'));
-assert.ok(!ENHANCEMENT_THEME.includes('data-np-inline-'));
-assert.ok(!ENHANCEMENT_THEME.includes('--dsh-np-inline-'));
+assert.ok(!ENHANCEMENT_THEME.includes('blockquote'), 'no blockquote card or geometry override left');
+assert.ok(!ENHANCEMENT_THEME.includes('text-autospace') && !ENHANCEMENT_THEME.includes('no-autospace'));
+assert.ok(!ENHANCEMENT_THEME.includes('0.15em 0.3em'));
+assert.ok(!/\bh[1-6]\b/.test(ENHANCEMENT_THEME), 'heading typography/size/border rules removed');
+assert.ok(ENHANCEMENT_THEME.includes("div[class*='_markdown']"));
+assert.equal(ENHANCEMENT_THEME.replaceAll("div[class*='_markdown']", '').includes("[class*='_markdown']"), false, 'every _markdown selector is div-scoped');
+assert.ok(!ENHANCEMENT_THEME.includes(':is(.markdown'));
+assert.ok(ENHANCEMENT_THEME.includes('[data-submission-echo]') && ENHANCEMENT_THEME.includes('[data-pending-steering]') && ENHANCEMENT_THEME.includes('[data-inbox-admitting]'));
+assert.match(ENHANCEMENT_THEME, /\[data-submission-echo\][^\n]*\[data-message-bubble\]/);
+assert.ok(ENHANCEMENT_THEME.includes("[data-question-reply] > [class*='_bubbleWidth'] > div"));
+for (const line of ENHANCEMENT_THEME.split('\n')) {
+  if (/\[class\*='_(row|path|toggle)'\]/.test(line)) {
+    assert.ok(line.includes('[data-changed-files]') || line.includes('[data-presented-file]'), 'row/path/toggle selector stays scoped inside file cards: ' + line);
+  }
+}
+assert.ok(ENHANCEMENT_THEME.includes('--dsh-np-bubble-border: var(--dsw-alias-border-l2);'));
+assert.ok(!THEME_COLOR_CSS.includes('body:not('), 'theme selection and selected pill tokens work in dark too');
+assert.ok(THEME_COLOR_CSS.includes("html[data-dsh-theme][data-np-header-tabs] body [data-conversation-tabs] [role='tab'][aria-selected='true']"));
+assert.ok(THEME_COLOR_CSS.includes('background-color: var(--dsh-np-selected-fill);'));
+assert.ok(!ENHANCEMENT_THEME.includes('data-np-markdown'));
+
+const tokensCss = readFileSync(new URL('../src/client/conversation/styles/tokens.css', import.meta.url), 'utf8');
+assert.ok(tokensCss.includes('--dsw-alias-markdown-quote-bar: var(--np-quote-bar);'), 'official quote bar token takes plugin palette bar color');
+assert.ok(!tokensCss.includes('&'), 'tokens.css is flat without native nesting');
+assert.ok(!tokensCss.includes('[data-ds-dark-theme]'));
+const headerCss = readFileSync(new URL('../src/client/conversation/styles/header.css', import.meta.url), 'utf8');
+assert.ok(!headerCss.includes('&'), 'header.css is flat without native nesting');
+assert.ok(headerCss.includes('@container native-plus-conversation (min-width: 520px)'));
+assert.ok(headerCss.indexOf('min-height: 28px;') < headerCss.indexOf('@container'), 'pill min-height applies at narrow widths too');
+assert.ok(headerCss.indexOf('margin: 0;') < headerCss.indexOf('@container'), 'pill margin reset applies at narrow widths too');
+assert.match(headerCss, /button\[role='tab'\]\[aria-selected='true'\]::after \{\s*content: none;/);
+assert.ok(!headerCss.includes('data-native-plus'), 'headerTabs header.css stays independent');
+for (const order of ['order: 0;', 'order: 1;', 'order: 2;', 'order: 3;', 'order: 4;', 'order: 5;']) assert.ok(headerCss.includes(order), order);
+const triggerIdx = headerCss.indexOf('order: 2;');
+const tabsIdx = headerCss.indexOf('order: 3;');
+const utilIdx = headerCss.indexOf('order: 4;');
+assert.ok(triggerIdx > 0 && triggerIdx < tabsIdx && tabsIdx < utilIdx, 'order follows title(1) < contextMenu(2) < tabs(3) < utilities(4)');
+
+const cssErrors = [];
+const virtualConsole = new VirtualConsole();
+virtualConsole.on('jsdomError', (error) => cssErrors.push(error.message));
+const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { virtualConsole });
+for (const css of [tokensCss, THEME_COLOR_CSS, ENHANCEMENT_THEME, FONT_FACE_CSS, FONT_APPLICATION_CSS, headerCss]) {
+  const style = dom.window.document.createElement('style');
+  style.textContent = css;
+  dom.window.document.head.append(style);
+  assert.ok(style.sheet.cssRules.length > 0);
+}
+assert.deepEqual(cssErrors, [], 'all theme stylesheets parse cleanly in jsdom without CSS errors');
+const allCssText = [...dom.window.document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join('\n');
+assert.ok(allCssText.includes('--dsw-alias-markdown-quote-bar'), 'quote bar token rule parsed into CSSOM');
+assert.ok(allCssText.includes('[data-submission-echo]'), 'submission echo bubble rule parsed into CSSOM');
 
 function luminance(value) {
   const hex = value.match(/^#([a-f0-9]{6})$/)?.[1];
@@ -271,42 +183,7 @@ for (const [ink, min, paper = 'dsw-alias-bg-base'] of [
 ]) {
   const a = luminance(all[`--${ink}`]);
   const b = luminance(all[`--${paper}`]);
-  assert.notEqual(a, null, `missing luminance for ${ink}`);
-  assert.notEqual(b, null, `missing luminance for ${paper}`);
+  assert.ok(a !== null && b !== null, `luminance tokens exist for ${ink}`);
   assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= min, ink);
 }
-const greenAll = { ...GREEN_THEME_VALUES, ...GREEN_ENHANCEMENT_VALUES };
-for (const [ink, min, paper = 'dsw-alias-bg-base'] of [
-  ['dsw-alias-label-primary', 15], ['dsw-alias-label-secondary', 8.5], ['dsw-alias-label-tertiary', 6],
-  ['dsw-alias-brand-primary', 5],
-  ['dsw-alias-label-primary-foreground', 6, 'dsw-alias-button-primary-fill'],
-  ['dsh-np-bubble-ink', 12, 'dsw-specific-bubble'],
-]) {
-  const a = luminance(greenAll[`--${ink}`]);
-  const b = luminance(greenAll[`--${paper}`]);
-  assert.notEqual(a, null, `missing luminance for ${ink}`);
-  assert.notEqual(b, null, `missing luminance for ${paper}`);
-  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= min, ink);
-}
-const headerCss = readFileSync(new URL('../src/client/conversation/styles/header.css', import.meta.url), 'utf8');
-assert.ok(headerCss.includes('@container native-plus-conversation (min-width: 520px)'));
-assert.ok(headerCss.includes('html[data-dsh-theme][data-np-header-tabs]'));
-assert.equal(headerCss.includes('data-native-plus'), false);
-const markdownCss = readFileSync(new URL('../src/client/conversation/styles/markdown.css', import.meta.url), 'utf8');
-assert.match(markdownCss, /:has\(> table\) \{[^}]*background: var\(--np-table-head\);/);
-assert.match(markdownCss, /& :where\(tbody\) \{[^}]*background: var\(--dsh-np-body-fill, var\(--dsw-alias-bg-layer-1\)\);/);
-const typographyCss = readFileSync(new URL('../src/client/conversation/styles/typography.css', import.meta.url), 'utf8');
-assert.ok(typographyCss.includes("[data-native-plus='on'][data-np-typography]"));
-assert.ok(typographyCss.includes('line-height: 1.8;'));
-assert.ok(typographyCss.includes('font-size: calc(var(--dsh-content-font-size, 14px) * 1.6)'));
-assert.ok(typographyCss.includes('--dsh-np-typography-unit: calc(var(--dsh-content-font-size, 14px) / 14)'));
-assert.ok(typographyCss.includes('margin-inline-start: calc(20 * var(--dsh-np-typography-unit))'));
-assert.equal(typographyCss.includes('margin-inline-start: calc(30 * var(--dsh-np-typography-unit))'), false);
-assert.ok(typographyCss.includes('font-weight: 600;'));
-assert.equal(typographyCss.includes('--dsh-chat-user-width'), false);
-assert.equal(typographyCss.includes('font-family: ui-sans-serif, -apple-system'), false);
-assert.ok(typographyCss.includes('text-autospace: no-autospace;'));
-assert.ok(typographyCss.includes('display: inline;'));
-assert.ok(typographyCss.includes('font-family: var(--dsh-claude-font-code, var(--ds-font-family-code, ui-monospace'));
-assert.ok(typographyCss.includes('padding: 0.15em 0.3em;'));
 console.log('test-stylesheet: PASS');

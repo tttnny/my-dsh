@@ -6,11 +6,11 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { ModelMenuBridge } from './ModelMenuBridge.tsx'
 import { ModelPickerHost } from './ModelPickerHost.tsx'
 import { QUICK_MODELS_PANE, QuickModels } from './QuickModels.tsx'
 import { createPickerStore } from './picker-state.ts'
+import { modelSelectable } from './model-policy.ts'
 import { createFactsSource, readModelFacts } from './facts-source.ts'
 import { NS, en, zh } from './locales.ts'
 import { stylesheet } from './ModelOptions.module.css'
@@ -57,7 +57,7 @@ export function apply(ctx: ClientContext): void {
     const faceOf = (sessionId: string) => {
       const key = sessionId as Parameters<typeof models.directoryFor>[0]
       const directory = models.directoryFor(key)
-      const available = sessions.subagentAddress(key) === undefined
+      const available = modelSelectable(sessions.subagentAddress(key))
       return {
         sessionId,
         picker,

@@ -12,19 +12,28 @@ export function isSessionChoice(value: unknown): value is SessionChoice {
   return typeof value === 'string' && (SESSION_CHOICES as readonly string[]).includes(value);
 }
 
-function normalizeSessionChoice(value: unknown): SessionChoice | undefined {
-  if (isSessionChoice(value)) return value;
-  return typeof value === 'string' && (LEGACY_TAKEOVER_MODES as readonly string[]).includes(value) ? 'judge' : undefined;
+export interface ResolvedSessionChoice {
+  choice: SessionChoice;
+  forceRoute: boolean;
+}
+
+export function resolveSessionChoice(
+  overrides: unknown, enabled: boolean, mode: TakeoverMode, forceRoute: boolean, sessionId?: string,
+): ResolvedSessionChoice {
+  const fallback: ResolvedSessionChoice = { choice: enabled ? mode : 'off', forceRoute };
+  if (sessionId === undefined || overrides === null || typeof overrides !== 'object'
+    || !Object.hasOwn(overrides, sessionId)) return fallback;
+  const value = (overrides as Record<string, unknown>)[sessionId];
+  if (value === true || value === 'judge') return { choice: 'judge', forceRoute };
+  if (value === false || value === 'off') return { choice: 'off', forceRoute };
+  if (value === 'fixed') return { choice: 'fixed', forceRoute };
+  if (value === 'force') return { choice: 'judge', forceRoute: true };
+  if (value === 'when-unspecified') return { choice: 'judge', forceRoute: false };
+  return fallback;
 }
 
 export function choiceFor(
   overrides: unknown, enabled: boolean, mode: TakeoverMode, sessionId?: string,
 ): SessionChoice {
-  const fallback: SessionChoice = enabled ? mode : 'off';
-  if (sessionId === undefined || overrides === null || typeof overrides !== 'object'
-    || !Object.hasOwn(overrides, sessionId)) return fallback;
-  const choice = (overrides as Record<string, unknown>)[sessionId];
-  if (choice === true) return mode;
-  if (choice === false) return 'off';
-  return normalizeSessionChoice(choice) ?? fallback;
+  return resolveSessionChoice(overrides, enabled, mode, true, sessionId).choice;
 }

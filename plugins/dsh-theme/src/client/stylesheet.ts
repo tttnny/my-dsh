@@ -1,21 +1,28 @@
 import { normalizeThemeConfig, type ThemeConfig } from '../shared/config.ts';
 import { CJK_UNICODE_RANGES, FONT_FAMILY, FONT_SPECS, FONTS_PATH } from '../shared/fonts.ts';
 import type { FontFile, FontSpecEntry } from '../shared/fonts.ts';
+
 export const ROOT_ATTRIBUTE = 'data-dsh-theme';
 
 declare const __DSH_FONT_HASHES__: Readonly<Record<string, string>>;
 
 const RELATIVE_FONTS = FONTS_PATH.startsWith('/') ? FONTS_PATH.slice(1) : FONTS_PATH;
+const MD = "div[class*='_markdown']";
 
-const ENHANCEMENT_TOKENS = `html[data-dsh-theme][data-native-plus='on'] body:not([data-ds-dark-theme]),
-html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'] {
-  --dsh-np-heading-ink: var(--dsw-alias-label-primary);
-  --dsh-np-code-ink: var(--dsw-alias-label-primary);
+function chatScope(attribute: string): string {
+  return `:is(html[data-dsh-theme][data-native-plus='on'][${attribute}] [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']), .dsh-np-preview[data-native-plus='on'][${attribute}])`;
+}
+
+function mdScope(attribute: string): string {
+  return `${chatScope(attribute)} ${MD}`;
+}
+
+function pageScope(attribute: string): string {
+  return `html[data-dsh-theme][data-native-plus='on'][${attribute}]`;
+}
+
+const ENHANCEMENT_TOKENS = `html[data-dsh-theme] body {
   --dsh-np-code-banner-ink: var(--dsw-alias-label-secondary);
-  --dsh-np-quote-ink: var(--dsw-alias-label-primary);
-  --dsh-np-quote-shadow: var(--dsw-elevation-panel);
-  --dsh-np-quote-nested-fill: color-mix(in srgb, var(--np-quote-fill) 70%, var(--dsw-alias-bg-base));
-  --dsh-np-quote-nested-shadow: inset 0 0 0 1px var(--dsw-alias-border-l3);
   --dsh-np-changed-ink: var(--dsw-alias-label-primary);
   --dsh-np-changed-hover: var(--dsw-alias-interactive-bg-hover);
   --dsh-np-changed-tile-border: color-mix(in srgb, var(--dsw-alias-link) 26%, transparent);
@@ -28,148 +35,110 @@ html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-
   --dsh-np-process-ink: var(--dsw-alias-label-tertiary);
 }`;
 
-const ENHANCEMENT_RULES = `:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-headings] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-headings]
-  ) :is(.markdown, [class*='_markdown']) :is(h1, h2) {
-  color: var(--dsh-np-heading-ink);
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-  padding-bottom: 8px;}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-headings] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-headings]
-  ) :is(.markdown, [class*='_markdown']) :is(h3, h4) { color: var(--dsw-alias-label-primary);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-tables] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-tables]
-  ) :is(th, td) { color: var(--dsw-alias-label-primary);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-rules] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-rules]
-  ) hr { border-color: var(--dsw-alias-border-l2);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) .md-code-block {
-  background-color: var(--dsw-alias-markdown-code-block);
-  --shiki-foreground: var(--dsh-np-code-ink);
-  color: var(--shiki-foreground);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) .md-code-block > :has(> [data-code-block-banner]) {
-  background-color: var(--dsw-alias-markdown-code-block);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) .md-code-block [data-code-block-banner] {
-  background-color: var(--dsw-alias-markdown-code-block-banner);
-  border-bottom: none;
-  color: var(--dsh-np-code-banner-ink);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) [data-code-block-banner] :is([data-text-interaction-exclude], [class*='_language']) { color: inherit;}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) .md-code-block pre {
-  background: transparent !important;
-  color: var(--shiki-foreground) !important;}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-code] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-code]
-  ) .md-code-block pre code { background: transparent; border: 0;}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-quotes] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-quotes]
-  ) blockquote {
-  color: var(--dsh-np-quote-ink);
-  box-shadow: var(--dsh-np-quote-shadow);}
-:is(
-    html[data-dsh-theme][data-native-plus='on'][data-np-quotes] body:not([data-ds-dark-theme]) [data-chat-flow-kind='assistant-step']:not([data-chat-group-part='reasoning']),
-    html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-native-plus='on'][data-np-quotes]
-  ) blockquote blockquote {
-  background: var(--dsh-np-quote-nested-fill);
-  box-shadow: var(--dsh-np-quote-nested-shadow);}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) { border: 0; background-color: var(--dsh-np-body-fill, var(--dsw-alias-bg-layer-1));}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) [class*='_header'] [class*='_title']:not([class*='_titles']) { color: var(--dsw-alias-label-primary); font-weight: 600;}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) :is([class*='_row'], [class*='_path']) { color: var(--dsh-np-changed-ink);}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) [class*='_row']:hover { background-color: var(--dsh-np-changed-hover);}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) [class*='_tile'] { border-color: var(--dsh-np-changed-tile-border); color: var(--dsw-alias-link);}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) [class*='_added'] { color: var(--dsh-np-added-ink);}
-:is(
-  html[data-dsh-theme][data-native-plus='on'][data-np-changed-files] body:not([data-ds-dark-theme]) [data-changed-files]:where(:not(.dsh-np-preview *)),
-  html[data-dsh-theme] body:not([data-ds-dark-theme]) .dsh-np-preview[data-np-changed-files] [data-changed-files]
-) [class*='_toggle']:hover { color: var(--dsw-alias-link);}`;
+const CF_HEAD = ':is([data-changed-files] > :is(button, div):first-child, [data-changed-files] > span:first-child > :is(button, div))';
+const CF_TILE = `${CF_HEAD} > span:first-child`;
+const CF_TITLES = `${CF_HEAD} > span:nth-child(2)`;
+const CF_TITLE = `${CF_TITLES} > span:first-child`;
+const CF_STAT = `${CF_TITLES} > span:nth-child(2)`;
+const CF_COUNTS = `${CF_STAT} > span:first-child`;
 
-const ENHANCEMENT_SURFACE_RULES = `html[data-dsh-theme][data-native-plus='on'][data-np-bubbles] body:not([data-ds-dark-theme]) :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-chat-flow-kind='question-reply']) :is([data-message-bubble], [data-question-reply] > [class*='_bubbleWidth'] > div) {
-  color: var(--dsh-np-bubble-ink);
-  border: 1px solid var(--dsh-np-bubble-border);
-  box-shadow: var(--dsh-np-bubble-shadow);}
-html[data-dsh-theme][data-native-plus='on'][data-np-question-reply] body:not([data-ds-dark-theme]) [data-question-reply] dl > div + div {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--dsh-np-question-divider);}
-html[data-dsh-theme][data-native-plus='on'][data-np-question-reply] body:not([data-ds-dark-theme]) [data-question-reply] dt {
-  color: var(--dsh-np-bubble-muted);
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(19px + var(--dsh-content-font-delta, 0px));}
-html[data-dsh-theme][data-native-plus='on'][data-np-question-reply] body:not([data-ds-dark-theme]) [data-question-reply] dt > span:first-child:not(:last-child) {
-  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
-  font-weight: 500;
-  letter-spacing: 0.01em;}
-html[data-dsh-theme][data-native-plus='on'][data-np-question-reply] body:not([data-ds-dark-theme]) [data-question-reply] dd {
-  margin-top: 6px;
-  color: var(--dsh-np-bubble-ink);
-  font-weight: 500;}
-html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-process-activity] { font-size: var(--dsh-content-font-size-secondary, 13px);}
-html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-process-activity],
-html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-chat-flow-kind] [data-disclosure-row] {
-  --dsw-alias-label-tertiary: var(--dsh-np-process-ink);
-  --dsw-alias-label-caption: var(--dsw-alias-label-tertiary);}
-html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-process-activity]:is(:hover, :focus-visible),
-html[data-dsh-theme][data-native-plus='on'][data-np-process-activity] body:not([data-ds-dark-theme]) [data-chat-flow-kind] [data-disclosure-row]:is(:hover, :focus-visible) {
-  --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);}
-html[data-dsh-theme][data-native-plus='on'][data-np-settings-nav] body:not([data-ds-dark-theme]) [data-shortcut-modal='settings'] nav button[aria-current='true'] {
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border);}`;
+function blockRules(): string {
+  const scope = mdScope('data-np-blocks');
+  return [
+    `${scope} div:has(> table) { border-radius: var(--dsw-radius-lg); background: var(--np-table-head); box-shadow: var(--dsw-elevation-panel); }`,
+    `${scope} tbody { background: var(--dsh-np-body-fill, var(--dsw-alias-bg-layer-1)); }`,
+    `${scope} thead { background: var(--np-table-head); }`,
+    `${scope} :is(th, td) { color: var(--dsw-alias-label-primary); }`,
+    `${scope} th { background: var(--np-table-head); }`,
+    `${scope} th:first-child, ${scope} td:first-child { padding-left: 16px; }`,
+    `${scope} th:last-child, ${scope} td:last-child { padding-right: 16px; }`,
+    `${scope} tbody > tr:last-child > td { border-bottom: 0; }`,
+    `${scope} img, .dsh-np-preview[data-np-blocks] .dsh-np-preview-image { box-shadow: var(--dsw-elevation-panel); }`,
+  ].join('\n');
+}
 
-export const THEME_COLOR_CSS = `html[data-dsh-theme] body:not([data-ds-dark-theme]) {
+function codeRules(): string {
+  const scope = mdScope('data-np-code');
+  return [
+    `${scope} .md-code-block { background-color: var(--np-code-block); box-shadow: var(--dsw-elevation-panel); }`,
+    `${scope} .md-code-block > :has(> [data-code-block-banner]) { background-color: var(--np-code-banner); }`,
+    `${scope} .md-code-block [data-code-block-banner] { background-color: var(--np-code-banner); border-bottom: var(--dsh-hairline-width, 0.5px) solid var(--np-hairline); color: var(--dsh-np-code-banner-ink); }`,
+    `${scope} [data-code-block-banner] :is([data-text-interaction-exclude], [class*='_language']) { color: inherit; }`,
+    `${scope} .md-code-block pre { background: transparent !important; }`,
+    `${scope} .md-code-block pre code { background: transparent; border: 0; }`,
+    `${scope} [data-line-numbers], ${scope} [data-line-numbers] .line::before { color: var(--dsw-alias-label-caption); }`,
+  ].join('\n');
+}
+
+function fileCardGeometryRules(): string {
+  const root = 'html[data-dsh-theme]';
+  return [
+    `${root} [data-changed-files] { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }`,
+    `${root} ${CF_HEAD} { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; height: 60px; margin: 0; padding: 8px 10px; font: inherit; text-align: left; }`,
+    `${root} ${CF_TILE} { display: grid; place-items: center; flex: none; width: 40px; height: 40px; box-sizing: border-box; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-card-tile-fill); color: var(--dsw-alias-link); }`,
+    `${root} ${CF_TITLES} { display: flex; flex: 1; flex-direction: column; min-width: 0; }`,
+    `${root} ${CF_TITLE} { overflow: hidden; font-size: 13px; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }`,
+    `${root} ${CF_STAT} { display: inline-flex; font-size: 10px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }`,
+    `${root} ${CF_COUNTS} { display: inline-flex; gap: 6px; font-family: var(--ds-font-family-code); }`,
+    `${root} ${CF_COUNTS} > span:first-child { color: var(--dsw-alias-state-success-primary); }`,
+    `${root} ${CF_COUNTS} > span:nth-child(2) { color: var(--dsw-alias-state-error-primary); }`,
+  ].join('\n');
+}
+
+function fileCardEnhancementRules(): string {
+  const scope = 'html[data-dsh-theme][data-np-changed-files]';
+  const cardBody = `${scope} :is([data-changed-files], [data-presented-file])`;
+  return [
+    `${scope} [data-changed-files] { border-color: transparent; background-color: var(--dsh-np-body-fill, var(--dsw-alias-bg-layer-1)); box-shadow: var(--dsw-elevation-panel); }`,
+    `${scope} [data-presented-file] { border-color: transparent; box-shadow: var(--dsw-elevation-panel); }`,
+    `${scope} ${CF_TITLE} { color: var(--dsw-alias-label-primary); }`,
+    `${cardBody} :is([class*='_row'], [class*='_path']) { color: var(--dsh-np-changed-ink); }`,
+    `${cardBody} [class*='_row']:hover { background-color: var(--dsh-np-changed-hover); }`,
+    `${scope} ${CF_TILE} { border-color: var(--dsh-np-changed-tile-border); }`,
+    `${cardBody} [class*='_added'] { color: var(--dsh-np-added-ink); }`,
+    `${cardBody} [class*='_toggle']:hover { color: var(--dsw-alias-link); }`,
+  ].join('\n');
+}
+
+function bubbleRules(): string {
+  const scope = pageScope('data-np-bubbles');
+  const bubble = `${scope} :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-submission-echo], [data-pending-steering], [data-inbox-admitting]) [data-message-bubble], ${scope} [data-question-reply] > [class*='_bubbleWidth'] > div`;
+  return [
+    `${bubble} { color: var(--dsh-np-bubble-ink); border: 1px solid var(--dsh-np-bubble-border); box-shadow: var(--dsh-np-bubble-shadow); }`,
+    `${scope} [data-question-reply] dl > div + div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dsh-np-question-divider); }`,
+    `${scope} [data-question-reply] dt { color: var(--dsh-np-bubble-muted); font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(19px + var(--dsh-content-font-delta, 0px)); }`,
+    `${scope} [data-question-reply] dt > span:first-child:not(:last-child) { font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px); font-weight: 500; letter-spacing: 0.01em; }`,
+    `${scope} [data-question-reply] dd { margin-top: 6px; color: var(--dsh-np-bubble-ink); font-weight: 500; }`,
+  ].join('\n');
+}
+
+function fixedSurfaceRules(): string {
+  const scope = "html[data-dsh-theme][data-native-plus='on']";
+  return [
+    `${scope} [data-process-activity] { font-size: var(--dsh-content-font-size-secondary, 13px); --dsw-alias-label-tertiary: var(--dsh-np-process-ink); --dsw-alias-label-caption: var(--dsw-alias-label-tertiary); }`,
+    `${scope} [data-chat-flow-kind] [data-disclosure-row] { --dsw-alias-label-tertiary: var(--dsh-np-process-ink); --dsw-alias-label-caption: var(--dsw-alias-label-tertiary); }`,
+    `${scope} :is([data-process-activity], [data-chat-flow-kind] [data-disclosure-row]):is(:hover, :focus-visible) { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }`,
+    `${scope} [data-shortcut-modal='settings'] nav button[aria-current='true'] { box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border); }`,
+  ].join('\n');
+}
+
+const MARKDOWN_ENHANCEMENT_CSS = [blockRules(), codeRules(), fileCardGeometryRules(), fileCardEnhancementRules()].join('\n');
+
+export const THEME_COLOR_CSS = `html[data-dsh-theme] body {
   --dsh-np-selected-fill: var(--dsw-alias-interactive-bg-hover-accent);
   --dsh-np-selection-fill: var(--dsw-alias-bg-document-selection);
   --dsh-np-selection-ink: var(--dsw-alias-label-primary);
 }
-html[data-dsh-theme] body:not([data-ds-dark-theme]) [data-row-key][role='treeitem'][aria-selected='true'],
-html[data-dsh-theme][data-np-header-tabs] body:not([data-ds-dark-theme]) [data-conversation-tabs] [role='tab'][aria-selected='true'] {
-  background-color: var(--dsh-np-selected-fill);}
-html[data-dsh-theme][data-np-header-tabs] body:not([data-ds-dark-theme]) [data-conversation-tabs] [role='tab'][aria-selected='true'] { color: var(--dsw-alias-link);}
-html[data-dsh-theme] body:not([data-ds-dark-theme])::selection, html[data-dsh-theme] body:not([data-ds-dark-theme]) ::selection { background: var(--dsh-np-selection-fill); color: var(--dsh-np-selection-ink);}`;
+html[data-dsh-theme] body [data-row-key][role='treeitem'][aria-selected='true'], html[data-dsh-theme][data-np-header-tabs] body [data-conversation-tabs] [role='tab'][aria-selected='true'] { background-color: var(--dsh-np-selected-fill); }
+html[data-dsh-theme][data-np-header-tabs] body [data-conversation-tabs] [role='tab'][aria-selected='true'] { color: var(--dsw-alias-link); }
+html[data-dsh-theme] body::selection, html[data-dsh-theme] body ::selection { background: var(--dsh-np-selection-fill); color: var(--dsh-np-selection-ink); }`;
 
-export const ENHANCEMENT_THEME = `${ENHANCEMENT_TOKENS}\n${ENHANCEMENT_RULES}\n${ENHANCEMENT_SURFACE_RULES}`;
+export const ENHANCEMENT_THEME = [ENHANCEMENT_TOKENS, MARKDOWN_ENHANCEMENT_CSS, bubbleRules(), fixedSurfaceRules()].join('\n');
 
 const BODY = `html[${ROOT_ATTRIBUTE}] body`;
-const MARKDOWN = `${BODY} [data-chat-flow-kind='assistant-step'] :is(.markdown, [class*='_markdown'])`;
+const MARKDOWN = `${BODY} [data-chat-flow-kind='assistant-step'] ${MD}`;
 
 const CJK_RANGE = CJK_UNICODE_RANGES.join(', ');
-
 
 const GENERIC_FAMILIES = new Set([
   'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
@@ -187,11 +156,10 @@ export interface FontStacks {
   readonly code: string;
 }
 
-
 function splitFontTokens(value: string): string[] {
   const tokens: string[] = [];
   let current = '';
-  let quote: '"' | "'" | null = null;
+  let quote: '\"' | "'" | null = null;
   let escaped = false;
   for (const character of value) {
     if (escaped) {
@@ -209,7 +177,7 @@ function splitFontTokens(value: string): string[] {
       if (character === quote) quote = null;
       continue;
     }
-    if (character === '"' || character === "'") {
+    if (character === '\"' || character === "'") {
       quote = character;
       current += character;
       continue;
@@ -230,7 +198,6 @@ interface ParsedFontList {
   readonly generic: string[];
 }
 
-
 export function parseFontList(value: string | undefined): ParsedFontList {
   const specific: string[] = [];
   const generic: string[] = [];
@@ -250,15 +217,16 @@ export function parseFontList(value: string | undefined): ParsedFontList {
 }
 
 function composeStack(
-  specific: string[],
+  specific: readonly string[],
   primary: string,
-  cjk: string,
-  generic: string[],
+  cjk: string | undefined,
+  generic: readonly string[],
   defaultVariable: string,
   fallback: string,
 ): string {
+  const pluginFonts = cjk === undefined ? [`'${primary}'`] : [`'${primary}'`, `'${cjk}'`];
   const tail = generic.length > 0 ? generic : [`var(${defaultVariable}, ${fallback})`];
-  return [...specific, `'${primary}'`, `'${cjk}'`, ...tail].join(', ');
+  return [...specific, ...pluginFonts, ...tail].join(', ');
 }
 
 export function resolveFontStacks(lists: Partial<UserFontLists> | undefined = {}): FontStacks {
@@ -270,11 +238,11 @@ export function resolveFontStacks(lists: Partial<UserFontLists> | undefined = {}
       '--dsh-font-family-text-default', 'serif',
     ),
     ui: composeStack(
-      text.specific, FONT_FAMILY.sans, FONT_FAMILY.cjkSans, text.generic,
+      text.specific, FONT_FAMILY.sans, undefined, text.generic,
       '--dsh-font-family-text-default', 'sans-serif',
     ),
     code: composeStack(
-      code.specific, FONT_FAMILY.mono, FONT_FAMILY.cjkSans, code.generic,
+      code.specific, FONT_FAMILY.mono, undefined, code.generic,
       '--dsh-font-family-code-default', 'monospace',
     ),
   };
@@ -303,7 +271,7 @@ export const FONT_FACE_CSS = FONT_SPECS.map(face).join('\n\n');
 export const FONT_ATTRIBUTE = 'data-dsh-fonts';
 
 const FONT_BODY = `html[${ROOT_ATTRIBUTE}][${FONT_ATTRIBUTE}='on'] body`;
-const FONT_MARKDOWN = `${FONT_BODY} [data-chat-flow-kind='assistant-step'] :is(.markdown, [class*='_markdown'])`;
+const FONT_MARKDOWN = `${FONT_BODY} [data-chat-flow-kind='assistant-step'] ${MD}`;
 
 export const FONT_APPLICATION_CSS = `${FONT_BODY} {
   --dsw-font-family: var(--dsh-claude-font-ui);
@@ -313,9 +281,7 @@ export const FONT_APPLICATION_CSS = `${FONT_BODY} {
 ${FONT_BODY} [data-composer-input] {
   font-family: var(--dsh-claude-font-ui);
 }
-${FONT_MARKDOWN},
-${FONT_MARKDOWN} :is(h1, h2, h3, h4, h5, h6, th, td),
-${FONT_BODY} [data-phase='hero'] :is(.titleGroup, [class*='_titleGroup']) {
+${FONT_MARKDOWN}, ${FONT_MARKDOWN} :is(h1, h2, h3, h4, h5, h6, th, td), ${FONT_BODY} [data-phase='hero'] :is(.titleGroup, [class*='_titleGroup']) {
   font-family: var(--dsh-claude-font-prose);
 }`;
 

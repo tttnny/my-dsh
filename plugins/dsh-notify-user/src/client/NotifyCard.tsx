@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import {
-  IconChevronDownOutlineRegular,
+  DisclosureRow,
   MarkdownDelegateProvider,
   MarkdownText,
-  TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { OpenFileOptions } from '@deepseek-ai/dsh-client-ui-chat/client';
@@ -18,12 +17,11 @@ import { formatClock, titleOf, type NotifyCardData } from './row-model.js';
 
 
 export type CardHooks = Pick<SyncedConfig<PluginConfig>,
-  'collapsible' | 'summaryOnly' | 'summaryRender' | 'bodyExpandedByDefault' | 'showTime'>;
+  'collapsible' | 'summaryRender' | 'bodyExpandedByDefault' | 'showTime'>;
 export type CardConfigProps = InjectFace<{ hooks: CardHooks }>;
 
 export interface NotifyCardPresentation {
   readonly collapsible: boolean;
-  readonly summaryOnly: boolean;
   readonly summaryRender: SummaryRender;
   readonly bodyExpandedByDefault: boolean;
   readonly showTime: boolean;
@@ -48,7 +46,7 @@ function markdownLabels(t: NotifyCardViewProps['t']): MarkdownLabels {
 }
 
 export function NotifyCardView({ data, openFile, t, presentation }: NotifyCardViewProps): ReactElement {
-  const { collapsible: collapsibleByConfig, summaryOnly, summaryRender, bodyExpandedByDefault, showTime } = presentation;
+  const { collapsible: collapsibleByConfig, summaryRender, bodyExpandedByDefault, showTime } = presentation;
   const [open, setOpen] = useState<boolean | null>(null);
   const settled = data.settled;
   const stateLabel = <span className="dsh-notify-sr-only" role="status">{t(settled ? 'row.settled' : 'row.preparing')}</span>;
@@ -62,11 +60,11 @@ export function NotifyCardView({ data, openFile, t, presentation }: NotifyCardVi
     );
   }
 
+  const summary = (data.format ?? 'structured') === 'summary';
   const title = titleOf({ title: data.title, message: data.message }, t('row.fallbackTitle'));
   const time = showTime ? formatClock(data.time) : null;
-  const titleNode = settled ? title : <TextShimmer active>{title}</TextShimmer>;
 
-  if (summaryOnly && summaryRender === 'prose') {
+  if (summary && summaryRender === 'prose') {
     return (
       <div
         className="dsh-notify-prose"
@@ -83,7 +81,7 @@ export function NotifyCardView({ data, openFile, t, presentation }: NotifyCardVi
     );
   }
 
-  const hasBody = !summaryOnly && data.message.trim().length > 0;
+  const hasBody = !summary && data.message.trim().length > 0;
   const collapsible = collapsibleByConfig && hasBody;
   const expanded = collapsible ? open ?? bodyExpandedByDefault : true;
 
@@ -92,52 +90,41 @@ export function NotifyCardView({ data, openFile, t, presentation }: NotifyCardVi
       className="dsh-notify-card"
       data-tool={NOTIFY_TOOL_NAME}
       data-state={settled ? 'settled' : 'running'}
-      data-tone={summaryOnly ? summaryRender : undefined}
-      data-collapsible={collapsible || undefined}
+      data-tone={summary ? summaryRender : undefined}
       aria-busy={settled ? undefined : true}
     >
       {stateLabel}
-      <div className="dsh-notify-head">
-        {collapsible ? (
-          <button
-            type="button"
-            className="dsh-notify-toggle"
-            aria-expanded={expanded}
-            onClick={() => { setOpen(!expanded); }}
-          >
-            <span className="dsh-notify-dot" data-open={expanded || undefined} aria-hidden="true">
-              <span className="dsh-notify-dot-idle" />
-              <IconChevronDownOutlineRegular className="dsh-notify-chevron" size={14} />
-            </span>
-            <span className="dsh-notify-title">{titleNode}</span>
-          </button>
-        ) : (
-          <>
-            <span className="dsh-notify-dot" aria-hidden="true">
-              <span className="dsh-notify-dot-idle" />
-            </span>
-            <span className="dsh-notify-title">{titleNode}</span>
-          </>
-        )}
-        {time === null ? null : <span className="dsh-notify-time">{time}</span>}
-      </div>
-      {expanded && hasBody ? (
-        <div className="dsh-notify-body">
-          <MarkdownDelegateProvider openFile={openFile}>
-            <MarkdownText text={data.message} labels={markdownLabels(t)} variant="compact" />
-          </MarkdownDelegateProvider>
-        </div>
-      ) : null}
+      <DisclosureRow
+        className="dsh-notify-disclosure"
+        rowClassName="dsh-notify-disclosure-row"
+        titleClassName="dsh-notify-title"
+        chevronClassName="dsh-notify-chevron"
+        icon={<span className="dsh-notify-dot" aria-hidden="true" />}
+        title={title}
+        running={!settled}
+        open={hasBody && expanded}
+        expandable={collapsible}
+        onToggle={() => { setOpen(!expanded); }}
+        expandOnRowClick={collapsible}
+        headerAccessory={time === null ? undefined : <span className="dsh-notify-time">{time}</span>}
+      >
+        {hasBody ? (
+          <div className="dsh-notify-body">
+            <MarkdownDelegateProvider openFile={openFile}>
+              <MarkdownText text={data.message} labels={markdownLabels(t)} variant="compact" />
+            </MarkdownDelegateProvider>
+          </div>
+        ) : null}
+      </DisclosureRow>
     </div>
   );
 }
 
 export function NotifyCard({
   data, openFile, t,
-  config: { useCollapsible, useSummaryOnly, useSummaryRender, useBodyExpandedByDefault, useShowTime },
+  config: { useCollapsible, useSummaryRender, useBodyExpandedByDefault, useShowTime },
 }: NotifyCardProps): ReactElement {
   const collapsible = useCollapsible(value => value ?? DEFAULT_CLIENT_CONFIG.collapsible);
-  const summaryOnly = useSummaryOnly(value => value ?? DEFAULT_CLIENT_CONFIG.summaryOnly);
   const summaryRender = normalizeSummaryRender(
     useSummaryRender(value => value ?? DEFAULT_CLIENT_CONFIG.summaryRender),
   );
@@ -148,7 +135,7 @@ export function NotifyCard({
       data={data}
       openFile={openFile}
       t={t}
-      presentation={{ collapsible, summaryOnly, summaryRender, bodyExpandedByDefault, showTime }}
+      presentation={{ collapsible, summaryRender, bodyExpandedByDefault, showTime }}
     />
   );
 }

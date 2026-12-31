@@ -61,6 +61,35 @@ test('begin records a turn once and finish persists its settled result', async (
   assert.equal(unit.writes[1].key, recordKey('session-a', 1))
 })
 
+test('retry replaces an error record in place and refuses an in-flight pending record', async () => {
+  const unit = fakeUnit()
+  const store = createPredictionStore(unit)
+  await store.begin('session-a', 1)
+  await store.finish('session-a', 1, { status: 'error', items: [], reason: 'boom' })
+  assert.equal(store.get('session-a', 1).status, 'error')
+  assert.equal(await store.begin('session-a', 1), false)
+
+  assert.equal(await store.retry('session-a', 1), true)
+  assert.equal(store.get('session-a', 1).status, 'pending')
+  assert.equal(store.get('session-a', 1).reason, undefined)
+  assert.deepEqual(store.get('session-a', 1).items, [])
+  assert.equal(store.latest('session-a').status, 'pending')
+  assert.equal(unit.records.get(recordKey('session-a', 1)).status, 'pending')
+  assert.equal(await store.retry('session-a', 1), false)
+
+  await store.finish('session-a', 1, { status: 'ready', items: ['fresh after retry'] })
+  assert.deepEqual(store.get('session-a', 1).items, ['fresh after retry'])
+  assert.equal(unit.records.size, 1)
+
+  const legacyKey = 'legacy-retry-key'
+  const legacyStore = createPredictionStore(unit, {
+    turns: { [legacyKey]: { sessionId: 'legacy', turn: 3, status: 'error', items: [], reason: 'old', updatedAt: 1 } },
+  })
+  assert.equal(await legacyStore.retry('legacy', 3), true)
+  assert.equal(legacyStore.get('legacy', 3).status, 'pending')
+  assert.equal(unit.writes.at(-1).key, legacyKey)
+})
+
 test('a reopened store reads the latest persisted turn', async () => {
   const unit = fakeUnit()
   const first = createPredictionStore(unit)

@@ -178,6 +178,23 @@ test('saving visible choices preserves hidden limits from flat and nested profil
   }
 })
 
+test('predict.enabled toggles alone through the draft-save endpoint without touching other predict fields', async () => {
+  const { routes, current } = mount({
+    config: { predict: { enabled: true, maxSuggestions: 3, reasoningEffort: 'low' } },
+  })
+  const off = await call(routes, SETTINGS, { predict: { enabled: false } })
+  assert.equal(off.status, 200)
+  assert.equal(json(off).values.predict.enabled, false)
+  assert.equal(json(off).values.predict.maxSuggestions, 3)
+  assert.equal(json(off).values.predict.reasoningEffort, 'low')
+  assert.equal(current().predict.enabled, false)
+
+  const on = await call(routes, SETTINGS, { predict: { enabled: true } })
+  assert.equal(json(on).values.predict.enabled, true)
+  assert.equal(current().predict.maxSuggestions, 3)
+  assert.equal(current().predict.reasoningEffort, 'low')
+})
+
 test('settings refuse invalid values with a field path', async () => {
   const { routes } = mount({})
   const badCandidates = await call(routes, SETTINGS, { predict: { maxSuggestions: 9 } })

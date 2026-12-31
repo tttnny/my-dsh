@@ -495,6 +495,14 @@ test('the prediction instruction asks for complete messages and drops the word c
   assert.doesNotMatch(PREDICT_INSTRUCTIONS, /20 words|one per line|At most/i)
 })
 
+test('the prediction instruction asks for one next user message and alternative candidates only', () => {
+  assert.match(PREDICT_INSTRUCTIONS, /single next message/)
+  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /next messages|messages the USER is most likely/)
+  assert.match(PREDICT_INSTRUCTIONS, /alternative versions of that one next user message/)
+  assert.match(PREDICT_INSTRUCTIONS, /Never write assistant replies, simulated dialogue, or later user turns/)
+  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /assistant messages|next assistant/)
+})
+
 test('buildPredictionRequest keeps the full prefix and appends the instruction', () => {
   const messages = [
     { role: 'system', content: [{ type: 'text', text: 'You are the main agent.' }] },
@@ -877,3 +885,170 @@ test('main and rewind sessions still run prompt predictions', async () => {
     assert.equal(calls, 1)
   }
 })
+
+test('manual retry replaces an error record and succeeds without breaking turn idempotency', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  let calls = 0
+  let fail = true
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      if (fail) throw new Error('provider unavailable')
+      return streamCall('<candidate>Retried next message</candidate>')(options)
+    },
+  })
+  emitTurnEnd(routes, session, 1)
+  assert.deepEqual(await waitForPrediction(routes), {
+    status: 'error', turn: 1, items: [], reason: 'provider unavailable',
+  })
+  assert.equal(calls, 1)
+
+  fail = false
+  const retryResponse = await call(routes, '/enhance-prompt/prediction', { sessionId: 's1', action: 'retry', turn: 1 })
+  assert.equal(retryResponse.status, 200)
+  assert.deepEqual(JSON.parse(retryResponse.chunks.join('')), { status: 'pending', turn: 1, items: [] })
+  assert.deepEqual(await waitForPrediction(routes), {
+    status: 'ready', turn: 1, items: ['Retried next message'],
+  })
+  assert.equal(calls, 2)
+
+  emitTurnEnd(routes, session, 1)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(calls, 2)
+  assert.deepEqual(await predictionState(routes), { status: 'ready', turn: 1, items: ['Retried next message'] })
+})
+
+test('manual retry can fail again, deduplicates concurrent requests, and ignores ready turns', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  let calls = 0
+  let releaseGate
+  const gate = new Promise((resolve) => { releaseGate = resolve })
+  const routes = mount({
+    session,
+    prepareCall: (options) => {
+      calls += 1
+      const attempt = calls
+      return {
+        config: options,
+        stream: async function* () {
+          if (attempt === 1) throw new Error('boom one')
+          await gate
+          if (attempt === 2) {
+            yield { type: 'finish', reason: { kind: 'error', failure: { message: 'boom two' } } }
+            return
+          }
+          yield { type: 'text-delta', text: 'recovered' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        },
+      }
+    },
+  })
+  emitTurnEnd(routes, session, 1)
+  assert.equal((await waitForPrediction(routes)).status, 'error')
+  assert.equal(calls, 1)
+
+  const first = await call(routes, '/enhance-prompt/prediction', { sessionId: 's1', action: 'retry' })
+  assert.deepEqual(JSON.parse(first.chunks.join('')), { status: 'pending', turn: 1, items: [] })
+  for (let index = 0; index < 3; index += 1) {
+    const concurrent = await call(routes, '/enhance-prompt/prediction', { sessionId: 's1', action: 'retry' })
+    assert.equal(JSON.parse(concurrent.chunks.join('')).status, 'pending')
+  }
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(calls, 2)
+  releaseGate()
+  assert.deepEqual(await waitForPrediction(routes), { status: 'error', turn: 1, items: [], reason: 'boom two' })
+  assert.equal(calls, 2)
+
+  const readyRoutes = mount({ session, prepareCall: streamCall('Ready item') })
+  emitTurnEnd(readyRoutes, session, 2)
+  assert.equal((await waitForPrediction(readyRoutes)).status, 'ready')
+  const retryReady = await call(readyRoutes, '/enhance-prompt/prediction', { sessionId: 's1', action: 'retry' })
+  assert.deepEqual(JSON.parse(retryReady.chunks.join('')), { status: 'ready', turn: 2, items: ['Ready item'] })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(await predictionState(readyRoutes), { status: 'ready', turn: 2, items: ['Ready item'] })
+})
+
+test('headless turn-stopping merges payload signal into prediction, cleans listeners and returns undefined', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const listeners = new Map()
+  const kvRows = new Map()
+  const unit = {
+    async loadAll() { return { tables: { turns: {} } } },
+    async putRecord(_table, key, value) { kvRows.set(key, value) },
+    async deleteRecords(_table, keys) { for (const key of keys) kvRows.delete(key) },
+    async close() {},
+  }
+  const storage = {
+    backend: {
+      names: () => ['memory'],
+      get: () => ({ kv: { open: async () => unit } }),
+    },
+  }
+  let capturedSignal
+  const ctx = {
+    effect(fn) {
+      const cleanup = fn()
+      return typeof cleanup === 'function' ? cleanup : () => {}
+    },
+    get: (name) => (name === 'storage' ? storage : undefined),
+    llm: {
+      prepareCall: async (options, signal) => ({
+        config: options,
+        stream: async function* () {
+          capturedSignal = signal
+          await new Promise((resolve, reject) => {
+            const onAbort = () => reject(signal.reason ?? new Error('aborted'))
+            if (signal.aborted) onAbort()
+            else signal.addEventListener('abort', onAbort, { once: true })
+          })
+          yield { type: 'text-delta', text: 'never yielded' }
+        },
+      }),
+    },
+    sessions: { get: () => session },
+    on(event, fn) {
+      const list = listeners.get(event) ?? []
+      list.push(fn)
+      listeners.set(event, list)
+      return () => {}
+    },
+  }
+  apply(ctx, { predict: { timeoutMs: 60_000 } })
+  const stopping = listeners.get('agent/turn-stopping')?.[0]
+  const turnAbort = new AbortController()
+  const baseAdd = turnAbort.signal.addEventListener.bind(turnAbort.signal)
+  const baseRemove = turnAbort.signal.removeEventListener.bind(turnAbort.signal)
+  let listenerBalance = 0
+  turnAbort.signal.addEventListener = (type, ...rest) => {
+    if (type === 'abort') listenerBalance += 1
+    return baseAdd(type, ...rest)
+  }
+  turnAbort.signal.removeEventListener = (type, ...rest) => {
+    if (type === 'abort') listenerBalance -= 1
+    return baseRemove(type, ...rest)
+  }
+
+  const pending = stopping({ agent: { id: session.id, session }, turn: 1, signal: turnAbort.signal })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(typeof capturedSignal?.aborted, 'boolean')
+  turnAbort.abort(new Error('turn-cancelled'))
+  const value = await Promise.race([
+    pending,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('turn-stopping blocked past cancel')), 500)),
+  ])
+  assert.equal(value, undefined)
+  assert.equal(capturedSignal.aborted, true)
+  assert.equal(listenerBalance, 0)
+  const row = [...kvRows.values()].find((item) => item.sessionId === 's1' && item.turn === 1)
+  assert.equal(row.status, 'none')
+});

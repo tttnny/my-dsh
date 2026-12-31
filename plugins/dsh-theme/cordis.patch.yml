@@ -4,20 +4,10 @@
       config:
         palette: warm
         fontPreset: native
-        markdown: true
-        typography: true
-        headings: true
-        quotes: true
-        tables: true
+        blocks: true
         codeBlocks: true
-        rules: true
-        images: true
-        changedFiles: true
-        presentedFiles: true
         bubbles: true
-        questionReply: true
-        processActivity: true
+        changedFiles: true
         headerTabs: true
-        settingsNav: true
         workspaceActivity: true
         hoverPreview: true

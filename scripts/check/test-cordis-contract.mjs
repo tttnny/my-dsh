@@ -38,3 +38,16 @@ test('YAML isolate/intercept 中的旧关联键与 timer 被检出并给准行�
   assert.equal(issues.length, 2);
   assert.deepEqual(issues.map(i => i.line), [2, 4]);
 });
+
+test('0.4.1 Cordis 移除的 isBailed、CordisError 与 INACTIVE_EFFECT 被检出且新写法通过', () => {
+  const bad = inspect('a.ts', `
+    import { isBailed, CordisError } from '@deepseek-ai/cordis';
+    const code = 'INACTIVE_EFFECT';
+  `);
+  assert.equal(bad.length, 3, bad.join('\n'));
+  assert.deepEqual(inspect('a.ts', `
+    import { FiberError } from '@deepseek-ai/cordis';
+    import { isNullable } from '@deepseek-ai/cosmokit';
+    const bad = FiberError.is(e) ? 'NOT_LIVE' : 'DISPOSED';
+  `), []);
+});

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { build, transformSync } from 'esbuild';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const pkgName = pkg.name;
@@ -41,7 +41,7 @@ const inlineCss = {
       namespace: 'inline-css',
     }));
     buildInstance.onLoad({ filter: /.*/, namespace: 'inline-css' }, (args) => ({
-      contents: readFileSync(resolve(args.path), 'utf8'),
+      contents: transformSync(readFileSync(resolve(args.path), 'utf8'), { loader: 'css', target: 'chrome120' }).code.trim(),
       loader: 'text',
     }));
   },

@@ -23,6 +23,7 @@ export interface PickerTab {
 }
 
 export const ALL_TAB = '*'
+export const MODEL_LIST_PAGE_SIZE = 80
 
 export function modelKey(provider: string, model: string): string {
   return `${provider}\u0000${model}`

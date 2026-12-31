@@ -92,7 +92,14 @@ const services = () => ({
     resolveText: (text) => (typeof text === 'string' ? text : text?.zh ?? text?.en ?? ''),
   },
   modelDirectories: { directoryFor: (sessionId) => { directoryCalls.push(`directoryFor:${sessionId}`); return directory } },
-  sessions: { subagentAddress: (sessionId) => sessionId === 'subagent' ? { agent: 'a' } : undefined },
+  sessions: {
+    subagentAddress: (sessionId) => {
+      if (sessionId === 'subagent') return { parentSessionId: 's', childSessionId: sessionId, mode: 'one-shot' }
+      if (sessionId === 'continuable') return { parentSessionId: 's', childSessionId: sessionId, mode: 'continuable' }
+      if (sessionId === 'unknown-sub') return { parentSessionId: 's', childSessionId: sessionId, mode: 'unknown' }
+      return undefined
+    },
+  },
   configForms: {
     describe: () => {
       describeCalls.push('describe')
@@ -235,6 +242,14 @@ directoryCalls.length = 0
 addressed?.load()
 check('an unavailable session does not load the catalog', directoryCalls.length === 0)
 check('an unavailable session resolves no selection', await addressed?.select({ provider: 'aliyun', model: 'deepseek-v4.1-flash' }) === undefined)
+const continuable = typeof option?.inject === 'function' ? option.inject('continuable') : undefined
+check('a continuable subagent session is selectable like the official modelSelectable', continuable?.available === true)
+check('an unknown-mode subagent session is unavailable', option?.inject?.('unknown-sub')?.available === false)
+
+const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+check('dsh.client.inject declares runtime ui-primitives and drops type-only ui-settings',
+  manifest.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-primitives')
+  && !manifest.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-settings'))
 
 await new Promise((resolve) => setTimeout(resolve, 0))
 check('apply and directory load do not prefetch model facts', factsRequests.length === 0)

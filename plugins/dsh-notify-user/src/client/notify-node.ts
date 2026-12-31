@@ -5,7 +5,10 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client';
 import { NOTIFY_TOOL_NAME } from '../shared/config.js';
-import { failureOf, parseArgs, parseUpdate, type NotifyCardData, type Update } from './row-model.js';
+import {
+  failureOf, formatOfMeta, isNotifyMeta, parseArgs, parseUpdate,
+  type NotifyCardData, type NotifyFormat, type Update,
+} from './row-model.js';
 
 export const NOTIFY_NODE_KIND = 'notify-user';
 
@@ -22,20 +25,28 @@ declare module '@deepseek-ai/dsh-client-ui-chat/client' {
   }
 }
 
-function stateOf(update: Update | null, time: number, settled: boolean, anchorSeq: number): NotifyNodeState {
+function stateOf(
+  update: Update | null,
+  time: number,
+  settled: boolean,
+  anchorSeq: number,
+  format: NotifyFormat = 'structured',
+): NotifyNodeState {
   return {
     ...update === null ? { message: '' } : update,
     time,
     settled,
     anchorSeq,
+    format,
   };
 }
 
-function settledState(current: NotifyNodeState, update: Update | null): NotifyNodeState {
+function settledState(current: NotifyNodeState, update: Update | null, format?: NotifyFormat): NotifyNodeState {
   return {
     ...update ?? current,
     time: current.time,
     settled: true,
+    format: format ?? current.format ?? 'structured',
     ...current.anchorSeq === undefined ? {} : { anchorSeq: current.anchorSeq },
   };
 }
@@ -46,12 +57,19 @@ function rootResultState(
 ): NotifyNodeState {
   if (event.data.message.isError) {
     return {
-      ...stateOf(null, current?.time ?? event.time, true, current?.anchorSeq ?? event.seq),
+      ...stateOf(
+        null,
+        current?.time ?? event.time,
+        true,
+        current?.anchorSeq ?? event.seq,
+        formatOfMeta(event.data.meta) ?? current?.format ?? 'structured',
+      ),
       failure: failureOf(event.data.message.content, event.data.error),
     };
   }
   const update = parseUpdate(event.data.meta);
-  return current === undefined ? stateOf(update, event.time, true, event.seq) : settledState(current, update);
+  const format = formatOfMeta(event.data.meta) ?? current?.format ?? 'structured';
+  return current === undefined ? stateOf(update, event.time, true, event.seq, format) : settledState(current, update, format);
 }
 
 function fallbackState(context: ConversationNodeContext<NotifyNodeState>): NotifyNodeState | undefined {
@@ -65,6 +83,7 @@ function fallbackState(context: ConversationNodeContext<NotifyNodeState>): Notif
         time: event.time,
         settled: true,
         anchorSeq: event.seq,
+        format: formatOfMeta(event.data.meta) ?? 'structured',
       };
     }
   }
@@ -74,6 +93,13 @@ function fallbackState(context: ConversationNodeContext<NotifyNodeState>): Notif
 export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeState> {
   const pendingCalls = new Set<string>();
   const completedCalls = new Set<string>();
+  const rememberCompleted = (callId: string): void => {
+    completedCalls.add(callId);
+    if (completedCalls.size > MAX_COMPLETED_CALLS) {
+      const oldest = completedCalls.values().next().value;
+      if (oldest !== undefined) completedCalls.delete(oldest);
+    }
+  };
 
   return {
     kind: NOTIFY_NODE_KIND,
@@ -91,13 +117,10 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
           if (event.surfaceOp !== 'append') return null;
           const callId = String(event.data.message.source.callId);
           if (pendingCalls.delete(callId)) {
-            completedCalls.add(callId);
-            if (completedCalls.size > MAX_COMPLETED_CALLS) {
-              const oldest = completedCalls.values().next().value;
-              if (oldest !== undefined) completedCalls.delete(oldest);
-            }
+            rememberCompleted(callId);
           } else if (!completedCalls.has(callId)) {
-            return null;
+            if (!isNotifyMeta(event.data.meta)) return null;
+            rememberCompleted(callId);
           }
           return { id: callId, role: 'update', exclusive: true };
         }
@@ -120,7 +143,6 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
           return {
             id: String(event.data.subCallId),
             role: event.type === 'tool/ptc-dispatch-start' ? 'start' : 'update',
-            exclusive: true,
           };
         }
         default:
@@ -144,12 +166,22 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
       const event = match.event;
       const current = context.state;
       if (event.type === 'tool/call') {
-        return stateOf(parseArgs(event.data.arguments) ?? { message: current.message }, event.time, current.settled, event.seq);
+        return stateOf(
+          parseArgs(event.data.arguments) ?? { message: current.message },
+          event.time,
+          current.settled,
+          event.seq,
+          current.format ?? 'structured',
+        );
       }
       if (event.type === 'tool/result') return rootResultState(event, current);
       if (event.type === 'tool/ptc-dispatch') {
         if (event.data.isError) return { ...current, useNativeError: true };
-        return settledState(current, parseUpdate(event.data.meta) ?? parseUpdate(event.data.arguments));
+        return settledState(
+          current,
+          parseUpdate(event.data.meta) ?? parseUpdate(event.data.arguments),
+          formatOfMeta(event.data.meta) ?? current.format ?? 'structured',
+        );
       }
       return current;
     },
@@ -171,6 +203,7 @@ export function createNotifyDefinition(): ConversationNodeDefinition<NotifyNodeS
           message: state.message,
           time: state.time,
           settled: state.settled,
+          format: state.format ?? 'structured',
           ...state.failure === undefined ? {} : { failure: state.failure },
         },
       };

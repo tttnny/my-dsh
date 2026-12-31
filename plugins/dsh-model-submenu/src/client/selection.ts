@@ -2,6 +2,7 @@
 import type { ModelReasoning } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { effortFor, readEfforts, rememberEffort } from './effort-memory.ts'
+import { resolveEffortRestore } from './model-policy.ts'
 import { storageOf } from './safe-storage.ts'
 import { rememberRecent } from './recent.ts'
 
@@ -19,14 +20,11 @@ export function planModelCommit(
   remembered?: string | undefined,
 ): Selection | null {
   if (live !== null && sameModel(live, provider, model)) return null
-  const offered = reasoningOf(provider, model)
-  const carried = offered !== undefined
-    && remembered !== undefined
-    && offered.efforts.some((level) => level.id === remembered)
+  const reasoningEffort = resolveEffortRestore(provider, reasoningOf(provider, model), remembered)
   return {
     provider,
     model,
-    ...carried ? { reasoningEffort: remembered } : {},
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
   }
 }
 

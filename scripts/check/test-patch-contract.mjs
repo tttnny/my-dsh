@@ -37,3 +37,16 @@ test('override 行（仅 id + config）与嵌套 config.plugins 同样被检查'
   assert.equal(issues.length, 1);
   assert.equal(issues[0].line, 3);
 });
+
+test('覆盖已删除的内置 preset-cordis 行被检出，preset-ptc 与自定义行放行', () => {
+  const issues = inspectPatchYaml('cordis.patch.yml', [
+    '- id: preset-cordis',
+    '  config:',
+    '    plugins: []',
+    '- id: preset-ptc',
+    '  config:',
+    '    order: 1',
+  ].join('\n'));
+  assert.equal(issues.length, 1, JSON.stringify(issues));
+  assert.equal(issues[0].line, 1);
+});

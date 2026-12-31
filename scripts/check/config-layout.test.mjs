@@ -54,8 +54,8 @@ export function inspectLayout(files) {
   if (!fluidColumns(grid)) errors.push('dsh-theme .dsh-cf-enhance-grid 的列数需要 repeat(auto-fit, minmax(...)) 随宽度自适应');
   const sample = ruleBody(css, '.dsh-cf-sample');
   if (!fluidColumns(sample)) errors.push('dsh-theme .dsh-cf-sample 的列数需要 repeat(auto-fit, minmax(...)) 随宽度自适应');
-  if (!/\[data-enhance-group="chat"\][^{]*>\s*\.my-dsh-config-row:last-child\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/.test(css)) {
-    errors.push('dsh-theme 聊天区域最后一个开关需要铺满整行，不能在宽版栅格里留下空格');
+  if (!/className="dsh-cf-enhance-grid"\s+data-enhance-group="chat"/.test(card)) {
+    errors.push('dsh-theme 聊天与文件样式开关需要挂 .dsh-cf-enhance-grid 自适应栅格');
   }
   return errors;
 }

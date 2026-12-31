@@ -94,6 +94,8 @@ const primitives = primitivesStub({
   Input: ({ className, ...rest }) => createElement('input', { ...rest, className }),
   IconChevronRightOutlineRegular: ({ className, ...rest }) => createElement('span', { className, 'aria-hidden': rest['aria-hidden'] }),
   IconCheckOutlineRegular: ({ className, ...rest }) => createElement('span', { className, 'aria-hidden': rest['aria-hidden'] }),
+  IconChevronUpOutlineRegular: ({ size }) => createElement('span', { 'data-chevron': 'up', 'data-size': size }),
+  IconChevronDownOutlineRegular: ({ size }) => createElement('span', { 'data-chevron': 'down', 'data-size': size }),
   Button: ({ children, variant, size, icon, ...attributes }) => createElement(
     'button',
     { type: 'button', ...attributes },
@@ -240,12 +242,12 @@ const ctx = {
   remote: {
     models: { catalog: async () => ({ ok: true, value: { groups: [
       { id: 'magpie', name: 'Magpie', models: [
-        { id: 'deepseek/deepseek-flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'low' }, { id: 'default' }] } },
+        { id: 'deepseek/deepseek-flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'default', name: 'Default' }] } },
         { id: 'plain', name: 'Plain model' },
       ] },
       { id: 'a6api', name: 'A6 API', models: [
-        { id: 'kimi-k3', name: 'Kimi', reasoning: { efforts: [{ id: 'high' }] } },
-        { id: 'proxy/flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'high' }] } },
+        { id: 'kimi-k3', name: 'Kimi', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+        { id: 'proxy/flash', name: 'DeepSeek', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
       ] },
     ] } }) },
     credentials: {
@@ -401,13 +403,13 @@ await test('两种模式的配置项始终同时显示，不随新会话默认�
   assert.equal(hostForm.getSnapshot().value.fixedRoute.provider, 'a6api');
   assert.equal(hostForm.getSnapshot().value.fixedRoute.model, 'kimi-k3');
   await click(fixed().querySelector('.dsh-judge-rule-effort'));
-  await click(buttonIn(fixed(), 'high'));
+  await click(buttonIn(fixed(), 'High'));
   assert.equal(hostForm.getSnapshot().value.fixedRoute.effort, 'high');
   const unchanged = writes.length;
   await click(fixed().querySelector('.dsh-judge-rule-model'));
   await click(buttonIn(fixed(), 'Kimi'));
   await click(fixed().querySelector('.dsh-judge-rule-effort'));
-  await click(buttonIn(fixed(), 'high'));
+  await click(buttonIn(fixed(), 'High'));
   assert.equal(writes.length, unchanged, '重复选择当前模型或强度不写入');
 
   await click(control());
@@ -615,7 +617,10 @@ await test('新规则说明缺少哪些字段，并可展开描述编辑器', as
   }
   const stableId = hostForm.getSnapshot().value.rows[0].stableId;
   assert.ok(stableId);
-  assert.ok(rows[0].querySelector('.dsh-judge-rule-id').textContent.includes(stableId));
+  assert.equal(rows[0].querySelector('.dsh-judge-rule-id'), null, '展开编辑区不再渲染规则标识小字行');
+  assert.equal(rows[0].textContent.includes(stableId), false);
+  assert.ok(rows[0].querySelector('.dsh-judge-rule-count'), '保留描述字符计数');
+  assert.ok(rows[0].querySelector('.dsh-judge-rule-editor'), '保留描述编辑器');
   assert.equal(rows[0].querySelector('textarea'), legacyEditor, '补写旧规则的 ID 时保留打开的编辑器');
   await click(buttonIn(rows[0], zh['rows.closeDescription']));
   assert.equal(rows[0].textContent.includes(stableId), false);
@@ -683,11 +688,24 @@ await test('每行开关和上下移立即写入，规则编号与移动后的�
   assert.ok(first.textContent.includes(zh['rows.disabled']));
   assert.equal(first.querySelector('.dsh-judge-rule-number'), null);
   assert.equal(getRows()[1].querySelector('.dsh-judge-rule-number')?.textContent, '类型 1');
-  const down = buttonIn(first, zh['rows.moveDown']);
+  const actions = first.querySelector('.dsh-judge-rule-actions');
+  const orderBox = actions.querySelector('.dsh-judge-rule-order');
+  const orderedButtons = [...actions.children];
+  assert.equal(orderedButtons.length, 5, '操作区依次为开关、编辑、复制、排序组、删掉');
+  assert.equal(orderedButtons[0].type, 'checkbox');
+  assert.equal(orderedButtons[1].textContent, zh['rows.editDescription']);
+  assert.equal(orderedButtons[2].textContent, zh['rows.duplicate']);
+  assert.equal(orderedButtons[3], orderBox);
+  assert.equal(orderedButtons[4].textContent, zh['rows.remove']);
+  assert.deepEqual([...orderBox.querySelectorAll('button')].map((node) => node.getAttribute('data-direction')), ['up', 'down']);
+  assert.ok(orderBox.querySelector('button[data-direction="down"] [data-chevron="down"]'));
+  const down = first.querySelector('button[data-direction="down"]');
+  assert.equal(down.getAttribute('aria-label'), `${zh['rows.moveDown']} 1`);
+  assert.equal(down.getAttribute('title'), `${zh['rows.moveDown']} 1`);
   down.focus();
   await click(down);
   assert.deepEqual(writes.at(-1)[0].value.map(row => [row.description, row.enabled]), [['跑测试', true], ['评审代码', false]]);
-  assert.equal(document.activeElement, buttonIn(getRows()[1], zh['rows.moveUp']));
+  assert.equal(document.activeElement, getRows()[1].querySelector('button[data-direction="up"]'));
 });
 
 await test('展开后可编辑长描述，文字格只在离开后写入', async () => {
@@ -799,7 +817,7 @@ await test('模型菜单按供应商分组，可以按名称或 ID 筛选并保�
   }
 });
 
-await test('强度菜单将模型默认与适配器的 default 档位分开，非推理模型也能选择默认', async () => {
+await test('强度菜单显示档位正式名称，首项为模型默认且不再提供可点的未选档位项', async () => {
   const firstRow = () => container.querySelector('.dsh-judge-rule');
   const field = () => firstRow().querySelector('button.dsh-judge-rule-effort');
   const value = () => field().textContent;
@@ -809,15 +827,23 @@ await test('强度菜单将模型默认与适配器的 default 档位分开，�
     await click(buttonIn(field().closest('.dsh-judge-rule-field'), label));
   };
 
+  await click(field());
+  const labels = [...field().closest('.dsh-judge-rule-field').querySelectorAll('[role=menuitem]')].map((node) => node.textContent);
+  assert.deepEqual(labels, [zh['rows.useDefaultEffort'], 'Low', 'Default']);
+  assert.equal(labels.includes(zh['rows.effortPlaceholder']), false, '菜单不含可点击的「还没选」项');
+  await click(buttonIn(field().closest('.dsh-judge-rule-field'), 'Low'));
+  assert.equal(saved().effort, 'low');
+  assert.equal(value(), 'Low', '触发按钮显示目录 effort.name 而非原始 id');
+
   await choose(zh['rows.useDefaultEffort']);
   assert.equal(saved().useDefaultEffort, true);
   assert.equal(saved().effort, '');
   assert.equal(value(), zh['rows.effortDefault']);
 
-  await choose('default');
+  await choose('Default');
   assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false);
   assert.equal(saved().effort, 'default');
-  assert.equal(value(), 'default');
+  assert.equal(value(), 'Default');
 
   await click(firstRow().querySelector('.dsh-judge-rule-model'));
   await click(buttonIn(firstRow(), 'Plain model'));
@@ -829,7 +855,7 @@ await test('强度菜单将模型默认与适配器的 default 档位分开，�
   assert.equal(firstRow().querySelector('.dsh-judge-rule-number')?.textContent, '类型 1');
 });
 
-await test('目录外模型只用手动输入，失效前的模型默认变成字面值 default', async () => {
+await test('目录外模型的强度兜底输入框只读，模型默认显示本地化文案且不写脏 default', async () => {
   const firstRow = () => container.querySelector('.dsh-judge-rule');
   const field = () => firstRow().querySelector('input.dsh-judge-rule-effort');
   const saved = () => hostForm.getSnapshot().value.rows[0];
@@ -844,23 +870,27 @@ await test('目录外模型只用手动输入，失效前的模型默认变成�
   assert.match(firstRow().querySelector('.dsh-judge-rule-model').textContent, /retired-model · retired-provider/);
   assert.ok(firstRow().textContent.includes(zh['rows.hintModelUnavailableSkipped']));
   assert.equal(saved().useDefaultEffort, true);
-  assert.equal(field().readOnly, false);
-  assert.equal(field().value, 'default');
+  assert.equal(field().readOnly, true);
+  assert.equal(field().value, zh['rows.useDefaultEffort']);
+  assert.equal(field().value, '使用模型默认强度');
   assert.equal(field().placeholder, zh['rows.effortPlaceholder']);
-  assert.equal(firstRow().querySelector(`button[aria-label="${zh['rows.effortChoices']} 1"]`), null, '不保留空菜单箭头');
   assert.equal(field().closest('.dsh-judge-rule-field').querySelector('[role=menu]'), null);
 
   await blur();
-  assert.equal(saved().effort, 'default');
-  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false, '失焦后保存字面值而非 useDefaultEffort');
+  assert.equal(saved().useDefaultEffort, true, '失焦不把 useDefaultEffort 改成字面值 default');
+  assert.equal(saved().effort, '');
 
-  await type(field(), 'catalogue-unknown-effort');
+  await act(async () => {
+    const nextRow = { ...hostUser.rows[0], effort: 'catalogue-unknown-effort' };
+    delete nextRow.useDefaultEffort;
+    hostUser = { ...hostUser, rows: [nextRow] };
+    publishHost();
+  });
+  assert.equal(field().value, 'catalogue-unknown-effort', '有 effort 时显示原字符串');
   await blur();
   assert.equal(saved().provider, 'retired-provider');
   assert.equal(saved().model, 'retired-model');
   assert.equal(saved().effort, 'catalogue-unknown-effort');
-  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false);
-  assert.equal(firstRow().querySelector(`button[aria-label="${zh['rows.effortChoices']} 1"]`), null);
   assert.equal(firstRow().textContent.includes(zh['rows.hintEffortUnavailable']), false);
 
   await act(async () => {
@@ -869,7 +899,8 @@ await test('目录外模型只用手动输入，失效前的模型默认变成�
   });
   assert.equal(field().value, '');
   await blur();
-  assert.equal(saved().effort, '', '原本不是模型默认时，空值不自动改成 default');
+  assert.equal(saved().effort, '');
+  assert.equal(Object.hasOwn(saved(), 'useDefaultEffort'), false);
 
   await click(firstRow().querySelector('.dsh-judge-rule-model'));
   assert.doesNotMatch(firstRow().querySelector('[role=menu]').textContent, /retired-model/);

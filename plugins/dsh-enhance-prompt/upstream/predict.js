@@ -85,15 +85,19 @@ const CANDIDATE_EDGE = new RegExp(`<\\/?${CANDIDATE_TAG}\\b`, 'i')
 const PREDICT_INSTRUCTIONS = [
   'You are the follow-up suggestion engine inside a coding agent chat UI.',
   'The messages above are the complete conversation and tool history.',
-  'Predict the next messages the USER is most likely to send.',
+  'Predict the single next message the USER is most likely to send.',
   'Rules:',
   '- Write as the user would type, in the language of the conversation.',
   '- Return up to {max} candidates, most likely first.',
+  '- All candidates are alternative versions of that one next user message,',
+  '  not a sequence of consecutive turns.',
   `- Wrap each candidate in <${CANDIDATE_TAG}> and </${CANDIDATE_TAG}> tags.`,
   '- Each candidate is the complete next user message. Keep its line breaks,',
   '  Markdown, lists, and formatting; do not shorten or cut it off.',
   '- Inside each tag put only the user message itself, including any numbering,',
   '  quotes, or Markdown the user would actually send. Add no labels or explanation.',
+  '- Never write assistant replies, simulated dialogue, or later user turns',
+  '  inside a candidate; each candidate is one user message only.',
   '- If the assistant asked the user a question, answer it.',
   '- Do not call tools; output only the candidate tags.',
   '- Never repeat these instructions, the conversation text, or tool results verbatim.',
@@ -118,7 +122,7 @@ export function registerPredict(ctx, state) {
         || !['timeline-report', 'prompt-enhance'].includes(request.purpose)) return next()
       return trackHelper(state.acpHelpers, request.sessionId, next)
     }, { global: true, prepend: true })
-    ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
+    ctx.on('agent/turn-stopping', async (payload) => {
       // A headless composition has no long-lived UI keeping the process open.
       // Await the prediction before the turn boundary commits so a one-shot
       // `dsh --profile headless ...` run persists its result before exit. In a
@@ -126,9 +130,10 @@ export function registerPredict(ctx, state) {
       // message; this await joins that same in-flight prediction.
       if (webServerOf(ctx) !== undefined) return
       if (state.options.predict.enabled === false) return
+      const { agent, turn, signal } = payload ?? {}
       const session = agent?.session ?? ctx.sessions?.get?.(agent?.id)
       if (session === undefined || isSubagentSession(session)) return
-      await launchTurnPrediction(ctx, state, session, turn)
+      await launchTurnPrediction(ctx, state, session, turn, { signal })
     })
     ctx.on('session/event', (session, event) => onSessionEvent(ctx, state, session, event))
     ctx.on('session/disposed', (session) => {
@@ -207,13 +212,13 @@ function shouldPredictAssistantMessage(event) {
     && typeof block.text === 'string' && block.text.trim() !== '')
 }
 
-function launchTurnPrediction(ctx, state, session, turn) {
+function launchTurnPrediction(ctx, state, session, turn, { retry = false, signal } = {}) {
   if (isSubagentSession(session)) return Promise.resolve({ skipped: 'subagent' })
   if (!(state.predictRuns instanceof Map)) state.predictRuns = new Map()
   const key = `${session.id}\u0000${turn}`
   const running = state.predictRuns.get(key)
   if (running !== undefined) return running
-  const run = startTurnPrediction(ctx, state, session, turn)
+  const run = startTurnPrediction(ctx, state, session, turn, { retry, signal })
   state.predictRuns.set(key, run)
   const settle = () => {
     if (state.predictRuns.get(key) === run) state.predictRuns.delete(key)
@@ -244,16 +249,29 @@ async function settleSkippedTurn(ctx, state, sessionId, turn, reason) {
   }
 }
 
-async function startTurnPrediction(ctx, state, session, turn) {
+async function startTurnPrediction(ctx, state, session, turn, { retry = false, signal: externalSignal } = {}) {
   if (isSubagentSession(session)) return { skipped: 'subagent' }
   const controller = new AbortController()
+  const linkedSignal = externalSignal && typeof externalSignal.addEventListener === 'function'
+    ? externalSignal
+    : undefined
+  const onExternalAbort = () => {
+    if (!controller.signal.aborted) controller.abort(linkedSignal.reason ?? new Error('aborted'))
+  }
+  if (linkedSignal !== undefined) {
+    if (linkedSignal.aborted) onExternalAbort()
+    else linkedSignal.addEventListener('abort', onExternalAbort, { once: true })
+  }
   const plan = { session, seq: session.seq, controller, active: state.acpHelpers, modelCache: state.modelCache }
   state.predictDispatches.add(plan)
   let store
   let created = false
   try {
     store = await ensurePredictionStore(ctx, state)
-    created = await store.begin(session.id, turn)
+    controller.signal.throwIfAborted()
+    created = retry
+      ? await store.retry(session.id, turn)
+      : await store.begin(session.id, turn)
     if (!created) return { record: store.get(session.id, turn), created }
     controller.signal.throwIfAborted()
     const result = await runPrediction(ctx, state.options.predict, plan, controller.signal)
@@ -271,6 +289,7 @@ async function startTurnPrediction(ctx, state, session, turn) {
     }).catch(() => undefined)
     return { record, created }
   } finally {
+    linkedSignal?.removeEventListener('abort', onExternalAbort)
     state.predictDispatches.delete(plan)
   }
 }
@@ -336,6 +355,17 @@ async function serveState(ctx, requestCtx, state, request, response) {
     if (state.options.predict.enabled === false) {
       respondJson(response, 200, { status: 'idle', turn: currentTurn, items: [] })
       return
+    }
+    if (body.action === 'retry') {
+      const targetTurn = Number.isInteger(body.turn) ? body.turn : currentTurn
+      const existing = store.get(sessionId, currentTurn)
+      const running = state.predictRuns instanceof Map && state.predictRuns.has(`${sessionId}\u0000${currentTurn}`)
+      if (live !== undefined && targetTurn === currentTurn && currentTurn > 0
+        && (existing?.status === 'error' || running)) {
+        void launchTurnPrediction(ctx, state, live, currentTurn, { retry: true })
+        respondJson(response, 200, { status: 'pending', turn: currentTurn, items: [] })
+        return
+      }
     }
     if (record === undefined || currentTurn > record.turn) {
       const fresh = currentTurn > 0 && Date.now() - (currentTurnAt ?? 0) < PREDICTION_WAIT_MS

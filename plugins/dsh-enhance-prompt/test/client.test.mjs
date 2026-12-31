@@ -37,12 +37,13 @@ const React = {
   useSyncExternalStore: (subscribe, get) => get(),
 }
 
-await import('../upstream/client.js')
+await import('../lib/client.js')
 
 const definition = modules[0]
 const HostButton = Symbol('DSH Button')
 const HostMenu = Symbol('DSH Menu')
-function createClientInstance(react, primitives = { HoverCard: HoverCardStub, Button: HostButton, Menu: HostMenu }) {
+const HostSwitch = Symbol('DSH Switch')
+function createClientInstance(react, primitives = { HoverCard: HoverCardStub, Button: HostButton, Menu: HostMenu, Switch: HostSwitch }) {
   return definition.factory((name) => {
     if (name === 'react') return react
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
@@ -105,9 +106,12 @@ function streamOf(frames) {
   })
 }
 
-function createCtx(registrations, injected) {
-  const allowed = new Set(['effect', 'locale', 'slots'])
+function createCtx(registrations, injected, services = {}) {
+  const allowed = new Set(['effect', 'locale', 'slots', 'get'])
   const ctx = {
+    get(name) {
+      return services[name]
+    },
     effect(fn) {
       return fn()
     },
@@ -240,7 +244,7 @@ function collectText(node) {
   return collectText(node.children)
 }
 
-function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog = [] } = {}) {
+function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog = [], modelDirectories } = {}) {
   const saved = { ...server, values: form }
   const runtime = createHookRuntime([phase, saved, form, catalog, validateForm(form, server).errors])
   const react = {
@@ -252,7 +256,7 @@ function renderConfig(form, server = SERVER_DEFAULTS, { phase = 'ready', catalog
   }
   const clientImpl = createClientInstance(react)
   const registrations = []
-  clientImpl.apply(createCtx(registrations, []))
+  clientImpl.apply(createCtx(registrations, [], modelDirectories === undefined ? {} : { modelDirectories }))
   const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
   runtime.beginRender()
   return collectNodes(slot.component({}))
@@ -336,6 +340,16 @@ test('config exposes model, reasoning effort, and the prediction suggestion coun
   const form = formFromSettings(SERVER_DEFAULTS.values)
   const nodes = renderConfig(form)
   const byType = (type) => nodes.filter((node) => node.type === type)
+  const switches = byType(HostSwitch)
+  assert.equal(switches.length, 1)
+  assert.equal(switches[0].props.checked, true)
+  assert.equal(switches[0].props.label, 'config.predict.enabled')
+  assert.equal(switches[0].props.className, undefined)
+  assert.equal(switches[0].props.style, undefined)
+  const predictSection = byType('section')[0]
+  const predictCard = predictSection.children.find((child) => child?.props?.className === 'dep-config-card')
+  assert.equal(collectNodes(predictCard.children[0]).some((node) => node.type === HostSwitch), true)
+  assert.equal(renderConfig({ ...form, predict: { ...form.predict, enabled: false } }).find((node) => node.type === HostSwitch).props.checked, false)
   assert.deepEqual(byType('section').map(({ props }) => props['aria-labelledby']), byType('h3').map(({ props }) => props.id))
   assert.deepEqual(byType('h3').map(({ children }) => children[0]), ['config.predict.title', 'config.enhance.title'])
   assert.equal(nodes.some(({ children }) => children.includes('config.label')), false)
@@ -387,7 +401,7 @@ test('model menus group names, disambiguate routes and retain unavailable select
   assert.deepEqual(menu.items.filter(item => item.type === 'label').map(item => item.text), ['first', 'second'])
   assert.deepEqual(collectText(menu.anchor), ['Same model · second'])
   assert.equal(menu.search, undefined)
-  assert.equal(render('second', null).anchor.props.disabled, true)
+  assert.equal(Boolean(render('second', null).anchor.props.disabled), false)
   assert.ok(collectText(render('second', []).anchor).join('').includes('unavailableModel'))
   assert.ok(render('second', Array.from({ length: 14 }, (_, i) => ({ ...catalog[0], id: String(i) }))).search)
 })
@@ -743,8 +757,10 @@ test('config submits model routes, effort, and the prediction suggestion count',
   const { valid, payload } = validateForm(form, SERVER_DEFAULTS)
   assert.equal(valid, true)
   assert.deepEqual(Object.keys(payload.enhance).sort(), ['model', 'provider', 'reasoningEffort'])
-  assert.deepEqual(Object.keys(payload.predict).sort(), ['maxSuggestions', 'model', 'provider', 'reasoningEffort'])
+  assert.deepEqual(Object.keys(payload.predict).sort(), ['enabled', 'maxSuggestions', 'model', 'provider', 'reasoningEffort'])
   assert.equal(payload.predict.maxSuggestions, 1)
+  assert.equal(payload.predict.enabled, true)
+  assert.equal(formFromSettings({ predict: { enabled: false } }).predict.enabled, false)
   assert.equal(sameSettings(payload, formFromSettings(payload)), true)
 
   const halfPair = { ...form, predict: { ...form.predict, provider: 'mock', model: '' } }
@@ -1125,3 +1141,405 @@ test('plainDraftOf caches getComputedStyle per call without retaining stale styl
     else globalThis.window.getComputedStyle = previous
   }
 })
+
+function createFullHookRuntime({ anchorNode = null, replicaNode = { scrollHeight: 20 } } = {}) {
+  const hooks = []
+  let index = 0
+  const depsChanged = (prev, next) => {
+    if (prev === null || prev === undefined || next === undefined) return true
+    if (prev.length !== next.length) return true
+    return next.some((value, i) => !Object.is(value, prev[i]))
+  }
+  const react = {
+    Fragment: Symbol('Fragment'),
+    createElement(type, props, ...children) {
+      const flat = children.flat(Infinity)
+      if (props?.ref && typeof props.ref === 'object') {
+        if (props['data-composer-prediction-anchor'] !== undefined) props.ref.current = anchorNode
+        else if (props['data-composer-prediction'] !== undefined) props.ref.current = replicaNode
+      }
+      if (typeof type === 'function') return type({ ...props, children: flat })
+      return { type, props, children: flat }
+    },
+    useState(initial) {
+      const i = index++
+      if (!(i in hooks)) hooks[i] = { kind: 'state', value: typeof initial === 'function' ? initial() : initial }
+      return [hooks[i].value, (next) => {
+        hooks[i].value = typeof next === 'function' ? next(hooks[i].value) : next
+      }]
+    },
+    useReducer(reducer, initial) {
+      const i = index++
+      if (!(i in hooks)) hooks[i] = { kind: 'reducer', value: initial }
+      return [hooks[i].value, (action) => {
+        hooks[i].value = reducer(hooks[i].value, action)
+      }]
+    },
+    useRef(initial) {
+      const i = index++
+      if (!(i in hooks)) hooks[i] = { kind: 'ref', current: initial }
+      return hooks[i]
+    },
+    useMemo(fn) {
+      index += 1
+      return fn()
+    },
+    useCallback(fn) {
+      index += 1
+      return fn
+    },
+    useId() {
+      index += 1
+      return 'full-id-' + index
+    },
+    useSyncExternalStore(sub, get) {
+      index += 1
+      return get()
+    },
+    useEffect(fn, deps) {
+      const i = index++
+      if (!(i in hooks)) hooks[i] = { kind: 'effect', deps: null, cleanup: undefined, effect: fn, nextDeps: deps, pending: true }
+      const slot = hooks[i]
+      slot.effect = fn
+      slot.nextDeps = deps
+      if (depsChanged(slot.deps, deps)) slot.pending = true
+    },
+    useLayoutEffect(fn, deps) {
+      react.useEffect(fn, deps)
+    },
+  }
+  return {
+    react,
+    beginRender() {
+      index = 0
+    },
+    flushEffects() {
+      for (const slot of hooks) {
+        if (slot?.kind !== 'effect' || !slot.pending) continue
+        slot.pending = false
+        if (typeof slot.cleanup === 'function') slot.cleanup()
+        slot.cleanup = undefined
+        slot.deps = slot.nextDeps ?? null
+        const returned = slot.effect()
+        slot.cleanup = typeof returned === 'function' ? returned : undefined
+      }
+    },
+  }
+}
+
+function findAllNodes(root, predicate) {
+  return collectNodes(root).filter(predicate)
+}
+
+function setupPredictionDom(t) {
+  const editorRect = { left: 10, top: 10, width: 240, height: 24 }
+  const cardRect = { left: 0, top: 0, width: 260, height: 44 }
+  const fakeEditor = {
+    childElementCount: 0,
+    textContent: '',
+    parentElement: null,
+    lastElementChild: null,
+    style: {},
+    querySelectorAll: () => [],
+    getBoundingClientRect: () => editorRect,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    contains: () => false,
+    focus: () => {},
+  }
+  const fakeCard = {
+    parentElement: null,
+    querySelector: () => fakeEditor,
+    getBoundingClientRect: () => cardRect,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    contains: () => false,
+  }
+  const fakeAnchor = {
+    isConnected: true,
+    parentElement: fakeCard,
+    closest: (selector) => (selector === '[data-composer-card]' ? fakeCard : null),
+  }
+  const prevDocument = globalThis.document
+  globalThis.document = {
+    hidden: false,
+    activeElement: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({ dataset: {}, remove() {} }),
+    head: { append() {} },
+  }
+  const prevComputed = globalThis.window.getComputedStyle
+  const prevSelection = globalThis.window.getSelection
+  globalThis.window.getComputedStyle = () => ({
+    display: 'block',
+    position: 'static',
+    overflowX: 'visible',
+    overflowY: 'visible',
+    getPropertyValue: () => '0px',
+  })
+  globalThis.window.getSelection = () => ({ rangeCount: 0 })
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document
+    else globalThis.document = prevDocument
+    if (prevComputed === undefined) delete globalThis.window.getComputedStyle
+    else globalThis.window.getComputedStyle = prevComputed
+    if (prevSelection === undefined) delete globalThis.window.getSelection
+    else globalThis.window.getSelection = prevSelection
+  })
+  return { fakeAnchor, fakeEditor, fakeCard }
+}
+
+async function settleRenders(render, rounds = 4) {
+  for (let i = 0; i < rounds; i += 1) {
+    render()
+    await settle()
+  }
+  render()
+}
+
+function jsonResponse(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+test('config Switch edits predict.enabled in draft and saves through the footer Save button', async (t) => {
+  const server = settingsPayload(resolveOptions({ predict: { enabled: true } }))
+  const posts = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (url !== '/enhance-prompt/settings') throw new Error('unexpected fetch ' + url)
+    if (init.method !== 'POST') return jsonResponse(server)
+    const body = JSON.parse(init.body)
+    posts.push(body)
+    return jsonResponse({
+      ...server,
+      values: {
+        ...server.values,
+        predict: { ...server.values.predict, ...body.predict },
+      },
+    })
+  })
+
+  const runtime = createFullHookRuntime()
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
+  const tFn = (key) => DICTIONARIES.zh[key] ?? key
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({ t: tFn })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render())
+  let switchNode = findAllNodes(tree, (node) => node.type === HostSwitch)[0]
+  assert.ok(switchNode)
+  assert.equal(switchNode.props.checked, true)
+
+  switchNode.props.onChange(false)
+  await settleRenders(() => render(), 2)
+  assert.equal(posts.length, 0)
+  switchNode = findAllNodes(tree, (node) => node.type === HostSwitch)[0]
+  assert.equal(switchNode.props.checked, false)
+  assert.equal(collectText(tree).includes('config.dirty'), true)
+
+  const saveButton = findAllNodes(tree, (node) => node.type === HostButton && node.props.variant === 'primary')[0]
+  assert.equal(saveButton.props.disabled, false)
+  saveButton.props.onClick()
+  await settleRenders(() => render())
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].predict.enabled, false)
+  assert.equal(posts[0].predict.maxSuggestions, 1)
+})
+
+test('config prefers cached modelDirectories and lazy-loads /models only when opened without cache', async (t) => {
+  const cachedValue = {
+    groups: [{
+      id: 'cached-p',
+      name: 'Cached Provider',
+      models: [{ id: 'cm', name: 'Cached Model', reasoning: { efforts: [{ id: 'low' }, { id: 'xhigh' }] } }],
+    }],
+  }
+  const sharedState = { status: 'ready', value: cachedValue, error: null }
+  let readCalls = 0
+  const modelDirectories = {
+    catalogState: {
+      getSnapshot: () => sharedState,
+      subscribe: () => () => {},
+    },
+    readCatalog: async () => {
+      readCalls += 1
+      return sharedState
+    },
+  }
+  assert.deepEqual(client.__testing.catalogFromModelCatalog(cachedValue), [
+    { id: 'cached-p', name: 'Cached Provider', models: [{ id: 'cm', name: 'Cached Model', efforts: ['low', 'xhigh'] }] },
+  ])
+  assert.equal(client.__testing.cachedCatalogOf(modelDirectories)[0].id, 'cached-p')
+
+  const modelsFetches = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url === '/enhance-prompt/models') {
+      modelsFetches.push(url)
+      return jsonResponse([{ id: 'lazy-p', name: 'Lazy P', models: [{ id: 'lm', name: 'Lazy M' }] }])
+    }
+    throw new Error('unexpected fetch ' + url)
+  })
+
+  const mountCard = (services) => {
+    const runtime = createFullHookRuntime()
+    const clientImpl = createClientInstance(runtime.react)
+    const registrations = []
+    clientImpl.apply(createCtx(registrations, [], services))
+    const slot = registrations.find((entry) => entry.options?.name === 'plugins.bundle.config')
+    let tree
+    const render = () => {
+      runtime.beginRender()
+      tree = slot.component({ t: (key) => key })
+      runtime.flushEffects()
+      return tree
+    }
+    return { render, tree: () => tree }
+  }
+
+  const cachedCard = mountCard({ modelDirectories })
+  await settleRenders(() => cachedCard.render(), 3)
+  assert.equal(modelsFetches.length, 0)
+  assert.ok(readCalls >= 1)
+  const cachedMenu = findAllNodes(cachedCard.tree(), (node) => node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
+  assert.ok(cachedMenu.props.items.some((item) => item.id === routeKey('cached-p', 'cm')))
+
+  const lazyCard = mountCard({})
+  await settleRenders(() => lazyCard.render(), 3)
+  assert.equal(modelsFetches.length, 0)
+  let menu = findAllNodes(lazyCard.tree(), (node) => node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
+  assert.ok(menu)
+  assert.equal(Boolean(menu.props.anchor.props.disabled), false)
+  menu.props.anchor.props.onClick()
+  await settleRenders(() => lazyCard.render(), 3)
+  assert.equal(modelsFetches.length, 1)
+  menu = findAllNodes(lazyCard.tree(), (node) => node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
+  assert.ok(menu.props.items.some((item) => item.id === routeKey('lazy-p', 'lm')))
+})
+
+test('ComposerPrediction separates retry button from replica and retries into success', async (t) => {
+  const dom = setupPredictionDom(t)
+  const calls = []
+  const retryResponse = { status: 'pending', turn: 3, items: [] }
+  let pollState = { status: 'error', turn: 3, items: [], reason: 'provider down' }
+  publishSettings(SERVER_DEFAULTS)
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    const body = JSON.parse(init.body)
+    calls.push(body)
+    if (body.action === 'retry') return jsonResponse(retryResponse)
+    return jsonResponse(pollState)
+  })
+
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  const tFn = (key) => DICTIONARIES.zh[key] ?? key
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: tFn,
+    })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render(), 5)
+
+  const errorBoxes = findAllNodes(tree, (node) => node?.props?.['data-composer-prediction'] === 'next' && node.props['data-state'] === 'error')
+  assert.equal(errorBoxes.length, 1)
+  assert.notEqual(errorBoxes[0].props['aria-hidden'], 'true')
+  assert.equal(errorBoxes[0].props.style.pointerEvents, 'none')
+  assert.match(client.__testing.PREDICTION_CSS, /\.dep-predict-retry\{[^}]*height:22px[^}]*pointer-events:auto/)
+  const buttons = findAllNodes(errorBoxes[0], (node) => node.type === 'button' && node.props.className === 'dep-predict-retry')
+  assert.equal(buttons.length, 1)
+  assert.deepEqual(buttons[0].children, ['retry'])
+
+  buttons[0].props.onClick({ preventDefault() {}, stopPropagation() {} })
+  render()
+  assert.equal(findAllNodes(tree, (node) => node?.props?.['data-state'] === 'error').length, 0)
+  assert.ok(collectText(tree).includes('predicting'))
+  pollState = { status: 'ready', turn: 3, items: ['重新执行测试'] }
+  await settleRenders(() => render(), 4)
+  assert.ok(collectText(tree).includes('重新执行测试'))
+  assert.equal(findAllNodes(tree, (node) => node?.props?.['data-state'] === 'error').length, 0)
+  const retryBodies = calls.filter((body) => body.action === 'retry')
+  assert.equal(retryBodies.length, 1)
+  assert.deepEqual(retryBodies[0], { sessionId: 'session-a', action: 'retry', turn: 3 })
+})
+
+test('ComposerPrediction shows error and retry button again when manual retry fails', async (t) => {
+  const dom = setupPredictionDom(t)
+  let retryAttempts = 0
+  let pollState = { status: 'error', turn: 4, items: [], reason: 'first failure' }
+  publishSettings(SERVER_DEFAULTS)
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    const body = JSON.parse(init.body)
+    if (body.action === 'retry') {
+      retryAttempts += 1
+      pollState = { status: 'error', turn: 4, items: [], reason: 'retry failed' }
+      return jsonResponse(pollState)
+    }
+    return jsonResponse(pollState)
+  })
+
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render(), 5)
+  const firstBtn = findAllNodes(tree, (node) => node.type === 'button' && node.props.className === 'dep-predict-retry')[0]
+  assert.ok(firstBtn)
+
+  firstBtn.props.onClick({ preventDefault() {}, stopPropagation() {} })
+  await settleRenders(() => render(), 4)
+  assert.equal(retryAttempts, 1)
+  assert.equal(findAllNodes(tree, (node) => node?.props?.['data-composer-prediction'] === 'next' && node.props['data-state'] === 'error').length, 1)
+  assert.equal(findAllNodes(tree, (node) => node.type === 'button' && node.props.className === 'dep-predict-retry').length, 1)
+});
+
+test('fetchPredictionRetry sends action retry and maps non-OK responses to null', async (t) => {
+  const bodies = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    bodies.push(JSON.parse(init.body))
+    if (bodies.length === 1) return jsonResponse({ status: 'pending', turn: 5, items: [] })
+    return jsonResponse({ reason: 'nope' }, 403)
+  })
+  const ok = await client.__testing.fetchPredictionRetry({ sessionId: 'session-a', turn: 5 })
+  assert.deepEqual(ok, { status: 'pending', turn: 5, items: [] })
+  assert.deepEqual(bodies[0], { sessionId: 'session-a', action: 'retry', turn: 5 })
+  assert.equal(await client.__testing.fetchPredictionRetry({ sessionId: 'session-a', turn: 5 }), null)
+});

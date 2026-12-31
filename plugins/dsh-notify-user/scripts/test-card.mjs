@@ -38,6 +38,37 @@ const primitives = primitivesStub({
   Tooltip: ({ children }) => children,
   IconInfoOutlineRegular: () => createElement('span', { 'aria-hidden': 'true' }),
   IconChevronDownOutlineRegular: ({ className }) => createElement('span', { className, 'data-chevron': 'true' }),
+  IconChevronUpOutlineRegular: ({ className }) => createElement('span', { className, 'data-chevron': 'up' }),
+  DisclosureRow: ({
+    icon, title, open, expandable, onToggle, running, expandOnRowClick,
+    previewChevron = expandable, keepContentWhenOpen = false, collapsedContent,
+    headerAccessory, children, className, rowClassName, titleClassName, chevronClassName,
+  }) => {
+    const rowExpands = expandable && expandOnRowClick;
+    const leading = open && expandable
+      ? createElement('span', { className: chevronClassName, 'data-chevron': 'up' })
+      : previewChevron
+        ? [createElement('span', { key: 'icon' }, icon), createElement('span', { key: 'chevron', className: chevronClassName, 'data-chevron': 'down' })]
+        : icon;
+    return createElement('div', { className, 'data-open': open || undefined, 'data-running': running || undefined, 'data-stub': 'disclosure-row' },
+      createElement('div', { className: 'stub-disclosure-header' },
+        createElement('div', {
+          className: rowClassName,
+          'data-disclosure-row': true,
+          'data-expandable': rowExpands || undefined,
+          role: rowExpands ? 'button' : undefined,
+          tabIndex: rowExpands ? 0 : undefined,
+          'aria-expanded': rowExpands ? open : undefined,
+          onClick: rowExpands ? onToggle : undefined,
+        },
+        expandable && !rowExpands
+          ? createElement('button', { type: 'button', 'aria-label': title, 'aria-expanded': open, onClick: onToggle }, leading)
+          : createElement('span', null, leading),
+        createElement('span', { className: titleClassName }, title),
+        (keepContentWhenOpen || !open) && collapsedContent),
+        headerAccessory),
+      open ? children : null);
+  },
   TextShimmer: ({ children }) => createElement('span', null, children),
   MarkdownDelegateProvider: ({ children }) => createElement('div', null, children),
   MarkdownText: ({ text }) => createElement('span', { 'data-markdown': text }, text),
@@ -244,8 +275,8 @@ function renderConfigCard() {
 const bodyText = () => container.querySelector('.dsh-notify-body')?.textContent ?? undefined;
 const timeText = () => container.querySelector('.dsh-notify-time')?.textContent ?? undefined;
 const hasChevron = () => container.querySelector('.dsh-notify-chevron') !== null;
-const chevronInDot = () => container.querySelector('.dsh-notify-dot .dsh-notify-chevron') !== null;
-const hasToggle = () => container.querySelector('.dsh-notify-toggle') !== null;
+const disclosureRow = () => container.querySelector('.dsh-notify-disclosure-row');
+const hasToggle = () => container.querySelector('.dsh-notify-disclosure-row[data-expandable]') !== null;
 const switchOf = (label) => container.querySelector('[role="switch"][aria-label="' + label + '"]') ?? undefined;
 const triggerOf = label => [...container.querySelectorAll('.my-dsh-choice > button.my-dsh-menu[aria-haspopup="menu"][data-variant="outline"]')]
   .find(button => button.getAttribute('aria-label').startsWith(label + ' · '));
@@ -513,7 +544,7 @@ await test('配置卡：阈值恢复默认失败时保留原值并把错误关�
 
 await test('只报摘要 + 圆点卡片：画圆点与标题行，没有正文', () => {
   reset({ summaryOnly: true });
-  renderCard();
+  renderCard({ data: { format: 'summary' } });
   assert.equal(bodyText(), undefined, '摘要模式不该画正文');
   assert.equal(hasChevron(), false, '摘要模式不该有折叠键');
   assert.equal(hasToggle(), false, '摘要模式不该有折叠按钮');
@@ -526,15 +557,15 @@ await test('只报摘要 + 圆点卡片：画圆点与标题行，没有正文',
 
 await test('旧 summaryRender blue 一次映射为圆点卡片', () => {
   reset({ summaryOnly: true, summaryRender: 'blue' });
-  renderCard();
+  renderCard({ data: { format: 'summary' } });
   assert.ok(container.querySelector('.dsh-notify-card') !== null);
   assert.equal(container.querySelector('.dsh-notify-card')?.getAttribute('data-tone'), 'card');
   assert.ok(container.querySelector('.dsh-notify-dot') !== null, 'blue 映射后带圆点');
 });
 
 await test('只报摘要：历史卡片没有标题时取正文首行当摘要', () => {
-  reset({ summaryOnly: true });
-  renderCard({ data: { title: undefined, message: '第一行\n第二行' } });
+  reset({ summaryOnly: false });
+  renderCard({ data: { format: 'summary', title: undefined, message: '第一行\n第二行' } });
   assert.equal(container.querySelector('.dsh-notify-title')?.textContent, '第一行');
   assert.equal(bodyText(), undefined, '摘要模式不该画正文');
 });
@@ -548,8 +579,8 @@ await test('空白标题回退正文首行，正文也为空白时用兜底文�
 });
 
 await test('只报摘要 + 纯文本：不画卡片，标题按普通段落渲染', () => {
-  reset({ summaryOnly: true, summaryRender: 'prose' });
-  renderCard();
+  reset({ summaryOnly: false, summaryRender: 'prose' });
+  renderCard({ data: { format: 'summary' } });
   assert.ok(container.querySelector('.dsh-notify-card') === null, '纯文本模式不该画卡片');
   assert.ok(container.querySelector('.dsh-notify-dot') === null, '纯文本模式不该画圆点');
   assert.ok(container.querySelector('.dsh-notify-time') === null, '纯文本模式不该画时间');
@@ -574,37 +605,62 @@ await test('未落定的卡片 aria-busy=true 并有可读状态，落定后切�
 });
 
 await test('纯文本未落定同样带 aria-busy 与可读状态', () => {
-  reset({ summaryOnly: true, summaryRender: 'prose' });
-  renderCard({ data: { settled: false } });
+  reset({ summaryOnly: false, summaryRender: 'prose' });
+  renderCard({ data: { format: 'summary', settled: false } });
   const prose = container.querySelector('.dsh-notify-prose');
   assert.equal(prose.getAttribute('aria-busy'), 'true');
   assert.equal(container.querySelector('.dsh-notify-sr-only[role="status"]')?.textContent, '正在汇报…');
 });
 
-await test('正文默认收起：折叠键长在圆点里，点圆点展开正文', () => {
+await test('正文默认收起：DisclosureRow 折叠行点击后展开正文', () => {
   reset({ bodyExpandedByDefault: false });
-  renderCard();
+  renderCard({ data: { format: 'structured' } });
   assert.equal(bodyText(), undefined, '收起时不该画正文');
-  assert.equal(hasToggle(), true, '收起时应当有折叠按钮');
-  assert.equal(chevronInDot(), true, '折叠键应当在圆点里');
-  click(container.querySelector('.dsh-notify-toggle'));
+  assert.equal(hasToggle(), true, '收起时应当有 DisclosureRow 折叠行');
+  assert.equal(hasChevron(), true, '折叠行带折叠箭头');
+  assert.equal(disclosureRow()?.getAttribute('aria-expanded'), 'false');
+  click(disclosureRow());
   assert.equal(bodyText(), '正文');
+  assert.equal(disclosureRow()?.getAttribute('aria-expanded'), 'true');
 });
 
-await test('正文默认展开：正文直接出现，圆点标成打开（悬停时箭头朝上）', () => {
+await test('正文默认展开：正文直接出现，DisclosureRow 标成打开并带向上箭头', () => {
   reset({ bodyExpandedByDefault: true });
-  renderCard();
+  renderCard({ data: { format: 'structured' } });
   assert.equal(bodyText(), '正文');
-  assert.equal(container.querySelector('.dsh-notify-dot')?.hasAttribute('data-open'), true);
-  assert.equal(chevronInDot(), true, '折叠键仍在圆点里，悬停时才显示');
+  assert.equal(container.querySelector('.dsh-notify-disclosure')?.hasAttribute('data-open'), true);
+  assert.equal(disclosureRow()?.getAttribute('aria-expanded'), 'true');
+  assert.equal(hasChevron(), true);
 });
 
-await test('始终展开：没有折叠按钮与折叠键，正文始终展开', () => {
+await test('始终展开：没有折叠行与折叠键，正文始终展开', () => {
   reset({ collapsible: false, bodyExpandedByDefault: false });
-  renderCard();
-  assert.equal(hasToggle(), false, '始终展开不该有折叠按钮');
+  renderCard({ data: { format: 'structured' } });
+  assert.equal(hasToggle(), false, '始终展开不该有可展开折叠行');
   assert.equal(hasChevron(), false, '始终展开不该有折叠键');
   assert.equal(bodyText(), '正文');
+});
+
+await test('历史卡 format 与全局 summaryOnly 解耦：切换只报摘要和纯文本配置不改写历史卡形态', () => {
+  reset({ summaryOnly: true, summaryRender: 'prose', bodyExpandedByDefault: true });
+  renderCard({ data: { format: 'structured', message: '结构化正文' } });
+  assert.ok(container.querySelector('.dsh-notify-card') !== null, '结构化卡不被全局纯文本配置改成段落');
+  assert.equal(container.querySelector('.dsh-notify-prose'), null);
+  assert.equal(bodyText(), '结构化正文');
+  reset({ summaryOnly: false, summaryRender: 'card', bodyExpandedByDefault: true });
+  renderCard({ data: { format: 'summary', message: '摘要卡残留正文' } });
+  assert.equal(bodyText(), undefined, '摘要卡即使带 message 也不渲染正文');
+  assert.equal(hasToggle(), false, '摘要卡不提供正文折叠');
+  assert.equal(container.querySelector('.dsh-notify-card')?.getAttribute('data-tone'), 'card');
+});
+
+await test('缺少 format 的旧卡片默认按 structured 处理并保留正文可见', () => {
+  reset({ summaryOnly: true, bodyExpandedByDefault: false });
+  renderCard({ data: { format: undefined, message: '旧正文' } });
+  assert.equal(bodyText(), undefined, '默认收起时不画正文');
+  assert.equal(hasToggle(), true, '旧卡仍可按正文折叠');
+  click(disclosureRow());
+  assert.equal(bodyText(), '旧正文');
 });
 
 await test('标题行时间默认不画，只剩圆点与标题', () => {
@@ -643,7 +699,7 @@ await test('预览：用同一示例卡片，默认收起时没有正文、有�
   assert.ok(previewCard() !== null);
   assert.equal(box.querySelector('.dsh-notify-title')?.textContent, '检查发布说明链接');
   assert.equal(box.querySelector('.dsh-notify-body'), null, '默认收起不画正文');
-  assert.ok(box.querySelector('.dsh-notify-toggle') !== null, '收起态有展开键');
+  assert.ok(box.querySelector('.dsh-notify-disclosure-row[data-expandable]') !== null, '收起态有展开行');
   assert.equal(box.querySelector('.dsh-notify-dot') !== null, true);
   assert.match(box.querySelector('[aria-live="polite"]')?.textContent ?? '', /预览：标题和正文，默认收起/);
 });
@@ -652,7 +708,7 @@ await test('预览：点开只在本地展开，不写入配置', () => {
   reset();
   renderConfigCard();
   assert.deepEqual(writes, []);
-  click(preview().querySelector('.dsh-notify-toggle'));
+  click(preview().querySelector('.dsh-notify-disclosure-row'));
   assert.match(preview().querySelector('.dsh-notify-body')?.textContent ?? '', /已核对 3 个链接/);
   assert.deepEqual(writes, []);
 });
@@ -666,7 +722,7 @@ await test('预览：正文显示三态即时变化', async () => {
   assert.deepEqual(writes, [{ ops: bodyOps(true, true), expectedRevision: 1 }]);
   choose('正文显示', '始终展开');
   await flush();
-  assert.equal(preview().querySelector('.dsh-notify-toggle'), null, '始终展开没有折叠键');
+  assert.equal(preview().querySelector('.dsh-notify-disclosure-row[data-expandable]'), null, '始终展开没有折叠行');
   assert.match(preview().querySelector('.dsh-notify-body')?.textContent ?? '', /已核对 3 个链接/);
   choose('正文显示', '默认收起');
   await flush();
@@ -879,13 +935,16 @@ await test('配置卡：不展示会话列表，修改默认值保留单独设�
   assert.deepEqual(configValue.sessionOverrides, overrides);
 });
 
-await test('配置晚到：默认展开在配置就绪后生效', () => {
+await test('配置晚到：就绪后按最新 bodyExpandedByDefault 生效，摘要卡不受加载态影响', () => {
   reset({ bodyExpandedByDefault: false });
   configStatus = 'loading';
-  renderCard();
-  assert.equal(bodyText(), undefined, '加载中先按收起');
-  configValue = { ...configValue, bodyExpandedByDefault: true };
+  renderCard({ data: { format: 'summary' } });
+  assert.equal(bodyText(), undefined, '摘要格式卡在配置加载中也不画正文');
   configStatus = 'ready';
+  act(() => { for (const listener of listeners) listener(); });
+  renderCard({ data: { format: 'structured' } });
+  assert.equal(bodyText(), undefined, '配置就绪且 bodyExpandedByDefault=false 时收起正文');
+  configValue = { ...configValue, bodyExpandedByDefault: true };
   act(() => { for (const listener of listeners) listener(); });
   assert.equal(bodyText(), '正文');
 });

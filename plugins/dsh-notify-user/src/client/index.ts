@@ -60,7 +60,6 @@ function removeStyles(): void {
 export function apply(ctx: ClientContext, config: SyncedConfig<PluginConfig>): void {
   const cardHooks: CardHooks = {
     collapsible: config.collapsible,
-    summaryOnly: config.summaryOnly,
     summaryRender: config.summaryRender,
     bodyExpandedByDefault: config.bodyExpandedByDefault,
     showTime: config.showTime,

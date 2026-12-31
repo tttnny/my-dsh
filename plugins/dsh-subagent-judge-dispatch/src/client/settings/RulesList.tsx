@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, Input, Menu, Switch, type MenuEntry,
+} from '@deepseek-ai/dsh-client-ui-primitives';
 import type { JudgeDispatchLocaleKey } from '../locales.ts';
 import { DESCRIPTION_MAX_CHARS, numberTypeRows } from '../../server/judge-prompt.ts';
 import {
@@ -30,8 +32,10 @@ export const RULES_LIST_CSS = `
   font: var(--dsw-font-xs-strong-13);
 }
 .dsh-judge-rule-description[data-missing] { color: var(--dsw-alias-state-warn-label); }
-.dsh-judge-rule-actions, .dsh-judge-rule-order { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.dsh-judge-rule-actions, .dsh-judge-rule-order { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
 .dsh-judge-rule-actions { gap: 8px; max-width: 100%; box-sizing: border-box; }
+.dsh-judge-rule-order { flex: none; }
+.dsh-judge-rule-order button { width: 28px; min-width: 28px; padding: 0; }
 .dsh-judge-rule-issues { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .dsh-judge-rule-issue { color: var(--dsw-alias-state-warn-label); font: var(--dsw-font-xxs-12); }
 .dsh-judge-rule-issue-disabled { color: var(--dsw-alias-label-secondary); }
@@ -52,7 +56,6 @@ export const RULES_LIST_CSS = `
   font: var(--dsw-font-xs-13);
 }
 .dsh-judge-rule-editor:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
-.dsh-judge-rule-id { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
 .dsh-judge-rule-count { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
 .dsh-judge-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
 .dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
@@ -115,13 +118,14 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
   const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
   const [modelQuery, setModelQuery] = useState('');
   const { provider, model, effort, modelChosen, option, efforts } = readModelSelection(state, selection);
+  const effortLabels = option?.effortLabels ?? {};
   const modelLabelText = t(scope === 'fixed' ? 'fixedModel.model' : 'rows.colModel');
   const effortLabelText = t(scope === 'fixed' ? 'fixedModel.effort' : 'rows.colEffort');
   const suffix = position === undefined ? '' : ` ${position}`;
   const modelText = model === '' ? t('rows.modelPlaceholder')
     : option === undefined ? [model, provider].filter(Boolean).join(' · ')
       : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
-  const effortText = selection.useDefaultEffort === true ? t('rows.effortDefault') : effort;
+  const effortText = selection.useDefaultEffort === true ? t('rows.effortDefault') : (effortLabels[effort] ?? effort);
   const selectedModel = modelChosen ? routeKey(provider, model) : undefined;
   const selectedEffort = selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`;
   const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
@@ -175,16 +179,10 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
           <Input
             type="text"
             className="dsh-judge-rule-effort"
-            value={selection.useDefaultEffort === true ? 'default' : effort}
-            readOnly={!state.writable}
+            value={selection.useDefaultEffort === true ? t('rows.useDefaultEffort') : effort}
+            readOnly
             placeholder={t('rows.effortPlaceholder')}
             aria-label={`${effortLabelText}${suffix}`}
-            onChange={(event) => onEffort(event.target.value)}
-            onBlur={() => {
-              if (!state.writable) return;
-              if (selection.useDefaultEffort === true) onEffort('default');
-              onCommit();
-            }}
           />
         ) : (
           <Menu
@@ -200,14 +198,13 @@ function ModelRouteFields({ state, t, selection, scope, position, onModel, onEff
             )}
             items={[
               { id: 'default', label: t('rows.useDefaultEffort') },
-              ...efforts.map((value) => ({ id: `effort:${value}`, label: value })),
-              { id: 'unset', label: t('rows.effortPlaceholder') },
+              ...efforts.map((value) => ({ id: `effort:${value}`, label: effortLabels[value] ?? value })),
             ]}
             selectedId={selectedEffort}
             onSelect={(id) => {
               setOpenMenu(null);
               if (id === selectedEffort) return;
-              onEffort(id === 'default' ? undefined : id === 'unset' ? '' : id.slice('effort:'.length));
+              onEffort(id === 'default' ? undefined : id.slice('effort:'.length));
               onCommit();
             }}
             onClose={() => setOpenMenu(null)}
@@ -277,12 +274,8 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
           )}
         </div>
         <div className="dsh-judge-rule-actions">
-          <Button
-            size="sm"
-            disabled={!state.writable}
-            aria-label={`${t('rows.duplicate')} ${position}`}
-            onClick={() => dispatchCardStore.duplicateRow(index)}
-          >{t('rows.duplicate')}</Button>
+          <Switch checked={draft.enabled} onChange={(next) => dispatchCardStore.toggleRow(index, next)}
+            label={`${t('rows.enabled')} ${position}`} disabled={!state.writable} />
           <Button
             size="sm"
             className="my-dsh-fold"
@@ -294,16 +287,22 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
               setEditingDescription(!editingDescription);
             }}
           >{editLabel}</Button>
-          <Switch checked={draft.enabled} onChange={(next) => dispatchCardStore.toggleRow(index, next)}
-            label={`${t('rows.enabled')} ${position}`} disabled={!state.writable} />
+          <Button
+            size="sm"
+            disabled={!state.writable}
+            aria-label={`${t('rows.duplicate')} ${position}`}
+            onClick={() => dispatchCardStore.duplicateRow(index)}
+          >{t('rows.duplicate')}</Button>
           <div className="dsh-judge-rule-order">
-            <Button size="sm" data-direction="up" disabled={!state.writable || index === 0}
+            <Button variant="ghost" size="sm" data-direction="up" disabled={!state.writable || index === 0}
+              title={`${t('rows.moveUp')} ${position}`}
               aria-label={`${t('rows.moveUp')} ${position}`} onClick={(event) => onMove('up', event.currentTarget)}>
-              {t('rows.moveUp')}
+              <IconChevronUpOutlineRegular size={14} />
             </Button>
-            <Button size="sm" data-direction="down" disabled={!state.writable || index === state.rows.length - 1}
+            <Button variant="ghost" size="sm" data-direction="down" disabled={!state.writable || index === state.rows.length - 1}
+              title={`${t('rows.moveDown')} ${position}`}
               aria-label={`${t('rows.moveDown')} ${position}`} onClick={(event) => onMove('down', event.currentTarget)}>
-              {t('rows.moveDown')}
+              <IconChevronDownOutlineRegular size={14} />
             </Button>
           </div>
           <Button size="sm" disabled={!state.writable} aria-label={`${t('rows.remove')} ${position}`}
@@ -329,7 +328,6 @@ function RuleRow({ draft, index, number, state, t, onMove }: {
           <span className="dsh-judge-rule-count">{t('rows.descriptionCount')
             .replace('{count}', String(Array.from(draft.description).length))
             .replace('{max}', String(DESCRIPTION_MAX_CHARS))}</span>
-          {draft.stableId && <span className="dsh-judge-rule-id">{t('rows.stableId').replace('{id}', () => draft.stableId ?? '')}</span>}
         </>
       )}
 

@@ -57,15 +57,6 @@ export function ModelPickerHost({
   const live = useMemo(() => selectionOf(state), [state]);
   const facts = useSyncExternalStore((listener) => factsSource.subscribe(listener), () => factsSource.getSnapshot());
   const open = available && request.sessionId === sessionId;
-  useEffect(() => {
-    const trigger = request.returnFocus;
-    if (!open || trigger === undefined) return;
-    return () => {
-      if (picker.getSnapshot().sessionId === null && trigger.isConnected && !trigger.closest('[inert], [hidden]')) {
-        trigger.focus({ preventScroll: true });
-      }
-    };
-  }, [open, picker, request]);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -118,11 +109,9 @@ export function ModelPickerHost({
     for (const group of state.groups) {
       for (const model of group.models) known.add(modelKey(group.id, model.id));
     }
-    const failed = new Set<string>(state.failures.map((failure: { id: string }) => failure.id));
-    return (provider: string, model: string): boolean =>
-      failed.has(provider) || known.has(modelKey(provider, model));
-  }, [state.groups, state.failures]);
-  const canCleanup = state.status === 'ready' && state.error === null;
+    return (provider: string, model: string): boolean => known.has(modelKey(provider, model));
+  }, [state.groups]);
+  const canCleanup = state.status === 'ready' && state.error === null && state.failures.length === 0;
   const staleCount = canCleanup
     ? favorites.length - keepKnownFavorites(favorites, keepRecord).length
       + memory.length - keepKnownEfforts(memory, keepRecord).length

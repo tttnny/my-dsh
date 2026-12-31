@@ -30,7 +30,8 @@ import {
   LogStore, LOG_KEEP, LOG_PAGE_LIMIT, LOG_FILE_MAX_BYTES, LOG_TASK_MAX_BYTES, LOG_DESCRIPTION_MAX_BYTES,
 } from '../src/server/log-store.ts';
 import { readConfigRows, readConfigState } from '../src/server/config.ts';
-import { readDelegatedTask } from '../src/server/identity.ts';
+import { isSubagent, readDelegatedTask } from '../src/server/identity.ts';
+import { choiceFor, resolveSessionChoice } from '../src/enablement.ts';
 import { JudgeBudget } from '../src/server/judge-budget.ts';
 import { createJudgePolicy } from '../src/server/judge-policy.ts';
 import { isInsecureHttpEndpoint, resolveEndpointUrl } from '../src/server/endpoint.ts';
@@ -39,7 +40,6 @@ import {
   LOG_ROUTE_PATH,
   PROBE_ROUTE_PATH,
 } from '../src/server/router.ts';
-import { KEY_STATUS_ROUTE_PATH } from '../src/contract.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -101,7 +101,6 @@ function routeFor(path, overrides = {}) {
   const route = createFetchRoutes({
     log: () => ({ entries: [], recovered: false }),
     probe: async () => ({ ok: false, latencyMs: 0, reason: 'unconfigured' }),
-    keyConfigured: async () => false,
     ...overrides,
   }).find((candidate) => candidate.path === path);
   assert.ok(route, `路由已注册：${path}`);
@@ -1184,10 +1183,12 @@ await test('日志路由：接口只回最近 10 条，不是文件里的全部'
   assert.equal(body.entries[0].typeId, 40, '新的在前');
 });
 
-await test('密钥状态路由只返回是否已配置', async () => {
-  const route = routeFor(KEY_STATUS_ROUTE_PATH, { keyConfigured: async () => true });
-  const response = await route.fetch(new Request(`http://host${KEY_STATUS_ROUTE_PATH}`), {});
-  assert.deepEqual(await response.json(), { configured: true });
+await test('HTTP 路由只保留日志与试通，不再暴露 key-status', () => {
+  const routes = createFetchRoutes({
+    log: () => ({ entries: [], recovered: false }),
+    probe: async () => ({ ok: false, latencyMs: 0, reason: 'unconfigured' }),
+  });
+  assert.deepEqual(routes.map((route) => route.path), [LOG_ROUTE_PATH, PROBE_ROUTE_PATH]);
 });
 
 function policyRefs(overrides = {}) {
@@ -1212,8 +1213,7 @@ function budgetRun(fn) {
   return Promise.resolve().then(() => fn(budget)).finally(() => budget.dispose());
 }
 
-await test('listModels 缓存：TTL 内复用、过期刷新，且应用前最终目录检查始终实时查询', async () => {
-  let clock = 0;
+await test('单次决策共享目录快照：预检与最终确认不重复拉取，跨决策重新读取', async () => {
   const events = [];
   const llm = {
     listModels: async (provider) => { events.push(`list:${provider}`); return [{ id: 'm1' }]; },
@@ -1221,11 +1221,10 @@ await test('listModels 缓存：TTL 内复用、过期刷新，且应用前最�
   };
   const policy = createJudgePolicy({
     refs: policyRefs(), llm: () => llm, resolveKey: async () => 'key',
-    now: () => clock, catalogCacheTtlMs: 3000,
   });
-  const plan = policy.prepare(policy.settings());
-  assert.notEqual(typeof plan, 'string');
   const runPipeline = () => budgetRun(async (budget) => {
+    const plan = policy.prepare(policy.settings());
+    assert.notEqual(typeof plan, 'string');
     const result = await policy.evaluateFixed(plan, budget, {});
     if (result.kind !== 'ready') return result;
     const reason = await policy.checkFinalRoute(plan, result.match.route, budget);
@@ -1235,21 +1234,45 @@ await test('listModels 缓存：TTL 内复用、过期刷新，且应用前最�
   const first = await runPipeline();
   assert.equal(first.kind, 'ready');
   assert.equal(first.finalReason, undefined);
-  assert.deepEqual(events, ['list:p1', 'resolve', 'list:p1']);
+  assert.deepEqual(events, ['list:p1', 'resolve'], '一次决策内预检与最终确认共用目录快照');
 
-  clock = 1000;
   events.length = 0;
-  const cached = await runPipeline();
-  assert.equal(cached.kind, 'ready');
-  assert.deepEqual(events, ['resolve', 'list:p1'], 'TTL 内预检复用目录，最终检查仍实时查询一次');
-
-  clock = 4500;
-  events.length = 0;
-  await runPipeline();
-  assert.deepEqual(events, ['list:p1', 'resolve', 'list:p1'], 'TTL 过期后预检重新拉取目录');
+  const second = await runPipeline();
+  assert.equal(second.kind, 'ready');
+  assert.deepEqual(events, ['list:p1', 'resolve'], '跨决策重新读取目录，不残留 TTL 缓存');
 });
 
-await test('listModels 缓存：并发共享在途请求、失败结果不缓存', async () => {
+await test('同一决策内候选筛选、预检与最终确认只拉一次 listModels', async () => {
+  const judgeRefs = policyRefs({
+    takeoverMode: 'judge', endpointUrl: 'http://judge.invalid', judgeModel: 'jm',
+    rows: [{ enabled: true, description: '机械修改', provider: 'p1', model: 'm1', effort: 'low' }],
+  });
+  let listCalls = 0;
+  const llm = {
+    listModels: async () => { listCalls += 1; return [{ id: 'm1' }]; },
+    resolveCallConfig: async (route) => route,
+  };
+  const policy = createJudgePolicy({
+    refs: judgeRefs,
+    llm: () => llm,
+    resolveKey: async () => 'key',
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ answers: { task_type: { choice: '1' } } });
+  try {
+    await budgetRun(async (budget) => {
+      const plan = policy.prepare(policy.settings());
+      const result = await policy.evaluate(plan, { label: '机械修改', text: '改一行' }, budget, {});
+      assert.equal(result.kind, 'ready');
+      assert.equal(await policy.checkFinalRoute(plan, result.match.route, budget), undefined);
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(listCalls, 1);
+});
+
+await test('单次决策内并发评估共享在途目录请求，失败结果不缓存', async () => {
   const gate = Promise.withResolvers();
   let calls = 0;
   const llm = {
@@ -1262,14 +1285,17 @@ await test('listModels 缓存：并发共享在途请求、失败结果不缓存
   };
   const policy = createJudgePolicy({ refs: policyRefs(), llm: () => llm, resolveKey: async () => 'key' });
   const plan = policy.prepare(policy.settings());
-  const running = [
-    budgetRun((budget) => policy.evaluateFixed(plan, budget, {})),
-    budgetRun((budget) => policy.evaluateFixed(plan, budget, {})),
-  ];
+  const running = budgetRun(async (budget) => {
+    const [a, b] = await Promise.all([
+      policy.evaluateFixed(plan, budget, {}),
+      policy.evaluateFixed(plan, budget, {}),
+    ]);
+    return [a, b];
+  });
   await new Promise((resolveTick) => setTimeout(resolveTick, 0));
-  assert.equal(calls, 1, '同一波并发评估共享同一次 listModels');
+  assert.equal(calls, 1, '同一决策内并发评估共享同一次 listModels');
   gate.resolve();
-  const results = await Promise.all(running);
+  const results = await running;
   assert.deepEqual(results.map((result) => result.kind), ['ready', 'ready']);
 
   let failNext = true;
@@ -1288,7 +1314,7 @@ await test('listModels 缓存：并发共享在途请求、失败结果不缓存
   assert.equal(failed.kind, 'keep');
   assert.equal(failed.reason, 'catalog-unavailable');
   const retried = await budgetRun((budget) => failingPolicy.evaluateFixed(failPlan, budget, {}));
-  assert.equal(retried.kind, 'ready', '失败的 listModels 立即失效，下次重新拉取');
+  assert.equal(retried.kind, 'ready', '失败的 listModels 不留在快照里，重试重新拉取');
   assert.equal(failCalls, 2);
 });
 
@@ -1301,7 +1327,7 @@ await test('显式路由参数：model、provider、reasoning_effort 任一非�
   const child = {
     id: 'child-1', options: { subagentDepth: 1 },
     session: {
-      header: { id: 'child-1', parentSession: 'session-main', delegationDepth: 1 },
+      header: { id: 'child-1', parentSession: 'session-main', origin: 'subagent', delegationDepth: 1 },
       snapshotEvents: () => [{ type: 'subagent/descriptor', data: { label: task.description } }],
     },
   };
@@ -1317,6 +1343,39 @@ await test('显式路由参数：model、provider、reasoning_effort 任一非�
     const parent = parentOf(extra, extra.reasoning_effort ? 'subagent_fork' : 'subagent');
     assert.equal(readDelegatedTask(child, () => parent, false)?.hasExplicitModel, expected, JSON.stringify(extra));
   }
+});
+
+await test('会话覆盖三态与遗留值解析：when-unspecified 保留非强制、布尔 true 不随全局模式漂移', () => {
+  const resolve = (value, enabled = true, mode = 'judge', forceRoute = true, overrides = { s: value }) =>
+    resolveSessionChoice(overrides, enabled, mode, forceRoute, 's');
+  assert.deepEqual(resolve('when-unspecified', true, 'judge', true), { choice: 'judge', forceRoute: false });
+  assert.deepEqual(resolve('when-unspecified', true, 'judge', false), { choice: 'judge', forceRoute: false });
+  assert.deepEqual(resolve('force', true, 'judge', false), { choice: 'judge', forceRoute: true });
+  assert.deepEqual(resolve(true, false, 'judge', true), { choice: 'judge', forceRoute: true });
+  assert.deepEqual(resolve(true, true, 'fixed', true), { choice: 'judge', forceRoute: true });
+  assert.equal(choiceFor({ s: true }, true, 'fixed', 's'), 'judge');
+  assert.equal(choiceFor({ s: false }, true, 'judge', 's'), 'off');
+  assert.equal(choiceFor({ s: 'off' }, true, 'judge', 's'), 'off');
+  assert.deepEqual(resolve('off', true, 'judge', true), { choice: 'off', forceRoute: true });
+  assert.deepEqual(resolve('fixed', true, 'judge', false), { choice: 'fixed', forceRoute: false });
+  assert.deepEqual(resolve('judge', true, 'judge', false), { choice: 'judge', forceRoute: false });
+  assert.deepEqual(resolve(undefined, true, 'fixed', false), { choice: 'fixed', forceRoute: false });
+  assert.deepEqual(resolve(undefined, false, 'fixed', true), { choice: 'off', forceRoute: true });
+  assert.equal(choiceFor({ s: 'when-unspecified' }, true, 'judge', 's'), 'judge');
+  assert.equal(choiceFor({ s: true }, true, 'judge', 'other'), 'judge');
+});
+
+await test('isSubagent 只按 header.origin === subagent 判定，不误伤 side、rewind 或旧深度字段', () => {
+  const agentWith = (header, options = {}) => ({
+    id: header.id ?? 'a', options,
+    session: { header, snapshotEvents: () => [] },
+  });
+  assert.equal(isSubagent(agentWith({ id: 'c1', origin: 'subagent' })), true);
+  assert.equal(isSubagent(agentWith({ id: 'c2', origin: 'subagent', delegationDepth: 2, parentSession: 'p' })), true);
+  assert.equal(isSubagent(agentWith({ id: 's1', origin: 'side', parentSession: 'p', delegationDepth: 2 }, { subagentDepth: 2 })), false);
+  assert.equal(isSubagent(agentWith({ id: 'r1', origin: 'rewind', parentSession: 'p', delegationDepth: 1 }, { subagentDepth: 1 })), false);
+  assert.equal(isSubagent(agentWith({ id: 'legacy', parentSession: 'p', delegationDepth: 1 }, { subagentDepth: 1 })), false);
+  assert.equal(isSubagent(agentWith({ id: 'top' })), false);
 });
 
 console.log(`${passed}/${total} passed`);

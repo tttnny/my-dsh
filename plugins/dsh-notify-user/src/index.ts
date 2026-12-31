@@ -34,25 +34,30 @@ const MESSAGE_PARAMETER = {
   description: "The details behind the title, without repeating it: a short paragraph plus a few bullet points of light Markdown, in the user's language, under 1000 characters.",
 } as const;
 
-const OUTPUT = {
-  schema: {
-    type: 'object' as const,
-    additionalProperties: false,
-    properties: {
-      ok: {
-        type: 'boolean' as const,
-        description: 'Whether the update was recorded.',
-      },
+const OUTPUT_SCHEMA = {
+  type: 'object' as const,
+  additionalProperties: false,
+  properties: {
+    ok: {
+      type: 'boolean' as const,
+      description: 'Whether the update was recorded.',
     },
   },
+};
+
+const outputOf = (summaryOnly: boolean) => ({
+  schema: OUTPUT_SCHEMA,
   render: () => [{ type: 'text' as const, text: 'Update shown in the conversation.' }],
   presentationMeta: (args: unknown) => {
     const update = parseUpdate(args);
-    const meta: Record<string, string> = { message: update?.message ?? '' };
-    if (update?.title !== undefined) meta['title'] = update.title;
-    return meta;
+    return {
+      dshNotifyUser: true,
+      format: summaryOnly ? ('summary' as const) : ('structured' as const),
+      message: update?.message ?? '',
+      ...update?.title === undefined ? {} : { title: update.title },
+    };
   },
-};
+});
 
 const DETAILED_DESCRIPTION = 'Send the user a short progress update without ending your turn. Use it when you have been working through several tool calls, when you finish a stage or change direction, or when you find something the user should know before you finish. Do not use it for the final answer: findings that belong in the reply still go in the reply.';
 
@@ -65,7 +70,7 @@ function notifyTool(summaryOnly: boolean): ToolDefinition {
     parameters: summaryOnly
       ? { title: { ...TITLE_PARAMETER, required: true } }
       : { title: TITLE_PARAMETER, message: MESSAGE_PARAMETER },
-    output: OUTPUT,
+    output: outputOf(summaryOnly),
     isConcurrencySafe: () => true,
     async execute() {
       return { ok: true };

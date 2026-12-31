@@ -252,15 +252,21 @@ await test('只报摘要开关合并进来后重注册工具，无关路径不�
   assert.match(after.description, /one-line progress update/);
   h.ctx.emit('loader/volatile-update', [['nudgeAfterPtc']]);
   assert.equal(h.ctx.tools.get('notify_user'), after);
+  assert.deepEqual(before.output.presentationMeta({ message: 'M' }, { ok: true }), {
+    dshNotifyUser: true, format: 'structured', message: 'M',
+  });
+  assert.deepEqual(after.output.presentationMeta({ title: 'S' }, { ok: true }), {
+    dshNotifyUser: true, format: 'summary', title: 'S', message: '',
+  });
 });
 
 await test('执行返回 ok，render 与 presentationMeta 对得上', async () => {
   const value = await first.tool.execute({ title: 'T', message: 'M' }, { signal: new AbortController().signal });
   assert.deepEqual(value, { ok: true });
   assert.deepEqual(first.tool.output.render({ title: 'T', message: 'M' }, value), [{ type: 'text', text: 'Update shown in the conversation.' }]);
-  assert.deepEqual(first.tool.output.presentationMeta({ title: 'T', message: 'M' }, value), { title: 'T', message: 'M' });
-  assert.deepEqual(first.tool.output.presentationMeta({ message: 'M' }, value), { message: 'M' });
-  assert.deepEqual(first.tool.output.presentationMeta({ title: '  T  ', message: ' M ' }, value), { title: 'T', message: ' M ' });
+  assert.deepEqual(first.tool.output.presentationMeta({ title: 'T', message: 'M' }, value), { dshNotifyUser: true, format: 'structured', title: 'T', message: 'M' });
+  assert.deepEqual(first.tool.output.presentationMeta({ message: 'M' }, value), { dshNotifyUser: true, format: 'structured', message: 'M' });
+  assert.deepEqual(first.tool.output.presentationMeta({ title: '  T  ', message: ' M ' }, value), { dshNotifyUser: true, format: 'structured', title: 'T', message: ' M ' });
 });
 
 await test('包内 cordis.patch.yml 只有一条装配行，id 与包名各自独立地对上', () => {

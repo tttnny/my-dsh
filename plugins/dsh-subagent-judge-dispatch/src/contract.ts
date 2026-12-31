@@ -22,7 +22,6 @@ export const BUNDLE_NAME = '@lynn123411/dsh-subagent-judge-dispatch';
 const BASE_PATH = '/api/dsh-subagent-judge-dispatch';
 export const LOG_ROUTE_PATH = `${BASE_PATH}/log`;
 export const PROBE_ROUTE_PATH = `${BASE_PATH}/probe`;
-export const KEY_STATUS_ROUTE_PATH = `${BASE_PATH}/key-status`;
 
 export type ProbeResult = ProbeOutcome;
 

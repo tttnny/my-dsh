@@ -28,12 +28,7 @@ function ownEventsOf(session: SessionLike): readonly SessionEventLike[] {
 }
 
 export function isSubagent(agent: AgentLike): boolean {
-  const fromHeader = agent.session.header.delegationDepth;
-  const fromOptions = (agent.options as { readonly subagentDepth?: number } | undefined)?.subagentDepth;
-  return Math.max(
-    typeof fromHeader === 'number' && Number.isSafeInteger(fromHeader) ? fromHeader : 0,
-    typeof fromOptions === 'number' && Number.isSafeInteger(fromOptions) ? fromOptions : 0,
-  ) >= 1;
+  return agent.session.header.origin === 'subagent';
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

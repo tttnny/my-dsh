@@ -267,7 +267,7 @@ export async function checkRepository({ json, install, comments, scoped, package
     runCheck('（工具帮助契约）', 'test-tool-help.mjs', ['--test']);
     runCheck('（代理文档）', 'agent-docs.mjs');
     runCheck('（代理文档回归）', 'test-agent-docs.mjs', ['--test']);
-    runCheck('（Cordis 0.4.0 契约）', 'cordis-contract.mjs');
+    runCheck('（Cordis 运行时契约）', 'cordis-contract.mjs');
     runCheck('（Cordis 契约回归）', 'test-cordis-contract.mjs', ['--test']);
     runCheck('（宿主包面与清单契约）', 'host-package-contract.mjs');
     runCheck('（宿主包面契约回归）', 'test-host-package-contract.mjs', ['--test']);

@@ -3,6 +3,8 @@ import { IconCheckOutlineRegular, IconChevronRightOutlineRegular, MenuGroup, Sta
 import type { ModelDirectoryState, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { FAVORITES_KEY, isFavorite, readFavorites } from './favorites.ts'
+import { EFFORTS_KEY, effortFor, readEfforts, type RememberedEffort } from './effort-memory.ts'
+import { rememberedEffortLabel } from './model-policy.ts'
 import { RECENT_KEY, readRecent } from './recent.ts'
 import { storageOf } from './safe-storage.ts'
 import type { PickerStore } from './picker-state.ts'
@@ -58,6 +60,7 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
   const state = useSyncExternalStore<ModelDirectoryState>((listener) => directory.subscribe(listener), () => directory.getSnapshot())
   const [favorites, setFavorites] = useState(() => readFavorites(storageOf()))
   const [recent, setRecent] = useState(() => readRecent(storageOf()))
+  const [memory, setMemory] = useState<readonly RememberedEffort[]>(() => readEfforts(storageOf()))
   const open = useRef(false)
   useLayoutEffect(() => {
     open.current = true
@@ -65,10 +68,11 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
   }, [])
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
-      if (event.key !== null && event.key !== FAVORITES_KEY && event.key !== RECENT_KEY) return
+      if (event.key !== null && event.key !== FAVORITES_KEY && event.key !== RECENT_KEY && event.key !== EFFORTS_KEY) return
       const storage = storageOf()
       if (event.key === null || event.key === FAVORITES_KEY) setFavorites(readFavorites(storage))
       if (event.key === null || event.key === RECENT_KEY) setRecent(readRecent(storage))
+      if (event.key === null || event.key === EFFORTS_KEY) setMemory(readEfforts(storage))
     }
     window.addEventListener('storage', onStorage)
     return () => { window.removeEventListener('storage', onStorage) }
@@ -119,6 +123,7 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
 
   const renderModel = (provider: string, model: CatalogModel, selected: boolean) => {
     const pending = state.pending !== null && sameModel(state.pending, provider, model.id)
+    const effortLabel = rememberedEffortLabel(provider, model.reasoning, effortFor(memory, provider, model.id))
     return <button
       key={`${provider}/${model.id}`}
       type="button"
@@ -135,6 +140,7 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
         <span className={css.quickName}>{model.name}</span>
         {model.badge !== undefined && <Tag className={css.quickBadge} tone={model.badge.tone}>{resolveText(model.badge.text)}</Tag>}
       </span>
+      {effortLabel !== undefined && <span className={css.quickEffort}>{effortLabel}</span>}
       <span className={css.quickCheck} aria-hidden="true">
         {pending ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
       </span>

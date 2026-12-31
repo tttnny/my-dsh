@@ -7,7 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-persistence';
 import type {} from '@deepseek-ai/dsh-settings';
 import type { ProbeResult } from './contract.ts';
-import { choiceFor, SETTINGS_NAMESPACE, type SessionChoice } from './enablement.ts';
+import { resolveSessionChoice, SETTINGS_NAMESPACE } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
 import {
   hasRecordedRoute,
@@ -40,6 +40,7 @@ interface RouteSelection extends ModelRoute {
 }
 
 const JUDGED_LIMIT = 500;
+const ROOT_ID_CACHE_LIMIT = 512;
 
 class JudgedChildren {
   private readonly seen = new Set<string>();
@@ -60,6 +61,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
   const log = new LogStore();
   const lifetime = new AbortController();
   const judged = new JudgedChildren();
+  const rootIds = new Map<string, string>();
   void log.init();
 
   const credentials = createJudgeCredentials(ctx.credentials);
@@ -91,15 +93,15 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
     let taskText: string | undefined;
     let stage: DispatchLogStage = 'eligibility';
     const hasOverrides = (settings: ReturnType<typeof policy.settings>) => Object.keys(settings.sessionOverrides ?? {}).length > 0;
-    const choiceOf = (settings: ReturnType<typeof policy.settings>): SessionChoice =>
-      rootId !== undefined || !hasOverrides(settings)
-        ? choiceFor(settings.sessionOverrides, settings.enabled, settings.takeoverMode, rootId)
-        : 'off';
     const sessionSettings = (settings: ReturnType<typeof policy.settings>) => {
-      const choice = choiceOf(settings);
-      return choice === 'off' ? undefined : { ...settings, takeoverMode: choice };
+      if (rootId === undefined && hasOverrides(settings)) return undefined;
+      const resolved = resolveSessionChoice(
+        settings.sessionOverrides, settings.enabled, settings.takeoverMode, settings.forceRoute, rootId,
+      );
+      return resolved.choice === 'off'
+        ? undefined : { ...settings, takeoverMode: resolved.choice, forceRoute: resolved.forceRoute };
     };
-    const dispatchEnabled = (settings: ReturnType<typeof policy.settings>) => choiceOf(settings) !== 'off';
+    const dispatchEnabled = (settings: ReturnType<typeof policy.settings>) => sessionSettings(settings) !== undefined;
     const finish = (
       status: DispatchLogStatus, reason?: DispatchLogReason, matched?: TypeRow, metrics?: JudgeMetrics, selected?: RouteSelection,
     ) => {
@@ -121,10 +123,22 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
       const lookup = (id: string) => ctx.sessions.get(id as SessionId) as SessionLike | undefined;
       const parentId = agent.session.header.parentSession;
       if (resolveRoot && parentId) {
-        rootId = await budget.run(() => resolveRootSessionId(parentId, async (id) => {
-          budget.check();
-          return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id as SessionId))?.header;
-        }));
+        const cached = rootIds.get(parentId);
+        if (cached !== undefined) {
+          rootId = cached;
+        } else {
+          rootId = await budget.run(() => resolveRootSessionId(parentId, async (id) => {
+            budget.check();
+            return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id as SessionId))?.header;
+          }));
+          if (rootId !== undefined) {
+            if (rootIds.size >= ROOT_ID_CACHE_LIMIT) {
+              const oldest = rootIds.keys().next();
+              if (!oldest.done) rootIds.delete(oldest.value);
+            }
+            rootIds.set(parentId, rootId);
+          }
+        }
         settings = policy.settings();
       }
       if (judged.has(agent.id)) return;
@@ -210,7 +224,6 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
       log: () => log.readLatestWithRecovery(),
-      keyConfigured: () => credentials.configured(policy.settings().endpointUrl),
       probe: async (signal): Promise<ProbeResult> => {
         const snapshot = policy.settings();
         const budget = new JudgeBudget(cancelWith(signal));

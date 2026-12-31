@@ -89,6 +89,8 @@ export function checkClientManifestSurface(relPath, pkg, snapshot = loadSnapshot
 const REMOVED_MODULE_SPECS = new Set([
   '@deepseek-ai/dsh-ptc-runtime-node/configuration',
   '@deepseek-ai/dsh-api-session-controller/client/directories',
+  '@deepseek-ai/dsh-web-app/presets/cordis.patch.yml',
+  '@deepseek-ai/dsh-sdk-preset/presets/cordis.patch.yml',
 ]);
 const REMOVED_PACKAGE_PREFIXES = [
   '@deepseek-ai/dsh-agent-tool-presentation',
@@ -143,6 +145,15 @@ function walkFiles(dir, root, predicate, out) {
   }
 }
 
+export function checkWorkflowTargetDsh(relPath, text, snapshot = loadSnapshot()) {
+  const match = /TARGET_DSH_VERSION \|\| '([^']+)'/u.exec(text);
+  if (!match) return [{ line: 1, message: `${relPath} 未找到 vars.TARGET_DSH_VERSION 默认版本声明` }];
+  if (match[1] !== snapshot.dshVersion) {
+    return [{ line: 1, message: `${relPath} 默认 TARGET_DSH 内核 ${match[1]} 与离线快照 ${snapshot.dshVersion} 不一致` }];
+  }
+  return [];
+}
+
 export function runHostPackageContract(root = repoRoot(import.meta.dirname), snapshot = loadSnapshot()) {
   const issues = [];
   const add = (file, list) => {
@@ -177,6 +188,10 @@ export function runHostPackageContract(root = repoRoot(import.meta.dirname), sna
   walkFiles(join(root, 'plugins'), root, rel => /\.(?:[cm]?[jt]sx?)$/u.test(rel), sourceFiles);
   const ts = requireParser()('typescript');
   for (const rel of sourceFiles) add(rel, checkModuleSurface(rel, readFileSync(join(root, rel), 'utf8'), ts));
+  for (const rel of ['.github/workflows/check.yml', '.github/workflows/publish.yml']) {
+    const path = join(root, rel);
+    if (existsSync(path)) add(rel, checkWorkflowTargetDsh(rel, readFileSync(path, 'utf8'), snapshot));
+  }
   return issues;
 }
 

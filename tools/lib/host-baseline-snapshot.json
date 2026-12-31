@@ -1,6 +1,6 @@
 {
-  "dshVersion": "0.4.0-rc.1",
-  "sourceTag": "dsh-v0.4.0-rc.1",
+  "dshVersion": "0.4.1-alpha.1",
+  "sourceTag": "dsh-v0.4.1-alpha.1",
   "packageNames": [
     "@deepseek-ai/cordis",
     "@deepseek-ai/cordis-element",
@@ -170,6 +170,7 @@
     "@deepseek-ai/dsh-cua-mcp",
     "@deepseek-ai/dsh-cua-windows",
     "@deepseek-ai/dsh-deepseek-account",
+    "@deepseek-ai/dsh-deepseek-account-notifications",
     "@deepseek-ai/dsh-deepseek-auth",
     "@deepseek-ai/dsh-deepseek-chat-import",
     "@deepseek-ai/dsh-deepseek-llm-api-extensions",
@@ -370,6 +371,7 @@
     "@deepseek-ai/dsh-shared-texture",
     "@deepseek-ai/dsh-shell",
     "@deepseek-ai/dsh-shell-env",
+    "@deepseek-ai/dsh-shell-local",
     "@deepseek-ai/dsh-skill",
     "@deepseek-ai/dsh-skill-badge",
     "@deepseek-ai/dsh-skill-filesystem",
@@ -413,6 +415,7 @@
     "@deepseek-ai/dsh-tool-bash-persistent",
     "@deepseek-ai/dsh-tool-call-timeout-policy",
     "@deepseek-ai/dsh-tool-cordis",
+    "@deepseek-ai/dsh-tool-cua",
     "@deepseek-ai/dsh-tool-document",
     "@deepseek-ai/dsh-tool-fs",
     "@deepseek-ai/dsh-tool-fs-search",
@@ -623,6 +626,7 @@
     "sidebar.workspaces.header.action",
     "sidebar.workspaces.session.menu.item",
     "sidebar.workspaces.session.row.action",
+    "tool.call.annotation",
     "tool.call.images",
     "tool.call.toolview",
     "tool.view.cordis",
@@ -636,6 +640,7 @@
     "react-dom",
     "react-dom/client",
     "@deepseek-ai/cordis",
+    "cordis",
     "zod",
     "@tanstack/react-virtual",
     "@deepseek-ai/dsh-client-store",
@@ -685,9 +690,24 @@
       "PROFILE_TEMPLATES"
     ],
     "@deepseek-ai/dsh-llm": [
-      "BlockAssembler",
       "callConfigEquals",
+      "BlockAssembler",
+      "CONTEXT_WINDOW_EXCEEDED_CODE",
+      "MessageId",
+      "ToolCallId",
+      "createAssistantMessage",
+      "createSystemMessage",
+      "createToolResultMessage",
       "createUserMessage"
+    ],
+    "@deepseek-ai/dsh-fs-patch": [
+      "parsePatch"
+    ],
+    "@deepseek-ai/dsh-token-meter/estimate": [
+      "estimateMessage"
+    ],
+    "@deepseek-ai/dsh-sandbox": [
+      "writableRoots"
     ],
     "@deepseek-ai/dsh-session-format": [
       "sessionFormatLogFilename"
@@ -765,6 +785,9 @@
       "isLoopbackHost",
       "normalizeBindAddress"
     ],
+    "@deepseek-ai/dsh-permission-presets": [
+      "AUTO_PRESET"
+    ],
     "@deepseek-ai/dsh-mcp-manager/server": [
       "Config"
     ],
@@ -782,6 +805,7 @@
       "createScope",
       "scopeChainOf",
       "scopeOf",
+      "scopeParentOf",
       "scopeTarget"
     ],
     "@deepseek-ai/dsh-session": [
@@ -816,6 +840,9 @@
       "ToolContextUnavailableError",
       "RUN_CODE_NAME"
     ],
+    "@deepseek-ai/dsh-tools/pipeline": [
+      "AgentToolRegistry"
+    ],
     "@deepseek-ai/dsh-timeout": [
       "deadline",
       "timeoutOf"
@@ -827,127 +854,6 @@
       "searchMetaFromValue"
     ]
   },
-  "guideAddedCountBetweenTags": 53,
-  "lateGuidesOutsideRange": [
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/agent-testing-register/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "agent-testing-register",
-      "mainline_add_commit": "9f1513f2f4c826d99d902842ace744c3de9f004a",
-      "commit_date": "2026-12-14T14:39:01+08:00",
-      "subject": "Merge pull request #10315 from deepseek-harness/refactor/agent-testing-register",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/chat-session-stats/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "chat-session-stats",
-      "mainline_add_commit": "aa3d3aca47647129f68eac6d731e1a099bc66540",
-      "commit_date": "2026-12-14T18:12:54+08:00",
-      "subject": "Merge pull request #10462 from deepseek-harness/worktree/pre1-03-chat-stats",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/pi-ai-1-10-model-catalog/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "pi-ai-1-10-model-catalog",
-      "mainline_add_commit": "1ae00a60b3aba5a0f2cd3d3745581cbd27103fa3",
-      "commit_date": "2026-12-14T15:44:25+08:00",
-      "subject": "Merge pull request #10399 from deepseek-harness/worktree/pi-ai-1-10-0",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/pi-image-dimensions/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "pi-image-dimensions",
-      "mainline_add_commit": "e15a8519cb0e1724296f32e6260fc79174bd8451",
-      "commit_date": "2026-12-14T14:42:32+08:00",
-      "subject": "Merge pull request #10493 from deepseek-harness/fix/pi-image-size-default",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/session-fork-origin-removed/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "session-fork-origin-removed",
-      "mainline_add_commit": "03ee00c088ea339f28947a198ef463bb6258566a",
-      "commit_date": "2026-12-16T00:34:40+08:00",
-      "subject": "Merge pull request #10392 from deepseek-harness/refactor/fork-session-host",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/session-fork-stored-cut/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "session-fork-stored-cut",
-      "mainline_add_commit": "1dae3bbde703ec95c6e6724bf85a4041dd6fd929",
-      "commit_date": "2026-12-16T00:34:40+08:00",
-      "subject": "Merge pull request #10389 from deepseek-harness/fix/fork-stored-cut",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.2/session-persistence-fork-continuation/guide.md",
-      "vdir": "v0.3.0-rc.2",
-      "item": "session-persistence-fork-continuation",
-      "mainline_add_commit": "5cf8c4c21a908bfd9abf3ccd5b8f2bf26b0fd718",
-      "commit_date": "2026-12-16T00:34:40+08:00",
-      "subject": "Merge pull request #10393 from deepseek-harness/refactor/fork-parent-continuation",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.3/exec-host-allowed-hosts/guide.md",
-      "vdir": "v0.3.0-rc.3",
-      "item": "exec-host-allowed-hosts",
-      "mainline_add_commit": "8327334b05fa02fd5e389a0b756800212a8c6abf",
-      "commit_date": "2026-12-17T13:50:06+08:00",
-      "subject": "Merge pull request #10296 from deepseek-harness/feat/allowed-hosts-2-enforce",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.3/exec-host-policy-rename/guide.md",
-      "vdir": "v0.3.0-rc.3",
-      "item": "exec-host-policy-rename",
-      "mainline_add_commit": "47d9eebac29c9143690e05949de22059f0dcec6e",
-      "commit_date": "2026-12-16T17:38:41+08:00",
-      "subject": "Merge pull request #10283 from deepseek-harness/feat/allowed-hosts-1-record",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.3/exec-host-workspaces/guide.md",
-      "vdir": "v0.3.0-rc.3",
-      "item": "exec-host-workspaces",
-      "mainline_add_commit": "aa10d3a46b01fd4c83a54b8a674cbfc3ef8eb6d8",
-      "commit_date": "2026-12-17T17:22:47+08:00",
-      "subject": "Merge pull request #10305 from deepseek-harness/feat/allowed-hosts-3-remote-workspace",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.3/session-history-events/guide.md",
-      "vdir": "v0.3.0-rc.3",
-      "item": "session-history-events",
-      "mainline_add_commit": "a0a5d0b15a5314e0f377c3d0adae1e4d7904734e",
-      "commit_date": "2026-12-16T10:50:52Z",
-      "subject": "refactor(api): 统一使用 session/events 读取会话历史 (#10484)",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    },
-    {
-      "path": "docs/upgrade-guide/v0.3.0-rc.3/workflow-ralph-removal/guide.md",
-      "vdir": "v0.3.0-rc.3",
-      "item": "workflow-ralph-removal",
-      "mainline_add_commit": "cfe24186a1f67b8445b3306e5a5fdb8e04011f5e",
-      "commit_date": "2026-12-16T10:19:39Z",
-      "subject": "Remove the workflow and Ralph tools (#10511)",
-      "add_commit_in_rc4_ancestry": false,
-      "in_rc4_tree": false
-    }
-  ]
+  "guideAddedCountBetweenTags": 18,
+  "lateGuidesOutsideRange": []
 }

@@ -17,17 +17,15 @@ import { greenThemeTokens, warmThemeTokens } from './warm-theme.ts';
 import { bindProjection } from './conversation/binding.ts';
 import controlsCss from '../../../../tools/ui/config-controls.css?inline';
 import tokensCss from './conversation/styles/tokens.css?inline';
-import markdownCss from './conversation/styles/markdown.css?inline';
-import typographyCss from './conversation/styles/typography.css?inline';
 import headerCss from './conversation/styles/header.css?inline';
 import { createPinHint } from './sidebar/pin-hint.tsx';
 import { createPreviewStatus, type PreviewStatus } from './sidebar/preview-status.ts';
 import { watchSidebarPreview } from './sidebar/preview.ts';
 import { persistSidebar } from './sidebar/sidebar-preference.ts';
 import { watchWorkspaceActivity, type ActivitySources, type SnapshotSource } from './sidebar/workspace-activity.ts';
-import activityCss from './sidebar/activity.css';
-import pinHintCss from './sidebar/pin-hint.css';
-import previewCss from './sidebar/preview.css';
+import activityCss from './sidebar/activity.css?inline';
+import pinHintCss from './sidebar/pin-hint.css?inline';
+import previewCss from './sidebar/preview.css?inline';
 
 export { NS } from './locales.ts';
 export { ThemeSettingsCard } from './card.tsx';
@@ -284,18 +282,9 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => {
     const sheets: readonly (readonly [string, string, string?])[] = [
-      ['config-controls.css', controlsCss],
-      ['tokens.css', tokensCss],
-      ['theme-colors.css', THEME_COLOR_CSS],
-      ['enhancement.css', ENHANCEMENT_THEME],
-      ['font-faces.css', FONT_FACE_CSS],
-      ['font-application.css', FONT_APPLICATION_CSS],
-      ['markdown.css', markdownCss],
-      ['typography.css', typographyCss],
-      ['header.css', headerCss],
-      ['activity.css', activityCss],
-      ['pin-hint.css', pinHintCss],
-      ['card.css', CARD_CSS, CARD_STYLE_ID],
+      ['base.css', `${controlsCss}\n${CARD_CSS}\n${FONT_FACE_CSS}\n${THEME_COLOR_CSS}\n${tokensCss}`, CARD_STYLE_ID],
+      ['conversation.css', `${ENHANCEMENT_THEME}\n${FONT_APPLICATION_CSS}\n${headerCss}`],
+      ['sidebar.css', `${activityCss}\n${pinHintCss}\n${previewCss}`],
     ];
     const tags = sheets.map(([file, css, id]) => {
       const tag = document.createElement('style');
@@ -414,16 +403,11 @@ export function apply(ctx: ClientContext): void {
           const enabled = typeof value === 'object' && value !== null ? (value as { hoverPreview?: boolean }).hoverPreview !== false : true;
           if (enabled === (stopPreview !== undefined)) return;
           if (enabled) {
-            const style = document.createElement('style');
-            style.dataset.plugin = name;
-            style.dataset.pluginCss = `${name}/preview.css`;
-            style.textContent = previewCss;
-            document.head.append(style);
             const wrapper = wrapSidebarSlot(services.slots, document, previewWidth, reportStatus);
             const dispose = watchSidebarPreview(
               document, toggleSidebar, localized('pin'), hint, preference.pin, previewWidth.set, wrapper.available,
             );
-            stopPreview = () => { dispose(); wrapper.dispose(); style.remove(); reportStatus({ state: 'idle' }); };
+            stopPreview = () => { dispose(); wrapper.dispose(); reportStatus({ state: 'idle' }); };
           } else {
             stopPreview?.();
             stopPreview = undefined;

@@ -192,9 +192,12 @@ test('没有工具名的流式增量不认领', () => {
   assert.equal(registered.match(event), null);
 });
 
-test('PTC 子调用开始与结果都被独占认领', () => {
-  assert.deepEqual(registered.match(ptcStartEvent('sub-1')), { id: 'sub-1', role: 'start', exclusive: true });
-  assert.deepEqual(registered.match(ptcResultEvent('sub-1', { message: '正文' })), { id: 'sub-1', role: 'update', exclusive: true });
+test('PTC 子调用开始与结果都不独占认领，交给宿主聚合进 run_code 子调用树', () => {
+  assert.deepEqual(registered.match(ptcStartEvent('sub-nonex-1')), { id: 'sub-nonex-1', role: 'start' });
+  assert.deepEqual(registered.match(ptcResultEvent('sub-nonex-1', { message: '正文' })), { id: 'sub-nonex-1', role: 'update' });
+  const failure = ptcResultEvent('sub-nonex-2');
+  failure.data.isError = true;
+  assert.deepEqual(registered.match(failure), { id: 'sub-nonex-2', role: 'update' });
 });
 
 test('只有见过的调用才认领结果', () => {
@@ -216,7 +219,7 @@ test('其他未结束调用超过 4096 条，最早的迟到结果仍落定原�
   const contexts = feed(registered, [first, ...laterCalls, last]);
   const node = registered.buildViewNode(contexts.get('notify-user:first-pending'));
   assert.equal(node.anchorSeq, first.seq);
-  assert.deepEqual(node.data, { message: '迟到正文', time: first.time, settled: true });
+  assert.deepEqual(node.data, { message: '迟到正文', time: first.time, settled: true, format: 'structured' });
 });
 
 test('清理最早完成的调用，近期完成的结果仍可重放，未见调用由宿主处理', () => {
@@ -243,7 +246,7 @@ test('节点站在步骤组外，位置是 process', () => {
   assert.equal(node.groupTree, 'process');
   assert.equal(node.visibility, 'visible');
   assert.equal(node.anchorSeq, 10);
-  assert.deepEqual(node.data, { title: '标题', message: '正文', time: 1000, settled: false });
+  assert.deepEqual(node.data, { title: '标题', message: '正文', time: 1000, settled: false, format: 'structured' });
 });
 
 test('结果落定后读 meta，正文以 meta 为准', () => {
@@ -252,13 +255,13 @@ test('结果落定后读 meta，正文以 meta 为准', () => {
     resultEvent('call-1', { title: '最终标题', message: '最终正文' }),
   ]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':call-1'));
-  assert.deepEqual(node.data, { title: '最终标题', message: '最终正文', time: 1000, settled: true });
+  assert.deepEqual(node.data, { title: '最终标题', message: '最终正文', time: 1000, settled: true, format: 'structured' });
 });
 
 test('结果没有 meta 时保留调用参数里的内容', () => {
   const contexts = feed(registered, [callEvent('call-1'), resultEvent('call-1', undefined)]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':call-1'));
-  assert.deepEqual(node.data, { title: '标题', message: '正文', time: 1000, settled: true });
+  assert.deepEqual(node.data, { title: '标题', message: '正文', time: 1000, settled: true, format: 'structured' });
 });
 
 test('空白标题按未提供处理，节点数据不带 title', () => {
@@ -267,7 +270,7 @@ test('空白标题按未提供处理，节点数据不带 title', () => {
     resultEvent('whitespace-title', { title: '   ', message: '正文' }),
   ]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':whitespace-title'));
-  assert.deepEqual(node.data, { message: '正文', time: 1000, settled: true });
+  assert.deepEqual(node.data, { message: '正文', time: 1000, settled: true, format: 'structured' });
 });
 
 test('结果先到时按结果补出节点', () => {
@@ -275,7 +278,7 @@ test('结果先到时按结果补出节点', () => {
   const contexts = feed(registered, [resultEvent('call-late', { title: '结果标题', message: '结果正文' }, 11, 1100)]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':call-late'));
   assert.equal(node.anchorSeq, 11);
-  assert.deepEqual(node.data, { title: '结果标题', message: '结果正文', time: 1100, settled: true });
+  assert.deepEqual(node.data, { title: '结果标题', message: '结果正文', time: 1100, settled: true, format: 'structured' });
 });
 
 test('只有流式事件时不出节点', () => {
@@ -295,13 +298,13 @@ test('PTC 子调用同样出节点', () => {
   const node = registered.buildViewNode(contexts.get(registered.kind + ':sub-1'));
   assert.equal(node.kind, 'notify-user');
   assert.equal(node.groupTree, 'process');
-  assert.deepEqual(node.data, { title: 'PTC 标题', message: 'PTC 正文', time: 2000, settled: true });
+  assert.deepEqual(node.data, { title: 'PTC 标题', message: 'PTC 正文', time: 2000, settled: true, format: 'structured' });
 });
 
 test('没有正文时仍出节点，标题兜底交给渲染器', () => {
   const contexts = feed(registered, [callEvent('call-1', {})]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':call-1'));
-  assert.deepEqual(node.data, { message: '', time: 1000, settled: false });
+  assert.deepEqual(node.data, { message: '', time: 1000, settled: false, format: 'structured' });
 });
 
 test('直接调用失败时只显示失败状态和错误原因', () => {
@@ -310,7 +313,7 @@ test('直接调用失败时只显示失败状态和错误原因', () => {
   failure.data.message.content = [{ type: 'text', text: 'Missing message' }];
   const contexts = feed(registered, [callEvent('direct-failure'), failure]);
   const node = registered.buildViewNode(contexts.get(registered.kind + ':direct-failure'));
-  assert.deepEqual(node.data, { message: '', time: 1000, settled: true, failure: { detail: 'Missing message' } });
+  assert.deepEqual(node.data, { message: '', time: 1000, settled: true, format: 'structured', failure: { detail: 'Missing message' } });
   const resultOnly = feed(registered, [failure]);
   assert.deepEqual(registered.buildViewNode(resultOnly.get(registered.kind + ':direct-failure')).data,
     { ...node.data, time: failure.time });
@@ -325,6 +328,91 @@ test('PTC 失败交给原生子调用行，撤掉进度卡', () => {
   assert.equal(registered.buildViewNode(contexts.get(registered.kind + ':ptc-failure')).visibility, 'hidden');
   const resultOnly = feed(registered, [failure]);
   assert.equal(registered.buildViewNode(resultOnly.get(registered.kind + ':ptc-failure')), null);
+});
+
+test('format 按结果 meta 记录为 summary 或 structured，缺省回退 structured', () => {
+  const summaryMeta = { title: '摘要标题', format: 'summary' };
+  const summaryContexts = feed(registered, [
+    callEvent('fmt-summary', { title: '摘要标题' }, 100, 5000),
+    resultEvent('fmt-summary', summaryMeta, 101, 5100),
+  ]);
+  const summaryNode = registered.buildViewNode(summaryContexts.get('notify-user:fmt-summary'));
+  assert.equal(summaryNode.data.format, 'summary');
+  assert.equal(summaryNode.data.settled, true);
+
+  const structuredContexts = feed(registered, [
+    callEvent('fmt-structured', { title: '结构化标题', message: '正文' }, 102, 5200),
+    resultEvent('fmt-structured', { dshNotifyUser: true, format: 'structured', title: '结构化标题', message: '正文' }, 103, 5300),
+  ]);
+  assert.equal(registered.buildViewNode(structuredContexts.get('notify-user:fmt-structured')).data.format, 'structured');
+
+  const ptcContexts = feed(registered, [
+    ptcStartEvent('ptc-fmt-summary', 105, 5500),
+    ptcResultEvent('ptc-fmt-summary', { dshNotifyUser: true, format: 'summary', title: '摘要标题' }, 106, 5600),
+  ]);
+  assert.equal(registered.buildViewNode(ptcContexts.get('notify-user:ptc-fmt-summary')).data.format, 'summary');
+  const legacyStartContexts = feed(registered, [callEvent('legacy-infer', { title: 'T', message: 'M' }, 107, 5700)]);
+  assert.equal(registered.buildViewNode(legacyStartContexts.get('notify-user:legacy-infer')).data.format, 'structured');
+});
+
+test('窗口中段只有 tool/result 时凭 meta.dshNotifyUser 认领成功卡与失败卡', () => {
+  const okResult = resultEvent('half-ok-1', {
+    dshNotifyUser: true, format: 'structured', title: '半窗口标题', message: '半窗口正文',
+  }, 200, 6000);
+  assert.deepEqual(registered.match(okResult), { id: 'half-ok-1', role: 'update', exclusive: true });
+  const okContexts = feed(registered, [okResult]);
+  const okNode = registered.buildViewNode(okContexts.get('notify-user:half-ok-1'));
+  assert.equal(okNode.visibility, 'visible');
+  assert.equal(okNode.anchorSeq, 200);
+  assert.deepEqual(okNode.data, {
+    title: '半窗口标题', message: '半窗口正文', time: 6000, settled: true, format: 'structured',
+  });
+
+  const errResult = resultEvent('half-err-1', {
+    dshNotifyUser: true, format: 'summary', title: '未发出的摘要',
+  }, 201, 6100);
+  errResult.data.message.isError = true;
+  errResult.data.message.content = [{ type: 'text', text: 'Tool execution failed' }];
+  assert.deepEqual(registered.match(errResult), { id: 'half-err-1', role: 'update', exclusive: true });
+  const errContexts = feed(registered, [errResult]);
+  const errNode = registered.buildViewNode(errContexts.get('notify-user:half-err-1'));
+  assert.equal(errNode.visibility, 'visible');
+  assert.deepEqual(errNode.data, {
+    message: '', time: 6100, settled: true, format: 'summary', failure: { detail: 'Tool execution failed' },
+  });
+});
+
+test('无 dshNotifyUser 标记的旧结果即使只有 meta 正文也不猜测形状', () => {
+  assert.equal(registered.match(resultEvent('unmarked-half-1', { title: '旧标题', message: '旧正文' }, 202, 6200)), null);
+  assert.equal(registered.match(resultEvent('unmarked-half-2', { format: 'structured', message: '旧正文' }, 203, 6300)), null);
+  assert.equal(registered.match(resultEvent('marked-replace-1', { dshNotifyUser: true, message: 'M' }, 204, 6400, { op: 'replace', startSeq: 1, endSeq: 2 })), null);
+});
+
+test('PTC 2 成功 + 1 失败：失败归原生子调用行，顶层可见进度卡恰好 2 张且不重复', () => {
+  const events = [];
+  const specs = [
+    ['ptc-ok-a', false, { dshNotifyUser: true, format: 'structured', title: '成功一', message: '正文一' }],
+    ['ptc-ok-b', false, { dshNotifyUser: true, format: 'summary', title: '成功二' }],
+    ['ptc-err-c', true, { dshNotifyUser: true, format: 'structured', message: '' }],
+  ];
+  specs.forEach(([subId, isError, meta], index) => {
+    const start = ptcStartEvent(subId, 300 + index * 3, 7000 + index * 100);
+    const result = ptcResultEvent(subId, meta, 301 + index * 3, 7050 + index * 100);
+    result.data.isError = isError;
+    if (isError) result.data.error = { name: 'InvalidArguments', code: 'INVALID_ARGUMENTS' };
+    events.push(start, result);
+  });
+  for (const event of events) assert.equal(registered.match(event)?.exclusive, undefined);
+
+  const contexts = feed(registered, events);
+  const nodes = specs.map(([subId]) => registered.buildViewNode(contexts.get('notify-user:' + subId)));
+  assert.ok(nodes.every(node => node !== null));
+  assert.equal(new Set(nodes.map(node => node.key)).size, 3, '三个子调用各自独立节点 key');
+  const visible = nodes.filter(node => node.visibility === 'visible');
+  assert.equal(visible.length, 2, '两张成功卡可见，失败不重复出进度卡');
+  assert.deepEqual(visible.map(node => node.data.format), ['structured', 'summary']);
+  assert.equal(visible[1].data.message, '');
+  assert.equal(nodes[2].visibility, 'hidden');
 });
 
 console.log('\nnotify-node: ' + passed + '/' + total + ' passed');

@@ -15,6 +15,7 @@ export type ModelSubmenuLocaleKey =
   | 'picker.close'
   | 'picker.search'
   | 'picker.searchEmpty'
+  | 'picker.showMore'
   | 'picker.all'
   | 'picker.favorite'
   | 'picker.unfavorite'
@@ -45,6 +46,7 @@ export const zh: Record<ModelSubmenuLocaleKey, string> = {
   'picker.close': '关闭',
   'picker.search': '搜索模型或提供商…',
   'picker.searchEmpty': '没有匹配的模型。',
+  'picker.showMore': '显示更多',
   'picker.all': '全部',
   'picker.favorite': '收藏 {model}',
   'picker.unfavorite': '取消收藏 {model}',
@@ -70,6 +72,7 @@ export const en: Record<ModelSubmenuLocaleKey, string> = {
   'picker.close': 'Close',
   'picker.search': 'Search models or providers…',
   'picker.searchEmpty': 'No matching models.',
+  'picker.showMore': 'Show more',
   'picker.all': 'All',
   'picker.favorite': 'Favorite {model}',
   'picker.unfavorite': 'Remove {model} from favorites',

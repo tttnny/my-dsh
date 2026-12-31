@@ -1,8 +1,7 @@
 
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import {
-  KEY_STATUS_ROUTE_PATH, LOG_ROUTE_PATH, PROBE_ROUTE_PATH,
-  type LogResult, type ProbeResult,
+  LOG_ROUTE_PATH, PROBE_ROUTE_PATH, type LogResult, type ProbeResult,
 } from '../contract.ts';
 import { LOG_PAGE_LIMIT } from './log-store.ts';
 
@@ -18,7 +17,6 @@ function sendJson(status: number, body: unknown): Response {
 export interface DispatchRouteFace {
   log(): LogResult | Promise<LogResult>;
   probe(signal: AbortSignal): Promise<ProbeResult>;
-  keyConfigured(): Promise<boolean>;
 }
 
 export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute[] {
@@ -49,20 +47,7 @@ export function createFetchRoutes(face: DispatchRouteFace): ConnectionFetchRoute
     },
   };
 
-  const keyStatus: ConnectionFetchRoute = {
-    path: KEY_STATUS_ROUTE_PATH,
-    methods: ['GET'],
-    requestBody: 'buffered',
-    fetch: async () => {
-      try {
-        return sendJson(200, { configured: await face.keyConfigured() });
-      } catch {
-        return sendJson(503, { ok: false });
-      }
-    },
-  };
-
-  return [log, probe, keyStatus];
+  return [log, probe];
 }
 
 function describe(err: unknown): string {

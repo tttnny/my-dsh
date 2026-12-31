@@ -4,12 +4,26 @@ export interface Update {
   message: string;
 }
 
+export type NotifyFormat = 'summary' | 'structured';
+
 export interface NotifyCardData {
   readonly title?: string;
   readonly message: string;
   readonly time: number;
   readonly settled: boolean;
+  readonly format?: NotifyFormat;
   readonly failure?: { readonly detail: string };
+}
+
+export function isNotifyMeta(meta: unknown): boolean {
+  return typeof meta === 'object' && meta !== null
+    && (meta as Record<string, unknown>)['dshNotifyUser'] === true;
+}
+
+export function formatOfMeta(meta: unknown): NotifyFormat | undefined {
+  if (typeof meta !== 'object' || meta === null) return undefined;
+  const format = (meta as Record<string, unknown>)['format'];
+  return format === 'summary' || format === 'structured' ? format : undefined;
 }
 
 export function failureOf(

@@ -7,10 +7,5 @@ export function createJudgeCredentials(service: CredentialsServiceLike) {
       if (ref === undefined) return '';
       return (await service.resolve(ref))?.value.trim() ?? '';
     },
-    async configured(endpoint: string): Promise<boolean> {
-      const ref = await judgeKeyRef(endpoint);
-      if (ref === undefined) return false;
-      return (await service.describe(ref)).configured;
-    },
   };
 }

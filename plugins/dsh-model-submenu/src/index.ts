@@ -16,13 +16,9 @@ export function apply(ctx: Context): void {
     const offModels = scope.on('llm/models-updated', invalidate)
 
     const collect = async (): Promise<ModelFactsRow[]> => {
-      const rows: ModelFactsRow[] = []
       let complete = true
-      for (const provider of llm.listProviders()) {
-        const models = await llm.listModels(provider.id).catch(() => {
-          complete = false
-          return []
-        })
+      const settled = await Promise.allSettled(llm.listProviders().map(async (provider) => {
+        const models = await llm.listModels(provider.id)
         const resolved = await Promise.allSettled(models.map(async (model): Promise<ModelFactsRow> => {
           const info = await llm.resolveModelInfo(provider.id, model.id, lifetime.signal)
           const inputModalities = info.inputModalities ?? model.inputModalities
@@ -33,7 +29,12 @@ export function apply(ctx: Context): void {
             ...(inputModalities === undefined ? {} : { inputModalities }),
           }
         }))
-        for (const result of resolved) if (result.status === 'fulfilled') rows.push(result.value)
+        return resolved.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+      }))
+      const rows: ModelFactsRow[] = []
+      for (const result of settled) {
+        if (result.status === 'fulfilled') rows.push(...result.value)
+        else complete = false
       }
       if (complete) cache = { rows, at: Date.now() }
       return rows

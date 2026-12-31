@@ -13,6 +13,7 @@ import type { ModelFacts } from './model-facts.ts'
 import { metaSegments } from './model-facts.ts'
 import {
   ALL_TAB,
+  MODEL_LIST_PAGE_SIZE,
   flattenGroups,
   pickerTabs,
   rowsForTab,
@@ -51,6 +52,7 @@ export function ModelPicker({
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState(ALL_TAB)
+  const [rowLimit, setRowLimit] = useState(MODEL_LIST_PAGE_SIZE)
 
   const tabs = useMemo(() => pickerTabs(state.groups, t('picker.all')), [state.groups, t])
   const activeTab = tabs.some((entry) => entry.id === tab) ? tab : ALL_TAB
@@ -62,15 +64,19 @@ export function ModelPicker({
     search.search(query),
     (row) => isFavorite(favorites, row.provider, row.model),
   ), [search, query, favorites])
+  const rendered = activeTab === ALL_TAB && query === '' ? visible.slice(0, rowLimit) : visible
+  const hasMore = rendered.length < visible.length
 
   useEffect(() => {
     if (!open) return
     setQuery('')
     setTab(ALL_TAB)
+    setRowLimit(MODEL_LIST_PAGE_SIZE)
     if (listRef.current !== null) listRef.current.scrollTop = 0
   }, [open])
 
   useEffect(() => {
+    setRowLimit(MODEL_LIST_PAGE_SIZE)
     if (listRef.current !== null) listRef.current.scrollTop = 0
   }, [activeTab, query])
 
@@ -156,12 +162,19 @@ export function ModelPicker({
           role="tabpanel"
           aria-labelledby={`${id}-tab-${activeTab}`}
           className={css.pickerList}
+          onScroll={(event) => {
+            if (!hasMore) return
+            const list = event.currentTarget
+            if (list.scrollHeight - list.scrollTop - list.clientHeight < 120) {
+              setRowLimit((prev) => prev + MODEL_LIST_PAGE_SIZE)
+            }
+          }}
         >
           <LoadNotices state={state} failures={failures} onReload={onReload} t={t} />
           {visible.length === 0 && !loading && !failed && failures.length === 0 && (
             <div className={css.notice}>{state.groups.length === 0 ? t('status.empty') : t('picker.searchEmpty')}</div>
           )}
-          {visible.map((row) => {
+          {rendered.map((row) => {
             const favorited = isFavorite(favorites, row.provider, row.model)
             const modelFacts = facts(row.provider, row.model)
             return <ModelRow
@@ -188,6 +201,13 @@ export function ModelPicker({
               onToggleFavorite={() => { onToggleFavorite(row.provider, row.model) }}
             />
           })}
+          {hasMore && <button
+            type="button"
+            className={css.moreRows}
+            onClick={() => { setRowLimit((prev) => prev + MODEL_LIST_PAGE_SIZE) }}
+          >
+            {t('picker.showMore')}
+          </button>}
         </div>
         <div className={css.pickerFooter}>
           {staleCount > 0 && <button type="button" className={css.footerCleanup} onClick={onCleanupStale}>

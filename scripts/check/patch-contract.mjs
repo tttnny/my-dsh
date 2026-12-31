@@ -41,6 +41,9 @@ export function inspectPatchYaml(relPath, text) {
     const config = get('config');
     const label = `${id || name || '（未命名行）'}`;
 
+    if (id === 'preset-cordis') {
+      issues.push({ line: lineOf(get('id') ?? row), message: `${label} 覆盖的内置 preset-cordis 行已在 0.4.1 移除（Loader 警告并跳过），智能体模式配置请迁至 preset-ptc，自定义别名请用独立行 id（session-modes）` });
+    }
     for (const field of ['isolate', 'intercept']) {
       for (const entry of mapEntries(get(field))) {
         if (entry.key === 'workflowEngine') {

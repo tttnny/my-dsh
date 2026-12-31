@@ -20,6 +20,8 @@ export function inspectRetiredApiSource(path, text, ts = requireParser()('typesc
   const issues = [];
   const loc = node => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   const add = (node, message) => issues.push({ line: loc(node), message });
+  const removedAccountTypes = new Set(['AccountRequestCredential', 'ChatHistoryExportAccess', 'ChatHistoryExport', 'ChatHistoryExportRequestOutcome']);
+  const hasCreateMode = obj => obj.properties.some(p => (ts.isShorthandPropertyAssignment(p) && p.name.text === 'createMode') || propName(p, ts) === 'createMode' || ts.isSpreadAssignment(p));
 
   const classMembers = new Map();
   (function collectClasses(n) {
@@ -54,8 +56,24 @@ export function inspectRetiredApiSource(path, text, ts = requireParser()('typesc
   }
 
   (function visit(node) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
+      const spec = node.moduleSpecifier.text;
+      const bindings = node.importClause?.namedBindings;
+      const names = bindings && ts.isNamedImports(bindings) ? bindings.elements.map(el => el.propertyName ? el.propertyName.text : el.name.text) : [];
+      if (spec === '@deepseek-ai/dsh-deepseek-account/types') {
+        const hit = names.find(n => removedAccountTypes.has(n) || n.startsWith('AccountNotification'));
+        if (hit) add(node, `${spec} 不再导出 ${hit}（账号/通知类型迁移见 deepseek-credential-sources）`);
+      }
+      if ((spec === '@deepseek-ai/dsh-bash-local' && names.includes('assertServiceableBashConfig'))
+          || (spec === '@deepseek-ai/dsh-pwsh-local' && names.includes('assertServiceablePwshConfig'))) {
+        add(node, `${spec} 不再导出 assertServiceableBashConfig/assertServiceablePwshConfig，改用已挂载提供方的 ctx.shell.resolve(request) 校验（local-shell-providers）`);
+      }
+    }
     if (ts.isPropertyAssignment(node)) {
       const key = propName(node, ts);
+      if (key === 'resolveRequestCredential') {
+        add(node, `deepseekAccount.resolveRequestCredential 已移除，测试替身应改用 ctx.deepseekAuth.registerSource 注册来源（deepseek-credential-sources）`);
+      }
       if (key === 'executionMode' && ts.isStringLiteralLike(node.initializer)
           && ['persistent-in-memory', 'per-call'].includes(node.initializer.text)) {
         add(node, `executionMode '${node.initializer.text}' 已从 PTC runtime 移除（0.4.0 固定使用 scoped-repl）`);
@@ -71,10 +89,30 @@ export function inspectRetiredApiSource(path, text, ts = requireParser()('typesc
       if (node.text === 'session/page') add(node, `'session/page' 端点已移除，改用 session/events 相关接口（session-history-events）`);
       if (node.text === 'agent/request-error') add(node, `'agent/request-error' 事件已移除，改用 waterfall 'agent/request-finish' 并检查结束原因`);
       if (node.text === 'STRUCTURED_OUTPUT_TOOL') add(node, `'STRUCTURED_OUTPUT_TOOL' 已随 subagent 结构化输出旧接口移除`);
+      if (node.text === 'SOURCE_DISPOSAL_FAILED') add(node, `'SOURCE_DISPOSAL_FAILED' 已从 Schedule SourceErrorCode 移除，清理失败由 Cordis 分别报告（schedule-cleanup）`);
+      if (node.text === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/text') add(node, `内置纯文本渲染器 ID 已移除，改用 '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'（sidebar-text-preview）`);
+    }
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'pendingSubmissions') {
+      add(node, `SessionSnapshot.pendingSubmissions 已替换为对账后的 session.inbox（InboxDisplay）（inbox-admitting-projection）`);
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const method = node.expression.name.text;
       const owner = node.expression.expression.getText(sf);
+      if (method === 'recompose' && (owner === 'agentPresets' || owner.endsWith('.agentPresets'))) {
+        add(node, `agentPresets.recompose 已移除，改用 await agentPresets.select(agent, id) 并处理 agent-preset/locked（agent-preset-select）`);
+      }
+      if ((method === 'writeText' || method === 'writeBytes') && (owner === 'fs' || owner.endsWith('.fs'))) {
+        const opts = node.arguments[2];
+        if (node.arguments.length < 3) {
+          add(node, `${method} 第三参 options（含 createMode）在 0.4.1 必填，省略会抛 FS_INVALID_ARGUMENT（file-creation-mode）`);
+        } else if (ts.isObjectLiteralExpression(opts) && !hasCreateMode(opts)) {
+          add(node, `${method} options 必须含 createMode（0o000–0o777），仅传 expected 守卫会抛 FS_INVALID_ARGUMENT（file-creation-mode）`);
+        }
+      }
+      if (['resolveRequestCredential', 'openChatHistoryExport', 'getNotifications', 'getNotificationContent', 'reportNotificationEvent'].includes(method)
+          && (owner === 'deepseekAccount' || owner.endsWith('.deepseekAccount'))) {
+        add(node, `ctx.deepseekAccount.${method} 已在 0.4.1 移除（凭据改用 ctx.deepseekAuth.authorize，通知改用 deepseekAccountNotifications / remote.accountNotifications，导出见 deepseek-credential-sources）`);
+      }
       if (method === 'getSectionOrder') {
         const a0 = node.arguments[0];
         const token = a0 && (ts.isStringLiteralLike(a0) ? a0.text : ts.isPropertyAccessExpression(a0) ? a0.name.text : undefined);
@@ -171,11 +209,11 @@ export function runRetiredApiContract(root = repoRoot(import.meta.dirname)) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log('用法 node scripts/check/retired-api-contract.mjs');
-    console.log('检查 0.4.0 已移除的调用参数、事件名、端点与抽象子类成员（含 .mjs 测试桩，纯离线 AST）。');
+    console.log('检查 0.4.0 与 0.4.1 已移除的调用参数、服务方法、事件名、端点与抽象子类成员（含 .mjs 测试桩，纯离线 AST）。');
   } else {
     const issues = runRetiredApiContract();
     for (const issue of issues) console.error(`✗ ${issue.file}:${issue.line} ${issue.message}`);
     if (issues.length) process.exitCode = 1;
-    else console.log('✓ 0.4.0 调用参数与事件契约静态检查通过');
+    else console.log('✓ 0.4.x 调用参数与事件契约静态检查通过');
   }
 }

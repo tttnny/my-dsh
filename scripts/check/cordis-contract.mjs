@@ -45,6 +45,17 @@ export function inspectCordisSource(path, text, ts) {
     if (ts.isStringLiteralLike(n) && isDottedAssocKey(n.text)) {
       errors.push({ line: loc(n), message: `关联服务键 '${n.text}' 请改用 ':'：'${colonKey(n.text)}'（属性访问 ctx.${n.text} 保持不变；P19 兼容层后续会移除）` });
     }
+    if (ts.isStringLiteralLike(n) && n.text === 'INACTIVE_EFFECT') {
+      errors.push({ line: loc(n), message: `'INACTIVE_EFFECT' 错误码已拆分为 'NOT_LIVE' 与 'DISPOSED'（cordis-fiber-error）` });
+    }
+    if (ts.isImportDeclaration(n) && ts.isStringLiteralLike(n.moduleSpecifier) && n.moduleSpecifier.text === '@deepseek-ai/cordis'
+        && n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings)) {
+      for (const el of n.importClause.namedBindings.elements) {
+        const name = el.propertyName ? el.propertyName.text : el.name.text;
+        if (name === 'isBailed') errors.push({ line: loc(el), message: `isBailed 已从 @deepseek-ai/cordis 移除：改用 @deepseek-ai/cosmokit 的 isNullable 并取反（cordis-bail-result）` });
+        if (name === 'CordisError') errors.push({ line: loc(el), message: `CordisError 已重命名为 FiberError：跨副本用 FiberError.is(error) 判断（cordis-fiber-error）` });
+      }
+    }
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
       const method = n.expression.name.text;
       if (['inject', 'get', 'provide', 'set', 'isolate', 'intercept'].includes(method) && n.arguments[0]) {
@@ -163,11 +174,11 @@ export function runCordisContract(root = repoRoot(import.meta.dirname)) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log('用法 node scripts/check/cordis-contract.mjs');
-    console.log('检查 Cordis 0.4.0 服务键（冒号关联键、std:timer）与事件 prepend 选项契约（纯离线）。');
+    console.log('检查 Cordis 运行时服务键（冒号关联键、std:timer）、事件 prepend 与 Cordis 0.4.1 导出/错误码契约（纯离线）。');
   } else {
     const issues = runCordisContract();
     for (const issue of issues) console.error(`✗ ${issue.file}:${issue.line} ${issue.message}`);
     if (issues.length) process.exitCode = 1;
-    else console.log('✓ Cordis 0.4.0 契约静态检查通过');
+    else console.log('✓ Cordis 运行时契约静态检查通过');
   }
 }

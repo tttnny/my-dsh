@@ -135,10 +135,10 @@ function childAgent(
   return {
     id,
     testDelegation: { description: label, prompt: taskText },
-    options: { subagentDepth: 1 },
+    options: {},
     model: modelFace(),
     session: {
-      header: { id, parentSession: 'session-main', delegationDepth: 1 },
+      header: { id, parentSession: 'session-main', origin: 'subagent', delegationDepth: 1 },
       snapshotEvents: () => [
         { type: 'subagent/descriptor', data: { version: 3, mode: 'one-shot', provider: 'in-process', label } },
         ...delegatedMessages(taskText, options),
@@ -159,10 +159,10 @@ function forkedChildAgent(id = 'child-fork') {
   return {
     id,
     testDelegation: { description: '真正这次派的活', prompt: '这次的任务正文' },
-    options: { subagentDepth: 1 },
+    options: {},
     model: modelFace(),
     session: {
-      header: { id, parentSession: 'session-main', delegationDepth: 1 },
+      header: { id, parentSession: 'session-main', origin: 'subagent', delegationDepth: 1 },
       inheritedEventCount: inherited.length,
       ownEvents: () => own,
       snapshotEvents: (from = 0) => [...inherited, ...own].slice(from),
@@ -173,10 +173,10 @@ function forkedChildAgent(id = 'child-fork') {
 function freshChildAgent(id = 'child-fresh', label = '跑一下测试', initial = INHERITED) {
   return {
     id,
-    options: { subagentDepth: 1 },
+    options: {},
     model: modelFace(initial),
     session: {
-      header: { id, parentSession: 'session-main', delegationDepth: 1 },
+      header: { id, parentSession: 'session-main', origin: 'subagent', delegationDepth: 1 },
       snapshotEvents: () => [
         { type: 'subagent/descriptor', data: { version: 3, mode: 'one-shot', provider: 'in-process', label } },
         { type: 'model/selection', data: initial },
@@ -489,7 +489,7 @@ await test('根会话的选择作用于直接和嵌套派工，切回默认值�
     storedHeaders: { 'child-dormant': { id: 'child-dormant', parentSession: 'session-main', origin: 'subagent' } },
   });
   const nested = childAgent('child-nested');
-  nested.session.header = { id: nested.id, parentSession: 'child-parent', delegationDepth: 2 };
+  nested.session.header = { id: nested.id, parentSession: 'child-parent', origin: 'subagent', delegationDepth: 2 };
   const nestedEvents = nested.session.snapshotEvents();
   nestedEvents[2].data.inserted[0].source.senderSessionId = 'child-parent';
   nested.session.snapshotEvents = () => nestedEvents;
@@ -498,7 +498,7 @@ await test('根会话的选择作用于直接和嵌套派工，切回默认值�
   assert.equal(await judgeOnce(mounted.handlers, childAgent('child-direct'), stub), undefined);
   assert.equal(await judgeOnce(mounted.handlers, nested, stub), undefined);
   const reloaded = childAgent('child-reloaded');
-  reloaded.session.header = { parentSession: 'child-dormant', delegationDepth: 2 };
+  reloaded.session.header = { id: reloaded.id, parentSession: 'child-dormant', origin: 'subagent', delegationDepth: 2 };
   assert.equal(await judgeOnce(mounted.handlers, reloaded, stub), undefined);
   assert.equal(calls, 0);
   const logRoute = mounted.routes.find(route => route.path.endsWith('/log'));
@@ -1098,23 +1098,16 @@ await test('改写前核对实时模型目录、供应商和模型支持的推�
     assert.equal(body.entries[0]?.model, INHERITED.model);
   }
 
-  let listed = true;
-  const resolve = mock.fn(async (route) => {
-    assert.deepEqual(route, selected);
-    listed = false;
-  });
-  const mounted = mount({}, {
-    listModels: async (provider) => listed && provider === selected.provider ? [{ id: selected.model }] : [],
-    preflight: resolve,
-  });
+  let listed = false;
+  const listModels = mock.fn(async (provider) => listed && provider === selected.provider ? [{ id: selected.model }] : []);
+  const mounted = mount({}, { listModels });
   assert.equal(await judgeOnce(mounted.handlers, childAgent('child-revoked'), answer('2')), undefined);
-  assert.equal(resolve.mock.callCount(), 1);
   listed = true;
-  assert.equal(await judgeOnce(mounted.handlers, childAgent('child-removed-before-preflight'), async () => {
-    listed = false;
-    return answer(2)();
-  }), undefined);
-  assert.equal(resolve.mock.callCount(), 1);
+  assert.deepEqual(await judgeOnce(mounted.handlers, childAgent('child-listed'), answer('2')), selected);
+  listed = false;
+  assert.equal(await judgeOnce(mounted.handlers, childAgent('child-removed-next-decision'), answer('2')), undefined,
+    '跨决策无 TTL 缓存，目录撤下立即被下一次决策看到');
+  assert.equal(listModels.mock.callCount() >= 3, true);
 });
 
 await test('判断和预检共用 5 秒，忽略中止的预检迟到后不改写也不追加日志', async () => {
@@ -1270,17 +1263,14 @@ await test('等待模型目录时有新的选择记录，不向判断端点发�
   assert.equal(fetchJudge.mock.callCount(), 0);
 });
 
-await test('最终目录查询挂起时，启动可以中止，迟到的查询也不能改写', async () => {
+await test('候选目录查询挂起时启动可以中止，迟到的查询也不能改写', async () => {
   const lookup = Promise.withResolvers();
   const started = Promise.withResolvers();
-  let preflightFinished = false;
   const mounted = mount({}, {
-    listModels: async (provider) => {
-      if (!preflightFinished) return defaultCatalog(provider);
+    listModels: async () => {
       started.resolve();
       return lookup.promise;
     },
-    preflight: async () => { preflightFinished = true; },
   });
   await new Promise(setImmediate);
   const agent = childAgent('child-final-cancelled');
@@ -1376,6 +1366,94 @@ await test('包内 cordis.patch.yml 只有一条装配行，id 与包名各自�
   assert.equal(rows.length, 1, '包内 cordis.patch.yml 应当只有一条装配行');
   assert.equal(rows[0][1], plugin.name);
   assert.equal(rows[0][2], pkgName);
+});
+
+await test('HTTP 路由只暴露日志与试通，不再注册 key-status', async () => {
+  const { routes } = mount();
+  await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+  assert.deepEqual(routes.map((route) => route.path).sort(), [
+    '/api/dsh-subagent-judge-dispatch/log', '/api/dsh-subagent-judge-dispatch/probe',
+  ]);
+  assert.deepEqual(plugin.Config({
+    sessionOverrides: { a: 'when-unspecified', b: 'force', c: true, d: false },
+  }).sessionOverrides.get(), { a: 'when-unspecified', b: 'force', c: true, d: false });
+});
+
+await test('会话旧值 when-unspecified 在全局强制路由开启时不覆盖父指定模型，未指定时仍判断', async () => {
+  const task = { description: '跑一下测试', prompt: '把测试跑一遍' };
+  const explicit = { provider: 'explicit', model: 'initial-model' };
+  const overrides = { 'session-main': 'when-unspecified' };
+  const withExplicit = mount({ takeoverMode: 'judge', forceRoute: true, sessionOverrides: overrides }, {
+    parentSession: parentWithCalls([{ ...task, ...explicit }]),
+  });
+  const explicitFetch = mock.fn(answer('2'));
+  const explicitChild = freshChildAgent('child-legacy-when-explicit', task.description, { ...explicit, reasoningEffort: 'medium' });
+  assert.equal(await judgeOnce(withExplicit.handlers, explicitChild, explicitFetch), undefined);
+  assert.equal(explicitFetch.mock.callCount(), 0);
+  assert.deepEqual(explicitChild.model.current(), { ...explicit, reasoningEffort: 'medium' });
+
+  const withUnspecified = mount({ takeoverMode: 'judge', forceRoute: true, sessionOverrides: overrides }, {
+    parentSession: parentWithCalls([task]),
+  });
+  const applied = await judgeOnce(
+    withUnspecified.handlers, freshChildAgent('child-legacy-when-open', task.description, INHERITED), answer('2'),
+  );
+  assert.deepEqual(applied, { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' });
+
+  const legacyForce = mount({ takeoverMode: 'judge', forceRoute: false, sessionOverrides: { 'session-main': 'force' } }, {
+    parentSession: parentWithCalls([{ ...task, ...explicit }]),
+  });
+  const forced = await judgeOnce(
+    legacyForce.handlers, freshChildAgent('child-legacy-force', task.description, { ...explicit }), answer('2'),
+  );
+  assert.deepEqual(forced, { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' });
+});
+
+await test('会话旧布尔 true 固化为判断模式，不随全局默认切到固定模式而漂移', async () => {
+  const mounted = mount({
+    enabled: false,
+    takeoverMode: 'fixed',
+    fixedRoute: { provider: 'a6api', model: 'fixed-only-model', effort: 'high' },
+    sessionOverrides: { 'session-main': true },
+  });
+  const fetchJudge = mock.fn(answer('2'));
+  const applied = await judgeOnce(mounted.handlers, childAgent('child-legacy-true'), fetchJudge);
+  assert.deepEqual(applied, { provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high' });
+  assert.equal(fetchJudge.mock.callCount(), 1);
+});
+
+await test('根会话链解析按父会话缓存，非空 sessionOverrides 下同一父会话的子代理不重复 stat 祖先链', async () => {
+  const mounted = mount({
+    sessionOverrides: { 'root-chain': false },
+    fixedRoute: { provider: 'a6api', model: 'kimi-k3', effort: 'high' },
+  }, {
+    storedHeaders: {
+      'mid-chain': { id: 'mid-chain', parentSession: 'root-chain', origin: 'subagent', delegationDepth: 1 },
+      'root-chain': { id: 'root-chain' },
+    },
+  });
+  const persistence = mounted.ctx.get('sessionPersistence');
+  const statCalls = [];
+  const originalStat = persistence.stat;
+  persistence.stat = async (id) => { statCalls.push(id); return originalStat(id); };
+
+  const sibling = (id) => {
+    const agent = childAgent(id);
+    agent.session.header = { id, parentSession: 'mid-chain', origin: 'subagent', delegationDepth: 2 };
+    return agent;
+  };
+  const fetchJudge = mock.fn(answer('2'));
+  assert.equal(await judgeOnce(mounted.handlers, sibling('child-chain-1'), fetchJudge), undefined);
+  assert.deepEqual(statCalls, ['mid-chain', 'root-chain']);
+  assert.equal(await judgeOnce(mounted.handlers, sibling('child-chain-2'), fetchJudge), undefined);
+  assert.deepEqual(statCalls, ['mid-chain', 'root-chain'], '同一父会话的后续子代理命中根会话缓存');
+  assert.equal(fetchJudge.mock.callCount(), 0, '根会话关闭覆盖仍被继承，不误伤子代理');
+
+  mounted.config.sessionOverrides = { get: () => ({ 'root-chain': 'fixed' }) };
+  assert.deepEqual(await judgeOnce(mounted.handlers, sibling('child-chain-3'), fetchJudge), {
+    provider: 'a6api', model: 'kimi-k3', reasoningEffort: 'high',
+  });
+  assert.deepEqual(statCalls, ['mid-chain', 'root-chain'], '改会话开关后仍复用缓存的根会话链');
 });
 
 console.log(`${passed}/${total} passed`);

@@ -311,6 +311,7 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
     message: t('config.preview.body'),
     time: PREVIEW_TIME,
     settled: true,
+    format: config.summaryOnly ? ('summary' as const) : ('structured' as const),
   };
 
   return (
@@ -402,7 +403,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
               t={t}
               presentation={{
                 collapsible: bodyMode !== 'always',
-                summaryOnly: config.summaryOnly,
                 summaryRender: config.summaryRender,
                 bodyExpandedByDefault: bodyMode === 'expanded',
                 showTime: config.showTime,

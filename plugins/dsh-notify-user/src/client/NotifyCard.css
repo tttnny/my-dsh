@@ -15,55 +15,17 @@
   border: 0;
 }
 
-.dsh-notify-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: calc(24px + var(--dsh-content-font-delta, 0px));
-}
-
 .dsh-notify-dot {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: calc(16px + var(--dsh-content-font-delta, 0px));
-  height: calc(16px + var(--dsh-content-font-delta, 0px));
-}
-
-.dsh-notify-dot-idle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 1;
-  transition: opacity 100ms ease;
-}
-
-.dsh-notify-dot-idle::before {
-  content: '';
+  display: inline-block;
   width: calc(var(--dsh-content-font-size, 14px) / 2);
+  height: calc(var(--dsh-content-font-size, 14px) / 2);
   aspect-ratio: 1;
   border-radius: 50%;
   corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
 }
 
-.dsh-notify-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dsh-notify-title {
+.dsh-notify-card .dsh-notify-title {
   color: var(--dsw-alias-state-business-primary);
   font-size: var(--dsh-content-font-size, 14px);
   font-weight: 600;
@@ -71,35 +33,7 @@
 }
 
 .dsh-notify-chevron {
-  position: absolute;
-  width: calc(14px + var(--dsh-content-font-delta, 0px));
-  height: calc(14px + var(--dsh-content-font-delta, 0px));
-  inset: 0;
-  margin: auto;
   color: var(--dsw-alias-state-business-primary);
-  opacity: 0;
-  transition: transform 0.15s ease, opacity 100ms ease;
-}
-
-.dsh-notify-dot[data-open] .dsh-notify-chevron {
-  transform: rotate(180deg);
-}
-
-@media (hover: hover) {
-  .dsh-notify-card[data-collapsible] .dsh-notify-head:hover .dsh-notify-dot-idle {
-    opacity: 0;
-  }
-
-  .dsh-notify-card[data-collapsible] .dsh-notify-head:hover .dsh-notify-chevron {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dsh-notify-dot-idle,
-  .dsh-notify-chevron {
-    transition: none;
-  }
 }
 
 .dsh-notify-time {

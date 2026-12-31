@@ -49,3 +49,46 @@ test('抽象子类检查支持本文件祖先类继承不误报', () => {
   assert.equal(bad.length, 1);
   assert.match(bad[0], /reserveDeletion/u);
 });
+
+test('0.4.1 移除的 agentPresets.recompose、deepseekAccount 方法与类型、shell 校验函数被检出', () => {
+  const issues = run(`
+    await ctx.agentPresets.recompose(agent.ctx, 'ptc');
+    deepseekAccount.resolveRequestCredential('/v1/x');
+    ctx.deepseekAccount.openChatHistoryExport(client);
+    ctx.deepseekAccount.getNotifications(q);
+    const stub = { resolveRequestCredential: async () => ({}) };
+    import type { ChatHistoryExport, AccountNotificationPayload } from '@deepseek-ai/dsh-deepseek-account/types';
+    import { assertServiceableBashConfig } from '@deepseek-ai/dsh-bash-local';
+    import { assertServiceablePwshConfig } from '@deepseek-ai/dsh-pwsh-local';
+  `);
+  assert.equal(issues.length, 8, issues.join('\n'));
+});
+
+test('0.4.1 writeText/writeBytes createMode 必填与合法替代、剪贴板 writeText 不误报', () => {
+  const bad = run(`
+    await ctx.fs.writeText(target, text);
+    await ctx.fs.writeBytes(target, bytes, { expected: { version: '1' } });
+    await ctx.fs.writeText(target, text, { expected });
+  `);
+  assert.equal(bad.length, 3, bad.join('\n'));
+  assert.deepEqual(run(`
+    await ctx.fs.writeText(target, text, { createMode: 0o644 });
+    await ctx.fs.writeBytes(target, bytes, { createMode: 0o600, expected }, signal);
+    const opts = { createMode: 0o644 };
+    await ctx.fs.writeText(target, text, opts);
+    await ctx.fs.writeText(target, text, { createMode });
+    await navigator.clipboard.writeText(preview.text);
+    await ctx.agentPresets.select(agent, 'ptc');
+    ctx.deepseekAuth.authorize({ accepts: ['account'] });
+  `), []);
+});
+
+test('0.4.1 SOURCE_DISPOSAL_FAILED、旧侧栏渲染器 ID 与 pendingSubmissions 被检出', () => {
+  const issues = run(`
+    const c = 'SOURCE_DISPOSAL_FAILED';
+    const id = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/text';
+    const list = snapshot.pendingSubmissions;
+  `);
+  assert.equal(issues.length, 3, issues.join('\n'));
+  assert.deepEqual(run(`const ok = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'; session.inbox.queue;`), []);
+});
