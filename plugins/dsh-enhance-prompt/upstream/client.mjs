@@ -1821,6 +1821,7 @@ window.__ModuleLoader__.load({
 
     function PluginConfig({ t, getModelDirectories }) {
       const modelDirectories = typeof getModelDirectories === 'function' ? getModelDirectories() : undefined
+      const catalogState = modelDirectories?.catalogState
       const [phase, setPhase] = React.useState('loading')
       const [saved, setSaved] = React.useState(null)
       const [form, setForm] = React.useState(null)
@@ -1895,9 +1896,9 @@ window.__ModuleLoader__.load({
             setModelsLoading(false)
           }
         }
-        applyState(modelDirectories.catalogState?.getSnapshot?.())
-        const unsubscribe = modelDirectories.catalogState?.subscribe?.(() => {
-          applyState(modelDirectories.catalogState?.getSnapshot?.())
+        applyState(catalogState?.getSnapshot?.())
+        const unsubscribe = catalogState?.subscribe?.(() => {
+          applyState(catalogState?.getSnapshot?.())
         })
         Promise.resolve(modelDirectories.readCatalog?.()).then(applyState, () => {}).finally(() => {
           if (!cancelled) setModelsLoading(false)
@@ -1906,7 +1907,7 @@ window.__ModuleLoader__.load({
           cancelled = true
           if (typeof unsubscribe === 'function') unsubscribe()
         }
-      }, [modelDirectories])
+      }, [catalogState])
 
       React.useEffect(() => () => {
         const controller = modelsRequestRef.current

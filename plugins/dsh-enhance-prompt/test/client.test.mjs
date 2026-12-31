@@ -1536,10 +1536,16 @@ test('config prefers cached modelDirectories and lazy-loads /models only when op
   }
   const sharedState = { status: 'ready', value: cachedValue, error: null }
   let readCalls = 0
+  let subscriptions = 0
+  const listeners = new Set()
   const modelDirectories = {
     catalogState: {
       getSnapshot: () => sharedState,
-      subscribe: () => () => {},
+      subscribe(listener) {
+        subscriptions++
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
     },
     readCatalog: async () => {
       readCalls += 1
@@ -1577,23 +1583,43 @@ test('config prefers cached modelDirectories and lazy-loads /models only when op
     return { render, tree: () => tree }
   }
 
-  const cachedCard = mountCard({ modelDirectories })
+  const cachedCard = mountCard({
+    get modelDirectories() { return new Proxy(modelDirectories, {}) },
+  })
   await settleRenders(() => cachedCard.render(), 3)
   assert.equal(modelsFetches.length, 0)
-  assert.ok(readCalls >= 1)
-  const cachedMenu = findAllNodes(cachedCard.tree(), (node) => node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
-  assert.ok(cachedMenu.props.items.some((item) => item.id === routeKey('cached-p', 'cm')))
+  assert.equal(readCalls, 1)
+  assert.equal(subscriptions, 1)
+  assert.equal(listeners.size, 1)
+  const predictMenu = (tree) => findAllNodes(tree, (node) =>
+    node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
+  assert.ok(predictMenu(cachedCard.tree()).props.items.some((item) => item.id === routeKey('cached-p', 'cm')))
+
+  sharedState.value = { groups: [{ id: 'updated', models: [{ id: 'new' }] }] }
+  for (const listener of listeners) listener()
+  const updatedMenu = predictMenu(cachedCard.render())
+  assert.ok(updatedMenu.props.items.some((item) => item.id === routeKey('updated', 'new')))
+  assert.equal(readCalls, 1)
+  assert.equal(subscriptions, 1)
+
+  const previousListeners = [...listeners]
+  modelDirectories.catalogState = { ...modelDirectories.catalogState }
+  await settleRenders(() => cachedCard.render(), 2)
+  assert.equal(readCalls, 2)
+  assert.equal(subscriptions, 2)
+  assert.equal(listeners.size, 1)
+  assert.ok(!listeners.has(previousListeners[0]))
 
   const lazyCard = mountCard({})
   await settleRenders(() => lazyCard.render(), 3)
   assert.equal(modelsFetches.length, 0)
-  let menu = findAllNodes(lazyCard.tree(), (node) => node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
+  let menu = predictMenu(lazyCard.tree())
   assert.ok(menu)
   assert.equal(Boolean(menu.props.anchor.props.disabled), false)
   menu.props.anchor.props.onClick()
   await settleRenders(() => lazyCard.render(), 3)
   assert.equal(modelsFetches.length, 1)
-  menu = findAllNodes(lazyCard.tree(), (node) => node.type === HostMenu && node.props.anchor?.props?.id === 'dep-predict-model')[0]
+  menu = predictMenu(lazyCard.tree())
   assert.ok(menu.props.items.some((item) => item.id === routeKey('lazy-p', 'lm')))
 })
 
