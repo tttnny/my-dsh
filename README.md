@@ -11,7 +11,7 @@
 1. 打开**插件** → 顶部**发现**标签页，点**添加索引源**（已添加过其他索引源时，改点工具栏里显示当前索引名的按钮，在菜单底部选**管理索引源…**）。
 2. 在「源地址」填入 `https://tttnny.github.io/my-dsh/index.json` 并点**添加**；之后在同一**发现**标签页浏览和安装，有多个索引源时用工具栏的当前索引名按钮切换。
 
-索引由 `node tools/market-index.mjs` 从 npm registry 生成，发版后由 `.github/workflows/market.yml` 自动重建并部署到 GitHub Pages。
+索引由 `node tools/market-index.mjs` 从 npm registry 生成；相关文件推送到 `main` 时由 `.github/workflows/market.yml` 自动重建并部署到 GitHub Pages，正式发版后由 `.github/workflows/post-publish.yml` 传入已发布版本清单调用它重建。
 
 ---
 
@@ -30,13 +30,13 @@
     <tr>
       <td><b>🎨 界面与主题</b><br><i>配色、字体、对话与侧边栏</i></td>
       <td><a href="./plugins/dsh-theme"><code>@lynn123411/dsh-theme</code></a></td>
-      <td><b>界面与主题</b><br>可选的 DSH原生 / 暖白 / 护眼绿配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览与工作区运行标记；配置面板分为配色、字体、样式增强、聊天区域、界面顶部、全局界面、样式实时预览与侧边栏行为。</td>
+      <td><b>界面与主题</b><br>可选的 DSH原生 / 暖白 / 护眼绿配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览与工作区运行标记；配置面板分为外观、聊天与文件样式、界面与侧边栏行为、样式预览四组，共 7 个布尔开关。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-theme</code></td>
     </tr>
     <tr>
       <td><b>🎛️ 模型选择</b><br><i>输入框里模型选择器的形态</i></td>
       <td><a href="./plugins/dsh-model-submenu"><code>@lynn123411/dsh-model-submenu</code></a></td>
-      <td><b>模型选择</b><br>在模型菜单打开「快捷切换模型」，从当前、最近使用和收藏中切换模型；可跨供应商搜索和收藏，切换时恢复该模型上次的推理等级。</td>
+      <td><b>模型选择</b><br>在模型菜单点击「模型」打开快捷切换，从当前、最近使用和收藏中切换；可浏览全部、跨供应商搜索和收藏，切换时恢复该模型上次使用的推理等级。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-model-submenu</code></td>
     </tr>
     <tr>

@@ -12,7 +12,7 @@
   - `bubbles`（用户消息气泡）：用户、引导消息及发送中/排队消息（`[data-message-bubble]` 在 `[data-submission-echo]`、`[data-pending-steering]`、`[data-inbox-admitting]` 容器下同样命中，消除状态切换闪边框）与提问回复气泡的描边、阴影和文字层次。旧 `questionReply` 合并进本开关。
   - `changedFiles`（交付文件卡片）：变更文件与呈现文件卡片的边框、阴影、悬停与统计颜色。预览卡使用与官方 `ChangedFiles` 同构的 DOM 结构（`data-changed-files` 根属性 + 真实 header/tile/titles/stat 层级），插件样式用 `data-changed-files` 与结构选择器而非构建哈希类名。旧 `presentedFiles` 合并进本开关。
 - **界面与侧边栏行为**（3 个开关）：`headerTabs`（单行会话头，药丸选中底色并精准清除选中标签宿主 2px `::after` 下划线；宽屏按标题/面包屑 → `contextMenu`「…」→ 会话标签 → utilities → corner 顺序排列，窄宽同样保留药丸 margin/min-height）、`workspaceActivity`（工作区运行标记）、`hoverPreview`（左侧栏悬停预览）。
-- **基础样式与无开关保留项**：文本选区色为固定基础配色，跟随当前配色/语义 token；设置导航当前项描边（原 `settingsNav`）与过程活动弱化色（原 `processActivity`）保留为固定样式，不再提供开关。
+- **基础样式与已移除项**：文本选区色为固定基础配色，跟随当前配色/语义 token；原 `settingsNav`（设置导航当前项描边）与 `processActivity`（过程活动弱化色）的开关、投影属性和对应 CSS 规则均已移除，只保留旧键在 schema 中的读取兼容。
 - **即时保存与恢复默认值**：所有开关和下拉即时写入生效。「恢复默认值」按钮通过一次 `form.mutate` 写回全部 `DEFAULT_THEME_CONFIG` 字段（并在同一批次清回旧镜像键默认值），当前配置与默认一致时按钮置灰，写入失败沿用 `.my-dsh-config-alert` 错误提示与重试，不伪造本地状态。
 
 ## 安装与开关
@@ -37,7 +37,7 @@ workspaceActivity  boolean                  默认 true（工作区运行标记�
 hoverPreview       boolean                  默认 true（左侧栏悬停预览）
 ```
 
-旧键迁移（`Config` schema 保留旧布尔字段读取兼容但不进 UI）：`markdown`、`typography`、`headings`、`quotes`、`rules` 不再影响配置与排版；`tables`/`images`、`questionReply`、`presentedFiles` 任一显式为 `false` 时对应合并开关默认关闭，用户在 UI 切换合并开关时会同时写入新键与旧镜像键保证后续切换生效。被移除开关的 `settingsNav` 与 `processActivity` 原本默认开启，其样式保留为无开关固定应用，避免视觉突然丢失。
+旧键迁移（`Config` schema 保留旧布尔字段读取兼容但不进 UI）：`typography`、`headings`、`quotes`、`rules` 不参与配置归一化；合并开关 `blocks`/`codeBlocks`/`bubbles`/`changedFiles` 在 `normalizeThemeConfig` 中按固定顺序取值——`tables`/`images`（对 `blocks`）、`questionReply`（对 `bubbles`）、`presentedFiles`（对 `changedFiles`）任一旧子键为 `false` 时优先返回 `false`；其次用合并开关自身的布尔值；若合并开关未给出布尔值而旧 `markdown` 为 `false`，仍把四个聊天与文件开关一并归为 `false`；最后回落默认 `true`。用户在 UI 切换合并开关时同时写入新键与对应旧镜像键，「恢复默认值」也会把对应旧镜像键写回 `true`。`settingsNav` 与 `processActivity` 的旧值不影响投影或样式。
 
 ## 实现
 

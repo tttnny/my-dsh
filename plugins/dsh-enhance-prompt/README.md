@@ -27,7 +27,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 配置卡按「输入预测」和「增强提示词」分组：输入预测组首行是「启用输入预测」开关，往下依次是预测模型、候选数量和思考强度；增强提示词组设置模型和思考强度。两项模型默认跟随当前会话。指定其他模型或思考强度可能无法复用前缀缓存，单次调用成本可能升高。
 
-开关、模型、候选数量和思考强度的修改都先写入页面草稿（底部出现「有未保存的修改」），点底部「保存」才提交生效，不会拨动开关就即时保存；「恢复默认值」把草稿恢复为开关开启、模型与思考强度跟随会话、候选数 1。下表列出宿主支持的配置，页面保存和恢复默认值只涉及 `predict.enabled`、`provider`、`model`、`reasoningEffort` 与 `maxSuggestions`，其余参数由宿主配置管理。
+开关、模型、候选数量和思考强度的修改都先写入页面草稿（底部出现「有未保存的修改」），点底部「保存」才提交生效，不会拨动开关就即时保存；「恢复默认值」把草稿恢复为开关开启、模型与思考强度跟随会话、候选数 1。下表列出宿主支持的配置，页面保存和恢复默认值只涉及 `predict.enabled`、两组的 `provider`/`model`/`reasoningEffort` 以及 `predict.maxSuggestions`，其余参数由宿主配置管理。
 
 | 字段 | 默认 | 范围 | 说明 |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 | `enhance.timeoutMs` | 20000 | 500–120000 | 单次增强超时。 |
 | `enhance.maxOutputTokens` | 1000 | 64–4096 | 独立增强或切换到其他模型时的输出上限。同模型复用前缀时沿用主请求限制。 |
 | `enhance.minTextLength` | 1 | 1–10000 | 送模型前的最短字符数。按钮本身只按「全空」置灰。 |
-| `enhance.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 空表示跟随当前会话的思考强度。`xhigh` 对应 rc.2 模型目录可声明的档位。 |
+| `enhance.reasoningEffort` | `""` | 空 / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | 空表示跟随当前会话的思考强度。`xhigh` 对应宿主模型目录可声明的档位。 |
 
 配置保存在 patch 行 `id: enhance-prompt` 的 `config` 里。除了配置卡，也可以直接改插件自己的 `cordis.patch.yml`，或在 profile 的 `cordis.patch.yml` 里用同一个 id 覆盖 `config`，然后重组 profile。
 
@@ -54,7 +54,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 一条根层 Loader 行同时装载两个半边：
 
 - 宿主半边注册四条同源路由：`POST /enhance-prompt/v1`（增强，SSE）、`POST /enhance-prompt/prediction`（读取持久化预测状态，或在 body 带 `action: 'retry'` 时响应手动重试）、`GET/POST /enhance-prompt/settings`、`GET /enhance-prompt/models`。旧的 `/enhance-prompt/predict` 与 `/enhance-prompt/predict/v2` 路由及其 SSE 辅助函数已删除。
-- 浏览器半边注册一个 `conversation.input.overlay`（下一句建议的幽灵 `enhance-prompt-prediction`，`order: 10`）、`conversation.input.right`（增强按钮，`order: -10`，在模型选择器之前）和 `plugins.bundle.config`（key 是包名，配置卡）。`dsh.client.inject` 声明 `@deepseek-ai/dsh-client-ui-primitives`，用 rc.2 的 `HoverCard` 包住增强按钮显示标签、忙碌/禁用原因与配置入口提示；按钮仍保留 `aria-label` 与原生 `title` 兜底，原语不可用时退回普通按钮。
+- 浏览器半边注册一个 `conversation.input.overlay`（下一句建议的幽灵 `enhance-prompt-prediction`，`order: 10`）、`conversation.input.right`（增强按钮，`order: -10`，在模型选择器之前）和 `plugins.bundle.config`（key 是包名，配置卡）。`dsh.client.inject` 声明 `@deepseek-ai/dsh-client-ui-primitives`，用宿主的 `HoverCard` 包住增强按钮显示标签、忙碌/禁用原因与配置入口提示；按钮仍保留 `aria-label` 与原生 `title` 兜底，原语不可用时退回普通按钮。
 
 宿主路由都要求 owner：`ctx.connection.admit(request)` 拒绝匿名与非 owner，被拒时不会走到模型调用。预测与增强共用同一份 `state.options`，配置保存时同步替换，后续请求立即用新值。
 

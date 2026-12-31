@@ -80,22 +80,22 @@ dsh plugin --profile web add @lynn123411/dsh-notify-user
 
 ### 节点投影
 
-`notify_user` 的每次调用在对话流里是一个 `notify-user` 节点，位置是 `process`：它站在步骤组外，客户端的分组逻辑遇到它就结束当前组，于是两次汇报之间的工具调用各自折成一个原生子折叠。只有步骤组边界这一条渲染路径，原 `cardPlacement: inline` 的 `NotifyRow` 与 `tool.call.toolview` 注册已删除。
+`notify_user` 的每次调用在对话流里是一个 `notify-user` 节点：正常汇报卡的 `groupTree` 是 `process`，站在步骤组外，客户端的分组逻辑遇到它就结束当前组，于是两次汇报之间的工具调用各自折成一个原生子折叠；失败汇报卡不设 `groupTree`。只有步骤组边界这一条渲染路径，原 `cardPlacement: inline` 的 `NotifyRow` 与 `tool.call.toolview` 注册已删除。
 
 节点座位不自带上下内边距：上下留白由宿主的 `--dsh-chat-flow-gap` 给，本插件把它提到 12px，与助手散文块同距。
 
-通用工具定义也会匹配同一次调用的全部事件，所以定义用 `exclusive` 认领它们，通用定义不再为这次调用建节点：
+直接工具调用的事件会被通用工具定义与插件定义同时匹配，所以定义对直接调用事件用 `exclusive` 认领，通用定义不再为这次直接调用另建工具节点；PTC 子调用事件不独占认领，留给宿主聚合进 `run_code` 的子调用树，插件同时生成独立进度卡：
 
 | 事件 | 认领条件 |
 | --- | --- |
-| `tool/call` | 工具名是 `notify_user` |
-| `tool/result` | 追加写法，且 callId 在调用事件里见过 |
-| `assistant/live-chunk` | 带工具名的增量与块结束事件 |
-| `tool/ptc-dispatch-start` / `tool/ptc-dispatch` | 工具名是 `notify_user`。失败的结果也交给宿主通用工具定义。 |
+| `tool/call` | 工具名是 `notify_user`（`exclusive: true`，`start`） |
+| `tool/result` | 追加写法，且满足其一：callId 在窗口已见的调用/完成集合中，或结果 `meta` 带 `dshNotifyUser: true`（`exclusive: true`，`update`；仅凭 `meta` 认领可覆盖窗口从调用中间开始加载的情形） |
+| `assistant/live-chunk` | 带工具名的 `block-end`（工具块）与 `tool-call-delta` 事件（`exclusive: true`，`start`） |
+| `tool/ptc-dispatch-start` / `tool/ptc-dispatch` | 工具名是 `notify_user`（不独占，`start` / `update`；失败的 `tool/ptc-dispatch` 也不独占） |
 
-结果事件不带工具名，按调用事件记下的 callId 认领。失败的直接调用显示失败提示和原始错误。PTC 子调用的失败结果带工具名和父调用，宿主在 `run_code` 下显示原生错误行，插件隐藏对应的进度卡。窗口里找不到调用时，宿主通用定义会补建一条没有工具名的工具行。
+结果事件不带工具名，直接调用结果按调用事件记下的 callId 或结果 `meta.dshNotifyUser` 认领。失败的直接调用显示失败提示和原始错误。PTC 子调用事件继续由宿主聚合为 `run_code` 的子调用（成功和失败都在原生 `subCalls` 中）：成功的 PTC 子调用额外显示一张进度卡，失败 PTC 子调用的进度卡设为隐藏（`visibility: 'hidden'`、`useNativeError: true`），由宿主在 `run_code` 下显示原生错误行。窗口里找不到调用、又没有 `dshNotifyUser` 标记的旧结果事件不被认领，仍由宿主通用定义处理。
 
-独占认领的事件不再交给其他 chat 定义，回合过程的工具调用计数与助手行的流式块列表因此少这一次。
+`exclusive` 认领的直接调用事件不再交给其他 chat 定义，宿主通用工具节点、回合过程的工具调用计数与助手行的流式块列表因此都不重复包含这次直接汇报；PTC 子调用事件不独占，宿主原生 `run_code` 子调用聚合保持完整，插件按 `subCallId` 各建一个 `notify-user` 节点，顶层渲染项中进度卡不重复。
 
 ### 只报摘要
 
@@ -172,7 +172,7 @@ cd plugins/dsh-notify-user && pnpm check
 - `test-card.mjs` 用 React 和 jsdom 验证进度卡与配置卡，包括阈值保存失败后的草稿与重试、并发编辑、阈值恢复默认（15 / 20）与失败关联、`aria-invalid` / `aria-describedby` / `role="alert"`、空白标题回退、`aria-busy` 与可读状态、摘要与正文呈现（旧 `blue` 映射、无点档消失）、默认展开和宿主错误提示；还验证「汇报显示」只读实时预览随四项设置即时变化且不写入/不发送，以及修改默认值时保留会话单独设置。
 - `test-row-model.mjs`：标题裁剪与空白标题回退、标题取正文首行、码点截断与时间格式。
 - `test-notify-node.mjs`：对话节点定义的认领范围、节点位置与卡片数据（原生调用、结果落定、流式增量与块结束、PTC 子调用、直接调用失败、PTC 失败交给原生行、结果先到、没有正文时的兜底）。
-- `test-host-assembler.mjs`：装载本机 devDependencies 里 rc.2 的宿主 `ui-conversation` assembler 与 `ui-chat` 的定义、视图和分组规则，把本插件注册的节点定义与真实会话事件喂给宿主；断言 `notify-user` 被投影、独占认领没有让宿主工具定义多建节点，以及它作为顶层渲染项位于两个 process 组之间、不在任何 process 组成员列表里（因此渲染时不会进入 `[data-step-process-body]`）。
+- `test-host-assembler.mjs`：装载本机 devDependencies 当前版本的宿主 `ui-conversation` assembler 与 `ui-chat` 的定义、视图和分组规则，把本插件注册的节点定义与真实会话事件喂给宿主；断言 `notify-user` 被投影、直接调用独占认领没有让宿主工具定义多建节点、正常卡片作为顶层渲染项位于两个 process 组之间且不在任何 process 组成员列表里（因此渲染时不会进入 `[data-step-process-body]`），并覆盖 PTC 子调用保留在宿主 `run_code` 的 `subCalls` 中（成功卡可见、失败卡隐藏且顶层进度卡不重复）以及窗口只有 `tool/result` 时凭 `meta.dshNotifyUser` 出卡、无标记旧结果不补建宿主工具行。
 - `assert-lib-untracked.mjs`：`lib/` 是构建镜像，不入 git。
 
 浏览器里验收：打开跑过 `notify_user` 的会话，展开回合后进度卡应站在步骤组外、前后各有一条折叠组。DOM 判据是 `[data-chat-flow-kind="notify-user"]` 的节点不在 `[data-step-process-body]` 里，`[data-step-process]` 的组头成对出现在卡片之间。

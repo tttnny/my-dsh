@@ -41,7 +41,7 @@ dsh plugin --profile web add @lynn123411/dsh-subagent-judge-dispatch
 
 客户端半边有两层声明，两层都要写：
 
-- **Cordis 服务名**（`src/client/index.ts` 的 `inject`）包括 `slots`、`configForms`、`remote`、`remote.models`、`remote.credentials`、`locale`。`remote.models.catalog()` 读取模型目录，`remote.credentials` 写入判断密钥。
+- **Cordis 服务名**（`src/client/index.ts` 的 `inject`）包括 `slots`、`configForms`、`remote`、`remote:models`、`remote:credentials`、`locale`。通过 `ctx.remote.models.catalog()` 读取模型目录，通过 `ctx.remote.credentials` 写入判断密钥。
 - **插件契约包名**（`package.json` 的 `dsh.client.inject`）包括 `@deepseek-ai/dsh-api-remotes`、`@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-settings`、`@deepseek-ai/dsh-client-ui-plugin-manager`、`@deepseek-ai/dsh-client-ui-renderer`、`@deepseek-ai/dsh-client-ui-primitives`。
 
 少声明一个不会报错，只会让插件在页面里消失。
@@ -95,9 +95,9 @@ dsh plugin --profile web add @lynn123411/dsh-subagent-judge-dispatch
 
 `POST` 发送到设置中的 HTTP 或 HTTPS 地址，请求体为 `{ model, state: { message }, questions }`。`questions` 包含一个 `task_type` 选择题。编号对应用户写的任务类型描述。请求不会跟随重定向。
 
-清单先给打开且填全的行编号。非固定模式下没有可用的任务类型时，插件不接管，子代理走宿主原生逻辑；固定模式不经过这份清单。请求前按实时模型目录筛选候选，过滤掉的行留下空号。答复接受本次实际发出的编号，例如数字 `1` 或字符串 `"1"`。其他答复按格式错误处理。
+清单先给打开且填全的行编号。非固定模式下没有可用的任务类型时，插件不接管，子代理走宿主原生逻辑；固定模式不经过这份清单。请求前按本次派工的模型目录快照筛选候选（首次读取各相关提供方目录时拉取 `listModels`，过滤掉的行留下空号）。答复接受本次实际发出的编号，例如数字 `1` 或字符串 `"1"`。其他答复按格式错误处理。
 
-提供方、模型和显式推理等级一次写入。选择模型默认时，插件省略推理等级，由宿主决定。首次派工时按本会话的生效选择决定（`sessionOverrides` 里给这个会话选的模式，否则看 `enabled` 与 `takeoverMode`）：`judge`（判断任务类型）下调用判断服务选任务类型，`forceRoute` 开启时命中的规则覆盖父智能体指定的模型，关闭时父智能体显式指定模型就跳过判断服务；`fixed`（固定子代理模型）下直接使用 `fixedRoute`，不调用判断服务，也不看任务类型。子代理首个模型请求已发出、已有后续模型选择或恢复时已有模型选择记录，就保留既有路线。有会话级设置而找不到根会话时，沿用原模型。写入前，插件核对实时模型目录，用 `llm.resolveCallConfig()` 校验目标模型和推理等级，并再次确认设置和本会话的选择。等待期间规则或判断服务设置发生变化，或者当前设置要求保留父智能体指定的模型时，旧答复不再生效。
+提供方、模型和显式推理等级一次写入。选择模型默认时，插件省略推理等级，由宿主决定。首次派工时按本会话的生效选择决定（`sessionOverrides` 里给这个会话选的模式，否则看 `enabled` 与 `takeoverMode`）：`judge`（判断任务类型）下调用判断服务选任务类型，`forceRoute` 开启时命中的规则覆盖父智能体指定的模型，关闭时父智能体显式指定模型就跳过判断服务；`fixed`（固定子代理模型）下直接使用 `fixedRoute`，不调用判断服务，也不看任务类型。子代理首个模型请求已发出、已有后续模型选择或恢复时已有模型选择记录，就保留既有路线。有会话级设置而找不到根会话时，沿用原模型。写入前，插件核对目录快照并用 `llm.resolveCallConfig()` 校验目标模型和推理等级，同时再次确认设置和本会话的选择。目录快照按单次派工的 `DispatchPlan` 缓存各提供方 `listModels` 结果（读取失败或不可用时不缓存、可重试），候选筛选、路线预检和最终路线检查共用同一份目录数据，下一次派工重新拉取。等待期间规则或判断服务设置发生变化，或者当前设置要求保留父智能体指定的模型时，旧答复不再生效。
 
 判断失败或预检失败时，子代理沿用宿主已解析好的路线。
 
