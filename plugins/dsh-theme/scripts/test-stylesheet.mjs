@@ -140,7 +140,11 @@ assert.ok(THEME_COLOR_CSS.includes("html[data-dsh-theme][data-np-header-tabs] bo
 assert.ok(THEME_COLOR_CSS.includes('background-color: var(--dsh-np-selected-fill);'));
 assert.ok(!ENHANCEMENT_THEME.includes('data-np-markdown'));
 assert.ok(!ENHANCEMENT_THEME.includes('data-np-process-activity') && !ENHANCEMENT_THEME.includes('data-np-settings-nav'));
-assert.ok(!ENHANCEMENT_THEME.includes('--dsh-np-process-ink') && !ENHANCEMENT_THEME.includes("data-shortcut-modal='settings'"));
+assert.ok(ENHANCEMENT_THEME.includes('--dsh-np-process-ink: var(--dsw-alias-label-tertiary);'), 'process rows fall back to native tertiary');
+assert.ok(ENHANCEMENT_THEME.includes('html[data-dsh-theme] [data-process-activity] { --dsw-alias-label-tertiary: var(--dsh-np-process-ink); }'));
+assert.ok(ENHANCEMENT_THEME.includes('html[data-dsh-theme] [data-chat-flow-kind] [data-disclosure-row] { --dsw-alias-label-tertiary: var(--dsh-np-process-ink); }'));
+assert.ok(ENHANCEMENT_THEME.includes(':is([data-process-activity], [data-chat-flow-kind] [data-disclosure-row]):is(:hover, :focus-visible) { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }'));
+assert.ok(!ENHANCEMENT_THEME.includes("data-shortcut-modal='settings'"));
 assert.ok(ENHANCEMENT_THEME.includes('.dsh-np-preview [data-changed-files] { display: flex;'));
 assert.ok(!ENHANCEMENT_THEME.includes('html[data-dsh-theme] [data-changed-files] {'), 'file card geometry scoped to preview only');
 
@@ -186,6 +190,10 @@ function luminance(value) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 const all = { ...WARM_THEME_VALUES, ...WARM_ENHANCEMENT_VALUES };
+const allGreen = { ...GREEN_THEME_VALUES, ...GREEN_ENHANCEMENT_VALUES };
+for (const [palette, values] of [['warm', all], ['green', allGreen]]) {
+  assert.ok(luminance(values['--dsh-np-process-ink']) > luminance(values['--dsw-alias-label-tertiary']), `${palette} process ink stays lighter than tertiary`);
+}
 for (const [ink, min, paper = 'dsw-alias-bg-base'] of [
   ['dsw-alias-label-primary', 17], ['dsw-alias-label-secondary', 10], ['dsw-alias-label-tertiary', 7],
   ['dsw-alias-link', 7], ['dsh-np-bubble-ink', 12, 'dsw-specific-bubble'], ['dsh-np-added-ink', 6, 'dsw-alias-bg-layer-1'],

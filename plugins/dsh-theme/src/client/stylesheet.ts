@@ -32,6 +32,7 @@ const ENHANCEMENT_TOKENS = `html[data-dsh-theme] body {
   --dsh-np-bubble-border: var(--dsw-alias-border-l2);
   --dsh-np-bubble-shadow: var(--dsw-shadow-lv1);
   --dsh-np-question-divider: var(--dsw-alias-border-l1);
+  --dsh-np-process-ink: var(--dsw-alias-label-tertiary);
 }`;
 
 const CF_HEAD = ':is([data-changed-files] > :is(button, div):first-child, [data-changed-files] > span:first-child > :is(button, div))';
@@ -111,6 +112,15 @@ function bubbleRules(): string {
   ].join('\n');
 }
 
+function processRules(): string {
+  const scope = 'html[data-dsh-theme]';
+  return [
+    `${scope} [data-process-activity] { --dsw-alias-label-tertiary: var(--dsh-np-process-ink); }`,
+    `${scope} [data-chat-flow-kind] [data-disclosure-row] { --dsw-alias-label-tertiary: var(--dsh-np-process-ink); }`,
+    `${scope} :is([data-process-activity], [data-chat-flow-kind] [data-disclosure-row]):is(:hover, :focus-visible) { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }`,
+  ].join('\n');
+}
+
 const MARKDOWN_ENHANCEMENT_CSS = [blockRules(), codeRules(), fileCardGeometryRules(), fileCardEnhancementRules()].join('\n');
 
 export const THEME_COLOR_CSS = `html[data-dsh-theme] body {
@@ -122,7 +132,7 @@ html[data-dsh-theme] body [data-row-key][role='treeitem'][aria-selected='true'],
 html[data-dsh-theme][data-np-header-tabs] body [data-conversation-tabs] [role='tab'][aria-selected='true'] { color: var(--dsw-alias-link); }
 html[data-dsh-theme] body::selection, html[data-dsh-theme] body ::selection { background: var(--dsh-np-selection-fill); color: var(--dsh-np-selection-ink); }`;
 
-export const ENHANCEMENT_THEME = [ENHANCEMENT_TOKENS, MARKDOWN_ENHANCEMENT_CSS, bubbleRules()].join('\n');
+export const ENHANCEMENT_THEME = [ENHANCEMENT_TOKENS, MARKDOWN_ENHANCEMENT_CSS, bubbleRules(), processRules()].join('\n');
 
 const BODY = `html[${ROOT_ATTRIBUTE}] body`;
 const MARKDOWN = `${BODY} [data-chat-flow-kind='assistant-step'] ${MD}`;
