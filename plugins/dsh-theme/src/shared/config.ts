@@ -48,11 +48,13 @@ export const BOOLEAN_CONFIG_KEYS = [...ENHANCEMENT_KEYS] as const satisfies read
 
 export type BooleanConfigKey = (typeof BOOLEAN_CONFIG_KEYS)[number];
 
-const MERGED_LEGACY_KEYS: Readonly<Partial<Record<BooleanConfigKey, readonly string[]>>> = {
+export type ThemeConfigOp = { op: 'set'; path: readonly string[]; value: unknown };
+
+const MERGED_LEGACY_KEYS = {
   blocks: ['tables', 'images'],
   bubbles: ['questionReply'],
   changedFiles: ['presentedFiles'],
-};
+} satisfies Readonly<Partial<Record<BooleanConfigKey, readonly string[]>>>;
 
 export function normalizePalette(value: unknown): Palette {
   if (value === 'native' || value === 'warm' || value === 'green') return value;
@@ -65,9 +67,10 @@ export function normalizeFontPreset(value: unknown): FontPreset {
 }
 
 function mergedFlag(source: Record<string, unknown>, key: BooleanConfigKey): boolean {
-  const legacy = MERGED_LEGACY_KEYS[key] ?? [];
+  const legacy: readonly string[] = MERGED_LEGACY_KEYS[key as keyof typeof MERGED_LEGACY_KEYS] ?? [];
   if (legacy.some((field) => source[field] === false)) return false;
   if (typeof source[key] === 'boolean') return source[key] as boolean;
+  if (source.markdown === false && (CHAT_ENHANCEMENT_KEYS as readonly string[]).includes(key)) return false;
   return DEFAULT_THEME_CONFIG[key];
 }
 
@@ -82,17 +85,16 @@ export function normalizeThemeConfig(raw: unknown): ThemeConfig {
   return config;
 }
 
-export function resetConfigOps(): readonly { op: 'set'; path: readonly string[]; value: unknown }[] {
+export function resetConfigOps(): readonly ThemeConfigOp[] {
   const current = Object.entries(DEFAULT_THEME_CONFIG).map(([field, value]) => ({ op: 'set' as const, path: [field], value }));
-  const legacyMirrors = ['tables', 'images', 'questionReply', 'presentedFiles'].map((field) => ({
+  const legacyFields = [...new Set(Object.values(MERGED_LEGACY_KEYS).flat())];
+  const legacyMirrors = legacyFields.map((field) => ({
     op: 'set' as const, path: [field], value: true,
   }));
   return [...current, ...legacyMirrors];
 }
 
-export function configWriteOps(key: string, value: unknown): readonly { op: 'set'; path: readonly string[]; value: unknown }[] {
-  const targets = key === 'blocks' ? ['blocks', 'tables', 'images']
-    : key === 'bubbles' ? ['bubbles', 'questionReply']
-      : key === 'changedFiles' ? ['changedFiles', 'presentedFiles'] : [key];
+export function configWriteOps(key: string, value: unknown): readonly ThemeConfigOp[] {
+  const targets = [key, ...(MERGED_LEGACY_KEYS[key as keyof typeof MERGED_LEGACY_KEYS] ?? [])];
   return targets.map((field) => ({ op: 'set' as const, path: [field], value }));
 }

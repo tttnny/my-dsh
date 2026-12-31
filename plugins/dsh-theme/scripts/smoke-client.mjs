@@ -127,6 +127,7 @@ let snapshot = {
   revision: 1,
 };
 let failNext = false;
+let rejectNext = false;
 const formListeners = new Set();
 const notify = () => { for (const listener of [...formListeners]) listener(); };
 const mutateCalls = [];
@@ -141,6 +142,7 @@ const form = {
   },
   async mutate(ops) {
     mutateCalls.push(ops);
+    if (rejectNext) { rejectNext = false; throw new Error('simulated transport failure'); }
     if (failNext) { failNext = false; return false; }
     const value = { ...snapshot.value };
     for (const op of ops) {
@@ -332,6 +334,16 @@ await act(async () => { cardHost.querySelector('.my-dsh-config-alert [data-primi
 assert.deepEqual(normalizeThemeConfig(form.getSnapshot().value), DEFAULT_THEME_CONFIG);
 assert.equal(cardHost.querySelector('.my-dsh-config-alert'), null);
 assert.equal(resetButton().disabled, true);
+
+rejectNext = true;
+const beforeRejectedSwitch = form.getSnapshot().value;
+await clickSwitch('codeBlocks');
+assert.equal(form.getSnapshot().value, beforeRejectedSwitch, 'rejected mutate promise never fakes local state');
+const rejectedAlert = cardHost.querySelector('.my-dsh-config-alert');
+assert.ok(rejectedAlert, 'rejected mutate promise shows ConfigError');
+await act(async () => { rejectedAlert.querySelector('[data-primitive="Button"]').click(); await flush(); });
+assert.equal(form.getSnapshot().value.codeBlocks, false);
+assert.equal(cardHost.querySelector('.my-dsh-config-alert'), null, 'retry after rejected mutate clears error');
 
 await clickSwitch('headerTabs');
 assert.equal(document.documentElement.hasAttribute('data-np-header-tabs'), false);

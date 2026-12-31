@@ -20,7 +20,12 @@ assert.deepEqual(DEFAULT_THEME_CONFIG, {
   headerTabs: true, workspaceActivity: true, hoverPreview: true,
 });
 assert.deepEqual(normalizeThemeConfig(undefined), DEFAULT_THEME_CONFIG);
-assert.deepEqual(normalizeThemeConfig({ fontPreset: 'claude', markdown: false, typography: false, headings: false, rules: false, extra: true }), { ...DEFAULT_THEME_CONFIG, fontPreset: 'claude' });
+assert.deepEqual(normalizeThemeConfig({ fontPreset: 'claude', markdown: false, typography: false, headings: false, rules: false, extra: true }), {
+  ...DEFAULT_THEME_CONFIG, fontPreset: 'claude', blocks: false, codeBlocks: false, bubbles: false, changedFiles: false,
+});
+assert.deepEqual(normalizeThemeConfig({ markdown: false, blocks: true, headerTabs: false }), {
+  ...DEFAULT_THEME_CONFIG, blocks: true, headerTabs: false, codeBlocks: false, bubbles: false, changedFiles: false,
+}, 'explicit new switches override legacy markdown:false while other chat switches stay off');
 assert.equal('typography' in normalizeThemeConfig({ typography: false }), false);
 assert.equal('headings' in normalizeThemeConfig({ headings: false }), false);
 assert.equal('quotes' in normalizeThemeConfig({ quotes: false }), false);
@@ -134,6 +139,10 @@ assert.ok(!THEME_COLOR_CSS.includes('body:not('), 'theme selection and selected 
 assert.ok(THEME_COLOR_CSS.includes("html[data-dsh-theme][data-np-header-tabs] body [data-conversation-tabs] [role='tab'][aria-selected='true']"));
 assert.ok(THEME_COLOR_CSS.includes('background-color: var(--dsh-np-selected-fill);'));
 assert.ok(!ENHANCEMENT_THEME.includes('data-np-markdown'));
+assert.ok(!ENHANCEMENT_THEME.includes('data-np-process-activity') && !ENHANCEMENT_THEME.includes('data-np-settings-nav'));
+assert.ok(!ENHANCEMENT_THEME.includes('--dsh-np-process-ink') && !ENHANCEMENT_THEME.includes("data-shortcut-modal='settings'"));
+assert.ok(ENHANCEMENT_THEME.includes('.dsh-np-preview [data-changed-files] { display: flex;'));
+assert.ok(!ENHANCEMENT_THEME.includes('html[data-dsh-theme] [data-changed-files] {'), 'file card geometry scoped to preview only');
 
 const tokensCss = readFileSync(new URL('../src/client/conversation/styles/tokens.css', import.meta.url), 'utf8');
 assert.ok(tokensCss.includes('--dsw-alias-markdown-quote-bar: var(--np-quote-bar);'), 'official quote bar token takes plugin palette bar color');

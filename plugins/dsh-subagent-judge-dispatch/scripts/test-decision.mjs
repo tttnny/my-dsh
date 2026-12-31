@@ -31,7 +31,7 @@ import {
 } from '../src/server/log-store.ts';
 import { readConfigRows, readConfigState } from '../src/server/config.ts';
 import { isSubagent, readDelegatedTask } from '../src/server/identity.ts';
-import { choiceFor, resolveSessionChoice } from '../src/enablement.ts';
+import { resolveSessionChoice } from '../src/enablement.ts';
 import { JudgeBudget } from '../src/server/judge-budget.ts';
 import { createJudgePolicy } from '../src/server/judge-policy.ts';
 import { isInsecureHttpEndpoint, resolveEndpointUrl } from '../src/server/endpoint.ts';
@@ -1347,22 +1347,24 @@ await test('显式路由参数：model、provider、reasoning_effort 任一非�
 
 await test('会话覆盖三态与遗留值解析：when-unspecified 保留非强制、布尔 true 不随全局模式漂移', () => {
   const resolve = (value, enabled = true, mode = 'judge', forceRoute = true, overrides = { s: value }) =>
-    resolveSessionChoice(overrides, enabled, mode, forceRoute, 's');
+    resolveSessionChoice({ overrides, enabled, mode, forceRoute, sessionId: 's' });
+  const choice = (overrides, enabled, mode, sessionId) =>
+    resolveSessionChoice({ overrides, enabled, mode, forceRoute: true, sessionId }).choice;
   assert.deepEqual(resolve('when-unspecified', true, 'judge', true), { choice: 'judge', forceRoute: false });
   assert.deepEqual(resolve('when-unspecified', true, 'judge', false), { choice: 'judge', forceRoute: false });
   assert.deepEqual(resolve('force', true, 'judge', false), { choice: 'judge', forceRoute: true });
   assert.deepEqual(resolve(true, false, 'judge', true), { choice: 'judge', forceRoute: true });
   assert.deepEqual(resolve(true, true, 'fixed', true), { choice: 'judge', forceRoute: true });
-  assert.equal(choiceFor({ s: true }, true, 'fixed', 's'), 'judge');
-  assert.equal(choiceFor({ s: false }, true, 'judge', 's'), 'off');
-  assert.equal(choiceFor({ s: 'off' }, true, 'judge', 's'), 'off');
+  assert.equal(choice({ s: true }, true, 'fixed', 's'), 'judge');
+  assert.equal(choice({ s: false }, true, 'judge', 's'), 'off');
+  assert.equal(choice({ s: 'off' }, true, 'judge', 's'), 'off');
   assert.deepEqual(resolve('off', true, 'judge', true), { choice: 'off', forceRoute: true });
   assert.deepEqual(resolve('fixed', true, 'judge', false), { choice: 'fixed', forceRoute: false });
   assert.deepEqual(resolve('judge', true, 'judge', false), { choice: 'judge', forceRoute: false });
   assert.deepEqual(resolve(undefined, true, 'fixed', false), { choice: 'fixed', forceRoute: false });
   assert.deepEqual(resolve(undefined, false, 'fixed', true), { choice: 'off', forceRoute: true });
-  assert.equal(choiceFor({ s: 'when-unspecified' }, true, 'judge', 's'), 'judge');
-  assert.equal(choiceFor({ s: true }, true, 'judge', 'other'), 'judge');
+  assert.equal(choice({ s: 'when-unspecified' }, true, 'judge', 's'), 'judge');
+  assert.equal(choice({ s: true }, true, 'judge', 'other'), 'judge');
 });
 
 await test('isSubagent 只按 header.origin === subagent 判定，不误伤 side、rewind 或旧深度字段', () => {

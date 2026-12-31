@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client';
 import type {} from '@deepseek-ai/dsh-client-ui-session/client';
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import { BUNDLE_NAME, DEFAULT_TAKEOVER_MODE, type TakeoverMode } from '../contract.ts';
-import { DEFAULT_ENABLED, SESSION_CHOICES, choiceFor, type SessionChoice } from '../enablement.ts';
+import { DEFAULT_ENABLED, SESSION_CHOICES, resolveSessionChoice, type SessionChoice } from '../enablement.ts';
 import { NS } from './locales.ts';
 
 export const MODEL_OPTIONS_SLOT = 'conversation.input.model.options';
@@ -41,8 +41,8 @@ function fallbackChoiceOf(value: Record<string, unknown>): SessionChoice {
 }
 
 function choiceOf(value: Record<string, unknown>, sessionId: string): SessionChoice {
-  return choiceFor(value.sessionOverrides, typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
-    modeOf(value), sessionId);
+  return resolveSessionChoice({ overrides: value.sessionOverrides, enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
+    mode: modeOf(value), forceRoute: true, sessionId }).choice;
 }
 
 function choiceText(choice: SessionChoice, t: Translate): string {
@@ -117,8 +117,8 @@ function RootSessionPane(
     try {
       const path = ['sessionOverrides', sessionId];
       const base = snapshot.base as { sessionOverrides?: unknown } | null | undefined;
-      const afterUnset = choiceFor(base?.sessionOverrides,
-        typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED, modeOf(value), sessionId);
+      const afterUnset = resolveSessionChoice({ overrides: base?.sessionOverrides,
+        enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED, mode: modeOf(value), forceRoute: true, sessionId }).choice;
       accepted = await form.mutate([next === fallbackChoiceOf(value) && next === afterUnset
         ? { op: 'unset', path }
         : { op: 'set', path, value: next }], snapshot.revision);

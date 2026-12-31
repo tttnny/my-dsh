@@ -1467,69 +1467,56 @@ window.__ModuleLoader__.load({
           ? t(view.reason === 'model-unavailable' ? 'error.modelUnavailable' : 'predictError')
           : view.suffix
 
+      const replicaStyle = {
+        ...REPLICA_STYLE,
+        ...frame.root,
+        left: frame.left,
+        top: frame.top,
+        width: frame.width,
+        height: frame.height,
+        clipPath: frame.clip === null
+          ? undefined
+          : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
+      }
+      const paragraphStyle = frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' }
+      const replicaChildren = view.kind === 'error'
+        ? [
+            h('span', { style: GHOST_TEXT_STYLE }, statusText),
+            h('button', {
+              type: 'button',
+              className: 'dep-predict-retry',
+              onMouseDown: (event) => event.preventDefault(),
+              onClick: (event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                retryPrediction()
+              },
+            }, t('retry')),
+          ]
+        : [
+            mirror,
+            h('span', { style: GHOST_TEXT_STYLE }, statusText),
+            view.kind === 'suggestion' && view.count > 1 ? h('span', { style: BADGE_STYLE }, `${view.index + 1}/${view.count}`) : null,
+            view.kind === 'suggestion'
+              ? h('span', { style: HINT_GROUP_STYLE },
+                suggestionHintKeys(view.count).map((key, index) => h(React.Fragment, { key },
+                  index > 0 ? h('span', { style: HINT_SEPARATOR_STYLE }, '/') : null,
+                  h('kbd', { style: KEYCAP_STYLE }, key))))
+              : null,
+          ]
+
       return h(React.Fragment, null,
         h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: LIVE_REGION_STYLE }, view.kind === 'suggestion' ? t(view.count > 1 ? 'ready' : 'readyOne').replace('{text}', view.candidate) : statusText),
-        view.kind === 'error'
-          ? h('div',
-              {
-                ref: replicaRef,
-                'data-composer-prediction': 'next',
-                'data-state': 'error',
-                style: {
-                  ...REPLICA_STYLE,
-                  ...frame.root,
-                  left: frame.left,
-                  top: frame.top,
-                  width: frame.width,
-                  height: frame.height,
-                  pointerEvents: 'none',
-                  clipPath: frame.clip === null
-                    ? undefined
-                    : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
-                },
-              },
-              h('p', { dir: 'auto', style: frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' } },
-                h('span', { style: GHOST_TEXT_STYLE }, statusText),
-                h('button', {
-                  type: 'button',
-                  className: 'dep-predict-retry',
-                  onMouseDown: (event) => event.preventDefault(),
-                  onClick: (event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    retryPrediction()
-                  },
-                }, t('retry'))))
-          : h('div',
-              {
-                ref: replicaRef,
-                'aria-hidden': 'true',
-                'data-composer-prediction': 'next',
-                'data-state': view.kind === 'suggestion' ? 'ready' : view.kind,
-                style: {
-                  ...REPLICA_STYLE,
-                  ...frame.root,
-                  left: frame.left,
-                  top: frame.top,
-                  width: frame.width,
-                  height: frame.height,
-                  clipPath: frame.clip === null
-                    ? undefined
-                    : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
-                },
-              },
-              h('p', { dir: 'auto', style: frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' } },
-                mirror,
-                h('span', { style: GHOST_TEXT_STYLE }, statusText),
-                view.kind === 'suggestion' && view.count > 1 ? h('span', { style: BADGE_STYLE }, `${view.index + 1}/${view.count}`) : null,
-                view.kind === 'suggestion'
-                  ? h('span', { style: HINT_GROUP_STYLE },
-                    suggestionHintKeys(view.count).map((key, index) => h(React.Fragment, { key },
-                      index > 0 ? h('span', { style: HINT_SEPARATOR_STYLE }, '/') : null,
-                      h('kbd', { style: KEYCAP_STYLE }, key))))
-                  : null,
-              ),
-            ),
+        h('div',
+          {
+            ref: replicaRef,
+            'aria-hidden': view.kind === 'error' ? undefined : 'true',
+            'data-composer-prediction': 'next',
+            'data-state': view.kind === 'error' ? 'error' : view.kind === 'suggestion' ? 'ready' : view.kind,
+            style: replicaStyle,
+          },
+          h('p', { dir: 'auto', style: paragraphStyle }, ...replicaChildren),
+        ),
         anchor,
       )
     }
@@ -1861,20 +1848,22 @@ window.__ModuleLoader__.load({
         )
       }
 
+      const applyCatalogState = (state) => {
+        const groups = catalogFromModelCatalog(state?.value, modelDirectories.pickerGroups?.bind(modelDirectories))
+        if (groups !== null) {
+          setCatalog(groups)
+          setModelsLoading(false)
+        } else {
+          loadRemoteModels()
+        }
+      }
+
       const ensureCatalog = () => {
         if (catalog !== null || modelsLoading) return
         if (typeof modelDirectories?.readCatalog === 'function') {
           setModelsLoading(true)
           Promise.resolve(modelDirectories.readCatalog()).then(
-            (state) => {
-              const groups = catalogFromModelCatalog(state?.value, modelDirectories.pickerGroups?.bind(modelDirectories))
-              if (groups !== null) {
-                setCatalog(groups)
-                setModelsLoading(false)
-              } else {
-                loadRemoteModels()
-              }
-            },
+            applyCatalogState,
             () => loadRemoteModels(),
           )
           return
@@ -1893,15 +1882,7 @@ window.__ModuleLoader__.load({
             () => modelDirectories.readCatalog(),
             () => null,
           ).then(
-            (state) => {
-              const groups = catalogFromModelCatalog(state?.value, modelDirectories.pickerGroups?.bind(modelDirectories))
-              if (groups !== null) {
-                setCatalog(groups)
-                setModelsLoading(false)
-              } else {
-                loadRemoteModels()
-              }
-            },
+            applyCatalogState,
             () => loadRemoteModels(),
           )
           return

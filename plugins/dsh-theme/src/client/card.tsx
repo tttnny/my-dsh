@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button, MarkdownText, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ConfigError, ConfigGroup, ConfigPage, ConfigRow, ConfigSwitch } from '../../../../tools/ui/config-page.js';
-import { BEHAVIOR_ENHANCEMENT_KEYS, CHAT_ENHANCEMENT_KEYS, DEFAULT_THEME_CONFIG, FONT_PRESETS, PALETTES, configWriteOps, normalizeThemeConfig, resetConfigOps, type ThemeConfig } from '../shared/config.ts';
+import { BEHAVIOR_ENHANCEMENT_KEYS, CHAT_ENHANCEMENT_KEYS, DEFAULT_THEME_CONFIG, FONT_PRESETS, PALETTES, configWriteOps, normalizeThemeConfig, resetConfigOps, type BooleanConfigKey, type ThemeConfig, type ThemeConfigOp } from '../shared/config.ts';
 import { projectSettings } from './conversation/settings.ts';
 import type { PreviewDegradeReason, PreviewStatus } from './sidebar/preview-status.ts';
 import type { SnapshotSource } from './sidebar/workspace-activity.ts';
@@ -14,18 +14,14 @@ export interface ConfigFormSnapshot {
   readonly revision?: number;
 }
 
-type ConfigOp = { op: 'set'; path: readonly string[]; value: unknown };
-
 export interface ConfigForm {
   getSnapshot(): ConfigFormSnapshot;
   subscribe(listener: () => void): () => void;
   set?(field: string, value: unknown): Promise<boolean>;
-  mutate?(ops: readonly ConfigOp[]): Promise<boolean>;
+  mutate?(ops: readonly ThemeConfigOp[]): Promise<boolean>;
 }
 
-type BooleanField = keyof Pick<ThemeConfig, 'blocks' | 'codeBlocks' | 'bubbles' | 'changedFiles' | 'headerTabs' | 'workspaceActivity' | 'hoverPreview'>;
-
-const SWITCH_COPY: Readonly<Record<BooleanField, readonly [string, string]>> = {
+const SWITCH_COPY: Readonly<Record<BooleanConfigKey, readonly [string, string]>> = {
   blocks: ['field.blocks', 'hint.blocks'],
   codeBlocks: ['field.codeBlocks', 'hint.codeBlocks'],
   bubbles: ['field.bubbles', 'hint.bubbles'],
@@ -37,7 +33,7 @@ const SWITCH_COPY: Readonly<Record<BooleanField, readonly [string, string]>> = {
 
 const PREVIEW_IMAGE_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='32'%3E%3Crect width='48' height='32' rx='4' fill='%23c6d4ec'/%3E%3C/svg%3E";
 
-async function runMutate(form: ConfigForm, ops: readonly ConfigOp[]): Promise<boolean> {
+async function runMutate(form: ConfigForm, ops: readonly ThemeConfigOp[]): Promise<boolean> {
   if (typeof form.mutate === 'function') return form.mutate(ops);
   if (typeof form.set !== 'function') return false;
   const results = await Promise.all(ops.map((item) => form.set?.(item.path.join('.'), item.value) ?? Promise.resolve(false)));
@@ -108,7 +104,7 @@ const IDLE_PREVIEW: SnapshotSource<PreviewStatus> = {
 
 export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps): ReactElement {
   const snapshot = useSyncExternalStore(listener => form.subscribe(listener), () => form.getSnapshot());
-  const [failed, setFailed] = useState<Record<string, readonly ConfigOp[] | undefined>>({});
+  const [failed, setFailed] = useState<Record<string, readonly ThemeConfigOp[] | undefined>>({});
   const previewStore = preview ?? IDLE_PREVIEW;
   const previewStatus = useSyncExternalStore(listener => previewStore.subscribe(listener), () => previewStore.getSnapshot());
   const labels = useMemo(() => ({ code: { copyLabel: t('preview.copy'), copiedLabel: t('preview.copied') }, footnotes: t('preview.footnotes') }), [t]);
@@ -123,18 +119,19 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
   const isDefault = (Object.keys(DEFAULT_THEME_CONFIG) as (keyof ThemeConfig)[])
     .every((key) => config[key] === DEFAULT_THEME_CONFIG[key]);
 
-  const writeOps = (key: string, ops: readonly ConfigOp[]): void => {
+  const writeOps = (key: string, ops: readonly ThemeConfigOp[]): void => {
     if (!editable) return;
     setFailed((previous) => {
       const next = { ...previous };
       delete next[key];
       return next;
     });
+    const recordFailure = () => setFailed((previous) => ({ ...previous, [key]: ops }));
     void runMutate(form, ops).then((ok) => {
-      if (!ok) setFailed((previous) => ({ ...previous, [key]: ops }));
-    });
+      if (!ok) recordFailure();
+    }, recordFailure);
   };
-  const field = (key: BooleanField) => (
+  const field = (key: BooleanConfigKey) => (
     <ConfigSwitch
       key={key}
       field={key}

@@ -17,9 +17,17 @@ export interface ResolvedSessionChoice {
   forceRoute: boolean;
 }
 
-export function resolveSessionChoice(
-  overrides: unknown, enabled: boolean, mode: TakeoverMode, forceRoute: boolean, sessionId?: string,
-): ResolvedSessionChoice {
+export interface SessionChoiceQuery {
+  overrides: unknown;
+  enabled: boolean;
+  mode: TakeoverMode;
+  forceRoute: boolean;
+  sessionId?: string;
+}
+
+export function resolveSessionChoice({
+  overrides, enabled, mode, forceRoute, sessionId,
+}: SessionChoiceQuery): ResolvedSessionChoice {
   const fallback: ResolvedSessionChoice = { choice: enabled ? mode : 'off', forceRoute };
   if (sessionId === undefined || overrides === null || typeof overrides !== 'object'
     || !Object.hasOwn(overrides, sessionId)) return fallback;
@@ -30,10 +38,4 @@ export function resolveSessionChoice(
   if (value === 'force') return { choice: 'judge', forceRoute: true };
   if (value === 'when-unspecified') return { choice: 'judge', forceRoute: false };
   return fallback;
-}
-
-export function choiceFor(
-  overrides: unknown, enabled: boolean, mode: TakeoverMode, sessionId?: string,
-): SessionChoice {
-  return resolveSessionChoice(overrides, enabled, mode, true, sessionId).choice;
 }

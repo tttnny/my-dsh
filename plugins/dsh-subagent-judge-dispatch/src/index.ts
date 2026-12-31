@@ -95,9 +95,10 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
     const hasOverrides = (settings: ReturnType<typeof policy.settings>) => Object.keys(settings.sessionOverrides ?? {}).length > 0;
     const sessionSettings = (settings: ReturnType<typeof policy.settings>) => {
       if (rootId === undefined && hasOverrides(settings)) return undefined;
-      const resolved = resolveSessionChoice(
-        settings.sessionOverrides, settings.enabled, settings.takeoverMode, settings.forceRoute, rootId,
-      );
+      const resolved = resolveSessionChoice({
+        overrides: settings.sessionOverrides, enabled: settings.enabled, mode: settings.takeoverMode,
+        forceRoute: settings.forceRoute, sessionId: rootId,
+      });
       return resolved.choice === 'off'
         ? undefined : { ...settings, takeoverMode: resolved.choice, forceRoute: resolved.forceRoute };
     };

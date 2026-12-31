@@ -32,7 +32,6 @@ const ENHANCEMENT_TOKENS = `html[data-dsh-theme] body {
   --dsh-np-bubble-border: var(--dsw-alias-border-l2);
   --dsh-np-bubble-shadow: var(--dsw-shadow-lv1);
   --dsh-np-question-divider: var(--dsw-alias-border-l1);
-  --dsh-np-process-ink: var(--dsw-alias-label-tertiary);
 }`;
 
 const CF_HEAD = ':is([data-changed-files] > :is(button, div):first-child, [data-changed-files] > span:first-child > :is(button, div))';
@@ -71,7 +70,7 @@ function codeRules(): string {
 }
 
 function fileCardGeometryRules(): string {
-  const root = 'html[data-dsh-theme]';
+  const root = '.dsh-np-preview';
   return [
     `${root} [data-changed-files] { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }`,
     `${root} ${CF_HEAD} { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; height: 60px; margin: 0; padding: 8px 10px; font: inherit; text-align: left; }`,
@@ -112,16 +111,6 @@ function bubbleRules(): string {
   ].join('\n');
 }
 
-function fixedSurfaceRules(): string {
-  const scope = "html[data-dsh-theme][data-native-plus='on']";
-  return [
-    `${scope} [data-process-activity] { font-size: var(--dsh-content-font-size-secondary, 13px); --dsw-alias-label-tertiary: var(--dsh-np-process-ink); --dsw-alias-label-caption: var(--dsw-alias-label-tertiary); }`,
-    `${scope} [data-chat-flow-kind] [data-disclosure-row] { --dsw-alias-label-tertiary: var(--dsh-np-process-ink); --dsw-alias-label-caption: var(--dsw-alias-label-tertiary); }`,
-    `${scope} :is([data-process-activity], [data-chat-flow-kind] [data-disclosure-row]):is(:hover, :focus-visible) { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }`,
-    `${scope} [data-shortcut-modal='settings'] nav button[aria-current='true'] { box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border); }`,
-  ].join('\n');
-}
-
 const MARKDOWN_ENHANCEMENT_CSS = [blockRules(), codeRules(), fileCardGeometryRules(), fileCardEnhancementRules()].join('\n');
 
 export const THEME_COLOR_CSS = `html[data-dsh-theme] body {
@@ -133,7 +122,7 @@ html[data-dsh-theme] body [data-row-key][role='treeitem'][aria-selected='true'],
 html[data-dsh-theme][data-np-header-tabs] body [data-conversation-tabs] [role='tab'][aria-selected='true'] { color: var(--dsw-alias-link); }
 html[data-dsh-theme] body::selection, html[data-dsh-theme] body ::selection { background: var(--dsh-np-selection-fill); color: var(--dsh-np-selection-ink); }`;
 
-export const ENHANCEMENT_THEME = [ENHANCEMENT_TOKENS, MARKDOWN_ENHANCEMENT_CSS, bubbleRules(), fixedSurfaceRules()].join('\n');
+export const ENHANCEMENT_THEME = [ENHANCEMENT_TOKENS, MARKDOWN_ENHANCEMENT_CSS, bubbleRules()].join('\n');
 
 const BODY = `html[${ROOT_ATTRIBUTE}] body`;
 const MARKDOWN = `${BODY} [data-chat-flow-kind='assistant-step'] ${MD}`;
