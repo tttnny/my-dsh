@@ -174,7 +174,7 @@ export function ThemeSettingsCard({ t, form, preview }: ThemeSettingsCardProps):
       </div>
       {errorFor('reset')}
       <ConfigGroup title={t('appearance.title')}>
-        <ConfigRow label={t('field.palette')} field="palette">
+        <ConfigRow label={t('field.palette')} hint={t('hint.palette')} field="palette">
           {({ label, describedBy }) => (
             <ChoiceSelect
               label={label}

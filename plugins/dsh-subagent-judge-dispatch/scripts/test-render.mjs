@@ -949,7 +949,7 @@ await test('复制分析提示词使用磁盘日志范围，并反馈成功、�
   await click(button);
   assert.equal(status.textContent, zh['log.analysisCopied']);
   assert.equal(clipboard.text, zh['log.analysisPrompt']);
-  assert.match(clipboard.text, /judgements\.json.*最近 100 条/);
+  assert.match(clipboard.text, /judgements\.json.*最近 50 条/);
   assert.ok(!clipboard.text.includes(ENTRIES[0].taskText));
   assert.ok(!clipboard.text.includes(appliedTypeKey));
 });

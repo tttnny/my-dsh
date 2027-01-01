@@ -277,12 +277,10 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
   if (config === undefined) {
     const note = snapshot.status === 'loading'
       ? t('toggle.loading')
-      : snapshot.status === 'error'
-        ? t('config.error', { message: snapshot.error ?? t('toggle.stateError') })
-        : t('config.unavailable');
+      : t('config.unavailable');
     return (
       <div className="dsh-notify-config">
-        <div className="dsh-notify-config-note" role={snapshot.status === 'error' ? 'alert' : undefined}>{note}</div>
+        <div className="dsh-notify-config-note">{note}</div>
       </div>
     );
   }
@@ -331,16 +329,6 @@ export function ConfigCard(props: ConfigCardProps): ReactElement {
           </SettingRow>
           <ThresholdRow {...props} mode="ptc" value={config.nudgeAfter.ptc} writable={snapshot.writable} />
           <ThresholdRow {...props} mode="native" value={config.nudgeAfter.native} writable={snapshot.writable} />
-          <SettingRow label={t('config.resetOnProse.label')} hint={t('config.resetOnProse.hint')}>
-            <Switch
-              checked={config.resetOnProse}
-              label={t('config.resetOnProse.label')}
-              onChange={(next: boolean) => {
-                setConfig({ ...config, resetOnProse: next });
-                write('resetOnProse', next);
-              }}
-            />
-          </SettingRow>
         </ConfigGroup>
         <ConfigGroup title={t('config.display')}>
           <SettingRow label={t('config.reportMode.label')}>

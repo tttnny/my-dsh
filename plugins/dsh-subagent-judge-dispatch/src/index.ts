@@ -5,7 +5,8 @@ import type {} from '@deepseek-ai/dsh-credentials';
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-persistence';
-import type {} from '@deepseek-ai/dsh-settings';
+import type { SettingsPathOp } from '@deepseek-ai/dsh-settings';
+import type {} from '@deepseek-ai/dsh-workspace';
 import type { ProbeResult } from './contract.ts';
 import { resolveSessionChoice, SETTINGS_NAMESPACE } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
@@ -20,7 +21,7 @@ import { JudgeBudget } from './server/judge-budget.ts';
 import { probeJudge } from './server/judge-client.ts';
 import { createJudgeCredentials } from './server/judge-credentials.ts';
 import { createJudgePolicy } from './server/judge-policy.ts';
-import { LogStore } from './server/log-store.ts';
+import { LOG_PAGE_LIMIT, LogStore } from './server/log-store.ts';
 import { createFetchRoutes } from './server/router.ts';
 import type { DispatchLogReason, DispatchLogStage, DispatchLogStatus, JudgeMetrics, LogEntry, PhaseTimings, TypeRow } from './server/types.ts';
 
@@ -79,6 +80,44 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
       () => child.settings.configure({ auto: false }, child.fiber),
       'dsh-subagent-judge-dispatch: settings page policy'
     );
+    const dropOverrides = async (ids: readonly string[]): Promise<void> => {
+      const overrides = config.sessionOverrides.get();
+      if (overrides === null || typeof overrides !== 'object') return;
+      const gone = ids.filter((id) => Object.hasOwn(overrides, id));
+      if (gone.length === 0 || typeof child.settings.mutate !== 'function') return;
+      const ops: SettingsPathOp[] = gone.map((id) => ({ op: 'unset', path: ['sessionOverrides', id] }));
+      await child.settings.mutate(SETTINGS_NAMESPACE, ops);
+      for (const id of gone) {
+        for (const [parentId, rootId] of rootIds) {
+          if (parentId === id || rootId === id) rootIds.delete(parentId);
+        }
+      }
+    };
+    child.on('workspace/session-deleted', async ({ sessionIds }) => {
+      try {
+        await dropOverrides(sessionIds);
+      } catch {
+      }
+    });
+    const pruneGoneOverrides = async (): Promise<void> => {
+      const overrides = config.sessionOverrides.get();
+      if (overrides === null || typeof overrides !== 'object') return;
+      const ids = Object.keys(overrides);
+      if (ids.length === 0) return;
+      const persistence = ctx.get('sessionPersistence');
+      if (persistence === undefined) return;
+      const gone: string[] = [];
+      for (const id of ids) {
+        if (ctx.sessions.get(id as SessionId) !== undefined) continue;
+        try {
+          const snapshot = await persistence.stat(id as SessionId);
+          if (snapshot === undefined) gone.push(id);
+        } catch {
+        }
+      }
+      if (gone.length > 0) await dropOverrides(gone);
+    };
+    void pruneGoneOverrides().catch(() => {});
   });
 
   ctx.on('agent/created', async ({ agent, source, signal }): Promise<undefined> => {
@@ -224,7 +263,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
 
   ctx.inject(['connection'], (connectionCtx) => {
     const routes = createFetchRoutes({
-      log: () => log.readLatestWithRecovery(),
+      log: () => log.readLatestWithRecovery(LOG_PAGE_LIMIT),
       probe: async (signal): Promise<ProbeResult> => {
         const snapshot = policy.settings();
         const budget = new JudgeBudget(cancelWith(signal));

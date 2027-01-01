@@ -4,7 +4,6 @@ import {
   DEFAULT_COLLAPSIBLE,
   DEFAULT_ENABLED,
   DEFAULT_NUDGE_AFTER,
-  DEFAULT_RESET_ON_PROSE,
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
@@ -23,7 +22,6 @@ export {
   DEFAULT_COLLAPSIBLE,
   DEFAULT_ENABLED,
   DEFAULT_NUDGE_AFTER,
-  DEFAULT_RESET_ON_PROSE,
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
@@ -55,10 +53,7 @@ export type ConfigForm = Pick<HostConfigForm<unknown>, 'getSnapshot' | 'subscrib
 
 type HostConfigSnapshot = ReturnType<ConfigForm['getSnapshot']>;
 
-export type ConfigSnapshot = Omit<HostConfigSnapshot, 'status' | 'error'> & {
-  status: HostConfigSnapshot['status'] | 'error';
-  error?: string;
-};
+export type ConfigSnapshot = HostConfigSnapshot;
 
 const writeQueues = new WeakMap<ConfigForm, Promise<void>>();
 
@@ -106,7 +101,6 @@ export function writeSessionEnabled(form: ConfigForm, sessionId: string, enabled
 
 export interface ClientConfig {
   nudgeAfter: Readonly<Record<NudgeMode, number>>;
-  resetOnProse: boolean;
   collapsible: boolean;
   summaryOnly: boolean;
   summaryRender: SummaryRender;
@@ -118,7 +112,6 @@ export interface ClientConfig {
 
 export const DEFAULT_CLIENT_CONFIG: ClientConfig = {
   nudgeAfter: DEFAULT_NUDGE_AFTER,
-  resetOnProse: DEFAULT_RESET_ON_PROSE,
   collapsible: DEFAULT_COLLAPSIBLE,
   summaryOnly: DEFAULT_SUMMARY_ONLY,
   summaryRender: DEFAULT_SUMMARY_RENDER,
@@ -148,8 +141,6 @@ function decodeConfig(section: unknown): ClientConfig {
     ptc: resolveNudgeThreshold('ptc', value[NUDGE_THRESHOLD_FIELDS.ptc]),
     native: resolveNudgeThreshold('native', value[NUDGE_THRESHOLD_FIELDS.native]),
   };
-  const rawResetOnProse = value['resetOnProse'];
-  const resetOnProse = typeof rawResetOnProse === 'boolean' ? rawResetOnProse : DEFAULT_CLIENT_CONFIG.resetOnProse;
   const rawCollapsible = value['collapsible'];
   const collapsible = typeof rawCollapsible === 'boolean' ? rawCollapsible : DEFAULT_CLIENT_CONFIG.collapsible;
   const rawSummaryOnly = value['summaryOnly'];
@@ -162,5 +153,5 @@ function decodeConfig(section: unknown): ClientConfig {
   const rawDefaultEnabled = value['defaultEnabled'];
   const defaultEnabled = typeof rawDefaultEnabled === 'boolean' ? rawDefaultEnabled : DEFAULT_CLIENT_CONFIG.defaultEnabled;
   const sessionOverrides = readOverrides(value['sessionOverrides']);
-  return { nudgeAfter, resetOnProse, collapsible, summaryOnly, summaryRender, bodyExpandedByDefault, showTime, defaultEnabled, sessionOverrides };
+  return { nudgeAfter, collapsible, summaryOnly, summaryRender, bodyExpandedByDefault, showTime, defaultEnabled, sessionOverrides };
 }

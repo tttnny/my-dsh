@@ -121,7 +121,7 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
     })
   }
 
-  const renderModel = (provider: string, model: CatalogModel, selected: boolean) => {
+  const renderModel = (provider: string, model: CatalogModel, selected: boolean, providerName?: string) => {
     const pending = state.pending !== null && sameModel(state.pending, provider, model.id)
     const effortLabel = rememberedEffortLabel(provider, model.reasoning, effortFor(memory, provider, model.id))
     return <button
@@ -137,8 +137,11 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
       onKeyDown={confirmOnTab}
     >
       <span className={css.quickCopy}>
-        <span className={css.quickName}>{model.name}</span>
-        {model.badge !== undefined && <Tag className={css.quickBadge} tone={model.badge.tone}>{resolveText(model.badge.text)}</Tag>}
+        <span className={css.quickHead}>
+          <span className={css.quickName}>{model.name}</span>
+          {model.badge !== undefined && <Tag className={css.quickBadge} tone={model.badge.tone}>{resolveText(model.badge.text)}</Tag>}
+        </span>
+        {providerName !== undefined && <span className={css.quickProvider}>{providerName}</span>}
       </span>
       {effortLabel !== undefined && <span className={css.quickEffort}>{effortLabel}</span>}
       <span className={css.quickCheck} aria-hidden="true">
@@ -157,11 +160,11 @@ export function QuickModels({ sessionId, picker, locked, dismiss, reportFailure,
     {showEmpty && <div className={css.notice}>{t('status.empty')}</div>}
     {favoritesRows.length > 0 && <MenuGroup label={t('picker.favorites')}>
       {favoritesRows.map((row) => renderModel(
-        row.provider, row.entry, live !== null && sameModel(live, row.provider, row.model),
+        row.provider, row.entry, live !== null && sameModel(live, row.provider, row.model), row.providerName,
       ))}
     </MenuGroup>}
     {recentRows.length > 0 && <MenuGroup label={t('picker.recent')}>
-      {recentRows.map((row) => renderModel(row.provider, row.entry, false))}
+      {recentRows.map((row) => renderModel(row.provider, row.entry, false, row.providerName))}
     </MenuGroup>}
     {groups.map((group) => <MenuGroup key={group.id} label={group.name}>
       {group.models.map((model) => renderModel(

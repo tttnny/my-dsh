@@ -71,6 +71,7 @@ const groups = [];
 const chatCtx = {
   effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {}; },
   on: () => () => {},
+  connection: { state: snapshotStore({}) },
   get: (name) => name === 'connection' ? { state: snapshotStore({}) } : undefined,
   inject: () => () => {},
   slots: {
@@ -103,7 +104,7 @@ const chatCtx = {
 };
 chat.apply(chatCtx);
 
-let notifyDefinition;
+const notifyDefinitions = [];
 const notifyCtx = {
   effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {}; },
   on: () => () => {},
@@ -113,7 +114,7 @@ const notifyCtx = {
   configForms: { get: () => form, whileServed: (_namespaces, register) => register(new Set()) },
   uiConversation: {
     events: {
-      register: (definition) => { notifyDefinition = definition; return () => {}; },
+      register: (definition) => { notifyDefinitions.push(definition); return () => {}; },
     },
   },
 };
@@ -123,7 +124,9 @@ const synced = Object.fromEntries(
 );
 await import(pathToFileURL(join(root, 'lib', 'client.js')).href + '?assembler=' + Date.now());
 loaded.apply(notifyCtx, synced);
+const notifyDefinition = notifyDefinitions.find((definition) => definition.kind === 'notify-user');
 assert.equal(notifyDefinition?.kind, 'notify-user');
+assert.ok(notifyDefinitions.some((definition) => definition.kind === 'notify-user-nudge'));
 
 function normalize(definition) {
   if (typeof definition.match === 'function') return definition;
@@ -325,5 +328,38 @@ test('半窗口 result-only 经宿主 assembler 渲染成功卡与失败卡，�
   assert.equal(halfAssembler.snapshot('chat').nodes.values().filter(node => node.kind === 'tool-call').length, 0);
 });
 
-console.log('\nhost-assembler: ' + passed + '/' + total + ' passed');
+const nudgeEvent = entry({
+  type: 'user/message', seq: 31, time: 3100, surfaceOp: 'append',
+  data: {
+    id: 'nudge-1',
+    role: 'user',
+    content: [{ type: 'text', text: 'You have gone 3 tool calls without a notify_user update. Call notify_user now with a short progress update; you can batch it with your next tool calls.' }],
+    source: { kind: 'notify-user-nudge', form: 'notice', summary: '3 tool calls without a notify_user update', count: 3 },
+  },
+});
+const nudgeAssembler = new conversation.ConversationNodeAssembler(
+  { entries: () => [...events.map(normalize), ...notifyDefinitions], fallbackEntry: () => fallback },
+  { entries: () => views },
+  { entries: () => groups, forTarget: target => groups.find(group => group.target === target) },
+);
+nudgeAssembler.replaceWindow([...entries, nudgeEvent], false);
+nudgeAssembler.activateTarget('chat');
+nudgeAssembler.flush();
+const nudgeNodes = nudgeAssembler.snapshot('chat').nodes.values();
+const nudgeRows = nudgeNodes.filter(node => node.kind === 'notify-user-nudge');
 
+test('宿主 assembler 把催报事件投影成本地化行，而不是宿主通用 context 行', () => {
+  assert.equal(nudgeRows.length, 1);
+  assert.equal(nudgeRows[0].anchorSeq, 31);
+  assert.equal(nudgeRows[0].visibility, 'visible');
+  assert.equal(nudgeRows[0].data.count, 3);
+  assert.equal(nudgeRows[0].data.manual, false);
+  assert.match(nudgeRows[0].data.text, /Call notify_user now with a short progress update/);
+  assert.equal(
+    nudgeNodes.filter(node => node.kind === 'context' && node.anchorSeq === 31).length,
+    0,
+    '宿主 input-message 不应再为这条催报另建 context 行',
+  );
+});
+
+console.log('\nhost-assembler: ' + passed + '/' + total + ' passed');

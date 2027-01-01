@@ -71,6 +71,7 @@ const {
   predictionSuffix,
   predictionSnapshot,
   predictionPollStep,
+  predictionPollDelay,
   applySnapshot,
   deriveView,
   NO_PREDICTION,
@@ -87,6 +88,9 @@ const {
   BADGE_STYLE,
   initialEnhancePanelX,
   PREDICTION_STATE_ENDPOINT,
+  PREDICTION_POLL_INITIAL_MS,
+  PREDICTION_POLL_MAX_MS,
+  PREDICTION_POLL_BUDGET_MS,
   PREDICTION_POLL_LIMIT,
   publishSettings,
   readSettings,
@@ -442,6 +446,9 @@ test('dictionaries have the same keys in both languages', () => {
   assert.equal(DICTIONARIES.zh['config.effort.xhigh'], '超高')
   assert.equal(DICTIONARIES.zh.stopResult, '停止')
   assert.equal(DICTIONARIES.en.replaceResult, 'Replace draft')
+  assert.equal(DICTIONARIES.zh.configureModel, '配置模型')
+  assert.equal(DICTIONARIES.en.configureModel, 'Configure model')
+  assert.ok(DICTIONARIES.zh.replaceReferenceNote.includes('@'))
   assert.equal(Object.hasOwn(DICTIONARIES.en, 'replaceBlocked'), false)
   assert.equal(Object.hasOwn(DICTIONARIES.zh, 'replaceBlocked'), false)
   assert.equal(DICTIONARIES.zh.ready.includes('Escape'), false)
@@ -644,7 +651,14 @@ test('draft replacement still works when references or attachments exist', async
     const replace = result.children[2].children[2]
     assert.equal(replace.children[0], 'replaceResult')
     assert.equal(replace.props.disabled, undefined)
-    assert.equal(result.children.length, 4)
+    if (input.occurrences.length > 0) {
+      assert.equal(result.children.length, 5)
+      assert.deepEqual(result.children[4].children, ['replaceReferenceNote'])
+      assert.equal(result.children[4].props.role, 'note')
+    } else {
+      assert.equal(result.children.length, 4)
+      assert.equal(result.children[4], undefined)
+    }
     replace.props.onClick()
     assert.deepEqual(drafts, ['改写结果'])
   }
@@ -855,6 +869,18 @@ test('prediction helpers clean candidates and pause or bound polling', () => {
 test('prediction snapshots distinguish pending, ready, error, and idle states', () => {
   assert.equal(PREDICTION_STATE_ENDPOINT, '/enhance-prompt/prediction')
   assert.equal(PREDICTION_POLL_LIMIT, 300)
+  assert.equal(PREDICTION_POLL_INITIAL_MS, 500)
+  assert.equal(PREDICTION_POLL_MAX_MS, 8000)
+  assert.equal(PREDICTION_POLL_BUDGET_MS, 150000)
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 50].map(predictionPollDelay), [500, 500, 1000, 2000, 4000, 8000, 8000, 8000])
+  const pending = { status: 'pending', turn: 2, items: [] }
+  assert.deepEqual(predictionPollStep(pending, 0, false, PREDICTION_POLL_BUDGET_MS - 1), { snapshot: pending, schedule: true, polls: 1 })
+  assert.deepEqual(predictionPollStep(pending, 0, false, PREDICTION_POLL_BUDGET_MS), {
+    snapshot: { status: 'error', turn: 2, items: [] },
+    schedule: false,
+    polls: 0,
+  })
+  assert.deepEqual(predictionPollStep(pending, 0, true, PREDICTION_POLL_BUDGET_MS - 1), { snapshot: pending, schedule: false, polls: 0 })
   assert.deepEqual(predictionSnapshot({ status: 'ready', turn: 2, items: ['a', '', 3] }), {
     status: 'ready',
     turn: 2,
@@ -1680,6 +1706,125 @@ test('ComposerPrediction separates retry button from replica and retries into su
   assert.equal(retryBodies.length, 1)
   assert.deepEqual(retryBodies[0], { sessionId: 'session-a', action: 'retry', turn: 3 })
 })
+
+test('ComposerPrediction backs off between pending polls', async (t) => {
+  const dom = setupPredictionDom(t)
+  publishSettings(SERVER_DEFAULTS)
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    return jsonResponse({ status: 'pending', turn: 7, items: [] })
+  })
+  const timers = []
+  t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
+    timers.push({ callback, delay })
+    return timers.length
+  })
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render(), 4)
+  for (const delay of [500, 1000, 2000, 4000, 8000, 8000]) {
+    assert.equal(timers.length, 1)
+    assert.equal(timers[0].delay, delay)
+    const { callback } = timers.shift()
+    callback()
+    await settle()
+  }
+});
+
+test('ComposerPrediction offers a configure-model entry only for model-unavailable errors', async (t) => {
+  const dom = setupPredictionDom(t)
+  publishSettings(SERVER_DEFAULTS)
+  let pollState = { status: 'error', turn: 5, items: [], reason: 'model-unavailable' }
+  const opened = []
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    const body = JSON.parse(init.body)
+    calls.push(body)
+    return jsonResponse(pollState)
+  })
+
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, [], { pluginNavigation: { openBundle: (name) => opened.push(name) } }))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render(), 5)
+
+  let buttons = findAllNodes(tree, (node) => node.type === 'button' && node.props.className === 'dep-predict-retry')
+  assert.deepEqual(buttons.map((button) => button.children[0]), ['configureModel', 'retry'])
+  buttons[0].props.onClick({ preventDefault() {}, stopPropagation() {} })
+  assert.deepEqual(opened, ['@lynn123411/dsh-enhance-prompt'])
+  assert.equal(calls.filter((body) => body.action === 'retry').length, 0)
+
+  pollState = { status: 'error', turn: 5, items: [], reason: 'provider down' }
+  buttons[1].props.onClick({ preventDefault() {}, stopPropagation() {} })
+  await settleRenders(() => render(), 5)
+  buttons = findAllNodes(tree, (node) => node.type === 'button' && node.props.className === 'dep-predict-retry')
+  assert.deepEqual(buttons.map((button) => button.children[0]), ['retry'])
+});
+
+test('ComposerPrediction hides the configure-model entry without pluginNavigation', async (t) => {
+  const dom = setupPredictionDom(t)
+  publishSettings(SERVER_DEFAULTS)
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/enhance-prompt/settings') return jsonResponse(SERVER_DEFAULTS)
+    if (url !== '/enhance-prompt/prediction') throw new Error('unexpected fetch ' + url)
+    return jsonResponse({ status: 'error', turn: 6, items: [], reason: 'model-unavailable' })
+  })
+  const runtime = createFullHookRuntime({ anchorNode: dom.fakeAnchor })
+  const clientImpl = createClientInstance(runtime.react)
+  const registrations = []
+  clientImpl.apply(createCtx(registrations, []))
+  const slot = registrations.find((entry) => entry.options?.id === 'enhance-prompt-prediction')
+  let tree
+  const render = () => {
+    runtime.beginRender()
+    tree = slot.component({
+      sessionId: 'session-a',
+      useInput: (selector) => selector({ draft: '' }),
+      useSession: (selector) => selector({ running: false, subagent: null }),
+      inputActions: {},
+      t: (key) => DICTIONARIES.zh[key] ?? key,
+    })
+    runtime.flushEffects()
+    return tree
+  }
+  await settleRenders(() => render(), 5)
+  const buttons = findAllNodes(tree, (node) => node.type === 'button' && node.props.className === 'dep-predict-retry')
+  assert.deepEqual(buttons.map((button) => button.children[0]), ['retry'])
+});
 
 test('ComposerPrediction shows error and retry button again when manual retry fails', async (t) => {
   const dom = setupPredictionDom(t)

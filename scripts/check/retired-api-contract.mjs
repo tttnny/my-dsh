@@ -90,6 +90,7 @@ export function inspectRetiredApiSource(path, text, ts = requireParser()('typesc
       if (node.text === 'agent/request-error') add(node, `'agent/request-error' 事件已移除，改用 waterfall 'agent/request-finish' 并检查结束原因`);
       if (node.text === 'STRUCTURED_OUTPUT_TOOL') add(node, `'STRUCTURED_OUTPUT_TOOL' 已随 subagent 结构化输出旧接口移除`);
       if (node.text === 'SOURCE_DISPOSAL_FAILED') add(node, `'SOURCE_DISPOSAL_FAILED' 已从 Schedule SourceErrorCode 移除，清理失败由 Cordis 分别报告（schedule-cleanup）`);
+      if (node.text === 'MCP_INSTRUCTIONS_TOO_LARGE') add(node, `'MCP_INSTRUCTIONS_TOO_LARGE' 已从 McpLocalErrorCode 移除，超限指令改为截断（mcp-oversized-instructions）`);
       if (node.text === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/text') add(node, `内置纯文本渲染器 ID 已移除，改用 '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'（sidebar-text-preview）`);
     }
     if (ts.isPropertyAccessExpression(node) && node.name.text === 'pendingSubmissions') {

@@ -63,15 +63,15 @@
     }
   },
   "engines": {
-    "dsh": "^0.4.1-alpha.1",
+    "dsh": "^0.4.1-alpha.2",
     "node": "^22.19 || >=24"
   },
   "packageManager": "pnpm@11.7.0",
   "peerDependencies": {
-    "@deepseek-ai/dsh-session-data": "^0.4.1-alpha.1"
+    "@deepseek-ai/dsh-session-data": "^0.4.1-alpha.2"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-session-data": "^0.4.1-alpha.1"
+    "@deepseek-ai/dsh-session-data": "^0.4.1-alpha.2"
   },
   "publishConfig": {
     "access": "public"

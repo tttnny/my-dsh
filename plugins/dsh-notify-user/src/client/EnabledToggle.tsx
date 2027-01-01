@@ -55,11 +55,9 @@ function RootEnabledSummary(props: EnabledToggleProps): ReactElement {
   const enabled = config !== undefined && enabledFor(config.sessionOverrides, config.defaultEnabled, sessionId);
   const state = snapshot.status === 'unavailable'
     ? t('toggle.stateUnavailable')
-    : snapshot.status === 'error'
-      ? t('toggle.stateError')
-      : config === undefined
-        ? t('toggle.stateLoading')
-        : t(enabled ? 'toggle.stateOn' : 'toggle.stateOff');
+    : config === undefined
+      ? t('toggle.stateLoading')
+      : t(enabled ? 'toggle.stateOn' : 'toggle.stateOff');
 
   return (
     <button
@@ -98,14 +96,11 @@ function RootEnabledPane(
 
   const config = readConfig(snapshot);
   const unavailable = snapshot.status === 'unavailable';
-  const readError = snapshot.status === 'error' ? snapshot.error ?? t('toggle.stateError') : undefined;
   const hint = unavailable
     ? t('config.unavailable')
-    : readError !== undefined
-      ? t('config.error', { message: readError })
-      : config === undefined
-        ? t('toggle.loading')
-        : snapshot.writable ? undefined : t('toggle.readOnly');
+    : config === undefined
+      ? t('toggle.loading')
+      : snapshot.writable ? undefined : t('toggle.readOnly');
   const enabled = config === undefined ? undefined : enabledFor(config.sessionOverrides, config.defaultEnabled, sessionId);
   const settingsAvailable = hasSettingsEntry?.() === true && openSettings !== undefined;
   const describedBy = [hint === undefined ? undefined : hintId, descriptionId].filter(Boolean).join(' ') || undefined;
@@ -127,8 +122,6 @@ function RootEnabledPane(
           <span className="dsh-notify-pane-label">{t('toggle.label')}</span>
           {unavailable
             ? <span className="dsh-notify-pane-state">{t('toggle.stateUnavailable')}</span>
-            : readError !== undefined
-              ? <span className="dsh-notify-pane-state">{t('toggle.stateError')}</span>
             : <span className="dsh-notify-pane-placeholder" aria-hidden="true" />}
         </div>
       ) : (

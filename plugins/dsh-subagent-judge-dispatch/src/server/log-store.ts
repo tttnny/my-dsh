@@ -8,12 +8,13 @@ import {
   type JudgeMetrics, type LogEntry, type PhaseTimings,
 } from './types.ts';
 
-export const LOG_KEEP = 200;
+export const LOG_KEEP = 50;
 export const LOG_PAGE_LIMIT = 10;
-export const LOG_FILE_MAX_BYTES = 512 * 1024;
+export const LOG_FILE_MAX_BYTES = 128 * 1024;
 export const LOG_TASK_MAX_BYTES = 4096;
 export const LOG_DESCRIPTION_MAX_BYTES = 1024;
 export const LOG_WRITE_BATCH_MS = 10;
+export const LOG_COMPACT_LINES = LOG_KEEP * 2;
 
 const REASONS = DISPATCH_LOG_REASONS;
 const STATUSES = DISPATCH_LOG_STATUSES;
@@ -23,8 +24,20 @@ const BACKUP_HASH = /^[0-9a-f]{64}$/;
 const LOG_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const ROUTE_MAX_BYTES = 512;
 const EFFORT_MAX_BYTES = 128;
+const ENTRY_FIELDS = [
+  'id', 'status', 'stage', 'matchedTypeId', 'matchedTypeKey', 'phaseTimingsMs',
+  'typeKey', 'typeId', 'typeDescription', 'taskText', 'provider', 'model', 'effort',
+  'reason', 'at', 'latencyMs', 'metrics',
+] as const;
 
 type PendingEntry = LogEntry & { id: string };
+
+interface DiskLog {
+  entries: LogEntry[];
+  legacy: boolean;
+  corrupt?: Buffer;
+  size: number;
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -108,7 +121,12 @@ function readEntry(value: unknown): LogEntry | undefined {
   };
 }
 
-function newest<T extends LogEntry>(entries: T[]): T[] {
+function hasEntryShape(value: unknown): boolean {
+  const item = record(value);
+  return item !== undefined && ENTRY_FIELDS.some((key) => Object.hasOwn(item, key));
+}
+
+function newest<T extends LogEntry>(entries: T[], limit: number = Number.POSITIVE_INFINITY): T[] {
   entries.sort((left, right) => right.at - left.at);
   const seen = new Set<string>();
   const retained: T[] = [];
@@ -118,26 +136,25 @@ function newest<T extends LogEntry>(entries: T[]): T[] {
       seen.add(entry.id);
     }
     retained.push(entry);
-    if (retained.length === LOG_KEEP) break;
+    if (retained.length >= limit) break;
   }
   return retained;
 }
 
-function retainForWrite(entries: LogEntry[]): { file: string; entries: LogEntry[] } {
+function retainForWrite(entries: LogEntry[]): { content: string; entries: LogEntry[] } {
   const retained: LogEntry[] = [];
-  const encoded: string[] = [];
-  let fileBytes = 2;
+  const lines: string[] = [];
+  let bytes = 0;
   for (const entry of entries) {
-    const item = JSON.stringify(entry);
-    const itemBytes = Buffer.byteLength(item);
-    if (itemBytes + 2 > LOG_FILE_MAX_BYTES) continue;
-    const nextBytes = fileBytes + itemBytes + (encoded.length === 0 ? 0 : 1);
-    if (nextBytes > LOG_FILE_MAX_BYTES) break;
+    const line = JSON.stringify(entry);
+    const lineBytes = Buffer.byteLength(line) + 1;
+    if (lineBytes > LOG_FILE_MAX_BYTES) continue;
+    if (bytes + lineBytes > LOG_FILE_MAX_BYTES) break;
     retained.push(entry);
-    encoded.push(item);
-    fileBytes = nextBytes;
+    lines.push(line);
+    bytes += lineBytes;
   }
-  return { file: `[${encoded.join(',')}]`, entries: retained };
+  return { content: lines.length === 0 ? '' : `${lines.join('\n')}\n`, entries: retained };
 }
 
 export class LogStore {
@@ -190,34 +207,36 @@ export class LogStore {
       await this.write();
     }).catch(() => {
       this.flushScheduled = false;
-      this.pending = newest(this.pending);
+      this.pending = newest(this.pending, LOG_KEEP);
       console.warn('[dsh-subagent-judge-dispatch] 判断日志写不进磁盘');
     });
   }
 
   list(): LogEntry[] {
-    return this.snapshot(this.entries);
+    return this.snapshot(this.entries, LOG_KEEP);
   }
 
-  readLatest(): Promise<LogEntry[]> {
-    return this.readLatestSnapshot(false).then(({ entries }) => entries);
+  readLatest(limit = LOG_KEEP): Promise<LogEntry[]> {
+    return this.readLatestSnapshot(false, limit).then(({ entries }) => entries);
   }
 
-  readLatestWithRecovery(): Promise<{ entries: LogEntry[]; recovered: boolean }> {
-    return this.readLatestSnapshot(true);
+  readLatestWithRecovery(limit = LOG_KEEP): Promise<{ entries: LogEntry[]; recovered: boolean }> {
+    return this.readLatestSnapshot(true, limit);
   }
 
-  private async readLatestSnapshot(includeRecovery: boolean): Promise<{ entries: LogEntry[]; recovered: boolean }> {
+  private async readLatestSnapshot(
+    includeRecovery: boolean, limit: number,
+  ): Promise<{ entries: LogEntry[]; recovered: boolean }> {
     while (true) {
       const previous = this.entries;
       const disk = await this.readRecovering();
       const recovered = includeRecovery && await this.hasBackup();
-      if (this.entries === previous) return { entries: this.snapshot(disk), recovered };
+      if (this.entries === previous) return { entries: this.snapshot(disk, limit), recovered };
     }
   }
 
-  private snapshot(entries: LogEntry[]): LogEntry[] {
-    return newest([...this.pending, ...entries]).map((entry) => structuredClone(entry));
+  private snapshot(entries: LogEntry[], limit: number): LogEntry[] {
+    return newest([...this.pending, ...entries], limit).map((entry) => structuredClone(entry));
   }
 
   async flush(): Promise<void> {
@@ -229,33 +248,77 @@ export class LogStore {
     } while (current !== this.writing);
   }
 
-  private async readDisk(): Promise<LogEntry[] | Buffer> {
+  private async readDisk(): Promise<DiskLog> {
     let bytes: Buffer;
     try {
       bytes = await fs.readFile(this.filePath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { entries: [], legacy: false, size: 0 };
       throw error;
     }
-    let parsed: unknown;
+    let decoded: string;
     try {
-      parsed = JSON.parse(LOG_DECODER.decode(bytes));
+      decoded = LOG_DECODER.decode(bytes);
     } catch {
-      return bytes;
+      return { entries: [], legacy: false, corrupt: bytes, size: bytes.length };
     }
-    if (!Array.isArray(parsed)) return bytes;
-    return newest(parsed.map(readEntry).filter((entry): entry is LogEntry => entry !== undefined));
+    const trimmed = decoded.trim();
+    if (trimmed === '') return { entries: [], legacy: false, size: bytes.length };
+    if (trimmed.startsWith('[')) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return { entries: [], legacy: false, corrupt: bytes, size: bytes.length };
+      }
+      if (!Array.isArray(parsed)) return { entries: [], legacy: false, corrupt: bytes, size: bytes.length };
+      return {
+        entries: newest(parsed.map(readEntry).filter((entry): entry is LogEntry => entry !== undefined)),
+        legacy: true,
+        size: bytes.length,
+      };
+    }
+    const entries: LogEntry[] = [];
+    let sawContent = false;
+    let invalid = false;
+    for (const rawLine of decoded.split('\n')) {
+      const line = rawLine.trim();
+      if (line === '') continue;
+      sawContent = true;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        invalid = true;
+        continue;
+      }
+      if (!hasEntryShape(parsed)) {
+        invalid = true;
+        continue;
+      }
+      const entry = readEntry(parsed);
+      if (entry === undefined) {
+        invalid = true;
+        continue;
+      }
+      entries.push(entry);
+    }
+    if (sawContent && (entries.length === 0 || invalid)) {
+      return { entries: newest(entries), legacy: false, corrupt: bytes, size: bytes.length };
+    }
+    return { entries: newest(entries), legacy: false, size: bytes.length };
   }
 
   private async readRecovering(): Promise<LogEntry[]> {
     const stored = await this.readDisk();
-    if (Array.isArray(stored)) return stored;
+    if (stored.corrupt === undefined) return stored.entries;
     return withFileLock(this.filePath, async () => {
       const latest = await this.readDisk();
-      if (Array.isArray(latest)) return latest;
-      await this.backUp(latest);
-      await writeFileAtomic(this.filePath, '[]', { mode: 0o600 });
-      return [];
+      if (latest.corrupt === undefined) return latest.entries;
+      await this.backUp(latest.corrupt);
+      const retained = retainForWrite(newest(latest.entries, LOG_KEEP));
+      await writeFileAtomic(this.filePath, retained.content, { mode: 0o600 });
+      return retained.entries;
     });
   }
 
@@ -282,14 +345,30 @@ export class LogStore {
     await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
     await withFileLock(this.filePath, async () => {
       const disk = await this.readDisk();
-      const stored = Array.isArray(disk) ? disk : [];
+      const stored = disk.entries;
+      let rewrite = disk.legacy;
+      const size = disk.size;
+      if (disk.corrupt !== undefined) {
+        await this.backUp(disk.corrupt);
+        rewrite = true;
+      }
       const batch = this.pending.slice();
-      const retained = retainForWrite(newest([...batch, ...stored]));
-      if (!Array.isArray(disk)) await this.backUp(disk);
-      await writeFileAtomic(this.filePath, retained.file, { mode: 0o600 });
+      const all = [...batch, ...stored];
+      const sorted = newest(all, LOG_COMPACT_LINES);
+      const encoded = batch.map((entry) => `${JSON.stringify(entry)}\n`);
+      const appendBytes = encoded.reduce((total, line) => total + Buffer.byteLength(line), 0);
+      const compact = rewrite || sorted.length < all.length || size + appendBytes > LOG_FILE_MAX_BYTES;
+      if (compact) {
+        const retainedEntries = sorted.length > LOG_KEEP ? sorted.slice(0, LOG_KEEP) : sorted;
+        const { content, entries: retained } = retainForWrite(retainedEntries);
+        await writeFileAtomic(this.filePath, content, { mode: 0o600 });
+        this.entries = retained;
+      } else {
+        await fs.appendFile(this.filePath, encoded.join(''), { mode: 0o600 });
+        this.entries = sorted.length > LOG_KEEP ? sorted.slice(0, LOG_KEEP) : sorted;
+      }
       const written = new Set(batch.map(({ id }) => id));
       this.pending = this.pending.filter(({ id }) => !written.has(id));
-      this.entries = retained.entries;
     });
   }
 }

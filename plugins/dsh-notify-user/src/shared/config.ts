@@ -3,6 +3,8 @@ export const SETTINGS_NAMESPACE = 'dsh-notify-user';
 
 export const NOTIFY_TOOL_NAME = 'notify_user';
 
+export const NUDGE_SOURCE_KIND = 'notify-user-nudge';
+
 export const NUDGE_THRESHOLD_FIELDS = {
   ptc: 'nudgeAfterPtc',
   native: 'nudgeAfterNative',
@@ -22,8 +24,6 @@ export function resolveNudgeThreshold(mode: NudgeMode, value: unknown): number {
   const threshold = isThreshold(value) ? value : DEFAULT_NUDGE_AFTER[mode];
   return Math.min(MAX_NUDGE_AFTER, Math.max(0, Math.floor(threshold)));
 }
-
-export const DEFAULT_RESET_ON_PROSE = true;
 
 export const DEFAULT_COLLAPSIBLE = true;
 

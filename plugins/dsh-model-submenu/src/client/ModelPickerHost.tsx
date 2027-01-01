@@ -24,6 +24,7 @@ import {
   RECENT_KEY,
   keepKnownRecent,
   readRecent,
+  rememberRecent,
   writeRecent,
   type RecentModel,
 } from './recent.ts';
@@ -85,7 +86,10 @@ export function ModelPickerHost({
   const current = state.current;
   const previousCurrent = useRef<{ provider: string; model: string; effort: string | undefined } | null>(null);
   useEffect(() => {
-    if (current === null) return;
+    if (current === null) {
+      previousCurrent.current = null;
+      return;
+    }
     const previous = previousCurrent.current;
     previousCurrent.current = {
       provider: current.provider,
@@ -93,10 +97,33 @@ export function ModelPickerHost({
       effort: current.reasoningEffort,
     };
     if (previous === null) return;
-    if (previous.provider !== current.provider || previous.model !== current.model) return;
+    if (previous.provider !== current.provider || previous.model !== current.model) {
+      setRecent(rememberRecent(storageOf(), current.provider, current.model));
+      return;
+    }
     if (previous.effort === current.reasoningEffort) return;
     setMemory(rememberEffort(storageOf(), current.provider, current.model, current.reasoningEffort));
   }, [current]);
+
+  useEffect(() => {
+    let previousStatus = directory.getSnapshot().status;
+    let selected: { provider: string; model: string } | null = null;
+    const check = (): void => {
+      const snapshot = directory.getSnapshot();
+      if (snapshot.status === 'selecting' && snapshot.pending !== null) {
+        selected = { provider: snapshot.pending.provider, model: snapshot.pending.model };
+      } else if (previousStatus === 'selecting' && snapshot.status === 'ready' && selected !== null) {
+        setRecent(rememberRecent(storageOf(), selected.provider, selected.model));
+        selected = null;
+      } else if (snapshot.status !== 'selecting' && snapshot.status !== 'ready') {
+        selected = null;
+      }
+      previousStatus = snapshot.status;
+    };
+    const unsubscribe = directory.subscribe(check);
+    check();
+    return unsubscribe;
+  }, [directory]);
 
   if (!available) return null;
 

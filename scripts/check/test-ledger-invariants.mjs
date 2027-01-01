@@ -409,22 +409,22 @@ test('rejects plugin test() calls placed after passed summary or top-level teard
   assert.match(res.stderr, /顶层清理.*之后/u);
 });
 
-test('基线取自当前目标内核：0.4.1-alpha.1 通过、0.4.0-rc.1 拒绝，--require-kernel 缺失时不回退旧快照', (t) => {
+test('基线取自当前目标内核：0.4.1-alpha.2 通过、0.4.0-rc.1 拒绝，--require-kernel 缺失时不回退旧快照', (t) => {
   const { root, put, putDemoManifest } = fixture(t);
   put('plugins/dsh-demo/pnpm-workspace.yaml', 'minimumReleaseAgeExclude:\n  - "@deepseek-ai/*"\n');
   const kdir = 'fake-kernel';
   put(`${kdir}/package.json`, JSON.stringify({
-    name: '@deepseek-ai/dsh', version: '0.4.1-alpha.1',
+    name: '@deepseek-ai/dsh', version: '0.4.1-alpha.2',
     dependencies: {
-      '@deepseek-ai/cordis': '~4.3.1-alpha.1',
-      '@deepseek-ai/schemastery': '3.21.1-alpha.1',
-      '@deepseek-ai/cordis-plugin-include': '~1.3.1-alpha.1',
-      '@deepseek-ai/cordis-plugin-loader': '~1.3.1-alpha.1',
-      '@deepseek-ai/cordis-plugin-group': '~1.3.1-alpha.1',
-      '@deepseek-ai/dsh-web-app': '0.4.1-alpha.1',
+      '@deepseek-ai/cordis': '~4.3.1-alpha.3',
+      '@deepseek-ai/schemastery': '3.21.1-alpha.3',
+      '@deepseek-ai/cordis-plugin-include': '~1.3.1-alpha.3',
+      '@deepseek-ai/cordis-plugin-loader': '~1.3.1-alpha.3',
+      '@deepseek-ai/cordis-plugin-group': '~1.3.1-alpha.3',
+      '@deepseek-ai/dsh-web-app': '0.4.1-alpha.2',
     },
   }));
-  put(`${kdir}/node_modules/@deepseek-ai/dsh-web-app/package.json`, JSON.stringify({ name: '@deepseek-ai/dsh-web-app', version: '0.4.1-alpha.1' }));
+  put(`${kdir}/node_modules/@deepseek-ai/dsh-web-app/package.json`, JSON.stringify({ name: '@deepseek-ai/dsh-web-app', version: '0.4.1-alpha.2' }));
   put(`${kdir}/node_modules/@deepseek-ai/dsh-web-app/presets/ptc.patch.yml`, '- id: preset-ptc\n  order: 5\n');
   const kernelDir = join(root, kdir);
   const presetPkgPath = join(root, 'presets/demo-preset/package.json');
@@ -432,14 +432,14 @@ test('基线取自当前目标内核：0.4.1-alpha.1 通过、0.4.0-rc.1 拒绝�
     putDemoManifest({
       engines: { dsh: dshRange },
       peerDependencies: { '@deepseek-ai/cordis': cordisRange },
-      devDependencies: { '@deepseek-ai/cordis': cordisRange, '@deepseek-ai/cordis-plugin-include': '~1.3.1-alpha.1' },
+      devDependencies: { '@deepseek-ai/cordis': cordisRange, '@deepseek-ai/cordis-plugin-include': '~1.3.1-alpha.3' },
     });
     const preset = JSON.parse(readFileSync(presetPkgPath, 'utf8'));
     preset.engines = { dsh: dshRange };
     writeFileSync(presetPkgPath, JSON.stringify(preset));
   };
   put('tools/lib/host-baseline-snapshot.json', JSON.stringify({ dshVersion: '0.4.0-rc.1' }));
-  setEnginesAndCordis('^0.4.1-alpha.1', '^4.3.1-alpha.1');
+  setEnginesAndCordis('^0.4.1-alpha.2', '^4.3.1-alpha.3');
   const runK = (extraEnv = {}, ...args) => {
     const env = { ...process.env, DSH_HOME: root, DSH_LAUNCHER_DIR: join(root, 'launcher'), DSH_INSTALL_DIR: kernelDir };
     delete env.DSH_KERNEL_VERSION;
@@ -454,8 +454,8 @@ test('基线取自当前目标内核：0.4.1-alpha.1 通过、0.4.0-rc.1 拒绝�
   setEnginesAndCordis('^0.4.0-rc.1', '^4.3.0');
   const stale = runK();
   assert.equal(stale.status, 1, stale.stderr);
-  assert.match(stale.stderr, /目标内核 0\.4\.1-alpha\.1/u);
-  assert.match(stale.stderr, /\^4\.3\.1-alpha\.1/u);
+  assert.match(stale.stderr, /目标内核 0\.4\.1-alpha\.2/u);
+  assert.match(stale.stderr, /\^4\.3\.1-alpha\.3/u);
   const missingKernel = runK({ DSH_INSTALL_DIR: join(root, 'no-such-kernel') }, '--require-kernel');
   assert.equal(missingKernel.status, 1, missingKernel.stderr);
   assert.match(missingKernel.stderr, /要求内核可用（--require-kernel）/u);

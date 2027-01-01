@@ -155,21 +155,26 @@ const enKeys = Object.keys(dictionary?.en ?? {}).sort();
 check('zh/en 键集一致且非空', zhKeys.length > 0 && JSON.stringify(zhKeys) === JSON.stringify(enKeys));
 check('每条文案都非空', enKeys.every((key) => typeof dictionary.en[key] === 'string' && dictionary.en[key].length > 0));
 
-const definition = definitions[0];
-check('注册了一个对话节点定义', definitions.length === 1 && definition?.kind === 'notify-user');
+const definition = definitions.find((item) => item.kind === 'notify-user');
+const nudgeDefinition = definitions.find((item) => item.kind === 'notify-user-nudge');
+check('注册了进度卡与催报行两个对话节点定义', definitions.length === 2 && definition?.kind === 'notify-user' && nudgeDefinition?.kind === 'notify-user-nudge');
 check('定义的目标是 chat', definition?.target === 'chat');
 check('定义会投影节点', typeof definition?.buildViewNode === 'function');
+check('催报行定义会投影节点', nudgeDefinition?.target === 'chat' && typeof nudgeDefinition?.buildViewNode === 'function');
 check('边界渲染是唯一路径，不再注册工具行 toolview', !registrations.some(entry => entry.options?.name === 'tool.call.toolview'));
 
 await configForm.set('summaryOnly', true);
 await configForm.set('summaryRender', 'prose');
-check('配置变化不重挂节点定义，认领状态保留', definitions.length === 1 && definitions[0] === definition);
+check('配置变化不重挂节点定义，认领状态保留', definitions.length === 2 && definitions.includes(definition) && definitions.includes(nudgeDefinition));
 
 const nodeView = registrations.find((entry) => entry.options?.name === 'conversation.chat.node');
 check('进度卡注册在 conversation.chat.node 且 key 是 notify-user', nodeView?.options?.key === 'notify-user');
 check('节点渲染器带本插件的字典命名空间', nodeView?.options?.locale === 'notifyUser');
 check('节点渲染器是个函数', typeof nodeView?.component === 'function');
 check('节点渲染器注入同步展示配置', typeof nodeView?.options?.inject === 'function' && nodeView.options.inject().hooks.showTime === synced.showTime);
+const nudgeView = registrations.find((entry) => entry.options?.name === 'conversation.chat.node' && entry.options?.key === 'notify-user-nudge');
+check('催报行注册在 conversation.chat.node 且 key 是 notify-user-nudge', nudgeView !== undefined);
+check('催报行渲染器带本插件的字典命名空间', nudgeView?.options?.locale === 'notifyUser' && typeof nudgeView?.component === 'function');
 
 const menuToggle = registrations.find((entry) => entry.options?.name === 'conversation.input.model.options');
 check('菜单开关注册在模型与推理等级菜单的选项座位', menuToggle?.options?.id === 'notify-user-enabled');
@@ -198,7 +203,7 @@ check('配置卡注入了一张配置表单', typeof configCard?.options?.inject
 
 const styleKeys = () => [...document.head.querySelectorAll(`style[data-plugin="${pkgName}"]`)]
   .map((tag) => tag.dataset.pluginCss).sort();
-const expectedStyles = ['ConfigCard.css', 'EnabledToggle.css', 'NotifyCard.css'].map((file) => `${pkgName}/${file}`);
+const expectedStyles = ['ConfigCard.css', 'EnabledToggle.css', 'NotifyCard.css', 'NudgeRow.css'].map((file) => `${pkgName}/${file}`);
 check('启用后每张样式各有一份', JSON.stringify(styleKeys()) === JSON.stringify(expectedStyles));
 const cardCss = document.head.querySelector(`style[data-plugin-css="${pkgName}/NotifyCard.css"]`)?.textContent ?? '';
 const titleRule = /\.dsh-notify-card \.dsh-notify-title\s*\{([^}]*)\}/.exec(cardCss)?.[1] ?? '';

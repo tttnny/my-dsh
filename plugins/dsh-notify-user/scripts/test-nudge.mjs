@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
-import { createNudgeController, hasProse, nudgeSummary, renderNudge } from '../src/nudge.ts';
+import {
+  createNudgeController, createNudgeMessage, hasProse, nudgeSummary, renderManualNudge, renderNudge,
+} from '../src/nudge.ts';
 
 let passed = 0;
 let total = 0;
@@ -18,8 +20,8 @@ function test(label, fn) {
 
 const session = () => ({ header: { id: 'main' } });
 
-function controller(readThreshold, readProseResets = () => true, readEnabled = () => true, readSummaryOnly = () => false) {
-  const nudge = createNudgeController({ readThreshold, readProseResets, readSummaryOnly, readEnabled });
+function controller(readThreshold, readEnabled = () => true, readSummaryOnly = () => false) {
+  const nudge = createNudgeController({ readThreshold, readSummaryOnly, readEnabled });
   return { ...nudge, toolCall: who => nudge.toolCall(who, 'native') };
 }
 
@@ -44,7 +46,7 @@ test('只报摘要时只要一行标题', () => {
 });
 
 test('只报摘要的状态机注入同样短的文案', () => {
-  const nudge = controller(() => 2, () => true, () => true, () => true);
+  const nudge = controller(() => 2, () => true, () => true);
   const who = session();
   for (let index = 0; index < 2; index += 1) nudge.toolCall(who);
   const notice = nudge.step(who, false);
@@ -52,11 +54,14 @@ test('只报摘要的状态机注入同样短的文案', () => {
   assert.doesNotMatch(notice.content[0].text, /structured, chat-style message/);
 });
 
-test('结构化催办明确要求用 Markdown 的空行分段和 - 列表', () => {
+test('催办不再重复格式说明和不实断言', () => {
   const text = renderNudge(3);
-  assert.match(text, /blank line between paragraphs/);
-  assert.match(text, /single newline is not a paragraph break/);
-  assert.match(text, /start each bullet point with "- "/);
+  assert.match(text, /Call notify_user now with a short progress update/);
+  assert.doesNotMatch(text, /the user has seen no progress/);
+  assert.doesNotMatch(text, /blank line between paragraphs/);
+  assert.doesNotMatch(text, /single newline is not a paragraph break/);
+  assert.doesNotMatch(text, /start each bullet point with "- "/);
+  assert.doesNotMatch(text, /structured, chat-style message/);
 });
 
 test('催过就清零，再满阈值才再催', () => {
@@ -70,20 +75,10 @@ test('催过就清零，再满阈值才再催', () => {
   assert.ok(nudge.step(who, false) !== null);
 });
 
-test('开关关掉时散文不清零', () => {
-  const nudge = controller(() => 3, () => false);
+test('散文消息总是清零计数', () => {
+  const nudge = controller(() => 3);
   const who = session();
   for (let index = 0; index < 3; index += 1) nudge.toolCall(who);
-  nudge.prose(who);
-  assert.ok(nudge.step(who, false) !== null);
-});
-
-test('散文开关现读：中途打开就生效', () => {
-  let resets = false;
-  const nudge = controller(() => 3, () => resets);
-  const who = session();
-  for (let index = 0; index < 3; index += 1) nudge.toolCall(who);
-  resets = true;
   nudge.prose(who);
   assert.equal(nudge.step(who, false), null);
 });
@@ -127,7 +122,7 @@ test('每个 agent 各记各的', () => {
 });
 
 test('关掉的会话满阈值也不催', () => {
-  const nudge = controller(() => 3, () => true, () => false);
+  const nudge = controller(() => 3, () => false);
   const who = session();
   for (let index = 0; index < 10; index += 1) nudge.toolCall(who);
   assert.equal(nudge.step(who, false), null);
@@ -135,7 +130,7 @@ test('关掉的会话满阈值也不催', () => {
 
 test('关掉时计数清零：重新打开从零开始，不会一开就催', () => {
   let enabled = true;
-  const nudge = controller(() => 3, () => true, () => enabled);
+  const nudge = controller(() => 3, () => enabled);
   const who = session();
   for (let index = 0; index < 3; index += 1) nudge.toolCall(who);
   enabled = false;
@@ -151,7 +146,7 @@ test('关掉时计数清零：重新打开从零开始，不会一开就催', ()
 test('开关按会话各自现读', () => {
   const off = session();
   const on = session();
-  const nudge = controller(() => 2, () => true, who => who !== off);
+  const nudge = controller(() => 2, who => who !== off);
   for (let index = 0; index < 2; index += 1) nudge.toolCall(off);
   for (let index = 0; index < 2; index += 1) nudge.toolCall(on);
   assert.equal(nudge.step(off, false), null, '关掉的会话不催');
@@ -170,6 +165,29 @@ test('文案随次数变，摘要不超过一行', () => {
   assert.match(renderNudge(12), /12 tool calls/);
   assert.equal(nudgeSummary(12), '12 tool calls without a notify_user update');
   assert.ok(nudgeSummary(12).length <= 120);
+});
+
+test('手动催办只要求现在汇报', () => {
+  assert.match(renderManualNudge(), /The user asked for a progress update/);
+  assert.match(renderManualNudge(), /short progress update/);
+  assert.match(renderManualNudge(true), /one-line title/);
+  assert.doesNotMatch(renderManualNudge(true), /short progress update/);
+});
+
+test('自动催办带次数，手动催办带 manual 标记，来源仍是 notice', () => {
+  const auto = createNudgeMessage(7, false);
+  assert.equal(auto.source.kind, 'notify-user-nudge');
+  assert.equal(auto.source.form, 'notice');
+  assert.equal(auto.source.count, 7);
+  assert.equal(auto.source.manual, undefined);
+  assert.equal(auto.source.summary, '7 tool calls without a notify_user update');
+  const manual = createNudgeMessage(0, true, true);
+  assert.equal(manual.source.kind, 'notify-user-nudge');
+  assert.equal(manual.source.form, 'notice');
+  assert.equal(manual.source.manual, true);
+  assert.equal(manual.source.count, undefined);
+  assert.equal(manual.source.summary, 'manual reminder');
+  assert.match(manual.content[0].text, /The user asked for a progress update/);
 });
 
 console.log(`${passed}/${total} passed`);

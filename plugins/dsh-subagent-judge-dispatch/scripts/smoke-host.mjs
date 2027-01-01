@@ -274,6 +274,7 @@ function mount(configOverrides = {}, options = {}) {
   ctx.provide('connection', {
     fetch: { register: (route) => { routes.push(route); return () => {}; } },
   });
+  if (options.settings) ctx.provide('settings', options.settings);
   const config = makeConfig(configOverrides);
   plugin.apply(ctx, config);
   return { ctx, handlers, routes, config };
@@ -531,6 +532,49 @@ await test('会话选择可直接指定判断任务类型、固定子代理模�
   assert.equal(offCalls, 0);
   const offLog = off.routes.find(route => route.path.endsWith('/log'));
   assert.deepEqual((await (await offLog.fetch()).json()).entries, []);
+});
+
+await test('会话删除后清理对应的 sessionOverrides', async () => {
+  const mutations = [];
+  let configured = 0;
+  const settings = {
+    configure: () => { configured += 1; return () => {}; },
+    mutate: async (ns, ops) => { mutations.push({ ns, ops }); },
+  };
+  const sessionOverrides = { 'session-main': 'off', 'deleted-session': 'judge', 'kept-session': 'fixed' };
+  const mounted = mount({ sessionOverrides }, { settings });
+  for (let tick = 0; tick < 100 && configured === 0; tick += 1) {
+    await new Promise((resolveTick) => setTimeout(resolveTick, 10));
+  }
+  assert.equal(configured, 1, '设置服务可用时挂载设置策略');
+  assert.deepEqual(mutations, [], '启动时没有持久化服务，不清理');
+  await mounted.ctx.parallel('workspace/session-deleted', { sessionIds: ['deleted-session', 'never-had'] });
+  assert.deepEqual(mutations, [{
+    ns: 'dsh-subagent-judge-dispatch',
+    ops: [{ op: 'unset', path: ['sessionOverrides', 'deleted-session'] }],
+  }]);
+});
+
+await test('插件启动时清理持久化中已不存在的会话选择', async () => {
+  const mutations = [];
+  const settings = {
+    configure: () => () => {},
+    mutate: async (ns, ops) => { mutations.push({ ns, ops }); },
+  };
+  mount({
+    sessionOverrides: { 'session-main': 'off', 'gone-session': 'judge', 'live-session': 'fixed' },
+  }, {
+    settings,
+    otherSessions: { 'live-session': { header: { id: 'live-session' }, snapshotEvents: () => [] } },
+    storedHeaders: { 'live-session': { id: 'live-session' } },
+  });
+  for (let tick = 0; tick < 100 && mutations.length === 0; tick += 1) {
+    await new Promise((resolveTick) => setTimeout(resolveTick, 10));
+  }
+  assert.deepEqual(mutations, [{
+    ns: 'dsh-subagent-judge-dispatch',
+    ops: [{ op: 'unset', path: ['sessionOverrides', 'gone-session'] }],
+  }]);
 });
 
 await test('固定模式不需要任务类型，直接选择固定模型且不调用判断服务', async () => {

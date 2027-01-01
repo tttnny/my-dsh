@@ -92,3 +92,10 @@ test('0.4.1 SOURCE_DISPOSAL_FAILED、旧侧栏渲染器 ID 与 pendingSubmission
   assert.equal(issues.length, 3, issues.join('\n'));
   assert.deepEqual(run(`const ok = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'; session.inbox.queue;`), []);
 });
+
+test('0.4.1 MCP_INSTRUCTIONS_TOO_LARGE 被检出，其他 MCP 错误码不误报', () => {
+  const issues = run(`const code = 'MCP_INSTRUCTIONS_TOO_LARGE';`);
+  assert.equal(issues.length, 1, issues.join('\n'));
+  assert.match(issues[0], /MCP_INSTRUCTIONS_TOO_LARGE/u);
+  assert.deepEqual(run(`const code = 'MCP_SERVER_FAILED';`), []);
+});

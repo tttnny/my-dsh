@@ -51,3 +51,41 @@ test('0.4.1 Cordis 移除的 isBailed、CordisError 与 INACTIVE_EFFECT 被检�
     const bad = FiberError.is(e) ? 'NOT_LIVE' : 'DISPOSED';
   `), []);
 });
+
+test('0.4.1-alpha.2 的 fiber.inject 写入被拦截，setInject 与只读访问通过', () => {
+  const bad = inspect('src/index.ts', `
+    fiber.inject = next;
+    fiber.inject.foo = null;
+    Object.assign(fiber.inject, { foo: null });
+    const other = { inject: 1 };
+    other.inject = 2;
+  `);
+  assert.equal(bad.length, 3, bad.join('\n'));
+  assert.ok(bad.every(message => message.includes('fiber.setInject')));
+  assert.deepEqual(inspect('src/index.ts', `
+    const deps = fiber.inject;
+    fiber.setInject({ ...fiber.inject, foo: null });
+  `), []);
+});
+
+test('0.4.1-alpha.2 的 Cordis 旧导入、ctx.get 二参、fiber.await 与废弃别名被检出', () => {
+  const bad = inspect('src/index.ts', `
+    import { isConstructor, Plugin } from '@deepseek-ai/cordis';
+    const svc = ctx.get('svc', false);
+    await fiber.await();
+    ctx.reflect.get('svc');
+    ctx.registry.list();
+  `);
+  assert.equal(bad.length, 6, bad.join('\n'));
+  for (const hint of ['isConstructor', 'Component', 'strict', 'fiber.settle', 'Context.services', 'Context.components']) {
+    assert.ok(bad.some(message => message.includes(hint)), `缺少提示：${hint}`);
+  }
+  assert.deepEqual(inspect('src/index.ts', `
+    import type { Component } from '@deepseek-ai/cordis';
+    const svc = ctx.get('svc');
+    await fiber;
+    await fiber.settle();
+    ctx[Context.services].get('svc');
+    ctx[Context.components].list();
+  `), []);
+});

@@ -22,14 +22,15 @@ window.__ModuleLoader__ = {
 await import('../lib/client.js');
 const {
   ACTIVITY_ATTRIBUTE, ACTIVITY_COUNT_ATTRIBUTE, activitySetting, applyActivity,
-  runningWorkspaceCounts, runningWorkspaceKeys, watchWorkspaceActivity,
+  createActivityCount, runningWorkspaceCounts, runningWorkspaceKeys, watchWorkspaceActivity,
 } = client;
 assert.equal(ACTIVITY_ATTRIBUTE, 'data-sbp-running');
 assert.equal(ACTIVITY_COUNT_ATTRIBUTE, 'data-sbp-running-count');
 
 const previewCss = readFileSync(new URL('../src/client/sidebar/preview.css', import.meta.url), 'utf8');
 assert.doesNotMatch(previewCss, /dsw-icon-/, 'hover icon swap must not hardcode a host icon name');
-assert.match(previewCss, /span\[aria-hidden='true'\] \+ svg/, 'hover icon swap uses the host toggle’s adjacent svg structure');
+assert.doesNotMatch(previewCss, /data-sbp-hover-opener/, 'rail hover icon swap is owned by the host, not the preview stylesheet');
+assert.doesNotMatch(previewCss, /span\[aria-hidden='true'\] \+ svg/, 'the plugin no longer overrides the host toggle icon swap');
 assert.doesNotMatch(previewCss, /role=['"]tooltip['"]/, 'tooltip suppression is owned by one JS path, not CSS selectors');
 
 const css = readFileSync(new URL('../src/client/sidebar/activity.css', import.meta.url), 'utf8');
@@ -78,8 +79,24 @@ assert.equal(hoverFade?.style.getPropertyValue('animation'), 'none', 'hover stop
 const menu = rules.find((rule) => rule.selectorText === `${rowSelector}:has([aria-expanded='true'])::after`);
 assert.equal(menu.style.getPropertyValue('visibility'), 'hidden');
 const reducedMotion = rules.find((rule) => rule.conditionText === '(prefers-reduced-motion: reduce)').cssRules[0];
-assert.equal(reducedMotion.selectorText, dot.selectorText);
+assert.ok(reducedMotion.selectorText.split(',').map((selector) => selector.trim()).includes(dot.selectorText));
 assert.equal(reducedMotion.style.getPropertyValue('animation'), 'none');
+const badge = rules.find((rule) => rule.selectorText === '[data-sbp-toggle-badge]');
+assert.equal(badge.style.getPropertyValue('position'), 'absolute');
+assert.equal(badge.style.getPropertyValue('width'), '');
+assert.equal(badge.style.getPropertyValue('min-width'), '6px');
+assert.equal(badge.style.getPropertyValue('height'), '6px');
+assert.equal(badge.style.getPropertyValue('border-radius'), '999px');
+assert.equal(badge.style.getPropertyValue('corner-shape'), 'round');
+assert.equal(badge.style.getPropertyValue('background'), 'var(--dsw-alias-state-business-primary)');
+assert.equal(badge.style.getPropertyValue('pointer-events'), 'none');
+const badgePill = rules.find((rule) => rule.selectorText === "[data-sbp-toggle-badge]:not([data-sbp-toggle-count='1'])");
+assert.equal(badgePill.style.getPropertyValue('min-width'), '18px');
+assert.equal(badgePill.style.getPropertyValue('height'), '15px');
+assert.equal(badgePill.style.getPropertyValue('font-size'), '10px');
+const badgeReducedMotion = rules.find((rule) => rule.conditionText === '(prefers-reduced-motion: reduce)').cssRules[0];
+assert.match(badgeReducedMotion.selectorText, /\[data-sbp-toggle-badge\]/);
+assert.equal(badgeReducedMotion.style.getPropertyValue('animation'), 'none');
 
 function snapshotStore(initial) {
   let value = initial;
@@ -109,6 +126,19 @@ formSetting.push({ status: 'ready', value: {} });
 assert.deepEqual(changes, [false, true, true]);
 stopSetting();
 assert.equal(formSetting.listenerCount, 0);
+
+const probe = createActivityCount();
+let probeCalls = 0;
+const stopProbe = probe.subscribe(() => { probeCalls += 1; });
+probe.set(0);
+probe.set(2);
+probe.set(2);
+probe.set(1);
+assert.equal(probeCalls, 2, 'activity count publishes only real changes');
+assert.equal(probe.getSnapshot(), 1);
+stopProbe();
+probe.set(3);
+assert.equal(probeCalls, 2, 'disposed count listener is not called');
 
 function sessionsWith(running = [], catalog = {}) {
   const ids = ['s-running', 's-second', 's-idle', 's-loose'];
@@ -145,6 +175,7 @@ const statuses = snapshotStore(new Map());
 const enabled = snapshotStore(true);
 const description = snapshotStore('有会话正在运行');
 const countDescription = snapshotStore('有 {count} 个会话或子代理正在运行');
+const total = createActivityCount();
 const sidebarMarkup = [
   '<aside><div data-sidebar-list-area>',
   '<div data-row-key="workspace:ws-running" aria-expanded="false" aria-label="项目" aria-describedby="host-description">项目</div>',
@@ -161,15 +192,17 @@ const nextPaint = async () => {
   await Promise.resolve();
   await new Promise((resolve) => window.requestAnimationFrame(resolve));
 };
-const dispose = watchWorkspaceActivity(document, { workspaces, sessions, statuses }, { enabled, description, countDescription });
+const dispose = watchWorkspaceActivity(document, { workspaces, sessions, statuses }, { enabled, description, countDescription, total });
 const stores = [workspaces, sessions, statuses, enabled, description, countDescription];
 assert.deepEqual(stores.map((store) => store.listenerCount), [1, 1, 1, 1, 1, 1]);
+assert.equal(total.getSnapshot(), 0);
 
 sessions.push(sessionsWith(['s-running']));
 document.body.insertAdjacentHTML('beforeend', sidebarMarkup);
 await nextPaint();
 assert.deepEqual(marked(), ['workspace:ws-running'], '侧边栏晚于插件挂载时仍会标记折叠行');
 assert.deepEqual(counts(), ['1']);
+assert.equal(total.getSnapshot(), 1, 'collapsed-sidebar badge total follows the running count');
 const initialDescription = row().querySelector(descriptionSelector);
 assert.ok(initialDescription?.id);
 assert.equal(row().getAttribute('aria-label'), '项目');
@@ -180,6 +213,7 @@ sessions.push(sessionsWith(['s-running', 's-second']));
 await nextPaint();
 assert.deepEqual(marked(), ['workspace:ws-running']);
 assert.deepEqual(counts(), ['2'], 'multiple running sessions update the count attribute');
+assert.equal(total.getSnapshot(), 2, 'badge total sums all running workspaces');
 assert.equal(initialDescription.textContent, '有 2 个会话或子代理正在运行');
 
 sessions.push(sessionsWith(['s-running', 's-sub'], { 's-running': ['s-sub'] }));
@@ -217,6 +251,7 @@ assert.equal(row().querySelector(descriptionSelector)?.id, restoredDescription.i
 enabled.push(false);
 await nextPaint();
 assert.deepEqual(marked(), []);
+assert.equal(total.getSnapshot(), 0, 'disabling workspace activity hides the badge total');
 assert.equal(row().hasAttribute(ACTIVITY_COUNT_ATTRIBUTE), false);
 assert.equal(row().getAttribute('aria-describedby'), 'host-description');
 assert.equal(row().querySelector(descriptionSelector), null);
@@ -225,6 +260,7 @@ enabled.push(true);
 await nextPaint();
 assert.deepEqual(marked(), ['workspace:ws-idle'], 'reenabling activity reads the current session state');
 assert.deepEqual(counts(), ['1']);
+assert.equal(total.getSnapshot(), 1, 'reenabling activity restores the badge total');
 sessions.push(sessionsWith(['s-running']));
 await nextPaint();
 assert.deepEqual(marked(), ['workspace:ws-running']);
@@ -287,6 +323,7 @@ description.push('This update is queued before disposal');
 dispose();
 await nextPaint();
 assert.deepEqual(marked(), []);
+assert.equal(total.getSnapshot(), 0, 'disposing the watcher clears the badge total');
 assert.equal(document.querySelector(descriptionSelector), null);
 assert.equal(row().getAttribute('aria-describedby'), 'host-description');
 assert.deepEqual(stores.map((store) => store.listenerCount), [0, 0, 0, 0, 0, 0]);

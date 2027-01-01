@@ -1,13 +1,3 @@
-@media (hover: hover) {
-  [data-sidebar-collapsed] [data-sidebar-toggle][data-sbp-hover-opener]:hover > span[aria-hidden='true'] {
-    display: inline-flex;
-  }
-
-  [data-sidebar-collapsed] [data-sidebar-toggle][data-sbp-hover-opener]:hover > span[aria-hidden='true'] + svg {
-    display: none;
-  }
-}
-
 [data-sbp-preview='rail'][data-sidebar-collapsed] > [data-sbp-column] {
   position: absolute;
   grid-column: 1 / -1;

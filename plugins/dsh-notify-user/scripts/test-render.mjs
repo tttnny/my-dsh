@@ -26,7 +26,18 @@ const primitives = primitivesStub({
   Button: ({ children, variant, size, ...rest }) => createElement('button', { type: 'button', ...rest }, children),
   Tooltip: ({ children }) => children,
   IconChevronRightOutlineRegular: ({ className, size, ...rest }) => createElement('span', { className, 'data-chevron': 'true', ...rest }),
-  DisclosureRow: ({ title, children }) => createElement('div', null, title, children),
+  IconContextInjectionOutlineRegular: ({ size }) => createElement('span', { 'data-context-icon': 'true', 'data-size': size }),
+  DisclosureRow: ({ title, children, collapsedContent, open, onToggle, expandOnRowClick }) => createElement(
+    'div',
+    { 'data-disclosure': 'true', 'data-open': open ? 'true' : undefined },
+    createElement(
+      'div',
+      { 'data-disclosure-header': 'true', onClick: expandOnRowClick ? onToggle : undefined },
+      title,
+      collapsedContent,
+    ),
+    open ? children : null,
+  ),
   IconInfoOutlineRegular: () => createElement('span', { 'aria-hidden': 'true' }),
 });
 
@@ -55,7 +66,6 @@ let base;
 let revision = 0;
 let accept = true;
 let loading = false;
-let readError;
 let writable = true;
 let beforeWrite;
 const writes = [];
@@ -65,8 +75,7 @@ const order = [];
 const listeners = new Set();
 const form = {
   getSnapshot: () => ({
-    status: loading ? 'loading' : readError !== undefined ? 'error' : configValue === undefined ? 'unavailable' : 'ready',
-    error: readError,
+    status: loading ? 'loading' : configValue === undefined ? 'unavailable' : 'ready',
     value: loading ? undefined : configValue,
     base,
     user: { sessionOverrides: configValue?.sessionOverrides },
@@ -101,10 +110,14 @@ exported.apply(ctx, syncedConfig());
 
 const summaryEntry = registrations.find((candidate) => candidate.options?.name === 'conversation.input.model.options');
 const paneEntry = registrations.find((candidate) => candidate.options?.name === 'conversation.input.model.pane');
+const nudgeRowView = registrations.find((candidate) => candidate.options?.name === 'conversation.chat.node' && candidate.options?.key === 'notify-user-nudge');
 assert.ok(summaryEntry !== undefined, '菜单 summary 没有注册到 conversation.input.model.options');
 assert.ok(paneEntry !== undefined, '菜单 pane 没有注册到 conversation.input.model.pane');
+assert.ok(nudgeRowView !== undefined, '催报行渲染器没有注册到 conversation.chat.node');
 assert.equal(typeof summaryEntry.component, 'function');
 assert.equal(typeof paneEntry.component, 'function');
+assert.equal(typeof nudgeRowView.component, 'function');
+assert.equal(nudgeRowView.options.locale, 'notifyUser');
 assert.equal(paneEntry.options.key, 'notify-user');
 const summaryInjected = summaryEntry.options.inject();
 const paneInjected = paneEntry.options.inject();
@@ -116,14 +129,16 @@ const table = {
   'toggle.stateOff': '关闭',
   'toggle.stateLoading': '加载中…',
   'toggle.stateUnavailable': '不可用',
-  'toggle.stateError': '配置读取失败',
   'toggle.settings': '设置…',
   'toggle.settingsLabel': '打开主动汇报设置',
   'toggle.failed': '没保存上，请重试。',
   'toggle.loading': '正在加载配置…',
   'toggle.readOnly': '当前配置为只读。',
   'config.unavailable': '这份配置现在读不到。',
-  'config.error': '读取配置失败：{message}',
+  'nudge.rowTitle': '汇报提醒',
+  'nudge.summary': '已 {count} 次工具调用未汇报',
+  'nudge.summaryGeneric': '模型已有一段时间没汇报',
+  'nudge.manual': '已请求模型汇报',
 };
 const t = (key, params = {}) => {
   let text = table[key] ?? key;
@@ -214,7 +229,6 @@ function reset(value = { defaultEnabled: true, sessionOverrides: {} }) {
   revision += 1;
   accept = true;
   loading = false;
-  readError = undefined;
   writable = true;
   beforeWrite = undefined;
   navigation = undefined;
@@ -265,11 +279,6 @@ await test('summary：右侧状态跟随开启/关闭、加载态与不可用态
   renderSummary();
   assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.textContent, '不可用');
   assert.ok(menuItemOf() !== undefined);
-  reset();
-  configValue = undefined;
-  readError = 'The settings value does not match its schema';
-  renderSummary();
-  assert.equal(container.querySelector('.dsh-notify-toggle-summary-state')?.textContent, '配置读取失败');
 });
 
 await test('summary：点击只调用 openPane({key,title})，不写配置', async () => {
@@ -503,16 +512,6 @@ await test('pane：配置不可用时不画假开关，显示不可用提示与�
   assert.equal(container.querySelector('.dsh-notify-pane-description')?.textContent, '说明');
 });
 
-await test('pane：配置解码失败时不画假开关，并显示具体错误原因', () => {
-  reset();
-  configValue = undefined;
-  readError = 'The settings schema could not be read: bad transform';
-  renderPane();
-  assert.equal(switchOf(), undefined);
-  assert.equal(container.querySelector('.dsh-notify-pane-state')?.textContent, '配置读取失败');
-  assert.equal(container.querySelector('.dsh-notify-pane-hint')?.textContent, '读取配置失败：The settings schema could not be read: bad transform');
-});
-
 await test('点击后、队列实际写入前转为只读时，跳过请求且不报保存失败', async () => {
   reset();
   renderPane();
@@ -601,6 +600,52 @@ await test('pane：pluginNavigation 服务消失后设置入口随之消失', ()
   assert.ok(settingsButton() !== undefined);
   renderPane({ hasSettingsEntry: () => false });
   assert.equal(settingsButton(), undefined);
+});
+
+function renderNudgeRow(data, translate = t) {
+  mount(createElement(nudgeRowView.component, { node: { data }, t: translate }));
+}
+
+await test('催报行：中文摘要显示次数，不再直接显示英文摘要', () => {
+  reset();
+  renderNudgeRow({ count: 3, manual: false, text: 'You have gone 3 tool calls without a notify_user update.' });
+  assert.match(container.textContent ?? '', /汇报提醒/);
+  assert.match(container.textContent ?? '', /已 3 次工具调用未汇报/);
+  assert.doesNotMatch(container.textContent ?? '', /tool calls without a notify_user update/);
+  assert.ok(container.querySelector('[data-context-icon="true"]') !== undefined, '催报行保留宿主同款上下文图标');
+});
+
+await test('催报行：点击展开显示模型上下文，手动与旧日志有兜底摘要', () => {
+  reset();
+  renderNudgeRow({ count: 3, manual: false, text: 'You have gone 3 tool calls without a notify_user update.' });
+  assert.equal(container.querySelector('[data-disclosure]')?.getAttribute('data-open'), null);
+  assert.equal(container.textContent?.includes('You have gone 3 tool calls'), false, '折叠时不显示模型上下文');
+  act(() => { container.querySelector('[data-disclosure-header]').dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
+  assert.equal(container.querySelector('[data-disclosure]')?.getAttribute('data-open'), 'true');
+  assert.match(container.textContent ?? '', /You have gone 3 tool calls without a notify_user update\./);
+
+  renderNudgeRow({ manual: true, text: 'The user asked for a progress update.' });
+  assert.match(container.textContent ?? '', /已请求模型汇报/);
+  renderNudgeRow({ text: 'You have gone 3 tool calls without a notify_user update.' });
+  assert.match(container.textContent ?? '', /模型已有一段时间没汇报/);
+});
+
+await test('催报行：英文界面使用英文摘要', () => {
+  reset();
+  const enTable = {
+    'nudge.rowTitle': 'Update reminder',
+    'nudge.summary': '{count} tool calls without a notify_user update',
+    'nudge.summaryGeneric': 'The model has not sent an update for a while',
+    'nudge.manual': 'Asked the model for an update',
+  };
+  const tEn = (key, params = {}) => {
+    let text = enTable[key] ?? key;
+    for (const [name, value] of Object.entries(params)) text = text.split('{' + name + '}').join(String(value));
+    return text;
+  };
+  renderNudgeRow({ count: 3, manual: false, text: 'You have gone 3 tool calls without a notify_user update.' }, tEn);
+  assert.match(container.textContent ?? '', /Update reminder/);
+  assert.match(container.textContent ?? '', /3 tool calls without a notify_user update/);
 });
 
 act(() => { viewRoot.unmount(); });

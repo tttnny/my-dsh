@@ -990,6 +990,9 @@ await test('最近使用分组过滤当前、收藏和目录外记录，且不�
       'Model B', 'Kimi K3', 'Model A',
     ])
     assert.equal(recentButtons[0].getAttribute('aria-checked'), 'false')
+    assert.equal(groups[0].querySelector('[class*="quickProvider"]')?.textContent, 'Magpie')
+    assert.equal(groups[1].querySelector('[class*="quickProvider"]')?.textContent, 'A6api')
+    assert.equal(groups[2].querySelector('[class*="quickProvider"]'), null, '供应商分组内不重复显示供应商名')
   } finally {
     unmount()
     localStorage.removeItem('dsh-model-submenu.favorites')
@@ -1109,6 +1112,66 @@ await test('宿主原生入口切回已记忆 max 的模型后，记忆仍是 ma
   ])
   unmount()
   localStorage.removeItem('dsh-model-submenu.efforts')
+  localStorage.removeItem('dsh-model-submenu.recent')
+  setState(snapshot())
+})
+
+await test('官方入口切换模型后也记入最近使用', async () => {
+  localStorage.removeItem('dsh-model-submenu.recent')
+  unmount()
+  closePicker()
+  setState(snapshot())
+  mount(createElement(hostEntry.component, face))
+  await flush()
+  assert.equal(localStorage.getItem('dsh-model-submenu.recent'), null, '初次读取不写最近使用')
+  setState(snapshot({ current: { provider: 'a6api', model: 'kimi', reasoningEffort: 'high' } }))
+  await flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
+    { provider: 'a6api', model: 'kimi' },
+  ])
+  setState(snapshot({ current: { provider: 'magpie', model: 'b', reasoningEffort: 'high' } }))
+  await flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
+    { provider: 'magpie', model: 'b' },
+    { provider: 'a6api', model: 'kimi' },
+  ])
+  setState(snapshot({ current: { provider: 'magpie', model: 'b', reasoningEffort: 'max' } }))
+  await flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
+    { provider: 'magpie', model: 'b' },
+    { provider: 'a6api', model: 'kimi' },
+  ], '只改推理档位不重复写最近使用')
+  unmount()
+  localStorage.removeItem('dsh-model-submenu.recent')
+  setState(snapshot())
+})
+
+await test('新会话首次从官方入口选择模型也记入最近使用', async () => {
+  localStorage.removeItem('dsh-model-submenu.recent')
+  unmount()
+  closePicker()
+  setState(snapshot({ current: null, status: 'ready', pending: null }))
+  mount(createElement(hostEntry.component, face))
+  await flush()
+  assert.equal(localStorage.getItem('dsh-model-submenu.recent'), null, '没有选择时不写最近使用')
+  setState(snapshot({
+    current: null,
+    status: 'selecting',
+    pending: { provider: 'a6api', model: 'kimi', reasoningEffort: 'high' },
+  }))
+  await flush()
+  assert.equal(localStorage.getItem('dsh-model-submenu.recent'), null, '选择尚未成功时不写最近使用')
+  setState(snapshot({
+    current: { provider: 'a6api', model: 'kimi', reasoningEffort: 'high' },
+    status: 'ready',
+    pending: null,
+  }))
+  await flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-model-submenu.recent')), [
+    { provider: 'a6api', model: 'kimi' },
+  ])
+  unmount()
+  localStorage.removeItem('dsh-model-submenu.recent')
   setState(snapshot())
 })
 

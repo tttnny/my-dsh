@@ -7,6 +7,8 @@ import { loadClientBundle } from './lib/client-bundle.mjs';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const { exported } = await loadClientBundle(root);
 
+const definitions = [];
+let registered;
 const services = {
   locale: { register: () => () => {} },
   slots: {
@@ -19,11 +21,14 @@ const services = {
   },
   uiConversation: {
     events: {
-      register: (definition) => { registered = definition; return () => {}; },
+      register: (definition) => {
+        definitions.push(definition);
+        if (definition.kind === 'notify-user') registered = definition;
+        return () => {};
+      },
     },
   },
 };
-let registered;
 const ctx = {
   effect: (factory) => {
     const dispose = factory();
@@ -33,6 +38,7 @@ const ctx = {
   ...services,
 };
 exported.apply(ctx, syncedConfig());
+const nudgeDefinition = definitions.find((definition) => definition.kind === 'notify-user-nudge');
 
 let passed = 0;
 let total = 0;
@@ -134,6 +140,21 @@ function ptcResultEvent(subCallId, meta, seq = 21, time = 2100) {
       arguments: { title: 'PTC 标题', message: 'PTC 正文' },
       content: [],
       ...(meta === undefined ? {} : { meta }),
+    },
+  };
+}
+
+function nudgeEvent(id, source, seq = 30, time = 3000, surfaceOp = 'append') {
+  return {
+    type: 'user/message',
+    seq,
+    time,
+    surfaceOp,
+    data: {
+      id,
+      role: 'user',
+      content: [{ type: 'text', text: 'You have gone 3 tool calls without a notify_user update.' }],
+      source,
     },
   };
 }
@@ -413,6 +434,47 @@ test('PTC 2 成功 + 1 失败：失败归原生子调用行，顶层可见进度
   assert.deepEqual(visible.map(node => node.data.format), ['structured', 'summary']);
   assert.equal(visible[1].data.message, '');
   assert.equal(nodes[2].visibility, 'hidden');
+});
+
+test('催报行定义独占认领 notify-user-nudge 的 user/message，普通消息不认领', () => {
+  assert.ok(nudgeDefinition !== undefined);
+  assert.equal(nudgeDefinition.kind, 'notify-user-nudge');
+  assert.equal(nudgeDefinition.target, 'chat');
+  const source = { kind: 'notify-user-nudge', form: 'notice', summary: '3 tool calls without a notify_user update', count: 3 };
+  assert.deepEqual(nudgeDefinition.match(nudgeEvent('nudge-1', source)), { id: 'nudge-1', role: 'start', exclusive: true });
+  assert.equal(nudgeDefinition.match(nudgeEvent('user-1', { kind: 'user' })), null);
+  assert.equal(nudgeDefinition.match(nudgeEvent('nudge-2', source, 30, 3000, { op: 'replace', startSeq: 1, endSeq: 2 })), null);
+});
+
+test('催报行数据带次数与正文，手动催报带 manual 标记', () => {
+  const autoSource = { kind: 'notify-user-nudge', form: 'notice', summary: '3 tool calls without a notify_user update', count: 3 };
+  const autoContexts = feed(nudgeDefinition, [nudgeEvent('nudge-auto', autoSource)]);
+  const autoNode = nudgeDefinition.buildViewNode(autoContexts.get('notify-user-nudge:nudge-auto'));
+  assert.equal(autoNode.kind, 'notify-user-nudge');
+  assert.equal(autoNode.target, 'chat');
+  assert.equal(autoNode.visibility, 'visible');
+  assert.equal(autoNode.anchorSeq, 30);
+  assert.deepEqual(autoNode.data, {
+    text: 'You have gone 3 tool calls without a notify_user update.',
+    count: 3,
+    manual: false,
+  });
+
+  const manualSource = { kind: 'notify-user-nudge', form: 'notice', summary: 'manual reminder', manual: true };
+  const manualContexts = feed(nudgeDefinition, [nudgeEvent('nudge-manual', manualSource, 31, 3100)]);
+  const manualNode = nudgeDefinition.buildViewNode(manualContexts.get('notify-user-nudge:nudge-manual'));
+  assert.equal(manualNode.data.manual, true);
+  assert.equal(manualNode.data.count, undefined);
+});
+
+test('旧日志没有 count 时从摘要解析次数，无法解析时留空交给渲染器兜底', () => {
+  const legacySource = { kind: 'notify-user-nudge', form: 'notice', summary: '12 tool calls without a notify_user update' };
+  const legacyContexts = feed(nudgeDefinition, [nudgeEvent('nudge-legacy', legacySource)]);
+  assert.equal(nudgeDefinition.buildViewNode(legacyContexts.get('notify-user-nudge:nudge-legacy')).data.count, 12);
+
+  const genericSource = { kind: 'notify-user-nudge', form: 'notice', summary: 'manual reminder' };
+  const genericContexts = feed(nudgeDefinition, [nudgeEvent('nudge-generic', genericSource)]);
+  assert.equal(nudgeDefinition.buildViewNode(genericContexts.get('notify-user-nudge:nudge-generic')).data.count, undefined);
 });
 
 console.log('\nnotify-node: ' + passed + '/' + total + ' passed');

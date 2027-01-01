@@ -48,6 +48,13 @@ function harness(threshold, extra = {}, config = new plugin.Config({
   ...extra,
 }), existing = []) {
   const ctx = host(existing);
+  const commands = [];
+  ctx.provide('commands', {
+    register: (definition) => {
+      commands.push(definition);
+      return () => {};
+    },
+  });
   plugin.apply(ctx, config);
   const signal = new AbortController().signal;
   let calls = 0;
@@ -55,6 +62,7 @@ function harness(threshold, extra = {}, config = new plugin.Config({
   return {
     ctx,
     signal,
+    commands,
     tool: ctx.tools.get('notify_user'),
     async admitted(agent) {
       if (!ctx.agents.list().includes(agent)) {
@@ -109,6 +117,19 @@ function childAgent() {
   return { id: 'child', session: { header: { origin: 'subagent', id: 'session-child' } } };
 }
 
+function commandAgent(id = 'session-main', status = 'running') {
+  const appended = [];
+  return {
+    id: 'main',
+    status,
+    session: { header: { id } },
+    appended,
+    inbox: {
+      append(target, message) { appended.push({ target, message }); },
+    },
+  };
+}
+
 function noticeOf(decision) {
   return decision.kind === 'enter' ? decision.messages.find(message => message.source.kind === 'notify-user-nudge') : undefined;
 }
@@ -128,8 +149,8 @@ await test('配置形状：两个阈值均校验范围，0 合法，旧 nudgeAft
   const legacy = new plugin.Config({ nudgeAfter: 12 });
   assert.equal(legacy.nudgeAfterPtc.get(), undefined);
   assert.equal(legacy.nudgeAfterNative.get(), undefined);
-  assert.equal(new plugin.Config({}).resetOnProse.get(), true);
-  assert.equal(new plugin.Config({ resetOnProse: false }).resetOnProse.get(), false);
+  assert.equal(plugin.Config.dict.resetOnProse, undefined, 'resetOnProse 不再进入 schema');
+  assert.doesNotThrow(() => new plugin.Config({ resetOnProse: false }), '旧 resetOnProse 配置仍能加载');
   assert.equal(new plugin.Config({}).collapsible.get(), true);
   assert.equal(new plugin.Config({ collapsible: false }).collapsible.get(), false);
   assert.equal(new plugin.Config({}).summaryOnly.get(), true);
@@ -159,7 +180,6 @@ await test('配置 schema 序列化后重水合可校验当前形状，旧 blue 
   const current = {
     nudgeAfterPtc: 10,
     nudgeAfterNative: 10,
-    resetOnProse: true,
     collapsible: true,
     summaryOnly: true,
     summaryRender: 'card',
@@ -175,6 +195,8 @@ await test('配置 schema 序列化后重水合可校验当前形状，旧 blue 
   const legacy = hydrated({ ...current, summaryRender: 'blue' });
   assert.equal(legacy.summaryRender.get(), 'blue');
   assert.equal(plugin.summaryRenderOf(legacy), 'card');
+  const legacyReset = hydrated({ ...current, resetOnProse: false });
+  assert.equal(legacyReset.summaryOnly.get(), true, '旧 resetOnProse 不参与当前 schema');
   const blank = hydrated({});
   assert.equal(blank.summaryRender.get(), 'card');
   assert.throws(() => hydrated({ ...current, summaryRender: 'nope' }), /summaryRender/);
@@ -233,7 +255,6 @@ await test('只报摘要开关合并进来后重注册工具，无关路径不�
   const live = {
     nudgeAfterPtc: { get: () => undefined },
     nudgeAfterNative: { get: () => undefined },
-    resetOnProse: { get: () => true },
     summaryOnly: { get: () => summaryOnly },
     bodyExpandedByDefault: { get: () => false },
     showTime: { get: () => false },
@@ -295,6 +316,19 @@ await test('满 8 次根调用后，下一步注入一条 notice', async () => {
   assert.equal(notice.source.form, 'notice');
   assert.match(notice.content[0].text, /8 tool calls without a notify_user update/);
   assert.match(notice.source.summary, /8 tool calls/);
+});
+
+await test('催办文案精简：不再重复格式说明，也不声称用户没看到任何进度', async () => {
+  const agent = mainAgent();
+  const h = harness(2);
+  for (let index = 0; index < 2; index += 1) await h.rootCall(agent);
+  const notice = noticeOf(await h.step(agent));
+  assert.ok(notice !== undefined);
+  assert.match(notice.content[0].text, /Call notify_user now with a short progress update/);
+  assert.doesNotMatch(notice.content[0].text, /the user has seen no progress/);
+  assert.doesNotMatch(notice.content[0].text, /blank line between paragraphs/);
+  assert.doesNotMatch(notice.content[0].text, /start each bullet point/);
+  assert.doesNotMatch(notice.content[0].text, /structured, chat-style message/);
 });
 
 await test('汇报过就重新计数', async () => {
@@ -400,12 +434,12 @@ await test('失败尝试（assistant/attempt）不清零', async () => {
   assert.ok(noticeOf(await h.step(agent)) !== undefined, '失败尝试没有上屏，仍应催');
 });
 
-await test('散文开关关掉时助手消息不清零', async () => {
+await test('旧 resetOnProse:false 配置不再生效，散文仍清零', async () => {
   const agent = mainAgent();
   const h = harness(8, { resetOnProse: false });
   for (let index = 0; index < 8; index += 1) await h.rootCall(agent);
   await h.assistantMessage(agent.session, [{ type: 'text', text: '正在读这几个文件。' }]);
-  assert.ok(noticeOf(await h.step(agent)) !== undefined, '关掉后只有 notify_user 清零');
+  assert.equal(noticeOf(await h.step(agent)), undefined, '旧开关不再阻止散文清零');
 });
 
 await test('阈值 0 关闭催办', async () => {
@@ -503,7 +537,6 @@ await test('开关现读：会话中途打开后下一步就催', async () => {
   const live = {
     nudgeAfterPtc: { get: () => 2 },
     nudgeAfterNative: { get: () => 2 },
-    resetOnProse: { get: () => true },
     collapsible: { get: () => true },
     summaryOnly: { get: () => false },
     bodyExpandedByDefault: { get: () => true },
@@ -536,7 +569,7 @@ await test('重载时同步已有 agent，配置变化立即更新工具可见�
   let enabled = true;
   let overrides = {};
   const config = {
-    nudgeAfterPtc: { get: () => 3 }, nudgeAfterNative: { get: () => 3 }, resetOnProse: { get: () => true },
+    nudgeAfterPtc: { get: () => 3 }, nudgeAfterNative: { get: () => 3 },
     summaryOnly: { get: () => false }, defaultEnabled: { get: () => enabled },
     sessionOverrides: { get: () => overrides },
   };
@@ -603,5 +636,64 @@ for (const call of ['rootCall', 'nestedCall']) {
     assert.equal(noticeOf(await h.step(agent)), undefined);
   });
 }
+
+await test('/nudge 命令已注册：运行中的开启会话追加手动 notice 并清零计数', async () => {
+  assert.equal(plugin.inject.includes('commands'), false, 'commands 保持可选注入');
+  const h = harness(2);
+  await Promise.resolve();
+  const command = h.commands.find(item => item.name === 'nudge');
+  assert.ok(command !== undefined, '/nudge 没注册');
+  assert.equal(typeof command.handler, 'function');
+  assert.equal(typeof command.description, 'string');
+  const agent = commandAgent();
+  for (let index = 0; index < 2; index += 1) await h.rootCall(agent);
+  const result = command.handler({ agent });
+  assert.equal(result.kind, 'success');
+  assert.equal(agent.appended.length, 1);
+  assert.equal(agent.appended[0].target, 'next-step');
+  const notice = agent.appended[0].message;
+  assert.equal(notice.source.kind, 'notify-user-nudge');
+  assert.equal(notice.source.form, 'notice');
+  assert.equal(notice.source.manual, true);
+  assert.equal(notice.source.count, undefined);
+  assert.match(notice.content[0].text, /The user asked for a progress update/);
+  assert.equal(noticeOf(await h.step(agent)), undefined, '手动催报后计数清零，不重复自动催');
+});
+
+await test('/nudge 在关闭会话、子代理、空闲回合时不注入', async () => {
+  const off = harness(2, { sessionOverrides: { 'session-main': false } });
+  await Promise.resolve();
+  const offAgent = commandAgent();
+  const offResult = off.commands.find(item => item.name === 'nudge').handler({ agent: offAgent });
+  assert.equal(offResult.kind, 'error');
+  assert.match(offResult.text, /off/);
+  assert.equal(offAgent.appended.length, 0);
+
+  const h = harness(2);
+  await Promise.resolve();
+  const command = h.commands.find(item => item.name === 'nudge');
+  const child = commandAgent('session-child');
+  child.session.header.origin = 'subagent';
+  const childResult = command.handler({ agent: child });
+  assert.equal(childResult.kind, 'error');
+  assert.equal(child.appended.length, 0);
+
+  const idle = commandAgent('session-idle', 'idle');
+  const idleResult = command.handler({ agent: idle });
+  assert.equal(idleResult.kind, 'error');
+  assert.match(idleResult.text, /No turn/);
+  assert.equal(idle.appended.length, 0);
+});
+
+await test('/nudge 在只报摘要模式下只要一行标题', async () => {
+  const h = harness(2, { summaryOnly: true });
+  await Promise.resolve();
+  const command = h.commands.find(item => item.name === 'nudge');
+  const agent = commandAgent();
+  const result = command.handler({ agent });
+  assert.equal(result.kind, 'success');
+  assert.match(agent.appended[0].message.content[0].text, /one-line title/);
+  assert.doesNotMatch(agent.appended[0].message.content[0].text, /short progress update/);
+});
 
 console.log(`${passed}/${total} passed`);

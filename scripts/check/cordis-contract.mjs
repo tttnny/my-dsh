@@ -41,6 +41,22 @@ export function inspectCordisSource(path, text, ts) {
     return undefined;
   }
 
+  function isFiberExpression(expr) {
+    if (ts.isIdentifier(expr)) return /fiber$/iu.test(expr.text);
+    if (ts.isPropertyAccessExpression(expr)) return /fiber$/iu.test(expr.name.text);
+    return false;
+  }
+
+  function isFiberInject(expr) {
+    return ts.isPropertyAccessExpression(expr) && expr.name.text === 'inject' && isFiberExpression(expr.expression);
+  }
+
+  function isFiberInjectWrite(target) {
+    if (isFiberInject(target)) return true;
+    return (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target))
+      && isFiberInject(target.expression);
+  }
+
   (function visit(n) {
     if (ts.isStringLiteralLike(n) && isDottedAssocKey(n.text)) {
       errors.push({ line: loc(n), message: `关联服务键 '${n.text}' 请改用 ':'：'${colonKey(n.text)}'（属性访问 ctx.${n.text} 保持不变；P19 兼容层后续会移除）` });
@@ -54,10 +70,13 @@ export function inspectCordisSource(path, text, ts) {
         const name = el.propertyName ? el.propertyName.text : el.name.text;
         if (name === 'isBailed') errors.push({ line: loc(el), message: `isBailed 已从 @deepseek-ai/cordis 移除：改用 @deepseek-ai/cosmokit 的 isNullable 并取反（cordis-bail-result）` });
         if (name === 'CordisError') errors.push({ line: loc(el), message: `CordisError 已重命名为 FiberError：跨副本用 FiberError.is(error) 判断（cordis-fiber-error）` });
+        if (name === 'isConstructor') errors.push({ line: loc(el), message: `isConstructor 已从 @deepseek-ai/cordis 移除：改用 Object.getOwnPropertyDescriptor(callback, 'prototype')?.writable === false（cordis-class-dispatch）` });
+        if (name === 'Plugin') errors.push({ line: loc(el), message: `Plugin 类型已从 @deepseek-ai/cordis 移除：导入 Component 并用 Component.* 标注插件值（cordis-component-type）` });
       }
     }
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
       const method = n.expression.name.text;
+      const owner = n.expression.expression.getText(sf);
       if (['inject', 'get', 'provide', 'set', 'isolate', 'intercept'].includes(method) && n.arguments[0]) {
         const a0 = n.arguments[0];
         const els = ts.isStringLiteralLike(a0) ? [a0] : ts.isArrayLiteralExpression(a0) ? a0.elements : [];
@@ -67,9 +86,21 @@ export function inspectCordisSource(path, text, ts) {
           }
         }
       }
+      if (method === 'get' && (owner === 'ctx' || owner.endsWith('.ctx')) && n.arguments.length >= 2) {
+        errors.push({ line: loc(n), message: `ctx.get 不再接受第二参 strict：删除第二参，用属性读取或 ctx.fiber.isReady / isLive 判断（cordis-get-visibility）` });
+      }
       if (['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'].includes(method)) {
-        const owner = n.expression.expression.getText(sf);
         if (owner === 'ctx' || owner.endsWith('.ctx')) timerHelpers.push({ node: n, label: `${owner}.${method}()` });
+      }
+      if (method === 'await' && isFiberExpression(n.expression.expression)) {
+        errors.push({ line: loc(n), message: `fiber.await() 已弃用：需要激活用 await fiber，只需结果或清理用 await fiber.settle()（cordis-fiber-settle）` });
+      }
+    }
+    if (ts.isPropertyAccessExpression(n) && ['reflect', 'registry', 'accessor', 'mixin'].includes(n.name.text)) {
+      const owner = n.expression.getText(sf);
+      if (owner === 'ctx' || owner.endsWith('.ctx')) {
+        const replacement = n.name.text === 'registry' ? 'ctx[Context.components]' : 'ctx[Context.services]';
+        errors.push({ line: loc(n), message: `${owner}.${n.name.text} 是 Cordis 的 deprecated 别名：改用 ${replacement}（cordis-symbol-hosts）` });
       }
     }
     if ((ts.isPropertyAssignment(n) || ts.isVariableDeclaration(n))
@@ -93,6 +124,13 @@ export function inspectCordisSource(path, text, ts) {
       if (third.kind === ts.SyntaxKind.TrueKeyword || third.kind === ts.SyntaxKind.FalseKeyword) {
         errors.push({ line: loc(n), message: `ctx.${n.expression.name.text} 第三参不再接受布尔值：true 改为 { prepend: true }，false 直接省略第三参` });
       }
+    }
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && isFiberInjectWrite(n.left)) {
+      errors.push({ line: loc(n.left), message: `fiber.inject 从 0.4.1-alpha.2 起只读且不再反映原地修改：改用 fiber.setInject({ ...fiber.inject, 服务名: 配置 })，移除服务时在新声明中省略该键（cordis-fiber-inject）` });
+    }
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)
+        && n.expression.getText(sf) === 'Object.assign' && n.arguments[0] && isFiberInject(n.arguments[0])) {
+      errors.push({ line: loc(n), message: `fiber.inject 从 0.4.1-alpha.2 起只读且不再反映原地修改：Object.assign(fiber.inject, ...) 改为 fiber.setInject({ ...fiber.inject, ... })，移除服务时在新声明中省略该键（cordis-fiber-inject）` });
     }
     ts.forEachChild(n, visit);
   })(sf);
@@ -174,7 +212,7 @@ export function runCordisContract(root = repoRoot(import.meta.dirname)) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log('用法 node scripts/check/cordis-contract.mjs');
-    console.log('检查 Cordis 运行时服务键（冒号关联键、std:timer）、事件 prepend 与 Cordis 0.4.1 导出/错误码契约（纯离线）。');
+    console.log('检查 Cordis 运行时服务键（冒号关联键、std:timer）、事件 prepend、fiber.setInject 与 Cordis 0.4.1 导出/错误码契约（纯离线）。');
   } else {
     const issues = runCordisContract();
     for (const issue of issues) console.error(`✗ ${issue.file}:${issue.line} ${issue.message}`);

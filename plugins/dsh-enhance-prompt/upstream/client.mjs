@@ -44,7 +44,9 @@ window.__ModuleLoader__.load({
     const CONFIG_SLOT = 'plugins.bundle.config'
     const PACKAGE_NAME = '@lynn123411/dsh-enhance-prompt'
 
-    const PREDICTION_POLL_MS = 500
+    const PREDICTION_POLL_INITIAL_MS = 500
+    const PREDICTION_POLL_MAX_MS = 8_000
+    const PREDICTION_POLL_BUDGET_MS = 150_000
     const PREDICTION_POLL_LIMIT = 300
     const MAX_ENHANCE_CHARS = 20_000
     const ERROR_VISIBLE_MS = 6_000
@@ -59,6 +61,7 @@ window.__ModuleLoader__.load({
         copyResult: 'Copy enhanced prompt',
         stopResult: 'Stop',
         replaceResult: 'Replace draft',
+        replaceReferenceNote: 'Replacing the draft turns its @ references into plain text.',
         hoverIdle: 'Rewrite the current draft with a clearer, more complete prompt.',
         hoverSettings: 'Change the model and reasoning effort in Plugins → Composer enhancements.',
         copiedResult: 'Enhanced prompt copied',
@@ -77,6 +80,7 @@ window.__ModuleLoader__.load({
         modelSearch: 'Search models or providers', clearSearch: 'Clear search', noMatches: 'No matching models',
         modelsFailed: 'Model list could not be loaded.',
         retry: 'Retry',
+        configureModel: 'Configure model',
         'error.default': 'Failed to enhance prompt. Please try again later.',
         'error.network': 'Network error. Please check your connection and try again.',
         'error.timeout': 'Request timed out. Please try again later.',
@@ -135,6 +139,7 @@ window.__ModuleLoader__.load({
         copyResult: '复制增强结果',
         stopResult: '停止',
         replaceResult: '替换草稿',
+        replaceReferenceNote: '替换草稿会把其中的 @ 引用转为纯文本。',
         hoverIdle: '把当前草稿改写成更清晰、更完整的提示词。',
         hoverSettings: '模型和思考档位可在 插件 → 输入区增强 中修改。',
         copiedResult: '已复制增强结果',
@@ -153,6 +158,7 @@ window.__ModuleLoader__.load({
         modelSearch: '搜索模型或服务商', clearSearch: '清除搜索', noMatches: '没有匹配的模型',
         modelsFailed: '模型列表加载失败',
         retry: '重试',
+        configureModel: '配置模型',
         'error.default': '增强提示词失败，请稍后重试',
         'error.network': '网络连接异常，请检查网络后重试',
         'error.timeout': '请求超时，请稍后重试',
@@ -438,12 +444,20 @@ window.__ModuleLoader__.load({
       return { status: 'idle', turn, items: [] }
     }
 
-    // Decide what to do after one persisted prediction poll. Pending polls are bounded;
-    // hitting the bound becomes a visible error instead of a forever-spinning state, and
-    // a hidden tab schedules nothing (visibilitychange restarts the effect when visible).
-    function predictionPollStep(fetched, polls, hidden) {
+    // Back off between persisted prediction polls so a slow prediction does not keep
+    // hammering the Host at a fixed cadence.
+    function predictionPollDelay(polls) {
+      const exponent = Math.max(0, Math.min(polls - 1, 10))
+      return Math.min(PREDICTION_POLL_MAX_MS, PREDICTION_POLL_INITIAL_MS * 2 ** exponent)
+    }
+
+    // Decide what to do after one persisted prediction poll. Pending polls are bounded by
+    // both a poll count and elapsed time; hitting either bound becomes a visible error
+    // instead of a forever-spinning state, and a hidden tab schedules nothing
+    // (visibilitychange restarts the effect when visible).
+    function predictionPollStep(fetched, polls, hidden, elapsedMs = 0) {
       if (fetched.status !== 'pending') return { snapshot: fetched, schedule: false, polls }
-      if (polls >= PREDICTION_POLL_LIMIT) {
+      if (polls >= PREDICTION_POLL_LIMIT || elapsedMs >= PREDICTION_POLL_BUDGET_MS) {
         return { snapshot: { status: 'error', turn: fetched.turn, items: [] }, schedule: false, polls }
       }
       if (hidden) return { snapshot: fetched, schedule: false, polls }
@@ -716,6 +730,7 @@ window.__ModuleLoader__.load({
       '.dse-resultActions button:disabled{opacity:.5;cursor:default}',
       '.dse-resultActions button[data-primary="true"]{border-color:transparent;color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-interactive-bg-hover)}',
       '.dse-copyStatus:not(:empty){margin-top:8px;font-size:12px;line-height:18px}',
+      '.dse-replaceNote{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
       '.dse-hover{display:grid;gap:4px;max-width:260px;font-size:12px;line-height:18px}',
       '.dse-hoverTitle{font-size:13px;font-weight:500}',
       '.dse-hoverText{color:var(--dsw-alias-label-secondary)}',
@@ -919,7 +934,7 @@ window.__ModuleLoader__.load({
     function EnhanceResult(props) {
       const {
         id, t, text, streaming, copyStatus,
-        onClose, onCopy, onReplace, onStop, anchorRef, focusResult,
+        onClose, onCopy, onReplace, onStop, anchorRef, focusResult, referenceCount = 0,
       } = props
       const panelRef = React.useRef(null)
       const textRef = React.useRef(null)
@@ -991,13 +1006,7 @@ window.__ModuleLoader__.load({
             h('button', { key: 'replace', type: 'button', 'data-primary': 'true', onClick: onReplace }, t('replaceResult')),
           ]
 
-      return h('section', {
-        ref: panelRef,
-        id,
-        className: 'dse-result',
-        'aria-label': t('result'),
-        'data-state': streaming ? 'streaming' : 'ready',
-      },
+      const children = [
         h('h3', {
           className: 'dse-resultHandle',
           onPointerDown: startDrag,
@@ -1006,7 +1015,20 @@ window.__ModuleLoader__.load({
         }, t('result')),
         h('div', { ref: textRef, className: 'dse-resultText', tabIndex: 0 }, shownText),
         h('div', { className: 'dse-resultActions' }, ...actions),
-        h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus)))
+        h('div', { className: 'dse-copyStatus', role: 'status' }, copyStatus === null ? '' : t(copyStatus)),
+      ]
+      if (!streaming && referenceCount > 0) {
+        children.push(h('div', { className: 'dse-replaceNote', role: 'note' }, t('replaceReferenceNote')))
+      }
+
+      return h('section', {
+        ref: panelRef,
+        id,
+        className: 'dse-result',
+        'aria-label': t('result'),
+        'data-state': streaming ? 'streaming' : 'ready',
+      },
+        ...children)
     }
 
     function EnhanceButton(props) {
@@ -1014,6 +1036,7 @@ window.__ModuleLoader__.load({
       const DocumentPortal = useDocumentPortal()
       const draft = useInput((state) => (state === undefined ? '' : state.draft || ''))
       const draftEmpty = draft.trim().length === 0
+      const referenceCount = useInput((state) => (Array.isArray(state?.occurrences) ? state.occurrences.length : 0))
       const draftRev = useInput((state) => state?.draftRev)
       const phase = useInput((state) => (state === undefined ? 'plain' : state.phase))
       const [busy, setBusy] = React.useState(false)
@@ -1262,6 +1285,7 @@ window.__ModuleLoader__.load({
         text: preview.text,
         streaming: preview.streaming === true,
         copyStatus,
+        referenceCount,
         onClose: closePreview,
         onCopy: copyPreview,
         onReplace: replaceDraft,
@@ -1270,7 +1294,7 @@ window.__ModuleLoader__.load({
     }
 
     function ComposerPrediction(props) {
-      const { sessionId, useInput, useSession, inputActions, t } = props
+      const { sessionId, useInput, useSession, inputActions, t, openPluginSettings, canOpenPluginSettings } = props
       const settings = useSettings()
       const prediction = settings?.values?.predict
       const predictionsEnabled = prediction?.enabled !== false
@@ -1315,6 +1339,7 @@ window.__ModuleLoader__.load({
         let cancelled = false
         let timer = null
         let polls = 0
+        const startedAt = Date.now()
 
         const tick = async () => {
           let fetched = null
@@ -1335,14 +1360,14 @@ window.__ModuleLoader__.load({
             return
           }
           const hidden = typeof document !== 'undefined' && document.hidden === true
-          const step = predictionPollStep(fetched, polls, hidden)
+          const step = predictionPollStep(fetched, polls, hidden, Date.now() - startedAt)
           polls = step.polls
           setSnapshot((previous) => applySnapshot(previous, step.snapshot))
           if (step.schedule) {
             timer = setTimeout(() => {
               if (typeof document !== 'undefined' && document.hidden === true) return
               void tick()
-            }, PREDICTION_POLL_MS)
+            }, predictionPollDelay(step.polls))
           }
         }
 
@@ -1566,19 +1591,34 @@ window.__ModuleLoader__.load({
           : `inset(${frame.clip.top}px ${frame.clip.right}px ${frame.clip.bottom}px ${frame.clip.left}px)`,
       }
       const paragraphStyle = frame.block === null ? { margin: 0, padding: 0, color: 'transparent' } : { ...frame.block, color: 'transparent' }
+      const canConfigureModel = view.kind === 'error'
+        && view.reason === 'model-unavailable'
+        && typeof openPluginSettings === 'function'
+        && (typeof canOpenPluginSettings !== 'function' || canOpenPluginSettings())
+      const retryButton = h('button', {
+        type: 'button',
+        className: 'dep-predict-retry',
+        onMouseDown: (event) => event.preventDefault(),
+        onClick: (event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          retryPrediction()
+        },
+      }, t('retry'))
       const replicaChildren = view.kind === 'error'
         ? [
             h('span', { style: GHOST_TEXT_STYLE }, statusText),
-            h('button', {
+            canConfigureModel ? h('button', {
               type: 'button',
               className: 'dep-predict-retry',
               onMouseDown: (event) => event.preventDefault(),
               onClick: (event) => {
                 event.preventDefault()
                 event.stopPropagation()
-                retryPrediction()
+                openPluginSettings()
               },
-            }, t('retry')),
+            }, t('configureModel')) : null,
+            retryButton,
           ]
         : [
             mirror,
@@ -2162,6 +2202,7 @@ window.__ModuleLoader__.load({
         predictionSuffix,
         predictionSnapshot,
         predictionPollStep,
+        predictionPollDelay,
         applySnapshot,
         fetchPredictionRetry,
         catalogFromModelCatalog,
@@ -2185,6 +2226,9 @@ window.__ModuleLoader__.load({
         publishSettings,
         readSettings,
         PREDICTION_STATE_ENDPOINT,
+        PREDICTION_POLL_INITIAL_MS,
+        PREDICTION_POLL_MAX_MS,
+        PREDICTION_POLL_BUDGET_MS,
         PREDICTION_POLL_LIMIT,
         NO_PREDICTION,
         HIDDEN_VIEW,
@@ -2210,6 +2254,31 @@ window.__ModuleLoader__.load({
             return ctx.get('modelDirectories')
           } catch {
             return undefined
+          }
+        }
+        const getPluginNavigation = () => {
+          if (typeof ctx.get !== 'function') return undefined
+          try {
+            return ctx.get('pluginNavigation')
+          } catch {
+            return undefined
+          }
+        }
+        const pluginSettingsNavigation = () => {
+          const navigation = getPluginNavigation()
+          return navigation !== undefined && navigation !== null && typeof navigation.openBundle === 'function'
+            ? navigation
+            : undefined
+        }
+        const canOpenPluginSettings = () => pluginSettingsNavigation() !== undefined
+        const openPluginSettings = () => {
+          const navigation = pluginSettingsNavigation()
+          if (navigation === undefined) return false
+          try {
+            navigation.openBundle(PACKAGE_NAME)
+            return true
+          } catch {
+            return false
           }
         }
         ctx.effect(() => ctx.locale.register(NS, DICTIONARIES))
@@ -2241,7 +2310,7 @@ window.__ModuleLoader__.load({
           id: 'enhance-prompt-prediction',
           order: 10,
           label: () => t('predictLabel'),
-        }, (slotProps) => h(ComposerPrediction, { ...slotProps, t })))
+        }, (slotProps) => h(ComposerPrediction, { ...slotProps, t, openPluginSettings, canOpenPluginSettings })))
         ctx.slots.inject(BUTTON_SLOT, () => ctx.slots.register({
           name: BUTTON_SLOT,
           id: 'enhance-prompt',

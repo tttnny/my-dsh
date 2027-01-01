@@ -188,7 +188,7 @@ const services = {
     },
   },
   slots: {
-    inject(slot, register) { assert.ok(['plugins.bundle.config', 'shell.overlay'].includes(slot)); return register(); },
+    inject(slot, register) { assert.ok(['plugins.bundle.config', 'shell.overlay', 'sidebar.toggle.badge'].includes(slot)); return register(); },
     register(options, component) { slotRegistrations.push({ options, component }); return () => { serviceState.slotDisposed = true; }; },
   },
   locale: {
@@ -229,6 +229,7 @@ assert.ok(cssOf('conversation.css').includes("data-native-plus='on'") && cssOf('
 assert.ok(!cssOf('conversation.css').includes('body:not('));
 assert.ok(cssOf('conversation.css').includes('content: none;'));
 assert.ok(cssOf('sidebar.css').includes('[data-sbp-running]') && cssOf('sidebar.css').includes('[data-sbp-preview'));
+assert.ok(cssOf('sidebar.css').includes('[data-sbp-toggle-badge]'));
 
 const preloads = () => [...document.querySelectorAll('link[rel="preload"][as="font"]')];
 const preloadNames = () => preloads().map((link) => link.getAttribute('data-dsh-theme-preload'));
@@ -251,6 +252,9 @@ assert.equal(configSlot.options.key, pkgName);
 assert.equal(configSlot.options.locale, 'dshTheme');
 const injected = configSlot.options.inject();
 assert.equal(injected.form, form);
+const badgeSlot = slotRegistrations.find((entry) => entry.options.name === 'sidebar.toggle.badge');
+assert.ok(badgeSlot, 'activity badge registers into the official collapsed-sidebar badge slot');
+assert.equal(typeof badgeSlot.component, 'function');
 
 const cardHost = document.createElement('div');
 document.body.append(cardHost);
@@ -278,6 +282,10 @@ assert.equal(groups[2].querySelectorAll('[role="switch"]').length, BEHAVIOR_ENHA
 assert.equal(groups[3].querySelectorAll('[role="switch"]').length, 0);
 assert.equal(cardHost.querySelectorAll('.dsh-cf-enhance-grid').length, 1);
 assert.equal(cardHost.querySelectorAll('.dsh-cf-sample-line').length, 1, 'font sample consolidated to one line');
+const paletteRow = cardHost.querySelector('[data-config-key="palette"]').closest('.my-dsh-config-row');
+const paletteHint = paletteRow.querySelector('.my-dsh-config-row-hint');
+assert.equal(paletteHint.textContent, t('hint.palette'), 'palette row explains light-only scope');
+assert.equal(cardHost.querySelector('[data-config-key="palette"] [data-primitive="Button"]').getAttribute('aria-describedby'), paletteHint.id);
 assert.equal(switchOf('blocks').getAttribute('aria-checked'), 'false', 'legacy blocks:false reflected');
 assert.ok(document.documentElement.hasAttribute('data-native-plus'));
 assert.equal(document.documentElement.hasAttribute('data-np-blocks'), false, 'root projection follows normalized blocks=false');
@@ -400,6 +408,25 @@ assert.equal(themeLayers.get('@lynn123411/dsh-theme:fonts')['--dsh-claude-font-c
   "'Fira Code', 'Anthropic Mono Web', monospace");
 
 assert.equal(document.getElementById('assistant-quote').matches('div[class*="_markdown"] blockquote'), true);
+const badgeHost = document.createElement('div');
+document.body.append(badgeHost);
+const badgeCount = exported.createActivityCount();
+let badgeRoot;
+await act(async () => { badgeRoot = createRoot(badgeHost); badgeRoot.render(React.createElement(exported.ActivityBadge, { count: badgeCount })); });
+assert.equal(badgeHost.querySelector('[data-sbp-toggle-badge]'), null, 'no badge while nothing runs');
+await act(async () => { badgeCount.set(1); await flush(); });
+const badgeDot = badgeHost.querySelector('[data-sbp-toggle-badge]');
+assert.ok(badgeDot, 'running count renders a badge');
+assert.equal(badgeDot.getAttribute('aria-hidden'), 'true');
+assert.equal(badgeDot.textContent, '');
+assert.equal(badgeDot.getAttribute('data-sbp-toggle-count'), '1');
+await act(async () => { badgeCount.set(3); await flush(); });
+assert.equal(badgeHost.querySelector('[data-sbp-toggle-badge]').textContent, '3');
+assert.equal(badgeHost.querySelector('[data-sbp-toggle-badge]').getAttribute('data-sbp-toggle-count'), '3');
+await act(async () => { badgeCount.set(0); await flush(); });
+assert.equal(badgeHost.querySelector('[data-sbp-toggle-badge]'), null, 'zero running hides the badge');
+await act(async () => { badgeRoot.unmount(); });
+badgeHost.remove();
 assert.deepEqual(jsdomErrors, [], `no jsdom/CSS stylesheet parse errors: ${jsdomErrors.join('; ')}`);
 
 await act(async () => { cardRoot.unmount(); });

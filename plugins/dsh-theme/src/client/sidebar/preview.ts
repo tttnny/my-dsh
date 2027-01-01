@@ -10,7 +10,6 @@ const DRAWER = 'data-sidebar-drawer';
 const CLOSED_FRAME = `[${COLLAPSED}]`;
 const PREVIEW = 'data-sbp-preview';
 const COLUMN = 'data-sbp-column';
-const HOVER_OPENER = 'data-sbp-hover-opener';
 const POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [data-shortcut-modal]';
 const DEFAULT_SIDEBAR_WIDTH = 280;
 export const AUTO_COLLAPSE_WIDTH = 1024;
@@ -243,7 +242,6 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
         hoverOpener = trigger;
         if (trigger != null && event.buttons === 0
             && view.matchMedia('(any-hover: hover)').matches && previewGeometry(trigger)) {
-          trigger.setAttribute(HOVER_OPENER, '');
           openTimer = view.setTimeout(() => { open(trigger); }, OPEN_DELAY_MS);
         }
       }
@@ -302,7 +300,6 @@ export function watchSidebarPreview(doc: Document, toggleSidebar: () => void, la
   function cancelOpen(): void {
     view.clearTimeout(openTimer);
     openTimer = undefined;
-    hoverOpener?.removeAttribute(HOVER_OPENER);
     hoverOpener = undefined;
   }
 

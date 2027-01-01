@@ -28,6 +28,7 @@ import {
 import { judgeTaskType, probeJudge } from '../src/server/judge-client.ts';
 import {
   LogStore, LOG_KEEP, LOG_PAGE_LIMIT, LOG_FILE_MAX_BYTES, LOG_TASK_MAX_BYTES, LOG_DESCRIPTION_MAX_BYTES,
+  LOG_COMPACT_LINES,
 } from '../src/server/log-store.ts';
 import { readConfigRows, readConfigState } from '../src/server/config.ts';
 import { isSubagent, readDelegatedTask } from '../src/server/identity.ts';
@@ -55,6 +56,13 @@ process.on('exit', () => {
 
 function newLog(fileName = 'judgements.json') {
   return new LogStore(join(tmpHome, fileName));
+}
+
+async function readLogLines(file) {
+  const content = await fs.readFile(file, 'utf8');
+  if (content.trim() === '') return [];
+  if (content.trimStart().startsWith('[')) return JSON.parse(content);
+  return content.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
 }
 
 function entryAt(typeId) {
@@ -505,7 +513,7 @@ await test('判断调用：超时走 timeout，且不重试', async () => {
   finishResponse(new Response('{}'));
 });
 
-await test('日志：文件留最近 200 条，新的在前', async () => {
+await test('日志：读取保留最近 LOG_KEEP 条，新的在前', async () => {
   const store = newLog('keep.json');
   await store.init();
   for (let i = 1; i <= LOG_KEEP + 5; i += 1) store.append(entryAt(i));
@@ -615,7 +623,7 @@ await test('日志：新详情可跨进程读取，旧记录继续兼容，无�
   assert.deepEqual(withoutId(appended), { ...entryAt(2), ...details });
   await store.flush();
   const expected = [appended, entryAt(1), entryAt(1), legacyFallback];
-  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), expected);
+  assert.deepEqual(await readLogLines(file), expected);
   assert.deepEqual(await new LogStore(file).readLatest(), expected);
 });
 
@@ -642,7 +650,7 @@ for (const readBeforeWrite of [true, false]) {
     const legacy = { ...entryAt(1), taskText: '' };
     const sizedLocal = { ...local, id: '177b4a7e-0d45-4592-8417-038f92a9adb1' };
     const bytesWithLocal = Buffer.byteLength(JSON.stringify([sizedLocal, legacy]));
-    legacy.taskText = 'x'.repeat(LOG_FILE_MAX_BYTES - bytesWithLocal + Number(readBeforeWrite));
+    legacy.taskText = 'x'.repeat(LOG_FILE_MAX_BYTES - bytesWithLocal + Number(readBeforeWrite) + 1);
     await fs.writeFile(file, JSON.stringify([legacy]), 'utf8');
 
     const store = new LogStore(file);
@@ -679,7 +687,7 @@ for (const readBeforeWrite of [true, false]) {
       }
       resume.resolve();
       assert.deepEqual((await reading).map(({ id, at }) => [id, at]), expected.map(({ id, at }) => [id, at]));
-      assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), expected);
+      assert.deepEqual(await readLogLines(file), expected);
     } finally {
       resume.resolve();
       await Promise.allSettled([reading, store.flush(), other.flush()]);
@@ -689,8 +697,9 @@ for (const readBeforeWrite of [true, false]) {
   });
 }
 
-await test('日志：原子替换后仍在等待的记录只展示一次，期间新追加的记录也会写盘', async () => {
+await test('日志：整理文件后仍在等待的记录只展示一次，期间新追加的记录也会写盘', async () => {
   const file = join(tmpHome, 'rename-race.json');
+  await fs.writeFile(file, JSON.stringify([entryAt(1)]), 'utf8');
   const store = new LogStore(file);
   const rename = fs.rename;
   const renamed = Promise.withResolvers();
@@ -707,24 +716,22 @@ await test('日志：原子替换后仍在等待的记录只展示一次，期�
   syncBuiltinESMExports();
 
   try {
-    store.append(entryAt(1));
+    store.append(entryAt(2));
     const first = store.list()[0];
     await Promise.race([
       renamed.promise,
-      store.flush().then(() => assert.fail('写入必须暂停在实际替换完成之后')),
+      store.flush().then(() => assert.fail('整理必须暂停在实际替换完成之后')),
     ]);
-    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), [first]);
-    assert.deepEqual(await store.readLatest(), [first]);
+    assert.deepEqual(await readLogLines(file), [first, entryAt(1)]);
+    assert.deepEqual((await store.readLatest()).map(({ at }) => at), [2, 1]);
 
-    store.append(entryAt(2));
     store.append(entryAt(3));
-    const visible = store.list();
-    assert.deepEqual(visible.map(({ at }) => at), [3, 2, 1]);
-    assert.deepEqual(await store.readLatest(), visible);
+    store.append(entryAt(4));
+    assert.deepEqual((await store.readLatest()).map(({ at }) => at), [4, 3, 2, 1]);
     resume.resolve();
     await store.flush();
-    assert.deepEqual(await new LogStore(file).readLatest(), visible);
-    assert.deepEqual(store.list(), visible);
+    assert.deepEqual((await new LogStore(file).readLatest()).map(({ at }) => at), [4, 3, 2, 1]);
+    assert.deepEqual(store.list().map(({ at }) => at), [4, 3, 2, 1]);
   } finally {
     resume.resolve();
     await store.flush();
@@ -790,19 +797,25 @@ await test('日志：文件大小按实际序列化字节限制，优先保留�
   await store.flush();
   const bytes = await fs.readFile(file);
   assert.ok(bytes.length <= LOG_FILE_MAX_BYTES);
-  const persisted = JSON.parse(bytes.toString('utf8'));
+  const persisted = await readLogLines(file);
   assert.ok(persisted.length > 1 && persisted.length < total);
   assert.deepEqual(persisted.map(({ at }) => at), Array.from({ length: persisted.length }, (_, index) => total - index));
   assert.deepEqual(store.list(), persisted);
 });
 
-await test('日志：同一批并发追加合并重写，写入期间的新追加再合成下一批', async () => {
+await test('日志：同一批并发追加只追加一次，超过上限整理时的新追加落到下一批', async () => {
   const file = join(tmpHome, 'batch.json');
   const store = new LogStore(file);
   await store.init();
   const rename = fsPromises.rename;
+  const appendFile = fsPromises.appendFile;
   let rewrites = 0;
+  let appends = 0;
   try {
+    fsPromises.appendFile = async (target, ...args) => {
+      if (target === file) appends += 1;
+      return appendFile(target, ...args);
+    };
     fsPromises.rename = async (from, to, ...args) => {
       if (to === file) rewrites += 1;
       return rename(from, to, ...args);
@@ -810,8 +823,17 @@ await test('日志：同一批并发追加合并重写，写入期间的新追�
     syncBuiltinESMExports();
     for (let i = 1; i <= 40; i += 1) store.append(entryAt(i));
     await store.flush();
-    assert.equal(rewrites, 1, '40 条同步追加只做一次整文件重写');
+    assert.equal(appends, 1, '40 条同步追加只追加一次');
+    assert.equal(rewrites, 0, '未超过上限不整理文件');
     assert.equal((await new LogStore(file).readLatest()).length, 40);
+
+    for (let i = 41; i <= 110; i += 1) store.append(entryAt(i));
+    await store.flush();
+    assert.ok(110 > LOG_COMPACT_LINES);
+    assert.equal(rewrites, 1, '超过整理阈值时只整理一次');
+    const compacted = await new LogStore(file).readLatest();
+    assert.equal(compacted.length, LOG_KEEP);
+    assert.equal(compacted[0].typeId, 110);
 
     const entered = Promise.withResolvers();
     const paused = Promise.withResolvers();
@@ -826,17 +848,18 @@ await test('日志：同一批并发追加合并重写，写入期间的新追�
       return rename(from, to, ...args);
     };
     syncBuiltinESMExports();
-    for (let i = 41; i <= 50; i += 1) store.append(entryAt(i));
+    for (let i = 111; i <= 170; i += 1) store.append(entryAt(i));
     await entered.promise;
-    for (let i = 51; i <= 60; i += 1) store.append(entryAt(i));
+    for (let i = 171; i <= 175; i += 1) store.append(entryAt(i));
     paused.resolve();
     await store.flush();
-    assert.equal(rewrites, 3, '写入期间的新追加合并成下一批，而不是每条重写一次');
+    assert.equal(rewrites, 2, '整理期间的新追加合并成下一批，而不是每条重写一次');
     const persisted = await new LogStore(file).readLatest();
-    assert.equal(persisted.length, 60);
-    assert.deepEqual(persisted.slice(0, 10).map(({ typeId }) => typeId), [60, 59, 58, 57, 56, 55, 54, 53, 52, 51]);
+    assert.equal(persisted.length, LOG_KEEP);
+    assert.deepEqual(persisted.slice(0, 10).map(({ typeId }) => typeId), [175, 174, 173, 172, 171, 170, 169, 168, 167, 166]);
   } finally {
     fsPromises.rename = rename;
+    fsPromises.appendFile = appendFile;
     syncBuiltinESMExports();
     await store.flush();
   }
@@ -864,7 +887,7 @@ await test('日志：刷新发现 JSON 损坏时重建空日志，追加遇到�
   await fs.writeFile(file, malformed);
   const store = new LogStore(file);
   assert.deepEqual(await store.readLatestWithRecovery(), { entries: [], recovered: true });
-  assert.equal(await fs.readFile(file, 'utf8'), '[]');
+  assert.equal(await fs.readFile(file, 'utf8'), '');
 
   await fs.writeFile(file, wrongFormat);
   store.append(entryAt(1));
@@ -872,11 +895,28 @@ await test('日志：刷新发现 JSON 损坏时重建空日志，追加遇到�
   const { entries, recovered } = await new LogStore(file).readLatestWithRecovery();
   assert.equal(recovered, true);
   assert.deepEqual(entries.map(withoutId), [entryAt(1)]);
-  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), entries);
+  assert.deepEqual(await readLogLines(file), entries);
   const backups = (await fs.readdir(tmpHome)).filter(name => name.startsWith('broken.json.corrupt-'));
   assert.equal(backups.length, 2);
   const contents = await Promise.all(backups.map(name => fs.readFile(join(tmpHome, name), 'utf8')));
   assert.deepEqual(new Set(contents), new Set([malformed, wrongFormat]));
+});
+
+await test('日志：单行损坏时备份原文件并保留其余有效记录', async () => {
+  const file = join(tmpHome, 'partial-lines.json');
+  const withId = (n) => ({ ...entryAt(n), id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}` });
+  const first = withId(1);
+  const second = withId(2);
+  const original = `${JSON.stringify(first)}\n{不完整\n${JSON.stringify(second)}\n`;
+  await fs.writeFile(file, original, 'utf8');
+  const { entries, recovered } = await new LogStore(file).readLatestWithRecovery();
+  assert.equal(recovered, true);
+  assert.deepEqual(entries.map(withoutId), [entryAt(2), entryAt(1)]);
+  const backups = (await fs.readdir(tmpHome)).filter(name => name.startsWith('partial-lines.json.corrupt-'));
+  assert.equal(backups.length, 1);
+  assert.equal(await fs.readFile(join(tmpHome, backups[0]), 'utf8'), original);
+  assert.equal((await fs.readFile(file, 'utf8')).includes('{不完整'), false);
+  assert.deepEqual((await readLogLines(file)).map(withoutId), [entryAt(2), entryAt(1)]);
 });
 
 await test('日志：权限错误继续报错，重试损坏恢复时复用原备份', async () => {
@@ -923,7 +963,7 @@ await test('日志：权限错误继续报错，重试损坏恢复时复用原�
   }
 
   assert.deepEqual(await store.readLatestWithRecovery(), { entries: [], recovered: true });
-  assert.equal(await fs.readFile(file, 'utf8'), '[]');
+  assert.equal(await fs.readFile(file, 'utf8'), '');
   assert.equal((await fs.readdir(tmpHome)).filter(name => name.startsWith('recover-retry.json.corrupt-')).length, 1);
 });
 

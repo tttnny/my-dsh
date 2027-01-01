@@ -88,6 +88,7 @@ const PREDICT_INSTRUCTIONS = [
   'The messages above are the complete conversation and tool history.',
   'Predict the single next message the USER is most likely to send.',
   'Rules:',
+  '- Focus on the newest messages first; if they do not give enough signal for a meaningful prediction, widen backward to earlier recent messages until there is enough context.',
   '- Write as the user would type, in the language of the conversation.',
   '- Return up to {max} candidates, most likely first.',
   '- All candidates are alternative versions of that one next user message,',
@@ -369,7 +370,7 @@ async function serveState(ctx, requestCtx, state, request, response) {
         return
       }
     }
-    if (record === undefined || currentTurn > record.turn) {
+    if (record === undefined || currentTurn <= 0 || record.turn !== currentTurn) {
       const fresh = currentTurn > 0 && Date.now() - (currentTurnAt ?? 0) < PREDICTION_WAIT_MS
       respondJson(response, 200, { status: fresh ? 'waiting' : 'idle', turn: currentTurn, items: [] })
       return

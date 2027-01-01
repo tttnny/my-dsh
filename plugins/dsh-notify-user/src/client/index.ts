@@ -19,11 +19,15 @@ import { EnabledToggle, EnabledTogglePane } from './EnabledToggle.js';
 import { NS, en, zh } from './locales.js';
 import { createNotifyDefinition } from './notify-node.js';
 import { NOTIFY_NODE_KIND } from './notify-node.js';
+import { createNudgeDefinition } from './nudge-node.js';
+import { NUDGE_NODE_KIND } from './nudge-node.js';
 import type { CardHooks } from './NotifyCard.js';
 import { NotifyNodeView } from './NotifyNodeView.js';
+import { NudgeRowView } from './NudgeRowView.js';
 import controlsCss from '../../../../tools/ui/config-controls.css';
 import configCss from './ConfigCard.css';
 import cardCss from './NotifyCard.css';
+import nudgeCss from './NudgeRow.css';
 import toggleCss from './EnabledToggle.css';
 
 export { NS } from './locales.js';
@@ -35,6 +39,7 @@ export const inject = ['configForms', 'slots', 'locale', 'uiConversation'];
 
 const SHEETS: readonly (readonly [string, string])[] = [
   ['NotifyCard.css', cardCss],
+  ['NudgeRow.css', nudgeCss],
   ['ConfigCard.css', controlsCss + configCss],
   ['EnabledToggle.css', toggleCss],
 ];
@@ -72,8 +77,12 @@ export function apply(ctx: ClientContext, config: SyncedConfig<PluginConfig>): v
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-notify-user: dictionaries');
 
   ctx.effect(
-    () => ctx.uiConversation.events.register(createNotifyDefinition()),
-    'dsh-notify-user: conversation node',
+    () => {
+      const disposeCard = ctx.uiConversation.events.register(createNotifyDefinition());
+      const disposeNudge = ctx.uiConversation.events.register(createNudgeDefinition());
+      return () => { disposeNudge(); disposeCard(); };
+    },
+    'dsh-notify-user: conversation nodes',
   );
 
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
@@ -82,6 +91,12 @@ export function apply(ctx: ClientContext, config: SyncedConfig<PluginConfig>): v
     locale: NS,
     inject: () => ({ hooks: cardHooks }),
   }, NotifyNodeView));
+
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node',
+    key: NUDGE_NODE_KIND,
+    locale: NS,
+  }, NudgeRowView));
 
   const openSettings = (): boolean => {
     const navigation = ctx.get('pluginNavigation');

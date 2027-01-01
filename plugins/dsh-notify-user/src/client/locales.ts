@@ -14,7 +14,6 @@ export const en = {
   'toggle.stateOff': 'Off',
   'toggle.stateLoading': 'Loading…',
   'toggle.stateUnavailable': 'Unavailable',
-  'toggle.stateError': 'Configuration error',
   'toggle.settings': 'Settings…',
   'toggle.settingsLabel': 'Open proactive update settings',
   'toggle.failed': "Couldn't save the setting; try again.",
@@ -34,8 +33,6 @@ export const en = {
   'config.threshold.invalid': 'Enter a whole number from 1 to 100. The previous interval is unchanged.',
   'config.threshold.reset': 'Reset to {value}',
   'config.threshold.resetLabel': 'Reset {label} to {value}',
-  'config.resetOnProse.label': 'Reset on text replies',
-  'config.resetOnProse.hint': 'Reports and new turns always reset the count; user interjections do not.',
   'config.reportMode.label': 'Update format',
   'config.reportMode.structured': 'Title and body',
   'config.reportMode.summary': 'Summary only',
@@ -53,7 +50,10 @@ export const en = {
   'config.preview.description': 'Preview: {mode}, {display}',
   'config.write.failed': 'Could not save. Try again.',
   'config.unavailable': 'This configuration is unavailable right now.',
-  'config.error': 'Could not read this configuration: {message}',
+  'nudge.rowTitle': 'Update reminder',
+  'nudge.summary': '{count} tool calls without a notify_user update',
+  'nudge.summaryGeneric': 'The model has not sent an update for a while',
+  'nudge.manual': 'Asked the model for an update',
 };
 
 export const zh = {
@@ -70,7 +70,6 @@ export const zh = {
   'toggle.stateOff': '关闭',
   'toggle.stateLoading': '加载中…',
   'toggle.stateUnavailable': '不可用',
-  'toggle.stateError': '配置读取失败',
   'toggle.settings': '设置…',
   'toggle.settingsLabel': '打开主动汇报设置',
   'toggle.failed': '没保存上，请重试。',
@@ -90,8 +89,6 @@ export const zh = {
   'config.threshold.invalid': '请输入 1 到 100 之间的整数。已保留原间隔。',
   'config.threshold.reset': '恢复默认（{value}）',
   'config.threshold.resetLabel': '将{label}恢复默认（{value}）',
-  'config.resetOnProse.label': '文字回复后重置计数',
-  'config.resetOnProse.hint': '汇报成功或新回合时都会重置；用户插话不清零。',
   'config.reportMode.label': '汇报形态',
   'config.reportMode.structured': '标题和正文',
   'config.reportMode.summary': '只报摘要',
@@ -109,7 +106,10 @@ export const zh = {
   'config.preview.description': '预览：{mode}，{display}',
   'config.write.failed': '保存失败，请重试。',
   'config.unavailable': '这份配置现在读不到。',
-  'config.error': '读取配置失败：{message}',
+  'nudge.rowTitle': '汇报提醒',
+  'nudge.summary': '已 {count} 次工具调用未汇报',
+  'nudge.summaryGeneric': '模型已有一段时间没汇报',
+  'nudge.manual': '已请求模型汇报',
 };
 
 export type NotifyKey = keyof typeof en;

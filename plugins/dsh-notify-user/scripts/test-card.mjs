@@ -94,7 +94,6 @@ const writes = [];
 const bodySnapshots = [];
 const listeners = new Set();
 let configStatus = 'ready';
-let configError;
 let configWritable = true;
 let setDelay = 0;
 let inFlight = 0;
@@ -116,7 +115,7 @@ function publish(next) {
   for (const listener of listeners) listener();
 }
 const form = {
-  getSnapshot: () => ({ status: configStatus, error: configError, writable: configWritable, value: configStatus === 'ready' ? configValue : undefined, revision }),
+  getSnapshot: () => ({ status: configStatus, writable: configWritable, value: configStatus === 'ready' ? configValue : undefined, revision }),
   subscribe: (listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
@@ -230,7 +229,6 @@ function reset(value = {}) {
   writes.length = 0;
   bodySnapshots.length = 0;
   configStatus = 'ready';
-  configError = undefined;
   configWritable = true;
   setDelay = 0;
   maxInFlight = 0;
@@ -319,6 +317,7 @@ await test('配置卡：按提醒和显示分组，不再有汇报位置选择',
   assert.doesNotMatch(groups[0].textContent, /按会话覆盖|没有单独设置的会话/);
   assert.ok(groups[1].contains(triggerOf('汇报形态')));
   assert.ok(groups[1].contains(preview()));
+  assert.equal(container.textContent.includes('文字回复后重置计数'), false, 'resetOnProse 开关已移除');
   assert.equal(triggerOf('汇报位置'), undefined);
   assert.equal(container.querySelector('[role="textbox"][aria-label="汇报位置"]'), null);
 });
@@ -358,18 +357,6 @@ await test('配置卡：加载时没有假值，只读时显示两个实值且�
   click(switchOf('开启非 PTC 提醒'));
   await flush();
   assert.deepEqual(writes, []);
-});
-
-await test('配置卡：schema 解码失败时显示具体原因，不再停在加载中', async () => {
-  reset({ nudgeAfterPtc: 19, nudgeAfterNative: 10 });
-  configStatus = 'error';
-  configError = 'The settings schema could not be read: bad transform';
-  renderConfigCard();
-  assert.equal(thresholdInput(), null);
-  const note = container.querySelector('[role="alert"]');
-  assert.match(note?.textContent ?? '', /读取配置失败/);
-  assert.match(note?.textContent ?? '', /bad transform/);
-  assert.doesNotMatch(container.textContent, /正在加载配置/);
 });
 
 await test('配置卡：宿主更新其他字段时，保留阈值草稿，清空也不会关闭催办', async () => {

@@ -1,6 +1,6 @@
 {
-  "dshVersion": "0.4.1-alpha.1",
-  "sourceTag": "dsh-v0.4.1-alpha.1",
+  "dshVersion": "0.4.1-alpha.2",
+  "sourceTag": "dsh-v0.4.1-alpha.2",
   "packageNames": [
     "@deepseek-ai/cordis",
     "@deepseek-ai/cordis-element",
@@ -227,6 +227,7 @@
     "@deepseek-ai/dsh-experimental-webworker-runtime",
     "@deepseek-ai/dsh-experimental-worktree",
     "@deepseek-ai/dsh-feishu",
+    "@deepseek-ai/dsh-file-lock",
     "@deepseek-ai/dsh-file-reference",
     "@deepseek-ai/dsh-file-reference-local",
     "@deepseek-ai/dsh-forge-gitlab",
@@ -854,6 +855,6 @@
       "searchMetaFromValue"
     ]
   },
-  "guideAddedCountBetweenTags": 18,
+  "guideAddedCountBetweenTags": 12,
   "lateGuidesOutsideRange": []
 }

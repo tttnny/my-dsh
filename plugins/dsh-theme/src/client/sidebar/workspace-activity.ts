@@ -116,13 +116,21 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   enabled: SnapshotSource<boolean>
   description: SnapshotSource<string>
   countDescription?: SnapshotSource<string>
+  total?: { set(count: number): void }
 }): () => void {
   const view = doc.defaultView
   const Observer = view?.MutationObserver
   let list: Element | null = null
   let counts: ReadonlyMap<string, number> = new Map()
   let enabled = options.enabled.getSnapshot()
+  let total = 0
   let frame: number | undefined
+  const publishTotal = (): void => {
+    const next = enabled ? [...counts.values()].reduce((sum, count) => sum + count, 0) : 0
+    if (next === total) return
+    total = next
+    options.total?.set(next)
+  }
   const paint = (): void => {
     frame = undefined
     if (list !== null) {
@@ -136,12 +144,19 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     else frame = view.requestAnimationFrame(paint)
   }
   const recompute = (): void => {
-    if (!enabled) return
+    if (!enabled) {
+      publishTotal()
+      return
+    }
     const next = runningWorkspaceCounts(
       sources.workspaces.getSnapshot(), sources.sessions.getSnapshot(), sources.statuses.getSnapshot(),
     )
-    if (next.size === counts.size && [...next].every(([key, count]) => counts.get(key) === count)) return
+    if (next.size === counts.size && [...next].every(([key, count]) => counts.get(key) === count)) {
+      publishTotal()
+      return
+    }
     counts = next
+    publishTotal()
     schedule()
   }
 
@@ -180,6 +195,7 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     if (next === enabled) return
     enabled = next
     if (enabled) recompute()
+    else publishTotal()
     schedule()
   }), options.description.subscribe(() => { if (hasActivity()) schedule() }))
   if (options.countDescription !== undefined) {
@@ -192,5 +208,6 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     observer?.disconnect()
     if (frame !== undefined) view?.cancelAnimationFrame?.(frame)
     if (list !== null) applyActivity(list, new Map())
+    options.total?.set(0)
   }
 }

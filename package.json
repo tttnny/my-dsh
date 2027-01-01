@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "check": "node scripts/check/check.mjs",
+    "check:json": "node scripts/check/check.mjs --json",
     "check:pre-commit": "node scripts/check/check.mjs --pre-commit",
     "check:commit-msg": "node scripts/check/check.mjs --commit-msg",
     "check:reproduce-ci": "node scripts/check/reproduce-ci.mjs"

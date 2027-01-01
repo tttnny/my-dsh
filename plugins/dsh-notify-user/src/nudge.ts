@@ -5,27 +5,28 @@ import type { Session, UserMessage } from '@deepseek-ai/dsh-session';
 import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools';
 import type { ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
-import { isSubagent, type NudgeMode } from './shared/config.ts';
+import { NUDGE_SOURCE_KIND, isSubagent, type NudgeMode } from './shared/config.ts';
 
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
-    'notify-user-nudge': { kind: 'notify-user-nudge' } & ContextFormed;
+    'notify-user-nudge': { kind: 'notify-user-nudge'; count?: number; manual?: true } & ContextFormed;
   }
 }
 
-const NUDGE_SOURCE = { kind: 'notify-user-nudge' } as const;
+const NUDGE_SOURCE = { kind: NUDGE_SOURCE_KIND } as const;
 
 export function renderNudge(count: number, summaryOnly = false): string {
-  const head = `You have gone ${String(count)} tool calls without a notify_user update — the user has seen no progress from you since. `;
-  if (summaryOnly) {
-    return head + 'Send one now: a one-line title with what you have concluded so far, batched with your next tool calls.';
-  }
-  return head
-    + 'Send one now: a one-line title with what you have concluded so far, and a structured, chat-style message '
-    + '(a well structured paragraph with a few bullet points, under ~1000 characters) with the details and what you will do next, '
-    + 'batched with your next tool calls. '
-    + 'Write it in Markdown: use a blank line between paragraphs (a single newline is not a paragraph break), and start each bullet point with "- ".';
+  const head = `You have gone ${String(count)} tool calls without a notify_user update. `;
+  return head + (summaryOnly
+    ? 'Call notify_user now with a one-line title; you can batch it with your next tool calls.'
+    : 'Call notify_user now with a short progress update; you can batch it with your next tool calls.');
+}
+
+export function renderManualNudge(summaryOnly = false): string {
+  return 'The user asked for a progress update. ' + (summaryOnly
+    ? 'Call notify_user now with a one-line title.'
+    : 'Call notify_user now with a short progress update.');
 }
 
 export function hasProse(content: readonly ContentBlock[]): boolean {
@@ -34,6 +35,18 @@ export function hasProse(content: readonly ContentBlock[]): boolean {
 
 export function nudgeSummary(count: number): string {
   return `${String(count)} tool calls without a notify_user update`;
+}
+
+export function createNudgeMessage(count: number, summaryOnly: boolean, manual = false): UserMessage {
+  return createUserMessage({
+    content: [{ type: 'text', text: manual ? renderManualNudge(summaryOnly) : renderNudge(count, summaryOnly) }],
+    source: {
+      ...NUDGE_SOURCE,
+      form: 'notice',
+      summary: manual ? 'manual reminder' : nudgeSummary(count),
+      ...manual ? { manual: true as const } : { count },
+    },
+  });
 }
 
 export interface NudgeController {
@@ -45,7 +58,6 @@ export interface NudgeController {
 
 export interface NudgeOptions {
   readThreshold: (mode: NudgeMode) => number;
-  readProseResets: () => boolean;
   readSummaryOnly: () => boolean;
   readEnabled: (session: Session) => boolean;
 }
@@ -59,7 +71,6 @@ export function createNudgeController(options: NudgeOptions): NudgeController {
       counts.delete(session);
     },
     prose(session) {
-      if (!options.readProseResets()) return;
       counts.delete(session);
     },
     toolCall(session, mode) {
@@ -86,10 +97,7 @@ export function createNudgeController(options: NudgeOptions): NudgeController {
       }
       if (count === 0) return null;
       counts.delete(session);
-      return createUserMessage({
-        content: [{ type: 'text', text: renderNudge(count, options.readSummaryOnly()) }],
-        source: { ...NUDGE_SOURCE, form: 'notice', summary: nudgeSummary(count) },
-      });
+      return createNudgeMessage(count, options.readSummaryOnly());
     },
   };
 }

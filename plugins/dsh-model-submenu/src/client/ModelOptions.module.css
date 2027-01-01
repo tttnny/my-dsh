@@ -45,9 +45,17 @@
 
 .quickCopy {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.quickHead {
+  display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1;
   min-width: 0;
 }
 
@@ -59,6 +67,15 @@
 
 .quickBadge {
   flex: none;
+}
+
+.quickProvider {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .quickEffort {

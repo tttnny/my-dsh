@@ -5,8 +5,9 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-settings';
+import type {} from '@deepseek-ai/dsh-commands';
 import { isEnabledFor, nudgeAfterOf, type PluginConfig } from './config.js';
-import { createNudgeController, installNudge, isSubagentSession } from './nudge.js';
+import { createNudgeController, createNudgeMessage, installNudge, isSubagentSession } from './nudge.js';
 import { NOTIFY_TOOL_NAME, SUMMARY_ONLY_FIELD } from './shared/config.js';
 import { parseUpdate } from './client/row-model.js';
 
@@ -83,7 +84,6 @@ export function apply(ctx: Context, config: PluginConfig): void {
 
   const controller = createNudgeController({
     readThreshold: mode => nudgeAfterOf(config, mode),
-    readProseResets: () => config.resetOnProse.get(),
     readSummaryOnly: () => config.summaryOnly.get(),
     readEnabled: enabledIn,
   });
@@ -108,5 +108,22 @@ export function apply(ctx: Context, config: PluginConfig): void {
 
   ctx.inject(['settings'], (scoped) => {
     scoped.effect(() => scoped.settings.configure({ auto: false }, ctx.fiber));
+  });
+
+  ctx.inject(['commands'], (scoped) => {
+    scoped.effect(() => scoped.commands.register({
+      name: 'nudge',
+      description: 'Ask the model to send a progress update now',
+      handler: (invocation) => {
+        const { agent } = invocation;
+        const session = agent.session;
+        if (isSubagentSession(session)) return { kind: 'error', text: 'Subagent sessions do not send progress updates.' };
+        if (!enabledIn(session)) return { kind: 'error', text: 'Proactive updates are off for this session.' };
+        if (agent.status !== 'running') return { kind: 'error', text: 'No turn is running.' };
+        agent.inbox.append('next-step', createNudgeMessage(0, config.summaryOnly.get(), true));
+        controller.notify(session);
+        return { kind: 'success' };
+      },
+    }), 'dsh-notify-user: nudge command');
   });
 }

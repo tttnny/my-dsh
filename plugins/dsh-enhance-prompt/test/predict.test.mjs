@@ -504,6 +504,9 @@ test('the prediction instruction asks for one next user message and alternative 
   assert.match(PREDICT_INSTRUCTIONS, /alternative versions of that one next user message/)
   assert.match(PREDICT_INSTRUCTIONS, /Never write assistant replies, simulated dialogue, or later user turns/)
   assert.doesNotMatch(PREDICT_INSTRUCTIONS, /assistant messages|next assistant/)
+  assert.match(PREDICT_INSTRUCTIONS, /Focus on the newest messages first/)
+  assert.match(PREDICT_INSTRUCTIONS, /widen backward to earlier recent messages/)
+  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /revive an earlier topic/)
 })
 
 test('buildPredictionRequest keeps the full prefix and appends the instruction', () => {
@@ -702,6 +705,24 @@ test('the state endpoint does not keep old unpredicted turns waiting', async () 
   session.snapshotEvents = () => [{ type: 'turn/end', data: { turn: 7 }, time: Date.now() - 60_000 }]
   const routes = mount({ session, prepareCall: streamCall('x\n') })
   assert.deepEqual(await predictionState(routes), { status: 'idle', turn: 7, items: [] })
+})
+
+test('the state endpoint does not return a prediction whose turn is beyond the current turn', async () => {
+  const session = sessionOf([
+    { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
+  ], 4)
+  const routes = mount({ session, prepareCall: streamCall('Future suggestion\n') })
+  emitAssistantMessage(routes, session, 2)
+  assert.deepEqual(await waitForPrediction(routes), {
+    status: 'ready', turn: 2, items: ['Future suggestion'],
+  })
+
+  emitSessionEvent(routes, session, 'turn/start', { turn: 1 })
+  const state = await predictionState(routes)
+  assert.equal(state.turn, 1)
+  assert.deepEqual(state.items, [])
+  assert.ok(state.status === 'waiting' || state.status === 'idle')
 })
 
 test('the plugin applies and predicts in a Web-less headless composition', async () => {

@@ -4,7 +4,6 @@ import {
   DEFAULT_BODY_EXPANDED_BY_DEFAULT,
   DEFAULT_COLLAPSIBLE,
   DEFAULT_ENABLED,
-  DEFAULT_RESET_ON_PROSE,
   DEFAULT_SHOW_TIME,
   DEFAULT_SUMMARY_ONLY,
   DEFAULT_SUMMARY_RENDER,
@@ -23,7 +22,6 @@ const SUMMARY_RENDER_INPUT = ['card', 'blue', 'prose'] as const;
 export interface PluginConfig {
   nudgeAfterPtc: Volatile<number | undefined>;
   nudgeAfterNative: Volatile<number | undefined>;
-  resetOnProse: Volatile<boolean>;
   collapsible: Volatile<boolean>;
   summaryOnly: Volatile<boolean>;
   summaryRender: Volatile<string>;
@@ -36,7 +34,6 @@ export interface PluginConfig {
 export const Config = z.object({
   nudgeAfterPtc: z.number().min(0).max(MAX_NUDGE_AFTER).volatile(),
   nudgeAfterNative: z.number().min(0).max(MAX_NUDGE_AFTER).volatile(),
-  resetOnProse: z.boolean().default(DEFAULT_RESET_ON_PROSE).volatile(),
   collapsible: z.boolean().default(DEFAULT_COLLAPSIBLE).volatile(),
   summaryOnly: z.boolean().default(DEFAULT_SUMMARY_ONLY).volatile(),
   summaryRender: z.union(SUMMARY_RENDER_INPUT.map(value => z.const(value)))

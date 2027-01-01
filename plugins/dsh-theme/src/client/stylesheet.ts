@@ -102,9 +102,13 @@ function fileCardEnhancementRules(): string {
 
 function bubbleRules(): string {
   const scope = pageScope('data-np-bubbles');
-  const bubble = `${scope} :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-submission-echo], [data-pending-steering], [data-inbox-admitting]) [data-message-bubble], ${scope} [data-question-reply] > [class*='_bubbleWidth'] > div`;
+  const flows = ":is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-submission-echo], [data-pending-steering], [data-inbox-admitting])";
+  const bubble = `${scope} ${flows} [data-message-bubble], ${scope} [data-question-reply] > [class*='_bubbleWidth'] > div`;
+  const fitted = `${scope} ${flows} [data-message-bubble]:has(> [class*='_lines'])`;
   return [
     `${bubble} { color: var(--dsh-np-bubble-ink); border: 1px solid var(--dsh-np-bubble-border); box-shadow: var(--dsh-np-bubble-shadow); }`,
+    `${fitted} { border: 0; border-right: 1px solid var(--dsh-np-bubble-border); box-shadow: none; }`,
+    `${fitted} > [class*='_lines'] { box-shadow: inset 0 0 0 1px var(--dsh-np-bubble-border), var(--dsh-np-bubble-shadow); }`,
     `${scope} [data-question-reply] dl > div + div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dsh-np-question-divider); }`,
     `${scope} [data-question-reply] dt { color: var(--dsh-np-bubble-muted); font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(19px + var(--dsh-content-font-delta, 0px)); }`,
     `${scope} [data-question-reply] dt > span:first-child:not(:last-child) { font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px); font-weight: 500; letter-spacing: 0.01em; }`,

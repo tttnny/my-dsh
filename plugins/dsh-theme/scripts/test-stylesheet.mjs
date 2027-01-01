@@ -132,6 +132,9 @@ assert.ok(!ENHANCEMENT_THEME.includes(':is(.markdown'));
 assert.ok(ENHANCEMENT_THEME.includes('[data-submission-echo]') && ENHANCEMENT_THEME.includes('[data-pending-steering]') && ENHANCEMENT_THEME.includes('[data-inbox-admitting]'));
 assert.match(ENHANCEMENT_THEME, /\[data-submission-echo\][^\n]*\[data-message-bubble\]/);
 assert.ok(ENHANCEMENT_THEME.includes("[data-question-reply] > [class*='_bubbleWidth'] > div"));
+assert.ok(ENHANCEMENT_THEME.includes("[data-message-bubble]:has(> [class*='_lines'])"), 'fitted bubbles keep the border on the visible surface');
+assert.ok(ENHANCEMENT_THEME.includes("border: 0; border-right: 1px solid var(--dsh-np-bubble-border); box-shadow: none;"), 'fitted bubble outer frame only draws the clipped right edge');
+assert.ok(ENHANCEMENT_THEME.includes("box-shadow: inset 0 0 0 1px var(--dsh-np-bubble-border), var(--dsh-np-bubble-shadow);"), 'fitted bubble inner surface draws the border and shadow');
 for (const line of ENHANCEMENT_THEME.split('\n')) {
   if (/\[class\*='_(row|path|toggle)'\]/.test(line)) {
     assert.ok(line.includes('[data-changed-files]') || line.includes('[data-presented-file]'), 'row/path/toggle selector stays scoped inside file cards: ' + line);
@@ -206,4 +209,28 @@ for (const [ink, min, paper = 'dsw-alias-bg-base'] of [
   assert.ok(a !== null && b !== null, `luminance tokens exist for ${ink}`);
   assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= min, ink);
 }
+
+const bubbleDom = new JSDOM(`<!doctype html>
+<html data-dsh-theme data-native-plus="on" data-np-bubbles="on">
+  <head></head>
+  <body>
+    <div data-chat-flow-kind="user"><div data-message-bubble class="x_fitted"><div class="x_lines">fitted</div></div></div>
+    <div data-chat-flow-kind="user"><div data-message-bubble>plain</div></div>
+    <div data-question-reply><div class="x_bubbleWidth"><div>question</div></div></div>
+  </body>
+</html>`, { virtualConsole });
+const bubbleStyle = bubbleDom.window.document.createElement('style');
+bubbleStyle.textContent = ENHANCEMENT_THEME;
+bubbleDom.window.document.head.append(bubbleStyle);
+const fittedBubble = bubbleDom.window.document.querySelector('.x_fitted');
+const fittedLines = bubbleDom.window.document.querySelector('.x_lines');
+const plainBubble = bubbleDom.window.document.querySelectorAll('[data-message-bubble]')[1];
+const questionBubble = bubbleDom.window.document.querySelector('.x_bubbleWidth > div');
+const fittedSelector = "[data-message-bubble]:has(> [class*='_lines'])";
+assert.equal(fittedBubble.matches(fittedSelector), true, 'host fitted bubble matches the inner-surface rule');
+assert.equal(plainBubble.matches(fittedSelector), false, 'plain bubble stays on the outer rule');
+assert.equal(bubbleDom.window.getComputedStyle(fittedBubble).boxShadow, 'none', 'fitted outer frame drops the full shadow');
+assert.equal(bubbleDom.window.getComputedStyle(fittedLines).boxShadow, 'inset 0 0 0 1px var(--dsh-np-bubble-border), var(--dsh-np-bubble-shadow)', 'fitted inner surface carries border and shadow');
+assert.equal(bubbleDom.window.getComputedStyle(plainBubble).boxShadow, 'var(--dsh-np-bubble-shadow)', 'plain bubble keeps the outer shadow');
+assert.equal(bubbleDom.window.getComputedStyle(questionBubble).boxShadow, 'var(--dsh-np-bubble-shadow)', 'question reply keeps the outer shadow');
 console.log('test-stylesheet: PASS');
