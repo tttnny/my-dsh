@@ -30,7 +30,7 @@
     <tr>
       <td><b>🎨 界面与主题</b><br><i>配色、字体、对话与侧边栏</i></td>
       <td><a href="./plugins/dsh-theme"><code>@lynn123411/dsh-theme</code></a></td>
-      <td><b>界面与主题</b><br>可选的 DSH原生 / 暖白 / 护眼绿配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览与工作区运行标记；配置面板分为外观、聊天与文件样式、界面与侧边栏行为、样式预览四组，共 7 个布尔开关。</td>
+      <td><b>界面与主题</b><br>可选的 DSH原生 / 暖白 / 护眼绿配色与内置 Claude 字体、会话头部与样式增强，以及左侧边栏悬停预览、工作区运行标记与折叠侧栏运行徽标；配置面板分为外观、聊天与文件样式、界面与侧边栏行为、样式预览四组，共 7 个布尔开关。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-theme</code></td>
     </tr>
     <tr>
@@ -63,4 +63,4 @@
 
 ## 📄 许可证
 
-本仓库与 `plugins/` 各目录都不附带 `LICENSE` 文件：许可只由各包 `package.json` 的 `license` 字段声明（MIT）。
+本仓库根目录与 `plugins/` 各包根目录都不附带 `LICENSE` 文件：许可只由各插件包 `package.json` 的 `license` 字段声明（MIT）。第三方字体许可另见 `plugins/dsh-theme/docs/THIRD_PARTY_NOTICES.md` 与字体目录下的许可文本。
