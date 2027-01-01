@@ -1,0 +1,18 @@
+{
+  "upstream": {
+    "repository": "https://github.com/cursor/plugins.git",
+    "path": "pstack",
+    "version": "0.15.51",
+    "commit": "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb"
+  },
+  "importedFrom": {
+    "repository": "https://github.com/tttnny/my-skills.git",
+    "path": "skills/global/pstack",
+    "commit": "6f714e66ce1b5d074fdd0d26ace2b02005ce4d3e"
+  },
+  "importedAt": "2027-01-01",
+  "dshBaseline": "0.4.1-alpha.2",
+  "adaptedSkills": 59,
+  "removedSkills": ["setup-pstack"],
+  "notes": "DSH 原生改写版：工具与路径改为 DSH；模型角色由插件设置页与角色表提供；不读写 ~/.agents/pstack-models.md；不再包含 setup-pstack 与验证技能推荐。"
+}

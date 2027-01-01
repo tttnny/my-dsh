@@ -16,12 +16,16 @@
 
 - 不新增长工具调用时间兜底提醒（不因工具运行时间长而额外催报一次）。
 
-## dsh-subagent-judge-dispatch
+## dsh-subagent-modes
 
 - 保留“固定子代理模型”模式；用户认为它比官方切换方式方便。
 - 不新增“试判断”。
-- 不在模型菜单的“子代理增强”里显示最近一次判断结果。
+- 不在模型菜单的“子代理模式”里显示最近一次判断结果。
 - 不新增“判断失败时”配置项；判断失败、未匹配或无可用类型时继续退回 DSH 原生逻辑。
+- PStack 是可设为新会话默认、也可按会话覆盖的第四种互斥模式，不新增 preset、不全局注册技能或工具、不修改内置 preset；PStack 关闭时原 judge / 固定模型行为不变。
+- 保留旧 loader 行 id、设置命名空间、日志目录与 API 路径 `dsh-subagent-judge-dispatch`，只把包名改为 `@lynn123411/dsh-subagent-modes`，避免旧配置迁移。
+- PStack 技能随包维护 DSH 原生副本，保留用户手动 `/name` 触发与跨技能 `read`；不恢复 `setup-pstack`，不读写 `~/.agents/pstack-models.md`，角色模型只通过插件设置页配置。
+- PStack 子代理只启动 fresh，嵌套最多 2 层；角色、席位、类型与只读由 `pstack_subagent` 显式表达，原生委派工具在 PStack 会话内隐藏。
 
 ## dsh-theme
 

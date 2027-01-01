@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import {
+  defaultPstackRoles, normalizePstackRoles, PSTACK_ROLE_IDS, readSeat, seatRoute,
+} from '../src/pstack/roles.ts';
+import { DEFAULT_SESSION_CHOICES, resolveSessionChoice, SESSION_CHOICES } from '../src/enablement.ts';
+import { readConfigState } from '../src/server/config.ts';
+import { PstackRuntime } from '../src/pstack/runtime.ts';
+import { PstackCardStore } from '../src/client/settings/pstack-store.ts';
+
+let passed = 0;
+async function test(label, fn) {
+  await fn();
+  passed += 1;
+  console.log(`  ok   ${label}`);
+}
+
+function refs(overrides = { root: 'pstack' }, roles = defaultPstackRoles()) {
+  const value = {
+    enabled: true, takeoverMode: 'judge', forceRoute: true, sessionOverrides: overrides,
+    logEnabled: false, logDetails: false, endpointUrl: '', judgeModel: '',
+    fixedRoute: { provider: '', model: '', effort: '' }, rows: [], pstackRoles: roles,
+  };
+  const ref = (key) => ({ get: () => value[key] });
+  return {
+    value,
+    refs: {
+      enabled: ref('enabled'), takeoverMode: ref('takeoverMode'), forceRoute: ref('forceRoute'),
+      sessionOverrides: ref('sessionOverrides'), logEnabled: ref('logEnabled'), logDetails: ref('logDetails'),
+      endpointUrl: ref('endpointUrl'), judgeModel: ref('judgeModel'), fixedRoute: ref('fixedRoute'),
+      rows: ref('rows'), pstackRoles: ref('pstackRoles'),
+    },
+  };
+}
+
+function fakeAgent(id, ctx, header = {}) {
+  const sections = [];
+  const tools = [];
+  const restrictions = [];
+  const providers = [];
+  const events = [];
+  let disposed = 0;
+  const disposer = () => { disposed += 1; };
+  const agent = {
+    id,
+    session: {
+      header: { id, ...header },
+      append: (type, data) => events.push({ type, data }),
+    },
+    model: { current: () => ({ provider: 'parent', model: 'parent-model', reasoningEffort: 'low' }) },
+    ctx: {
+      systemPrompt: { section: (definition) => { sections.push(definition); return disposer; } },
+      skills: { registerProvider: (create) => { providers.push(create); return disposer; } },
+      tools: {
+        register: (definition) => { tools.push(definition); return disposer; },
+        restrict: (filter) => { restrictions.push(filter); return disposer; },
+      },
+    },
+  };
+  return { agent, sections, tools, restrictions, providers, events, disposed: () => disposed };
+}
+
+function makeHarness(roles = defaultPstackRoles()) {
+  const { value, refs: config } = refs({ root: 'pstack' }, roles);
+  const sessions = new Map();
+  const agents = new Map();
+  const starts = [];
+  let models = [{ id: 'm1' }, { id: 'm2' }];
+  let resolveFails = false;
+  const llm = {
+    listModels: async () => models,
+    resolveCallConfig: async () => {
+      if (resolveFails) throw new Error('route rejected');
+      return {};
+    },
+  };
+  const ctx = {
+    sessions: { get: id => sessions.get(id) },
+    agents: { get: id => agents.get(id) },
+    get: name => name === 'llm' ? llm : name === 'agents' ? ctx.agents : name === 'subagents' ? ctx.subagents : undefined,
+    subagents: {
+      getProvider: name => name === 'spawn' ? { capabilities: { agentOptions: true, depthLimit: true } } : undefined,
+      resolveMaxDepth: () => 2,
+      startActivation: async (spec) => { starts.push(spec); return { name: 'agent-1' }; },
+      resolveName: async (_agent, name) => name,
+      interrupt: () => {},
+    },
+  };
+  return {
+    value, config, ctx, sessions, agents, starts,
+    setModels: next => { models = next; },
+    setResolveFails: next => { resolveFails = next; },
+  };
+}
+
+await test('角色目录固定为 9 个，默认全部 inherit-parent', () => {
+  assert.equal(PSTACK_ROLE_IDS.length, 9);
+  const roles = defaultPstackRoles();
+  assert.deepEqual(Object.keys(roles).sort(), [...PSTACK_ROLE_IDS].sort());
+  for (const id of PSTACK_ROLE_IDS) {
+    assert.deepEqual(roles[id], [{ inherit: true, provider: '', model: '', effort: '' }]);
+  }
+  assert.deepEqual(normalizePstackRoles({ 'bug-fix': [] }), roles);
+  assert.equal(normalizePstackRoles({ 'bug-fix': [{ provider: 'p', model: 'm', effort: 'high' }] })['bug-fix'][0].inherit, false);
+  assert.equal(seatRoute(readSeat({ inherit: false, provider: 'p', model: 'm', effort: 'high' })).provider, 'p');
+});
+
+await test('PStack 是第四种互斥会话选择，并可作为新会话默认项', () => {
+  assert.deepEqual(SESSION_CHOICES, ['off', 'judge', 'fixed', 'pstack']);
+  assert.deepEqual(DEFAULT_SESSION_CHOICES, ['off', 'judge', 'fixed', 'pstack']);
+  assert.equal(resolveSessionChoice({ overrides: { s: 'pstack' }, enabled: true, mode: 'judge', forceRoute: true, sessionId: 's' }).choice, 'pstack');
+  assert.equal(resolveSessionChoice({ overrides: { s: 'fixed' }, enabled: true, mode: 'judge', forceRoute: true, sessionId: 's' }).choice, 'fixed');
+  assert.equal(resolveSessionChoice({ overrides: {}, enabled: true, mode: 'pstack', forceRoute: true, sessionId: 's' }).choice, 'pstack');
+  assert.equal(resolveSessionChoice({ overrides: { s: 'off' }, enabled: true, mode: 'pstack', forceRoute: true, sessionId: 's' }).choice, 'off');
+  const { refs: config } = refs({ root: 'pstack' });
+  const state = readConfigState(config);
+  assert.equal(state.pstackRoles['bug-fix'][0].inherit, true);
+});
+
+await test('PStack 作为新会话默认模式时，根代理和子代理都会应用 PStack', async () => {
+  const h = makeHarness();
+  h.value.takeoverMode = 'pstack';
+  h.value.sessionOverrides = {};
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  assert.deepEqual(root.tools.map(tool => tool.name), ['pstack_subagent', 'pstack_interrupt']);
+  const child = fakeAgent('child', h.ctx, { parentSession: 'root', origin: 'subagent' });
+  h.sessions.set('child', { header: { id: 'child', parentSession: 'root', origin: 'subagent' } });
+  h.agents.set('child', child.agent);
+  assert.equal(await runtime.isPstackAgent(child.agent), true);
+  await runtime.handleCreated(child.agent);
+  assert.deepEqual(child.tools.map(tool => tool.name), ['pstack_subagent', 'pstack_interrupt']);
+  runtime.dispose();
+});
+
+await test('PStack 根代理注册工具、提示段和技能 provider，并隐藏原生委派入口', async () => {
+  const h = makeHarness();
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  assert.deepEqual(root.tools.map(tool => tool.name), ['pstack_subagent', 'pstack_interrupt']);
+  assert.equal(root.sections.some(section => section.name === 'pstack:mode'), true);
+  assert.equal(root.providers.length, 1);
+  assert.deepEqual(root.restrictions[0], { deny: ['subagent', 'subagent_fork', 'list_subagent_models', 'interrupt_agent'] });
+  runtime.dispose();
+});
+
+await test('PStack 关闭时不会注册任何 PStack 能力', async () => {
+  const h = makeHarness();
+  h.value.sessionOverrides = { root: 'judge' };
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  assert.equal(root.tools.length, 0);
+  assert.equal(root.sections.length, 0);
+  runtime.dispose();
+});
+
+await test('pstack_subagent 使用角色席位路由，子代理第一步前应用只读与人格', async () => {
+  const roles = defaultPstackRoles();
+  roles['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: 'high' }];
+  const h = makeHarness(roles);
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  const tool = root.tools.find(item => item.name === 'pstack_subagent');
+  const result = await tool.execute({
+    description: 'fix bug', prompt: 'do it', role: 'bug-fix', type: 'poteto-agent', readonly: true,
+  }, { agent: root.agent, signal: new AbortController().signal });
+  assert.equal(result.kind, 'activation');
+  assert.equal(result.name, 'agent-1');
+  const spec = h.starts[0];
+  assert.equal(spec.agentOptions.provider, 'p');
+  assert.equal(spec.agentOptions.model, 'm1');
+  assert.equal(spec.agentOptions.reasoningEffort, 'high');
+  assert.equal(spec.maxDepth, 2);
+  assert.equal(spec.delivery, 'parent');
+  const child = fakeAgent(spec.childId, h.ctx, { origin: 'subagent', parentSession: 'root' });
+  h.sessions.set(spec.childId, { header: child.agent.session.header });
+  h.agents.set(spec.childId, child.agent);
+  await runtime.handleCreated(child.agent);
+  assert.equal(child.restrictions.some(filter => filter.deny?.includes('write')), true);
+  assert.equal(child.events.some(event => event.type === 'sandbox/mode' && event.data.mode === 'read-only'), true);
+  assert.equal(child.sections.some(section => section.name === 'pstack:persona' && section.text().includes('poteto-mode/SKILL.md')), true);
+  runtime.dispose();
+});
+
+await test('多席位角色必须传 seat，seat 选择对应模型', async () => {
+  const roles = defaultPstackRoles();
+  roles['arena-runners'] = [
+    { inherit: false, provider: 'p', model: 'm1', effort: '' },
+    { inherit: false, provider: 'p', model: 'm2', effort: 'high' },
+  ];
+  const h = makeHarness(roles);
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  const tool = root.tools.find(item => item.name === 'pstack_subagent');
+  await assert.rejects(() => tool.execute({ description: 'run', prompt: 'go', role: 'arena-runners' }, { agent: root.agent, signal: new AbortController().signal }), /pass seat/);
+  await tool.execute({ description: 'run', prompt: 'go', role: 'arena-runners', seat: 2 }, { agent: root.agent, signal: new AbortController().signal });
+  assert.equal(h.starts[0].agentOptions.model, 'm2');
+  assert.equal(h.starts[0].agentOptions.reasoningEffort, 'high');
+  runtime.dispose();
+});
+
+await test('路由不可用时降级继承父模型并返回明确提示', async () => {
+  const roles = defaultPstackRoles();
+  roles['bug-fix'] = [{ inherit: false, provider: 'p', model: 'missing', effort: 'high' }];
+  const h = makeHarness(roles);
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  const tool = root.tools.find(item => item.name === 'pstack_subagent');
+  const result = await tool.execute({ description: 'fix', prompt: 'go', role: 'bug-fix' }, { agent: root.agent, signal: new AbortController().signal });
+  assert.equal(h.starts[0].agentOptions, undefined);
+  assert.match(result.notice, /parent model/);
+  runtime.dispose();
+});
+
+await test('PStack 配置 store 读取 pstackRoles，并通过表单只写角色表', async () => {
+  const writes = [];
+  const roles = defaultPstackRoles();
+  roles['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: 'high' }];
+  const value = { pstackRoles: roles };
+  const form = {
+    getSnapshot: () => ({ status: 'ready', writable: true, value }),
+    subscribe: () => () => {},
+    mutate: async (ops) => { writes.push(ops); return true; },
+  };
+  const store = new PstackCardStore();
+  store.attach({ form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } });
+  await store.loadModels();
+  assert.equal(store.getState().roles['bug-fix'][0].model, 'm1');
+  const next = defaultPstackRoles();
+  assert.equal(await store.save(next), true);
+  assert.deepEqual(writes[0], [{ op: 'set', path: ['pstackRoles'], value: next }]);
+  assert.equal(store.getState().roles['bug-fix'][0].inherit, true);
+  store.detach();
+});
+
+await test('PStack 草稿在配置重发后保留，保存成功才清脏并恢复已保存状态', async () => {
+  const roles = defaultPstackRoles();
+  let value = { pstackRoles: roles };
+  let accept = true;
+  const form = {
+    getSnapshot: () => ({ status: 'ready', writable: true, value }),
+    subscribe: () => () => {},
+    mutate: async () => accept,
+  };
+  const store = new PstackCardStore();
+  store.attach({ form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } });
+  const draft = defaultPstackRoles();
+  draft['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: '' }];
+  store.updateDraft(draft);
+  assert.equal(store.getState().dirty, true);
+  value = { pstackRoles: defaultPstackRoles() };
+  store.attach({ form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } });
+  store.updateDraft(draft);
+  assert.equal(store.getState().draft['bug-fix'][0].model, 'm1');
+  accept = false;
+  assert.equal(await store.save(draft), false);
+  assert.equal(store.getState().saveError, 'rejected');
+  assert.equal(store.getState().dirty, true);
+  accept = true;
+  store.updateDraft(draft);
+  assert.equal(store.getState().saveError, '');
+  assert.equal(await store.save(draft), true);
+  assert.equal(store.getState().dirty, false);
+  assert.equal(store.getState().saved, true);
+  store.detach();
+});
+
+await test('模型目录不可用时仍可保存 inherit-parent 配置，配置未就绪时禁止编辑和保存', async () => {
+  const roles = defaultPstackRoles();
+  const form = {
+    getSnapshot: () => ({ status: 'ready', writable: true, value: { pstackRoles: roles } }),
+    subscribe: () => () => {},
+    mutate: async () => true,
+  };
+  const store = new PstackCardStore();
+  store.attach({ form, models: { catalog: async () => ({ ok: false }) } });
+  await store.loadModels();
+  assert.equal(store.getState().catalogStatus, 'unavailable');
+  assert.equal(await store.save(roles), true);
+  store.detach();
+
+  const unavailable = new PstackCardStore();
+  unavailable.attach({
+    form: { getSnapshot: () => ({ status: 'unavailable', writable: true }), subscribe: () => () => {}, mutate: async () => true },
+    models: { catalog: async () => ({ ok: true, value: { groups: [] } }) },
+  });
+  assert.equal(unavailable.getState().available, false);
+  assert.equal(unavailable.getState().writable, false);
+  assert.equal(await unavailable.save(roles), false);
+  unavailable.updateDraft(roles);
+  assert.equal(unavailable.getState().dirty, false);
+  unavailable.detach();
+});
+
+console.log(`${passed}/${passed} passed`);

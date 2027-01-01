@@ -17,7 +17,7 @@ const foldButtonClasses = new Set(['my-dsh-fold', 'dsh-notify-toggle']);
 export const configPageExemptions = new Map([
   ['plugins/dsh-enhance-prompt/upstream/client.mjs#plugins.bundle.config',
     { owner: 'dsh-enhance-prompt', reason: 'upstream/client.mjs 上游同步结构（自绘 PluginConfig 草稿表单），保持上游同步形态' }],
-  ['plugins/dsh-subagent-judge-dispatch/src/client/settings/ui.tsx#plugins.bundle.config',
+  ['plugins/dsh-subagent-modes/src/client/settings/ui.tsx#plugins.bundle.config',
     { owner: 'dsh-subagent-judge-dispatch', reason: 'src/client/settings/ui.tsx 带 design/log 标签页的自定义面板' }],
 ]);
 

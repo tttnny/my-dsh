@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Subagent Modes",
+    "description": "Choose subagent models and reasoning effort by task, pin every subagent to one fixed model, or enable PStack for this conversation. PStack adds bundled skills, role-seat routing, read-only children and pstack delegation tools only in that conversation; native delegation tools are hidden there. Role models are configured in the plugin settings, and setup-pstack is not used. Other presets and non-DSH agents are unaffected.",
+    "detail": "docs/DETAIL.md"
+  }
+}

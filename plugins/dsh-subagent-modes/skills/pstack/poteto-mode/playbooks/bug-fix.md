@@ -1,0 +1,15 @@
+### Bug fix
+
+**You own this task. Plan, review, verify.** Delegate investigation and the fix to subagents, stay in the lead. Set `role` and `seat` (when multi-seat) and omit `reasoning_effort` for seat defaults, or pass `reasoning_effort` for an explicit effort override, per the Subagents section of `<skill-root>/poteto-mode/SKILL.md`.
+
+Be scientific. Every shipped line traces to runtime evidence. Belt-and-suspenders that "might help" is a hypothesis, not a fix. It does not ship. When evidence refutes a hypothesis, revert what it motivated. The smallest change the evidence justifies ships, nothing more.
+
+1. Reproduce it yourself on the matching surface via the matching control surface from Non-negotiables (the project's `verify-*` skill read from its `SKILL.md`, or a local Playwright/CDP or PTY driver), even when a debug or instrumentation protocol says to ask the user to reproduce. Ask the user only with a stated, specific reason the control surface cannot reach the target, and only after driving it as far as it goes. If it won't reproduce directly, synthesize the trigger, tighten conditions, or instrument until it fires.
+2. Binary-search the cause. Form the candidate hypotheses, then rule them out until one survives. Seed them with a trace of the affected subsystem and `<skill-root>/why/SKILL.md` (read and follow it) for regression history. Each pass, take the split that cuts the most remaining problem space, get runtime evidence, eliminate. When program state is unclear, add instrumentation or logging and read it as the code runs. Don't guess. Drive a long or stubborn hunt with bounded iterations that re-run the repro and a probe after each hypothesis, using background `bash` jobs for slow runs. Confirm the surviving *mechanism* with runtime evidence before step 3's shape pass (read `<skill-root>/architect/SKILL.md`) or an adversarial fan-out (read `<skill-root>/interrogate/SKILL.md`).
+3. Plan the fix. If it crosses a function boundary, read `<skill-root>/architect/SKILL.md` and apply it first. Delegate implementation with `pstack_subagent` (`role: "bug-fix"`, `type: "poteto-agent"`, and `seat` when the `bug-fix` role has multiple seats in the system prompt role table; model comes from the PStack settings page role seat, default `inherit-parent`) with a specific scope and its own worktree.
+4. Verify on the same surface. The original repro now passes. "Inconclusive" or wrong-surface is not a pass. Flag it. Unit tests show branch behavior, not bug absence.
+5. Stage the commits so the failing repro lands before the fix in git history. See `<skill-root>/tdd/SKILL.md` (read and follow it) for the failing-test-first cadence when the bug has a cheap local test path. Skip it when the test would be expensive, integration-heavy, or unclear.
+   This is the canonical `<skill-root>/principle-sequence-verifiable-units/SKILL.md` skill, the failing test first and the fix on top.
+6. Read `opening-a-pr.md` beside this file and run **Opening a PR**.
+
+**Reply:** what was broken, root cause, fix, how you verified. Paste failing-then-passing repro output verbatim.
