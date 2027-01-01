@@ -33,6 +33,7 @@ const CARD_CSS = `
 .dsh-judge-pane-choice:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-judge-pane-choice-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dsh-judge-pane-choice-check { flex: none; width: 14px; height: 14px; }
+.dsh-judge-pane-note { margin: 0; padding: 0 8px 4px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
 .dsh-judge-pane-action { display: flex; padding: 4px 0 0; }
 .dsh-judge-pane-config { display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; width: 100%; height: 34px; padding: 6px 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; font: var(--dsw-font-xs-13); text-align: start; }
 .dsh-judge-pane-config:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }

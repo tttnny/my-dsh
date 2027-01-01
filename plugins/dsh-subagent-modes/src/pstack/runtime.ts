@@ -63,6 +63,12 @@ interface LlmLike {
 }
 
 const SKILL_ROOT = fileURLToPath(new URL('../skills/pstack', import.meta.url));
+const STARTED_EVENT_TYPES: ReadonlySet<string> = new Set(['turn/start', 'user/message', 'assistant/message', 'tool/result']);
+
+function sessionStarted(agent: Agent): boolean {
+  const events = typeof agent.session.ownEvents === 'function' ? agent.session.ownEvents() : [];
+  return events.some(event => STARTED_EVENT_TYPES.has(event.type));
+}
 
 function textArg(value: unknown, name: string, required = false): string | undefined {
   if (value === undefined || value === null) {
@@ -230,9 +236,10 @@ export class PstackRuntime {
           continue;
         }
         const rootId = await this.rootIdOf(agent);
+        const started = sessionStarted(agent);
         if (rootId === undefined || this.sessionChoice(rootId) !== 'pstack') {
-          this.disposeState(id);
-        } else if (!this.states.has(id)) {
+          if (!started) this.disposeState(id);
+        } else if (!this.states.has(id) && !started) {
           const pending = this.children.get(id)
             ?? (agent.session.header.origin === 'subagent' ? this.pendingFromLog(agent) : undefined);
           this.apply(agent, pending);
@@ -244,10 +251,14 @@ export class PstackRuntime {
 
   private apply(agent: Agent, pending: PendingChild | undefined): void {
     if (this.states.has(agent.id)) return;
+    const systemPrompt = agent.ctx.get('systemPrompt');
+    const skills = agent.ctx.get('skills');
+    const tools = agent.ctx.get('tools');
+    if (systemPrompt === undefined || skills === undefined || tools === undefined) return;
     const disposers: Array<() => void> = [];
     const add = (dispose: () => void) => disposers.push(dispose);
 
-    add(agent.ctx.systemPrompt.section({
+    add(systemPrompt.section({
       name: 'pstack:mode',
       order: 500,
       interpolate: false,
@@ -255,7 +266,7 @@ export class PstackRuntime {
     }));
 
     if (pending !== undefined && pending.type !== 'general-purpose') {
-      add(agent.ctx.systemPrompt.section({
+      add(systemPrompt.section({
         name: 'pstack:persona',
         order: 501,
         interpolate: false,
@@ -263,22 +274,22 @@ export class PstackRuntime {
       }));
     }
 
-    add(agent.ctx.skills.registerProvider(control => new FileSystemSkillProvider(agent.ctx, control, {
+    add(skills.registerProvider(control => new FileSystemSkillProvider(agent.ctx, control, {
       providerName: 'pstack',
       includeDefaultRoots: false,
       watch: false,
       bundledSkillDir: SKILL_ROOT,
     })));
 
-    add(agent.ctx.tools.register(this.createSubagentTool()));
-    add(agent.ctx.tools.register(this.createInterruptTool()));
-    add(agent.ctx.tools.restrict({
+    add(tools.register(this.createSubagentTool()));
+    add(tools.register(this.createInterruptTool()));
+    add(tools.restrict({
       deny: ['subagent', 'subagent_fork', 'list_subagent_models', 'interrupt_agent'],
     }));
 
     const readonly = pending?.readonly === true;
     if (readonly || pending?.type === 'comment-sicko') {
-      add(agent.ctx.tools.restrict({ deny: ['write', 'edit', 'apply_patch'] }));
+      add(tools.restrict({ deny: ['write', 'edit', 'apply_patch'] }));
     }
     if (readonly) setSandboxMode(agent.session, 'read-only');
 

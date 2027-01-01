@@ -103,15 +103,19 @@ export function SessionPane(props: PaneProps) {
 }
 
 function RootSessionPane(
-  { sessionId, form, locked, reportFailure, dismiss, t, openBundle }: PaneProps,
+  { sessionId, form, locked, reportFailure, dismiss, t, openBundle, useSession }: PaneProps,
 ) {
   const [snapshot, setSnapshot] = useConfigSnapshot(form);
   const [pending, setPending] = useState<SessionChoice | null>(null);
+  const canSwitch = useSession(snapshot => snapshot.blank === true
+    && snapshot.promptAttempted !== true
+    && snapshot.running !== true
+    && snapshot.inbox?.hasUnsettled !== true);
   const value = snapshot.status === 'ready' ? snapshot.value : undefined;
   const choice = value === undefined ? undefined : choiceOf(value, sessionId);
 
   async function select(next: SessionChoice) {
-    if (value === undefined || locked || pending !== null || !snapshot.writable) return;
+    if (!canSwitch || value === undefined || locked || pending !== null || !snapshot.writable) return;
     if (next === choice) { dismiss(); return; }
     setPending(next);
     let accepted = false;
@@ -135,6 +139,7 @@ function RootSessionPane(
 
   return (
     <div className="dsh-judge-pane">
+      {!canSwitch && <p className="dsh-judge-pane-note" role="note">{t('sessionToggle.lockedAfterStart')}</p>}
       <div className="dsh-judge-pane-choices" role="group" aria-label={t('sessionToggle.label')}>
         {SESSION_CHOICES.map(option => {
           const selected = option === choice;
@@ -146,7 +151,7 @@ function RootSessionPane(
               aria-checked={selected}
               className="dsh-judge-pane-choice"
               data-choice={option}
-              disabled={locked || pending !== null || value === undefined || !snapshot.writable}
+              disabled={locked || pending !== null || value === undefined || !snapshot.writable || !canSwitch}
               autoFocus={selected}
               onClick={() => { void select(option); }}
             >

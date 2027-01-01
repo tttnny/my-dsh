@@ -48,16 +48,22 @@ function fakeAgent(id, ctx, header = {}) {
     session: {
       header: { id, ...header },
       append: (type, data) => events.push({ type, data }),
+      ownEvents: () => events,
     },
     model: { current: () => ({ provider: 'parent', model: 'parent-model', reasoningEffort: 'low' }) },
-    ctx: {
-      systemPrompt: { section: (definition) => { sections.push(definition); return disposer; } },
-      skills: { registerProvider: (create) => { providers.push(create); return disposer; } },
-      tools: {
+    ctx: (() => {
+      const systemPrompt = { section: (definition) => { sections.push(definition); return disposer; } };
+      const skills = { registerProvider: (create) => { providers.push(create); return disposer; } };
+      const toolService = {
         register: (definition) => { tools.push(definition); return disposer; },
         restrict: (filter) => { restrictions.push(filter); return disposer; },
-      },
-    },
+      };
+      return {
+        systemPrompt, skills, tools: toolService,
+        get: name => name === 'systemPrompt' ? systemPrompt
+          : name === 'skills' ? skills : name === 'tools' ? toolService : undefined,
+      };
+    })(),
   };
   return { agent, sections, tools, restrictions, providers, events, disposed: () => disposed };
 }
@@ -178,6 +184,66 @@ await test('PStack 关闭时不会注册任何 PStack 能力', async () => {
   assert.equal(root.tools.length, 0);
   assert.equal(root.sections.length, 0);
   runtime.dispose();
+});
+
+await test('会话开始后配置变更不会补挂或摘除 PStack 状态', async () => {
+  const h = makeHarness();
+  h.value.takeoverMode = 'judge';
+  h.value.sessionOverrides = {};
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const offRoot = fakeAgent('off-root', h.ctx);
+  offRoot.events.push({ type: 'user/message', data: {} });
+  h.sessions.set('off-root', { header: { id: 'off-root' } });
+  h.agents.set('off-root', offRoot.agent);
+  await runtime.handleCreated(offRoot.agent);
+  h.value.sessionOverrides = { 'off-root': 'pstack' };
+  await runtime.reconcile();
+  assert.equal(offRoot.tools.length, 0, '已开始会话不补挂 PStack 工具');
+  assert.equal(offRoot.sections.length, 0, '已开始会话不补挂 PStack 提示段');
+
+  const onRoot = fakeAgent('on-root', h.ctx);
+  h.sessions.set('on-root', { header: { id: 'on-root' } });
+  h.agents.set('on-root', onRoot.agent);
+  h.value.takeoverMode = 'pstack';
+  await runtime.handleCreated(onRoot.agent);
+  const toolsBefore = onRoot.tools.length;
+  const sectionsBefore = onRoot.sections.length;
+  onRoot.events.push({ type: 'user/message', data: {} });
+  h.value.takeoverMode = 'judge';
+  h.value.sessionOverrides = { 'off-root': 'judge' };
+  await runtime.reconcile();
+  assert.equal(onRoot.tools.length, toolsBefore, '已开始会话不摘除 PStack 工具');
+  assert.equal(onRoot.sections.length, sectionsBefore, '已开始会话不摘除 PStack 提示段');
+  assert.equal(onRoot.disposed(), 0, '已开始会话不触发 PStack disposer');
+  runtime.dispose();
+});
+
+await test('缺少 PStack 所需服务时不会抛错', async () => {
+  const h = makeHarness();
+  h.value.takeoverMode = 'pstack';
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  root.agent.ctx.get = () => undefined;
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  assert.equal(root.tools.length, 0);
+  assert.equal(root.sections.length, 0);
+  runtime.dispose();
+
+  const h2 = makeHarness();
+  h2.value.takeoverMode = 'judge';
+  h2.value.sessionOverrides = {};
+  const runtime2 = new PstackRuntime(h2.ctx, h2.config);
+  const root2 = fakeAgent('root2', h2.ctx);
+  root2.agent.ctx.get = () => undefined;
+  h2.sessions.set('root2', { header: { id: 'root2' } });
+  h2.agents.set('root2', root2.agent);
+  await runtime2.handleCreated(root2.agent);
+  h2.value.sessionOverrides = { root2: 'pstack' };
+  await runtime2.reconcile();
+  assert.equal(root2.tools.length, 0, '缺少服务时补挂安全跳过');
+  runtime2.dispose();
 });
 
 await test('pstack_subagent 使用角色席位路由，子代理第一步前应用只读与人格', async () => {

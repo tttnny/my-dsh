@@ -1179,7 +1179,7 @@ const paneRequests = [];
 const menuBaseProps = {
   ...menuSeat.inject(), t, sessionId: 'session-a', locked: false,
   reportFailure: (message) => toggleFailures.push(message),
-  useSession: (select) => select({ subagent: null }),
+  useSession: (select) => select({ subagent: null, blank: true, promptAttempted: false, running: false, inbox: { hasUnsettled: false } }),
   useSessions: (select) => select({ byId: {} }),
   openPane: (pane) => paneRequests.push(pane),
 };
@@ -1190,7 +1190,7 @@ const renderMenu = async (overrides) => {
 const paneBaseProps = {
   ...paneSeat.inject(), t, sessionId: 'session-a', locked: false,
   reportFailure: (message) => toggleFailures.push(message),
-  useSession: (select) => select({ subagent: null }),
+  useSession: (select) => select({ subagent: null, blank: true, promptAttempted: false, running: false, inbox: { hasUnsettled: false } }),
   useSessions: (select) => select({ byId: {} }),
   dismiss: () => {},
 };
@@ -1286,6 +1286,7 @@ await test('设置 pane 只列出四种选择，不再重复摘要与说明，�
     assert.ok(choiceButton('judge')?.querySelector('.dsh-judge-pane-choice-check'));
     assert.equal(paneElement()?.querySelector('.dsh-judge-pane-summary'), null, 'pane 不显示摘要');
     assert.equal(paneElement()?.querySelector('.dsh-judge-pane-desc'), null, 'pane 不显示说明');
+    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-note'), null, '新会话不显示锁定说明');
     assert.equal(choiceButton('judge')?.hasAttribute('aria-describedby'), false, '选项不再挂说明');
 
     const calls = [];
@@ -1350,6 +1351,34 @@ await test('设置 pane 在加载、只读或锁定时禁用全部选项', async
   assert.equal(choiceButtons().every(button => button.disabled), true);
   await renderPane({ sessionId: 'pane-locked', locked: true });
   assert.equal(choiceButtons().every(button => button.disabled), true);
+});
+
+await test('会话开始后禁用子代理模式切换并说明需新建会话', async () => {
+  const previous = hostUser;
+  try {
+    const before = writes.length;
+    const started = (select) => select({ subagent: null, blank: false, promptAttempted: true, running: false, inbox: { hasUnsettled: false } });
+    await renderPane({ sessionId: 'pane-started', useSession: started });
+    assert.equal(choiceButtons().every(button => button.disabled), true);
+    assert.equal(checkedChoice(), 'judge');
+    assert.equal(paneElement()?.querySelector('.dsh-judge-pane-note')?.textContent, zh['sessionToggle.lockedAfterStart']);
+    await click(choiceButton('fixed'));
+    assert.equal(writes.length, before, '已开始会话不写入');
+
+    const awaiting = (select) => select({ subagent: null, blank: true, promptAttempted: true, running: false, inbox: { hasUnsettled: false } });
+    await renderPane({ sessionId: 'pane-awaiting', useSession: awaiting });
+    assert.equal(choiceButtons().every(button => button.disabled), true, '首条消息已提交但尚未进入 turn 时也锁定');
+
+    const running = (select) => select({ subagent: null, blank: true, promptAttempted: false, running: true, inbox: { hasUnsettled: false } });
+    await renderPane({ sessionId: 'pane-running', useSession: running });
+    assert.equal(choiceButtons().every(button => button.disabled), true, '会话运行中锁定');
+
+    const unsettled = (select) => select({ subagent: null, blank: true, promptAttempted: false, running: false, inbox: { hasUnsettled: true } });
+    await renderPane({ sessionId: 'pane-unsettled', useSession: unsettled });
+    assert.equal(choiceButtons().every(button => button.disabled), true, '有未结算输入时锁定');
+  } finally {
+    await act(async () => { hostUser = previous; publishHost(); });
+  }
 });
 
 await test('设置 pane 保存单个会话的四种选择，选择后收起整个列表', async () => {
