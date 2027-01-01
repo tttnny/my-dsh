@@ -44,7 +44,7 @@ hoverPreview       boolean                  默认 true（左侧栏悬停预览�
 - **宿主半边**：`src/index.ts` 提供 `/dsh-theme` 字体路由。文件按请求懒加载、单文件结果缓存；构建期内容哈希同时写入 `?v=` URL、ETag 与 immutable 缓存头。
 - **浏览器半边与样式合并**：常驻 `<style>` 标签合并为 3 个（`base.css` 基础控件/字体/配色 token、`conversation.css` 聊天与会话头增强、`sidebar.css` 侧边栏样式），仅在激活时挂载、停用时全部移除。`ENHANCEMENT_THEME` 由 `stylesheet.ts` 中的统一作用域函数按 `data-native-plus` 与 `data-np-blocks` / `data-np-code` / `data-np-bubbles` / `data-np-changed-files` / `data-np-header-tabs` 属性生成，不再包含 `body:not([data-ds-dark-theme])` 浅色门控；markdown 容器选择器收敛为 `div[class*='_markdown']`。源码 CSS 直接写扁平规则，构建时内联 CSS 再经 esbuild `loader: 'css'` 处理，避免原生嵌套在运行时样式表解析失败。
 - **字体资产与栈顺序**：字体二进制保留 8 个不变。`Noto Sans SC` 不再进入默认 UI 与 code 字体栈，避免中文 UI 拉取数 MB 内置中文字体；`composeStack` 按「用户具体字体 → 插件西文字体（prose 含 `Noto Serif SC`）→ 用户 generic/默认 fallback」排列，界面中文优先走系统字体，内置 CJK 字体靠 `unicode-range` 与实际栈引用按需加载。静态字体 `cssWeight` 按真实 OS/2 字重精确声明（如 Serif Medium 为 `500` 而非 `400 500`）。
-- **宿主边界（只改插件）**：折叠侧栏运行总数徽标使用官方 `sidebar.toggle.badge` 槽位；宿主尚无“临时展开”状态 API 与工作区行级运行徽标 slot，悬停预览与工作区行级运行标记仍通过槽位包装/store 订阅与 DOM 观察实现；单行会话头依赖官方 slot Anchor `display: contents` 层级与稳定 `data-*` 属性做结构 CSS 排布。
+- **宿主边界（只改插件）**：折叠侧栏运行总数徽标通过 `[data-sidebar-toggle]` 上的计数属性与 `::after` 绘制（官方 `sidebar.toggle.badge` 是单占位槽位，已被 `ui-settings-general` 的更新/连接徽标占用）；宿主尚无“临时展开”状态 API 与工作区行级运行徽标 slot，悬停预览与工作区行级运行标记仍通过槽位包装/store 订阅与 DOM 观察实现；单行会话头依赖官方 slot Anchor `display: contents` 层级与稳定 `data-*` 属性做结构 CSS 排布。
 
 ## 模型体验
 

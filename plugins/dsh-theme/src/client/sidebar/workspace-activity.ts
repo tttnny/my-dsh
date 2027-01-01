@@ -22,7 +22,10 @@ export type SessionStatusLike = ReadonlyMap<string, { readonly running?: boolean
 
 export const ACTIVITY_ATTRIBUTE = 'data-sbp-running'
 export const ACTIVITY_COUNT_ATTRIBUTE = 'data-sbp-running-count'
+export const TOGGLE_BADGE_ATTRIBUTE = 'data-sbp-toggle-badge'
+export const TOGGLE_COUNT_ATTRIBUTE = 'data-sbp-toggle-count'
 const LIST_SELECTOR = '[data-sidebar-list-area]'
+const TOGGLE_SELECTOR = 'button[data-sidebar-toggle]'
 const ROW_KEY_PREFIX = 'workspace:'
 const ROW_SELECTOR = `[data-row-key^="${ROW_KEY_PREFIX}"]`
 const UNGROUPED_KEY = ''
@@ -100,6 +103,18 @@ export function applyActivity(list: ParentNode, counts: ReadonlyMap<string, numb
   }
 }
 
+function applyToggleBadge(doc: Document, count: number): void {
+  for (const toggle of doc.querySelectorAll<HTMLElement>(TOGGLE_SELECTOR)) {
+    if (count > 0) {
+      toggle.setAttribute(TOGGLE_BADGE_ATTRIBUTE, '')
+      toggle.setAttribute(TOGGLE_COUNT_ATTRIBUTE, String(count))
+    } else {
+      toggle.removeAttribute(TOGGLE_BADGE_ATTRIBUTE)
+      toggle.removeAttribute(TOGGLE_COUNT_ATTRIBUTE)
+    }
+  }
+}
+
 export interface ActivitySources {
   workspaces: SnapshotSource<WorkspaceListLike>
   sessions: SnapshotSource<SessionListLike>
@@ -116,7 +131,6 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   enabled: SnapshotSource<boolean>
   description: SnapshotSource<string>
   countDescription?: SnapshotSource<string>
-  total?: { set(count: number): void }
 }): () => void {
   const view = doc.defaultView
   const Observer = view?.MutationObserver
@@ -127,9 +141,8 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   let frame: number | undefined
   const publishTotal = (): void => {
     const next = enabled ? [...counts.values()].reduce((sum, count) => sum + count, 0) : 0
-    if (next === total) return
-    total = next
-    options.total?.set(next)
+    if (next !== total) total = next
+    applyToggleBadge(doc, total)
   }
   const paint = (): void => {
     frame = undefined
@@ -161,6 +174,7 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
   }
 
   const observer = Observer === undefined ? undefined : new Observer(records => {
+    applyToggleBadge(doc, total)
     if (list === null) {
       if (records.some(record => [...record.addedNodes].some(node => containsElement(node, LIST_SELECTOR)))) {
         bindList()
@@ -208,6 +222,6 @@ export function watchWorkspaceActivity(doc: Document, sources: ActivitySources, 
     observer?.disconnect()
     if (frame !== undefined) view?.cancelAnimationFrame?.(frame)
     if (list !== null) applyActivity(list, new Map())
-    options.total?.set(0)
+    applyToggleBadge(doc, 0)
   }
 }

@@ -127,6 +127,8 @@ assert.ok(!ENHANCEMENT_THEME.includes('text-autospace') && !ENHANCEMENT_THEME.in
 assert.ok(!ENHANCEMENT_THEME.includes('0.15em 0.3em'));
 assert.ok(!/\bh[1-6]\b/.test(ENHANCEMENT_THEME), 'heading typography/size/border rules removed');
 assert.ok(ENHANCEMENT_THEME.includes("div[class*='_markdown']"));
+assert.ok(ENHANCEMENT_THEME.includes("div.md-table-wide:has(> table) { width: fit-content; max-width: 100%; }"),
+  'wide table cards hug the natural table width while staying capped by the column');
 assert.equal(ENHANCEMENT_THEME.replaceAll("div[class*='_markdown']", '').includes("[class*='_markdown']"), false, 'every _markdown selector is div-scoped');
 assert.ok(!ENHANCEMENT_THEME.includes(':is(.markdown'));
 assert.ok(ENHANCEMENT_THEME.includes('[data-submission-echo]') && ENHANCEMENT_THEME.includes('[data-pending-steering]') && ENHANCEMENT_THEME.includes('[data-inbox-admitting]'));
@@ -216,7 +218,8 @@ const bubbleDom = new JSDOM(`<!doctype html>
   <body>
     <div data-chat-flow-kind="user"><div data-message-bubble class="x_fitted"><div class="x_lines">fitted</div></div></div>
     <div data-chat-flow-kind="user"><div data-message-bubble>plain</div></div>
-    <div data-question-reply><div class="x_bubbleWidth"><div>question</div></div></div>
+    <div data-question-reply><div class="x_bubbleWidth"><div>question plain</div></div></div>
+    <div data-question-reply><div class="x_bubbleWidth"><div class="x_qbubble"><div class="q_lines">question fitted</div></div></div></div>
   </body>
 </html>`, { virtualConsole });
 const bubbleStyle = bubbleDom.window.document.createElement('style');
@@ -225,12 +228,41 @@ bubbleDom.window.document.head.append(bubbleStyle);
 const fittedBubble = bubbleDom.window.document.querySelector('.x_fitted');
 const fittedLines = bubbleDom.window.document.querySelector('.x_lines');
 const plainBubble = bubbleDom.window.document.querySelectorAll('[data-message-bubble]')[1];
-const questionBubble = bubbleDom.window.document.querySelector('.x_bubbleWidth > div');
+const questionBubbles = [...bubbleDom.window.document.querySelectorAll('.x_bubbleWidth > div')];
+const plainQuestion = questionBubbles[0];
+const fittedQuestion = questionBubbles[1];
+const fittedQuestionLines = fittedQuestion.firstElementChild;
 const fittedSelector = "[data-message-bubble]:has(> [class*='_lines'])";
+const questionFittedSelector = "[data-question-reply] > [class*='_bubbleWidth'] > div:has(> [class*='_lines'])";
 assert.equal(fittedBubble.matches(fittedSelector), true, 'host fitted bubble matches the inner-surface rule');
 assert.equal(plainBubble.matches(fittedSelector), false, 'plain bubble stays on the outer rule');
+assert.equal(fittedQuestion.matches(questionFittedSelector), true, 'fitted question reply matches the inner-surface rule');
+assert.equal(plainQuestion.matches(questionFittedSelector), false, 'plain question reply stays on the outer rule');
 assert.equal(bubbleDom.window.getComputedStyle(fittedBubble).boxShadow, 'none', 'fitted outer frame drops the full shadow');
 assert.equal(bubbleDom.window.getComputedStyle(fittedLines).boxShadow, 'inset 0 0 0 1px var(--dsh-np-bubble-border), var(--dsh-np-bubble-shadow)', 'fitted inner surface carries border and shadow');
 assert.equal(bubbleDom.window.getComputedStyle(plainBubble).boxShadow, 'var(--dsh-np-bubble-shadow)', 'plain bubble keeps the outer shadow');
-assert.equal(bubbleDom.window.getComputedStyle(questionBubble).boxShadow, 'var(--dsh-np-bubble-shadow)', 'question reply keeps the outer shadow');
+assert.equal(bubbleDom.window.getComputedStyle(fittedQuestion).boxShadow, 'none', 'fitted question outer frame drops the full shadow');
+assert.equal(bubbleDom.window.getComputedStyle(fittedQuestionLines).boxShadow, 'inset 0 0 0 1px var(--dsh-np-bubble-border), var(--dsh-np-bubble-shadow)', 'fitted question inner surface carries border and shadow');
+assert.equal(bubbleDom.window.getComputedStyle(plainQuestion).boxShadow, 'var(--dsh-np-bubble-shadow)', 'plain question reply keeps the outer shadow');
+
+const tableDom = new JSDOM(`<!doctype html>
+<html data-dsh-theme data-native-plus="on" data-np-blocks="on">
+  <head></head>
+  <body>
+    <div data-chat-flow-kind="assistant-step"><div class="x_markdown">
+      <div class="x_tableScroll md-table-wide"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table></div>
+      <div class="x_tableScroll x_tableFill"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table></div>
+    </div></div>
+  </body>
+</html>`, { virtualConsole });
+const tableStyle = tableDom.window.document.createElement('style');
+tableStyle.textContent = ENHANCEMENT_THEME;
+tableDom.window.document.head.append(tableStyle);
+const wideWrap = tableDom.window.document.querySelector('.md-table-wide');
+const fillWrap = tableDom.window.document.querySelector('.x_tableFill');
+assert.equal(wideWrap.matches("div.md-table-wide:has(> table)"), true, 'host wide table wrapper matches the fit-content rule');
+assert.equal(fillWrap.matches("div.md-table-wide:has(> table)"), false, 'fill table wrapper stays outside the fit-content rule');
+assert.equal(tableDom.window.getComputedStyle(wideWrap).width, 'fit-content', 'wide table card hugs the natural table width');
+assert.equal(tableDom.window.getComputedStyle(wideWrap).maxWidth, '100%', 'wide table card stays capped by the column');
+assert.notEqual(tableDom.window.getComputedStyle(fillWrap).width, 'fit-content', 'fill tables keep their full-width wrapper');
 console.log('test-stylesheet: PASS');

@@ -19,7 +19,6 @@ import controlsCss from '../../../../tools/ui/config-controls.css?inline';
 import tokensCss from './conversation/styles/tokens.css?inline';
 import headerCss from './conversation/styles/header.css?inline';
 import { createPinHint } from './sidebar/pin-hint.tsx';
-import { ActivityBadge, createActivityCount } from './sidebar/activity-badge.tsx';
 import { createPreviewStatus, type PreviewStatus } from './sidebar/preview-status.ts';
 import { watchSidebarPreview } from './sidebar/preview.ts';
 import { persistSidebar } from './sidebar/sidebar-preference.ts';
@@ -35,9 +34,8 @@ export {
   applyProjection, clearProjection, ENABLED_ATTRIBUTES, projectSettings, ROOT_ATTRIBUTE as NATIVE_PLUS_ROOT_ATTRIBUTE,
 } from './conversation/settings.ts';
 export { watchSidebarPreview } from './sidebar/preview.ts';
-export { ActivityBadge, createActivityCount } from './sidebar/activity-badge.tsx';
 export {
-  ACTIVITY_ATTRIBUTE, ACTIVITY_COUNT_ATTRIBUTE, applyActivity, runningWorkspaceCounts,
+  ACTIVITY_ATTRIBUTE, ACTIVITY_COUNT_ATTRIBUTE, TOGGLE_BADGE_ATTRIBUTE, TOGGLE_COUNT_ATTRIBUTE, applyActivity, runningWorkspaceCounts,
   runningWorkspaceKeys, watchWorkspaceActivity,
 } from './sidebar/workspace-activity.ts';
 
@@ -260,7 +258,6 @@ export function apply(ctx: ClientContext): void {
   const services = ctx as unknown as ClientServices;
   const form = services.configForms.get(SETTINGS_NAMESPACE);
   const previewStatus = createPreviewStatus();
-  const activityCount = createActivityCount();
   let warned: string | undefined;
   const reportStatus = (next: PreviewStatus) => {
     previewStatus.set(next);
@@ -367,12 +364,6 @@ export function apply(ctx: ClientContext): void {
     () => services.slots.register({ name: 'shell.overlay', id: `${name}.pin-hint` }, Overlay),
   ), 'dsh-theme: sidebar pin hint');
 
-  const ActivityBadgeSlot: ComponentType<Record<string, unknown>> = () => createElement(ActivityBadge, { count: activityCount });
-  ctx.effect(() => services.slots.inject(
-    'sidebar.toggle.badge',
-    () => services.slots.register({ name: 'sidebar.toggle.badge' }, ActivityBadgeSlot),
-  ), 'dsh-theme: sidebar activity badge');
-
   ctx.effect(() => services.configForms.whileServed([SETTINGS_NAMESPACE], () => services.slots.inject(
     BUNDLE_CONFIG_SLOT,
     () => services.slots.register({
@@ -440,7 +431,6 @@ export function apply(ctx: ClientContext): void {
         enabled,
         description: localized('activity.running'),
         countDescription: localized('activity.runningCount'),
-        total: activityCount,
       }), 'dsh-theme: workspace activity');
     });
   }
