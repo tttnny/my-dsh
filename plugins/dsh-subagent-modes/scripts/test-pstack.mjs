@@ -127,6 +127,9 @@ await test('随包 PStack 技能保持手动触发并移除 setup-pstack', () =>
     assert.ok(content.includes('disable-model-invocation: true'), `${name} 需要手动触发`);
     assert.equal(content.includes('pstack-models.md'), false, `${name} 不应引用旧角色模型文件`);
   }
+  const help = readFileSync(join(root, 'poteto-help', 'SKILL.md'), 'utf8');
+  assert.equal(help.includes('not a new-conversation default'), false, 'poteto-help 不应否认 PStack 可作为新会话默认模式');
+  assert.ok(help.includes('new-conversation default'), 'poteto-help 应说明 PStack 可作为新会话默认模式');
 });
 
 await test('PStack 是第四种互斥会话选择，并可作为新会话默认项', () => {

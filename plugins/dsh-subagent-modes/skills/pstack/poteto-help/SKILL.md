@@ -29,7 +29,7 @@ Check the state that changes the answer and mention it only when it changes what
 
 ## Get set up
 
-1. The pstack skills and `pstack_subagent` ship in this DSH plugin (`skills/pstack/`). Enable PStack session mode for the chat from the model menu's session toggle. PStack is per-session only and is not a new-conversation default. In a PStack session, the plugin registers `pstack_subagent` and `pstack_interrupt` (and disables native `subagent` tools), injects the role/seat table into the system prompt, and bundles the pstack skills.
+1. The pstack skills and `pstack_subagent` ship in this DSH plugin (`skills/pstack/`). Enable PStack session mode for the chat from the model menu's session toggle, or set the plugin's new-conversation default mode to PStack on the plugin settings page; a per-session choice overrides that default. The per-session choice must be made before the conversation starts. In a PStack session, the plugin registers `pstack_subagent` and `pstack_interrupt` (and disables native `subagent` tools), injects the role/seat table into the system prompt, and bundles the pstack skills.
 2. Optionally open the PStack plugin settings page to assign provider, model, and reasoning effort to role seats (`feature-refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `judgment-prose`, `arena-runners`, `arena-cross-judge-pool`, `swarm-workers`, `interrogate-reviewers`). Leave a seat on `inherit-parent` to use the chat's model; it is the default. Seat changes apply to new `pstack_subagent` spawns.
 3. Start a real task with `/poteto-mode`, a goal, and a check that can pass or fail.
 
