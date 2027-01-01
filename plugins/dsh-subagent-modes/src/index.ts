@@ -8,13 +8,13 @@ import type {} from '@deepseek-ai/dsh-session-persistence';
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings';
 import type {} from '@deepseek-ai/dsh-workspace';
 import type { ProbeResult } from './contract.ts';
-import { resolveSessionChoice, SETTINGS_NAMESPACE } from './enablement.ts';
+import { resolveSessionChoiceFor, SETTINGS_NAMESPACE } from './enablement.ts';
 import type { PluginConfigRefs } from './server/config.ts';
 import {
   hasRecordedRoute,
   isSubagent,
   readDelegatedTask,
-  resolveRootSessionId,
+  RootSessionCache,
   type SessionLike,
 } from './server/identity.ts';
 import { JudgeBudget } from './server/judge-budget.ts';
@@ -63,7 +63,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
   const log = new LogStore();
   const lifetime = new AbortController();
   const judged = new JudgedChildren();
-  const rootIds = new Map<string, string>();
+  const rootIds = new RootSessionCache(ROOT_ID_CACHE_LIMIT);
   void log.init();
   const pstack = new PstackRuntime(ctx, config);
   ctx.effect(() => () => pstack.dispose(), 'dsh-subagent-modes: pstack cleanup');
@@ -92,11 +92,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
       if (gone.length === 0 || typeof child.settings.mutate !== 'function') return;
       const ops: SettingsPathOp[] = gone.map((id) => ({ op: 'unset', path: ['sessionOverrides', id] }));
       await child.settings.mutate(SETTINGS_NAMESPACE, ops);
-      for (const id of gone) {
-        for (const [parentId, rootId] of rootIds) {
-          if (parentId === id || rootId === id) rootIds.delete(parentId);
-        }
-      }
+      for (const id of gone) rootIds.invalidate(id);
     };
     child.on('workspace/session-deleted', async ({ sessionIds }) => {
       try {
@@ -141,10 +137,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
     const hasOverrides = (settings: ReturnType<typeof policy.settings>) => Object.keys(settings.sessionOverrides ?? {}).length > 0;
     const sessionSettings = (settings: ReturnType<typeof policy.settings>) => {
       if (rootId === undefined && hasOverrides(settings)) return undefined;
-      const resolved = resolveSessionChoice({
-        overrides: settings.sessionOverrides, enabled: settings.enabled, mode: settings.takeoverMode,
-        forceRoute: settings.forceRoute, sessionId: rootId,
-      });
+      const resolved = resolveSessionChoiceFor(settings, rootId);
       return resolved.choice === 'off' || resolved.choice === 'pstack'
         ? undefined : { ...settings, takeoverMode: resolved.choice, forceRoute: resolved.forceRoute };
     };
@@ -170,22 +163,10 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
       const lookup = (id: string) => ctx.sessions.get(id as SessionId) as SessionLike | undefined;
       const parentId = agent.session.header.parentSession;
       if (resolveRoot && parentId) {
-        const cached = rootIds.get(parentId);
-        if (cached !== undefined) {
-          rootId = cached;
-        } else {
-          rootId = await budget.run(() => resolveRootSessionId(parentId, async (id) => {
-            budget.check();
-            return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id as SessionId))?.header;
-          }));
-          if (rootId !== undefined) {
-            if (rootIds.size >= ROOT_ID_CACHE_LIMIT) {
-              const oldest = rootIds.keys().next();
-              if (!oldest.done) rootIds.delete(oldest.value);
-            }
-            rootIds.set(parentId, rootId);
-          }
-        }
+        rootId = await budget.run(() => rootIds.resolve(parentId, async (id) => {
+          budget.check();
+          return lookup(id)?.header ?? (await ctx.get('sessionPersistence')?.stat(id as SessionId))?.header;
+        }));
         settings = policy.settings();
       }
       if (judged.has(agent.id)) return;

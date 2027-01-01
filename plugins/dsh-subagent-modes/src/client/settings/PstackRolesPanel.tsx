@@ -5,7 +5,7 @@ import {
   defaultPstackRoles, INHERIT_SEAT, PSTACK_ROLES, type PstackRoleId, type PstackRoleTable, type PstackSeat,
 } from '../../pstack/roles.ts';
 import { ModelRouteFields } from './RulesList.tsx';
-import { pstackCardStore, type PstackPageState } from './pstack-store.ts';
+import { dispatchCardStore, pstackPageState, type PstackPageState } from './store.ts';
 
 type Translate = (key: JudgeDispatchLocaleKey) => string;
 
@@ -53,10 +53,11 @@ function issuesOf(roles: PstackRoleTable, state: PstackPageState, t: Translate):
 }
 
 export function PstackRolesPanel({ t }: { t: Translate }) {
-  const state = useSyncExternalStore(
-    listener => pstackCardStore.subscribe(listener),
-    () => pstackCardStore.getState(),
+  const page = useSyncExternalStore(
+    listener => dispatchCardStore.subscribe(listener),
+    () => dispatchCardStore.getState(),
   );
+  const state = pstackPageState(page);
   const [resetArmed, setResetArmed] = useState(false);
   const editable = state.available && state.writable && !state.saving;
   const issues = issuesOf(state.draft, state, t);
@@ -64,7 +65,7 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
 
   const edit = (next: PstackRoleTable) => {
     setResetArmed(false);
-    pstackCardStore.updateDraft(next);
+    dispatchCardStore.updatePstackDraft(next);
   };
 
   const setSeats = (roleId: PstackRoleId, seats: PstackSeat[]) => {
@@ -94,7 +95,7 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
 
   const save = async () => {
     setResetArmed(false);
-    await pstackCardStore.save(state.draft);
+    await dispatchCardStore.savePstack(state.draft);
   };
 
   const reset = async () => {
@@ -104,8 +105,8 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
     }
     setResetArmed(false);
     const defaults = defaultPstackRoles();
-    pstackCardStore.updateDraft(defaults);
-    await pstackCardStore.save(defaults);
+    dispatchCardStore.updatePstackDraft(defaults);
+    await dispatchCardStore.savePstack(defaults);
   };
 
   return (
@@ -124,7 +125,7 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
       {state.available && state.catalogStatus === 'unavailable' && (
         <div className="dsh-pstack-catalog">
           <p className="dsh-judge-note-bad" role="alert">{t('pstack.catalogUnavailable')}</p>
-          <Button size="sm" variant="outline" onClick={() => void pstackCardStore.loadModels()}>{t('rows.catalogRetry')}</Button>
+          <Button size="sm" variant="outline" onClick={() => void dispatchCardStore.loadModels()}>{t('rows.catalogRetry')}</Button>
         </div>
       )}
 

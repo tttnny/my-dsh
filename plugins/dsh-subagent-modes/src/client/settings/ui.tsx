@@ -9,7 +9,6 @@ import { en, NS } from '../locales.ts';
 import { LogPanel, LOG_PANEL_CSS } from './LogPanel.tsx';
 import { FixedModelPicker, RulesList, RULES_LIST_CSS } from './RulesList.tsx';
 import { PstackRolesPanel, PSTACK_ROLES_CSS } from './PstackRolesPanel.tsx';
-import { pstackCardStore } from './pstack-store.ts';
 import {
   createDispatchRemote, dispatchCardStore, exportJudgeJson, exportRowsJson, fixedModelProblem,
   parseJudgeJson, parseRowsJson, planRowsImport, SETTINGS_NAMESPACE,
@@ -599,10 +598,6 @@ export function setupSettingsUi(ctx: ClientContextLike): () => void {
       credentials: ctx.remote?.credentials ?? null,
       t,
     });
-    pstackCardStore.attach({
-      form: ctx.configForms.get(SETTINGS_NAMESPACE),
-      models: ctx.remote?.models ?? null,
-    });
   } catch (error) {
     console.warn('[dsh-subagent-judge-dispatch] 配置表单绑定失败：', error);
   }
@@ -622,6 +617,5 @@ export function setupSettingsUi(ctx: ClientContextLike): () => void {
     disposed = true;
     disposePage();
     dispatchCardStore.detach();
-    pstackCardStore.detach();
   };
 }

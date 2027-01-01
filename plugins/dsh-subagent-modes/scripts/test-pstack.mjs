@@ -8,7 +8,7 @@ import {
 import { resolveSessionChoice, SESSION_CHOICES } from '../src/enablement.ts';
 import { readConfigState } from '../src/server/config.ts';
 import { PstackRuntime } from '../src/pstack/runtime.ts';
-import { PstackCardStore } from '../src/client/settings/pstack-store.ts';
+import { DispatchCardStore, pstackPageState } from '../src/client/settings/store.ts';
 
 let passed = 0;
 async function test(label, fn) {
@@ -277,14 +277,17 @@ await test('PStack 配置 store 读取 pstackRoles，并通过表单只写角色
     subscribe: () => () => {},
     mutate: async (ops) => { writes.push(ops); return true; },
   };
-  const store = new PstackCardStore();
-  store.attach({ form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } });
+  const store = new DispatchCardStore();
+  store.attach({
+    form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) },
+    remote: null, credentials: null, t: key => key,
+  });
   await store.loadModels();
-  assert.equal(store.getState().roles['bug-fix'][0].model, 'm1');
+  assert.equal(store.getState().pstackRoles['bug-fix'][0].model, 'm1');
   const next = defaultPstackRoles();
-  assert.equal(await store.save(next), true);
+  assert.equal(await store.savePstack(next), true);
   assert.deepEqual(writes[0], [{ op: 'set', path: ['pstackRoles'], value: next }]);
-  assert.equal(store.getState().roles['bug-fix'][0].inherit, true);
+  assert.equal(store.getState().pstackRoles['bug-fix'][0].inherit, true);
   store.detach();
 });
 
@@ -300,28 +303,28 @@ await test('PStack 草稿在配置重发后保留，保存成功才清脏并恢�
   const catalog = async () => ({ ok: true, value: { groups: [
     { id: 'p', name: 'Provider', models: [{ id: 'm1', name: 'Model 1' }] },
   ] } });
-  const store = new PstackCardStore();
-  store.attach({ form, models: { catalog } });
+  const store = new DispatchCardStore();
+  store.attach({ form, models: { catalog }, remote: null, credentials: null, t: key => key });
   await store.loadModels();
   const draft = defaultPstackRoles();
   draft['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: '' }];
-  store.updateDraft(draft);
-  assert.equal(store.getState().dirty, true);
+  store.updatePstackDraft(draft);
+  assert.equal(store.getState().pstackDirty, true);
   value = { pstackRoles: defaultPstackRoles() };
-  store.attach({ form, models: { catalog } });
+  store.attach({ form, models: { catalog }, remote: null, credentials: null, t: key => key });
   await store.loadModels();
-  store.updateDraft(draft);
-  assert.equal(store.getState().draft['bug-fix'][0].model, 'm1');
+  store.updatePstackDraft(draft);
+  assert.equal(store.getState().pstackDraft['bug-fix'][0].model, 'm1');
   accept = false;
-  assert.equal(await store.save(draft), false);
-  assert.equal(store.getState().saveError, 'rejected');
-  assert.equal(store.getState().dirty, true);
+  assert.equal(await store.savePstack(draft), false);
+  assert.equal(store.getState().pstackSaveError, 'rejected');
+  assert.equal(store.getState().pstackDirty, true);
   accept = true;
-  store.updateDraft(draft);
-  assert.equal(store.getState().saveError, '');
-  assert.equal(await store.save(draft), true);
-  assert.equal(store.getState().dirty, false);
-  assert.equal(store.getState().saved, true);
+  store.updatePstackDraft(draft);
+  assert.equal(store.getState().pstackSaveError, '');
+  assert.equal(await store.savePstack(draft), true);
+  assert.equal(store.getState().pstackDirty, false);
+  assert.equal(store.getState().pstackSaved, true);
   store.detach();
 });
 
@@ -332,27 +335,31 @@ await test('模型目录不可用时仍可保存 inherit-parent 配置，配置�
     subscribe: () => () => {},
     mutate: async () => true,
   };
-  const store = new PstackCardStore();
-  store.attach({ form, models: { catalog: async () => ({ ok: false }) } });
+  const store = new DispatchCardStore();
+  store.attach({
+    form, models: { catalog: async () => ({ ok: false }) },
+    remote: null, credentials: null, t: key => key,
+  });
   await store.loadModels();
   assert.equal(store.getState().catalogStatus, 'unavailable');
-  assert.equal(await store.save(roles), true);
+  assert.equal(await store.savePstack(roles), true);
   const routed = defaultPstackRoles();
   routed['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: '' }];
-  assert.equal(await store.save(routed), false, '目录不可用时不能保存未经校验的路由席位');
-  assert.equal(store.getState().saveError, 'invalid');
+  assert.equal(await store.savePstack(routed), false, '目录不可用时不能保存未经校验的路由席位');
+  assert.equal(store.getState().pstackSaveError, 'invalid');
   store.detach();
 
-  const unavailable = new PstackCardStore();
+  const unavailable = new DispatchCardStore();
   unavailable.attach({
     form: { getSnapshot: () => ({ status: 'unavailable', writable: true }), subscribe: () => () => {}, mutate: async () => true },
     models: { catalog: async () => ({ ok: true, value: { groups: [] } }) },
+    remote: null, credentials: null, t: key => key,
   });
   assert.equal(unavailable.getState().available, false);
-  assert.equal(unavailable.getState().writable, false);
-  assert.equal(await unavailable.save(roles), false);
-  unavailable.updateDraft(roles);
-  assert.equal(unavailable.getState().dirty, false);
+  assert.equal(pstackPageState(unavailable.getState()).writable, false);
+  assert.equal(await unavailable.savePstack(roles), false);
+  unavailable.updatePstackDraft(roles);
+  assert.equal(unavailable.getState().pstackDirty, false);
   unavailable.detach();
 });
 

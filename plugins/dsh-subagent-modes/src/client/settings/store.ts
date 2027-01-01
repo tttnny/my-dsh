@@ -9,6 +9,9 @@ import {
 import { DESCRIPTION_MAX_CHARS, isOfferedRow, isSelectableRow } from '../../server/judge-prompt.ts';
 import type { LogEntry as LogRow } from '../../server/types.ts';
 import { judgeKeyRef, judgeOrigin, type CredentialsRemoteLike } from '../../server/credentials.ts';
+import {
+  defaultPstackRoles, normalizePstackRoles, PSTACK_ROLES, type PstackRoleTable,
+} from '../../pstack/roles.ts';
 
 export type { CredentialsRemoteLike };
 
@@ -52,9 +55,25 @@ export interface KeyState {
   originChanged: boolean;
 }
 
+export interface PstackPageState {
+  available: boolean;
+  configError?: string;
+  configStatus: 'loading' | 'ready' | 'unavailable' | 'error';
+  writable: boolean;
+  roles: PstackRoleTable;
+  draft: PstackRoleTable;
+  dirty: boolean;
+  saved: boolean;
+  models: ModelOption[];
+  catalogStatus: 'loading' | 'ready' | 'unavailable';
+  saving: boolean;
+  saveError: '' | 'rejected' | 'invalid';
+}
+
 export interface PageState {
   available: boolean;
   configError?: string;
+  configStatus: 'loading' | 'ready' | 'unavailable' | 'error';
   writable: boolean;
   enabled: boolean;
   takeoverMode: TakeoverMode;
@@ -87,6 +106,12 @@ export interface PageState {
   logLoaded: boolean;
   logFailed: boolean;
   logLoading: boolean;
+  pstackRoles: PstackRoleTable;
+  pstackDraft: PstackRoleTable;
+  pstackDirty: boolean;
+  pstackSaved: boolean;
+  pstackSaving: boolean;
+  pstackSaveError: '' | 'rejected' | 'invalid';
 }
 
 export { SETTINGS_NAMESPACE } from '../../enablement.ts';
@@ -406,6 +431,7 @@ function emptyKey(): KeyState {
 function initialState(): PageState {
   return {
     available: false,
+    configStatus: 'loading',
     writable: false,
     enabled: DEFAULT_ENABLED,
     takeoverMode: DEFAULT_TAKEOVER_MODE,
@@ -438,6 +464,29 @@ function initialState(): PageState {
     logLoaded: false,
     logFailed: false,
     logLoading: false,
+    pstackRoles: defaultPstackRoles(),
+    pstackDraft: defaultPstackRoles(),
+    pstackDirty: false,
+    pstackSaved: false,
+    pstackSaving: false,
+    pstackSaveError: '',
+  };
+}
+
+export function pstackPageState(state: PageState): PstackPageState {
+  return {
+    available: state.available,
+    configError: state.configError,
+    configStatus: state.configStatus,
+    writable: state.available && state.writable,
+    roles: state.pstackRoles,
+    draft: state.pstackDraft,
+    dirty: state.pstackDirty,
+    saved: state.pstackSaved,
+    models: state.models,
+    catalogStatus: state.catalogStatus,
+    saving: state.pstackSaving,
+    saveError: state.pstackSaveError,
   };
 }
 
@@ -561,15 +610,19 @@ export class DispatchCardStore {
     const snapshot = this.form?.getSnapshot();
     const value = snapshot?.value;
     if (value === undefined) {
-      const configError = snapshot?.status === 'error' ? snapshot.error ?? '' : undefined;
-      if (this.state.configError !== configError) {
-        this.state = { ...this.state, available: false, writable: snapshot?.writable ?? false, configError };
+      const status = snapshot?.status ?? 'loading';
+      const configError = status === 'error' ? snapshot?.error ?? '' : undefined;
+      if (this.state.configError !== configError || this.state.configStatus !== status) {
+        this.state = {
+          ...this.state, available: false, writable: snapshot?.writable ?? false, configStatus: status, configError,
+        };
         if (notify) this.notify();
       }
       return;
     }
     const rows = Array.isArray(value.rows) ? (value.rows as unknown[]).map(readRow) : [];
     const takeover = resolveTakeoverSettings(value.takeoverMode, value.forceRoute);
+    const pstackRoles = normalizePstackRoles(value.pstackRoles);
     const committed = {
       enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_ENABLED,
       takeoverMode: takeover.takeoverMode,
@@ -598,6 +651,7 @@ export class DispatchCardStore {
     this.state = {
       ...this.state,
       available: snapshot?.status === 'ready',
+      configStatus: snapshot?.status ?? 'loading',
       configError: undefined,
       writable: snapshot?.writable ?? false,
       committed,
@@ -612,6 +666,8 @@ export class DispatchCardStore {
       fixedRoute: staged('fixedRoute') ? this.state.fixedRoute : committed.fixedRoute,
       rows: staged('rows') ? this.state.rows : committed.rows,
       key: keyOriginChanged ? { ...syncedKey, configured: false } : syncedKey,
+      pstackRoles,
+      ...(this.state.pstackDirty ? {} : { pstackDraft: pstackRoles, pstackSaved: false }),
     };
     if (notify) this.notify();
     if (keyOriginChanged) void this.refreshKeyStatus();
@@ -650,6 +706,50 @@ export class DispatchCardStore {
   setDefaultChoice(choice: SessionChoice): void {
     this.stage(choice === 'off' ? { enabled: false } : { enabled: true, takeoverMode: choice });
     void this.commit('defaultChoice');
+  }
+
+  updatePstackDraft(draft: PstackRoleTable): void {
+    if (!this.state.available || !this.state.writable || this.state.pstackSaving) return;
+    this.stage({ pstackDraft: draft, pstackDirty: true, pstackSaved: false, pstackSaveError: '' });
+  }
+
+  async savePstack(roles: PstackRoleTable): Promise<boolean> {
+    const form = this.form;
+    if (form === null || !this.state.available || !this.state.writable || this.state.pstackSaving) return false;
+    if (!this.pstackRolesValid(roles)) {
+      this.stage({ pstackSaveError: 'invalid', pstackSaved: false });
+      return false;
+    }
+    const generation = this.generation;
+    this.stage({ pstackSaving: true, pstackSaveError: '', pstackSaved: false });
+    let ok = false;
+    try {
+      ok = await form.mutate([{ op: 'set', path: ['pstackRoles'], value: roles }]);
+    } catch {
+      ok = false;
+    }
+    if (generation !== this.generation) return false;
+    this.stage({
+      pstackSaving: false,
+      pstackSaveError: ok ? '' : 'rejected',
+      ...(ok ? { pstackRoles: roles, pstackDraft: roles, pstackDirty: false, pstackSaved: true } : {}),
+    });
+    return ok;
+  }
+
+  private pstackRolesValid(roles: PstackRoleTable): boolean {
+    for (const role of PSTACK_ROLES) {
+      const seats = roles[role.id];
+      if (!Array.isArray(seats) || seats.length === 0) return false;
+      for (const seat of seats) {
+        if (seat.inherit) continue;
+        if (seat.provider === '' || seat.model === '' || this.state.catalogStatus !== 'ready') return false;
+        const option = this.state.models.find(item => item.provider === seat.provider && item.model === seat.model);
+        if (option === undefined) return false;
+        if (seat.effort !== '' && !option.efforts.includes(seat.effort)) return false;
+      }
+    }
+    return true;
   }
 
   key(text: string): void {

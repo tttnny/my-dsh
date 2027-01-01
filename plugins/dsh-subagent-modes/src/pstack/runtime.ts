@@ -12,9 +12,9 @@ import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-a
 import type {} from '@deepseek-ai/dsh-skill';
 import type {} from '@deepseek-ai/dsh-subagent';
 import type {} from '@deepseek-ai/dsh-system-prompt';
-import { resolveSessionChoice } from '../enablement.ts';
+import { resolveSessionChoiceFor } from '../enablement.ts';
 import { readConfigState, type PluginConfigRefs } from '../server/config.ts';
-import { resolveRootSessionId, type SessionLike } from '../server/identity.ts';
+import { RootSessionCache, type SessionLike } from '../server/identity.ts';
 import { normalizePstackRoles, PSTACK_ROLES, type PstackRoleId, type PstackSeat } from './roles.ts';
 
 export const PSTACK_SUBAGENT_TOOL = 'pstack_subagent';
@@ -139,7 +139,7 @@ function readBrief(path: string): string | undefined {
 
 export class PstackRuntime {
   private readonly known = new Map<string, Agent>();
-  private readonly rootIds = new Map<string, string>();
+  private readonly rootIds = new RootSessionCache();
   private readonly children = new Map<string, PendingChild>();
   private readonly states = new Map<string, AppliedState>();
   private reconciling: Promise<void> | undefined;
@@ -160,23 +160,15 @@ export class PstackRuntime {
     }
     const parentId = agent.session.header.parentSession;
     if (parentId === undefined) return undefined;
-    const rootId = await resolveRootSessionId(parentId, async (id) => {
+    return this.rootIds.resolve(parentId, async (id) => {
       const live = this.ctx.sessions.get(id as SessionId) as SessionLike | undefined;
       return live?.header ?? (await this.ctx.get('sessionPersistence')?.stat(id as SessionId))?.header;
-    });
-    if (rootId !== undefined) this.rootIds.set(agent.id, rootId);
-    return rootId;
+    }, agent.id);
   }
 
   private sessionChoice(rootId: string) {
     const settings = readConfigState(this.config);
-    return resolveSessionChoice({
-      overrides: settings.sessionOverrides,
-      enabled: settings.enabled,
-      mode: settings.takeoverMode,
-      forceRoute: settings.forceRoute,
-      sessionId: rootId,
-    }).choice;
+    return resolveSessionChoiceFor(settings, rootId).choice;
   }
 
   async isPstackAgent(agent: Agent): Promise<boolean> {
@@ -332,7 +324,7 @@ export class PstackRuntime {
   private forget(id: string): void {
     this.disposeState(id);
     this.known.delete(id);
-    this.rootIds.delete(id);
+    this.rootIds.invalidate(id);
     this.children.delete(id);
   }
 

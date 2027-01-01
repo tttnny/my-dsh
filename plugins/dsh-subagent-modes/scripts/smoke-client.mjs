@@ -198,14 +198,14 @@ check('卡片用自己的字典命名空间', card?.locale === 'subagentjudgedis
 check('卡片绑定了本插件自己的配置表单', formLookups.includes('dsh-subagent-judge-dispatch'));
 check('卡片只读取本插件配置表单', formLookups.every(namespace => namespace === 'dsh-subagent-judge-dispatch'));
 await exported.dispatchCardStore.loadModels();
-check('模型选项来自 remote.models.catalog()', catalogReads === 2
+check('模型选项来自 remote.models.catalog()', catalogReads === 1
   && exported.dispatchCardStore.getState().models.some(option => option.provider === 'p' && option.model === 'm'));
 check('卡片声明了 models 服务且不依赖 session 服务', (exported.inject ?? []).includes('remote:models')
   && !exported.inject.includes('remote:session'));
 check('卡片声明了凭据服务（判断密钥的写入通道）', (exported.inject ?? []).includes('remote:credentials'));
 check('卡片以「宿主在服务本插件条目」为挂载条件', JSON.stringify(servedWatches[0]) === '["dsh-subagent-judge-dispatch"]');
 check('store 订阅了共享配置表单', formSubscribes > 0);
-check('加载期间表单订阅仍然活跃', activeFormSubscriptions === 2);
+check('加载期间表单订阅仍然活跃', activeFormSubscriptions === 1);
 check('字典注册上了', locales.includes('subagentjudgedispatch'));
 const toggle = registrations.find(record => record.id === 'subagent-judge-dispatch-enabled');
 check('会话开关注册在模型菜单并使用同一份配置表单',
@@ -297,7 +297,7 @@ check('插件卸载时撤下插件页卡片注册', card?.disposed === true);
 exported.apply(makeCtx(exported.inject ?? []));
 check('插件重新启用后只有一份样式表', appendedStyles.length === 1);
 check('重新启用后重新订阅表单并可重新读取模型目录',
-  activeFormSubscriptions === 2 && exported.dispatchCardStore.getState().available === true);
+  activeFormSubscriptions === 1 && exported.dispatchCardStore.getState().available === true);
 await exported.dispatchCardStore.loadModels();
 check('重新启用后模型目录仍可加载', exported.dispatchCardStore.getState().models.length === 1);
 for (const dispose of effectDisposers.splice(0).reverse()) dispose();

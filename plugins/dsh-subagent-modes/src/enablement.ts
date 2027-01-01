@@ -40,3 +40,20 @@ export function resolveSessionChoice({
   if (value === 'when-unspecified') return { choice: 'judge', forceRoute: false };
   return fallback;
 }
+
+export interface SessionChoiceSettings {
+  sessionOverrides: unknown;
+  enabled: boolean;
+  takeoverMode: TakeoverMode;
+  forceRoute: boolean;
+}
+
+export function resolveSessionChoiceFor(settings: SessionChoiceSettings, sessionId?: string): ResolvedSessionChoice {
+  return resolveSessionChoice({
+    overrides: settings.sessionOverrides,
+    enabled: settings.enabled,
+    mode: settings.takeoverMode,
+    forceRoute: settings.forceRoute,
+    sessionId,
+  });
+}

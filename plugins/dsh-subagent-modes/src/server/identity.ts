@@ -182,3 +182,49 @@ export async function resolveRootSessionId(
   }
   return undefined;
 }
+
+export class RootSessionCache {
+  private readonly roots = new Map<string, string>();
+  private readonly limit: number;
+
+  constructor(limit = 512) {
+    this.limit = limit;
+  }
+
+  get(id: string): string | undefined {
+    return this.roots.get(id);
+  }
+
+  set(id: string, rootId: string): void {
+    this.roots.set(id, rootId);
+    if (this.roots.size <= this.limit) return;
+    const oldest = this.roots.keys().next();
+    if (!oldest.done) this.roots.delete(oldest.value);
+  }
+
+  delete(id: string): void {
+    this.roots.delete(id);
+  }
+
+  clear(): void {
+    this.roots.clear();
+  }
+
+  invalidate(id: string): void {
+    for (const [startId, rootId] of this.roots) {
+      if (startId === id || rootId === id) this.roots.delete(startId);
+    }
+  }
+
+  async resolve(
+    startId: string,
+    lookup: (id: string) => SessionHeaderLike | undefined | Promise<SessionHeaderLike | undefined>,
+    cacheKey = startId,
+  ): Promise<string | undefined> {
+    const cached = this.roots.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const rootId = await resolveRootSessionId(startId, lookup);
+    if (rootId !== undefined) this.set(cacheKey, rootId);
+    return rootId;
+  }
+}

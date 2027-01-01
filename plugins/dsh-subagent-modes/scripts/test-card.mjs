@@ -18,6 +18,7 @@ import {
 } from '../src/client/settings/store.ts';
 import { judgeKeyRef } from '../src/server/credentials.ts';
 import { DESCRIPTION_MAX_CHARS } from '../src/server/judge-prompt.ts';
+import { defaultPstackRoles } from '../src/pstack/roles.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -978,7 +979,7 @@ await test('卸载清理表单订阅、监听和全部单例状态，重挂后�
   store.detach();
   assert.equal(host.subscriberCount(), 0, '表单订阅被取消');
   assert.deepEqual(store.getState(), {
-    available: false, writable: false, enabled: true, takeoverMode: 'judge', forceRoute: true,
+    available: false, configStatus: 'loading', writable: false, enabled: true, takeoverMode: 'judge', forceRoute: true,
     logEnabled: true, logDetails: true, endpointUrl: '', judgeModel: '',
     fixedRoute: { provider: '', model: '', effort: '' }, connectionRevision: 0,
     rows: [], models: [], catalogStatus: 'loading',
@@ -989,6 +990,8 @@ await test('卸载清理表单订阅、监听和全部单例状态，重挂后�
     writing: '', writeErrors: {},
     key: { text: '', configured: false, unavailable: false, writing: false, failed: false, error: '', originChanged: false },
     log: [], logRecovered: false, logLoaded: false, logFailed: false, logLoading: false,
+    pstackRoles: defaultPstackRoles(), pstackDraft: defaultPstackRoles(),
+    pstackDirty: false, pstackSaved: false, pstackSaving: false, pstackSaveError: '',
   });
   const afterDetach = notifications;
   host.push({ judgeModel: 'changed elsewhere' });
