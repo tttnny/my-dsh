@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   defaultPstackRoles, normalizePstackRoles, PSTACK_ROLE_IDS, readSeat, seatRoute,
 } from '../src/pstack/roles.ts';
-import { DEFAULT_SESSION_CHOICES, resolveSessionChoice, SESSION_CHOICES } from '../src/enablement.ts';
+import { resolveSessionChoice, SESSION_CHOICES } from '../src/enablement.ts';
 import { readConfigState } from '../src/server/config.ts';
 import { PstackRuntime } from '../src/pstack/runtime.ts';
 import { PstackCardStore } from '../src/client/settings/pstack-store.ts';
@@ -104,9 +107,24 @@ await test('角色目录固定为 9 个，默认全部 inherit-parent', () => {
   assert.equal(seatRoute(readSeat({ inherit: false, provider: 'p', model: 'm', effort: 'high' })).provider, 'p');
 });
 
+await test('随包 PStack 技能保持手动触发并移除 setup-pstack', () => {
+  const root = fileURLToPath(new URL('../skills/pstack/', import.meta.url));
+  const meta = JSON.parse(readFileSync(fileURLToPath(new URL('../UPSTREAM.json', import.meta.url)), 'utf8'));
+  const dirs = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  const skills = dirs.filter(name => existsSync(join(root, name, 'SKILL.md')));
+  assert.equal(skills.length, 59);
+  assert.equal(skills.length, meta.adaptedSkills);
+  assert.equal(dirs.includes('setup-pstack'), false);
+  assert.deepEqual(meta.removedSkills, ['setup-pstack']);
+  for (const name of skills) {
+    const content = readFileSync(join(root, name, 'SKILL.md'), 'utf8');
+    assert.ok(content.includes('disable-model-invocation: true'), `${name} 需要手动触发`);
+    assert.equal(content.includes('pstack-models.md'), false, `${name} 不应引用旧角色模型文件`);
+  }
+});
+
 await test('PStack 是第四种互斥会话选择，并可作为新会话默认项', () => {
   assert.deepEqual(SESSION_CHOICES, ['off', 'judge', 'fixed', 'pstack']);
-  assert.deepEqual(DEFAULT_SESSION_CHOICES, ['off', 'judge', 'fixed', 'pstack']);
   assert.equal(resolveSessionChoice({ overrides: { s: 'pstack' }, enabled: true, mode: 'judge', forceRoute: true, sessionId: 's' }).choice, 'pstack');
   assert.equal(resolveSessionChoice({ overrides: { s: 'fixed' }, enabled: true, mode: 'judge', forceRoute: true, sessionId: 's' }).choice, 'fixed');
   assert.equal(resolveSessionChoice({ overrides: {}, enabled: true, mode: 'pstack', forceRoute: true, sessionId: 's' }).choice, 'pstack');
@@ -193,6 +211,26 @@ await test('pstack_subagent 使用角色席位路由，子代理第一步前应�
   runtime.dispose();
 });
 
+await test('PStack 子代理从持久插件记录恢复人格与只读限制', async () => {
+  const h = makeHarness();
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  const child = fakeAgent('child', h.ctx, { parentSession: 'root', origin: 'subagent' });
+  child.agent.session.ownEvents = () => [{
+    type: 'plugin:pstack/child', seq: 1, time: 0, ignorable: true,
+    data: { version: 1, type: 'comment-sicko', readonly: false },
+  }];
+  h.sessions.set('child', { header: { id: 'child', parentSession: 'root', origin: 'subagent' } });
+  h.agents.set('child', child.agent);
+  await runtime.handleCreated(child.agent);
+  assert.equal(child.sections.some(section => section.name === 'pstack:persona'), true);
+  assert.deepEqual(child.restrictions[1], { deny: ['write', 'edit', 'apply_patch'] });
+  runtime.dispose();
+});
+
 await test('多席位角色必须传 seat，seat 选择对应模型', async () => {
   const roles = defaultPstackRoles();
   roles['arena-runners'] = [
@@ -259,14 +297,19 @@ await test('PStack 草稿在配置重发后保留，保存成功才清脏并恢�
     subscribe: () => () => {},
     mutate: async () => accept,
   };
+  const catalog = async () => ({ ok: true, value: { groups: [
+    { id: 'p', name: 'Provider', models: [{ id: 'm1', name: 'Model 1' }] },
+  ] } });
   const store = new PstackCardStore();
-  store.attach({ form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } });
+  store.attach({ form, models: { catalog } });
+  await store.loadModels();
   const draft = defaultPstackRoles();
   draft['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: '' }];
   store.updateDraft(draft);
   assert.equal(store.getState().dirty, true);
   value = { pstackRoles: defaultPstackRoles() };
-  store.attach({ form, models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } });
+  store.attach({ form, models: { catalog } });
+  await store.loadModels();
   store.updateDraft(draft);
   assert.equal(store.getState().draft['bug-fix'][0].model, 'm1');
   accept = false;
@@ -294,6 +337,10 @@ await test('模型目录不可用时仍可保存 inherit-parent 配置，配置�
   await store.loadModels();
   assert.equal(store.getState().catalogStatus, 'unavailable');
   assert.equal(await store.save(roles), true);
+  const routed = defaultPstackRoles();
+  routed['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: '' }];
+  assert.equal(await store.save(routed), false, '目录不可用时不能保存未经校验的路由席位');
+  assert.equal(store.getState().saveError, 'invalid');
   store.detach();
 
   const unavailable = new PstackCardStore();

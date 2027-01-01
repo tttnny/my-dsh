@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } 
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { Button, Input, Menu, Modal, SegmentedTabs, Switch, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
 import controlsCss from '../../../../../tools/ui/config-controls.css';
-import { DEFAULT_SESSION_CHOICES, type SessionChoice } from '../../enablement.ts';
+import { SESSION_CHOICES, type SessionChoice } from '../../enablement.ts';
 import { judgeOrigin } from '../../server/credentials.ts';
 import { isInsecureHttpEndpoint } from '../../server/endpoint.ts';
 import { en, NS } from '../locales.ts';
@@ -360,7 +360,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
         <h3 className="dsh-judge-title" id="judge-takeover-label">{t('newSessionDefault.label')}</h3>
         <Menu className="my-dsh-choice" open={takeoverMenuOpen} onClose={() => setMenu(null)} portal autoFocus
           selectedId={defaultChoice}
-          items={DEFAULT_SESSION_CHOICES.map(choice => ({ id: choice, label: choiceLabel(choice, t) }))}
+          items={SESSION_CHOICES.map(choice => ({ id: choice, label: choiceLabel(choice, t) }))}
           anchor={<Button ref={takeoverTrigger} variant="outline" className="my-dsh-menu dsh-judge-mode-trigger" disabled={!state.writable}
             aria-haspopup="menu" aria-expanded={takeoverMenuOpen} aria-labelledby="judge-takeover-label judge-takeover-value"
             onClick={() => setMenu(takeoverMenuOpen ? null : 'takeover')}>
@@ -369,7 +369,7 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
           onSelect={id => {
             takeoverTrigger.current?.focus({ preventScroll: true });
             setMenu(null);
-            const choice = DEFAULT_SESSION_CHOICES.find(value => value === id);
+            const choice = SESSION_CHOICES.find(value => value === id);
             if (choice !== undefined && choice !== defaultChoice) dispatchCardStore.setDefaultChoice(choice);
           }} />
       </div>

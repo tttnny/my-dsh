@@ -1,7 +1,7 @@
 {
   "name": "@lynn123411/dsh-subagent-modes",
   "version": "0.11.0",
-  "description": "用判断服务或固定模型改写子代理模型与推理强度，并可按会话启用 PStack 工作流。",
+  "description": "用判断服务或固定模型改写子代理模型与推理强度，并可将 PStack 工作流设为新会话默认或按会话启用。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -88,6 +88,7 @@
     "@deepseek-ai/dsh-atomic-write": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-home-paths": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-sandbox-policy": "^0.4.1-alpha.2",
+    "@deepseek-ai/dsh-session-store": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-skill-filesystem": "^0.4.1-alpha.2"
   },
   "devDependencies": {
@@ -111,12 +112,13 @@
     "@deepseek-ai/dsh-credentials": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-home-paths": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-llm": "^0.4.1-alpha.2",
+    "@deepseek-ai/dsh-sandbox-policy": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-session": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-session-persistence": "^0.4.1-alpha.2",
+    "@deepseek-ai/dsh-session-store": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-settings": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-skill": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-skill-filesystem": "^0.4.1-alpha.2",
-    "@deepseek-ai/dsh-sandbox-policy": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-subagent": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-system-prompt": "^0.4.1-alpha.2",
     "@deepseek-ai/dsh-tools": "^0.4.1-alpha.2",

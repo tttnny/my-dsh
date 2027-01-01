@@ -1,5 +1,5 @@
 import type { PstackRoleTable } from '../../pstack/roles.ts';
-import { defaultPstackRoles, normalizePstackRoles } from '../../pstack/roles.ts';
+import { defaultPstackRoles, normalizePstackRoles, PSTACK_ROLES } from '../../pstack/roles.ts';
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import {
   buildModelOptions, type ConfigFormLike, type ModelOption, type ModelsRemoteLike,
@@ -17,7 +17,7 @@ export interface PstackPageState {
   models: ModelOption[];
   catalogStatus: 'loading' | 'ready' | 'unavailable';
   saving: boolean;
-  saveError: '' | 'rejected';
+  saveError: '' | 'rejected' | 'invalid';
 }
 
 function initialState(): PstackPageState {
@@ -133,6 +133,11 @@ export class PstackCardStore {
   async save(roles: PstackRoleTable): Promise<boolean> {
     const form = this.form;
     if (form === null || !this.state.available || !this.state.writable || this.state.saving) return false;
+    if (!this.rolesValid(roles)) {
+      this.state = { ...this.state, saveError: 'invalid', saved: false };
+      this.notify();
+      return false;
+    }
     const generation = this.generation;
     this.state = { ...this.state, saving: true, saveError: '', saved: false };
     this.notify();
@@ -151,6 +156,21 @@ export class PstackCardStore {
     };
     this.notify();
     return ok;
+  }
+
+  private rolesValid(roles: PstackRoleTable): boolean {
+    for (const role of PSTACK_ROLES) {
+      const seats = roles[role.id];
+      if (!Array.isArray(seats) || seats.length === 0) return false;
+      for (const seat of seats) {
+        if (seat.inherit) continue;
+        if (seat.provider === '' || seat.model === '' || this.state.catalogStatus !== 'ready') return false;
+        const option = this.state.models.find(item => item.provider === seat.provider && item.model === seat.model);
+        if (option === undefined) return false;
+        if (seat.effort !== '' && !option.efforts.includes(seat.effort)) return false;
+      }
+    }
+    return true;
   }
 }
 

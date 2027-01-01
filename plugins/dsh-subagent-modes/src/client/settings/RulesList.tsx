@@ -113,7 +113,7 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
   position?: number;
   onModel: (provider: string, model: string) => void;
   onEffort: (effort: string | undefined) => void;
-  onCommit: () => void;
+  onCommit?: () => void;
 }) {
   const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
   const [modelQuery, setModelQuery] = useState('');
@@ -161,7 +161,7 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
             if (id === selectedModel) return;
             const picked = splitRouteKey(id);
             onModel(picked.provider, picked.model);
-            onCommit();
+            onCommit?.();
           }}
           onClose={() => setOpenMenu(null)}
           search={{
@@ -205,7 +205,7 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
               setOpenMenu(null);
               if (id === selectedEffort) return;
               onEffort(id === 'default' ? undefined : id.slice('effort:'.length));
-              onCommit();
+              onCommit?.();
             }}
             onClose={() => setOpenMenu(null)}
             autoFocus

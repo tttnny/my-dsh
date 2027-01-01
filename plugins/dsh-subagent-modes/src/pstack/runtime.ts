@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent';
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
-import type { SessionId } from '@deepseek-ai/dsh-session';
+import type { PluginRecord, SessionId } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store';
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy';
 import { FileSystemSkillProvider } from '@deepseek-ai/dsh-skill-filesystem';
 import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools';
@@ -22,10 +23,14 @@ export const PSTACK_INTERRUPT_TOOL = 'pstack_interrupt';
 export const PSTACK_AGENT_TYPES = ['general-purpose', 'poteto-agent', 'comment-sicko'] as const;
 export type PstackAgentType = typeof PSTACK_AGENT_TYPES[number];
 
+declare module '@deepseek-ai/dsh-session' {
+  interface PluginRecordMap {
+    'plugin:pstack/child': { version: 1; type: PstackAgentType; readonly: boolean };
+  }
+}
+
 interface PendingChild {
-  readonly rootId: string;
-  readonly role: PstackRoleId;
-  readonly seat: number;
+  readonly rootId?: string;
   readonly type: PstackAgentType;
   readonly readonly: boolean;
 }
@@ -92,6 +97,8 @@ function parseDelegationArgs(raw: unknown): DelegationArgs {
   if (record.readonly !== undefined && record.readonly !== null && typeof record.readonly !== 'boolean') {
     throw new Error('readonly must be a boolean');
   }
+  const reasoningEffort = textArg(record.reasoning_effort, 'reasoning_effort');
+  const name = textArg(record.name, 'name');
   return {
     description: textArg(record.description, 'description', true)!,
     prompt: textArg(record.prompt, 'prompt', true)!,
@@ -99,9 +106,8 @@ function parseDelegationArgs(raw: unknown): DelegationArgs {
     ...(seat === undefined ? {} : { seat }),
     type,
     readonly: record.readonly === true,
-    ...(textArg(record.reasoning_effort, 'reasoning_effort') === undefined
-      ? {} : { reasoningEffort: textArg(record.reasoning_effort, 'reasoning_effort')! }),
-    ...(textArg(record.name, 'name') === undefined ? {} : { name: textArg(record.name, 'name')! }),
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    ...(name === undefined ? {} : { name }),
   };
 }
 
@@ -181,12 +187,14 @@ export class PstackRuntime {
 
   async handleCreated(agent: Agent): Promise<void> {
     this.known.set(agent.id, agent);
-    const pending = this.children.get(agent.id);
+    const pending = this.children.get(agent.id)
+      ?? (agent.session.header.origin === 'subagent' ? this.pendingFromLog(agent) : undefined);
     if (agent.session.header.origin === 'subagent' && pending === undefined && !this.hasPstackChoice()) return;
     const rootId = pending?.rootId ?? await this.rootIdOf(agent);
     if (rootId !== undefined) this.rootIds.set(agent.id, rootId);
     if (rootId === undefined || this.sessionChoice(rootId) !== 'pstack') return;
     this.apply(agent, pending);
+    if (pending !== undefined) this.recordChild(agent, pending);
   }
 
   private hasPstackChoice(): boolean {
@@ -194,6 +202,30 @@ export class PstackRuntime {
     if (overrides !== null && typeof overrides === 'object'
       && Object.values(overrides as Record<string, unknown>).includes('pstack')) return true;
     return this.config.enabled.get() !== false && this.config.takeoverMode.get() === 'pstack';
+  }
+
+  private pendingFromLog(agent: Agent): PendingChild | undefined {
+    const events = typeof agent.session.ownEvents === 'function' ? agent.session.ownEvents() : [];
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]!;
+      const record: PluginRecord | undefined = pluginRecordOf(event);
+      if (record?.type !== 'plugin:pstack/child') continue;
+      const data = record.data as { version?: unknown; type?: unknown; readonly?: unknown };
+      if (data.version !== 1 || typeof data.readonly !== 'boolean'
+        || !(PSTACK_AGENT_TYPES as readonly string[]).includes(data.type as string)) continue;
+      return { type: data.type as PstackAgentType, readonly: data.readonly };
+    }
+    return undefined;
+  }
+
+  private recordChild(agent: Agent, pending: PendingChild): void {
+    if (agent.session.header.origin !== 'subagent' || this.pendingFromLog(agent) !== undefined) return;
+    try {
+      appendPluginRecord(agent.session, 'plugin:pstack/child', {
+        version: 1, type: pending.type, readonly: pending.readonly,
+      });
+    } catch {
+    }
   }
 
   reconcile(): Promise<void> {
@@ -209,7 +241,9 @@ export class PstackRuntime {
         if (rootId === undefined || this.sessionChoice(rootId) !== 'pstack') {
           this.disposeState(id);
         } else if (!this.states.has(id)) {
-          this.apply(agent, this.children.get(id));
+          const pending = this.children.get(id)
+            ?? (agent.session.header.origin === 'subagent' ? this.pendingFromLog(agent) : undefined);
+          this.apply(agent, pending);
         }
       }
     })().finally(() => { this.reconciling = undefined; });
@@ -399,13 +433,8 @@ export class PstackRuntime {
 
     const route = await this.resolveRoute(seat, args.reasoningEffort, exec.signal, exec.agent);
     const childId = randomUUID() as SessionId;
-    this.children.set(childId, {
-      rootId,
-      role: args.role,
-      seat: seatIndex + 1,
-      type: args.type,
-      readonly: args.readonly,
-    });
+    const pending: PendingChild = { rootId, type: args.type, readonly: args.readonly };
+    this.children.set(childId, pending);
 
     const subagents = this.ctx.get('subagents');
     if (subagents === undefined) {
@@ -431,6 +460,8 @@ export class PstackRuntime {
         ...(route.route === undefined ? {} : { agentOptions: route.route }),
         ...(maxDepth === undefined ? {} : { maxDepth }),
       });
+      const child = this.ctx.get('agents')?.get(childId as SessionId);
+      if (child !== undefined) this.recordChild(child, pending);
       return { kind: 'activation', name: activation.name, ...(route.notice === undefined ? {} : { notice: route.notice }) };
     } catch (error) {
       this.children.delete(childId);

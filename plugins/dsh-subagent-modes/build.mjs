@@ -21,6 +21,7 @@ const KERNEL_MODULES = [
   '@deepseek-ai/cordis',
   '@deepseek-ai/schemastery',
   '@deepseek-ai/dsh-sandbox-policy',
+  '@deepseek-ai/dsh-session-store',
   '@deepseek-ai/dsh-skill-filesystem',
 ];
 

@@ -47,8 +47,7 @@ function choiceOf(value: Record<string, unknown>, sessionId: string): SessionCho
 }
 
 function choiceText(choice: SessionChoice, t: Translate): string {
-  return choice === 'off' ? t('sessionToggle.stateOff')
-    : choice === 'pstack' ? t('takeoverMode.pstack') : t(`takeoverMode.${choice}`);
+  return choice === 'off' ? t('sessionToggle.stateOff') : t(`takeoverMode.${choice}`);
 }
 
 function stateTextOf(status: string, t: Translate): string {

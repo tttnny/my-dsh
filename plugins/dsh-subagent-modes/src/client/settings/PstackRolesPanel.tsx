@@ -28,7 +28,8 @@ export const PSTACK_ROLES_CSS = `
 function issueOf(seat: PstackSeat, state: PstackPageState, t: Translate): string | undefined {
   if (seat.inherit) return undefined;
   if (seat.provider === '' || seat.model === '') return t('pstack.invalidModel');
-  if (state.catalogStatus !== 'ready') return undefined;
+  if (state.catalogStatus === 'loading') return t('pstack.catalogLoading');
+  if (state.catalogStatus !== 'ready') return t('pstack.catalogUnavailable');
   const option = state.models.find(item => item.provider === seat.provider && item.model === seat.model);
   if (option === undefined) return t('pstack.invalidModelUnavailable');
   if (seat.effort !== '' && !option.efforts.includes(seat.effort)) return t('pstack.invalidEffort');
@@ -66,22 +67,20 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
     pstackCardStore.updateDraft(next);
   };
 
+  const setSeats = (roleId: PstackRoleId, seats: PstackSeat[]) => {
+    edit({ ...state.draft, [roleId]: seats });
+  };
+
   const update = (roleId: PstackRoleId, index: number, seat: PstackSeat) => {
-    edit({
-      ...state.draft,
-      [roleId]: state.draft[roleId].map((item, at) => at === index ? seat : item),
-    });
+    setSeats(roleId, state.draft[roleId].map((item, at) => at === index ? seat : item));
   };
 
   const addSeat = (roleId: PstackRoleId) => {
-    edit({ ...state.draft, [roleId]: [...state.draft[roleId], { ...INHERIT_SEAT }] });
+    setSeats(roleId, [...state.draft[roleId], { ...INHERIT_SEAT }]);
   };
 
   const removeSeat = (roleId: PstackRoleId, index: number) => {
-    edit({
-      ...state.draft,
-      [roleId]: state.draft[roleId].filter((_, at) => at !== index),
-    });
+    setSeats(roleId, state.draft[roleId].filter((_, at) => at !== index));
   };
 
   const moveSeat = (roleId: PstackRoleId, index: number, direction: -1 | 1) => {
@@ -90,7 +89,7 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
     const seats = [...state.draft[roleId]];
     const [seat] = seats.splice(index, 1);
     if (seat !== undefined) seats.splice(target, 0, seat);
-    edit({ ...state.draft, [roleId]: seats });
+    setSeats(roleId, seats);
   };
 
   const save = async () => {
@@ -163,10 +162,7 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
                   <div className="dsh-pstack-inherit-row">
                     <Switch checked={seat.inherit} label={`${role.id} · ${seatLabel} · ${t('pstack.inherit')}`} disabled={!editable}
                       onChange={inherit => update(role.id, index, inherit ? { ...INHERIT_SEAT } : { ...INHERIT_SEAT, inherit: false })} />
-                    <Button size="sm" variant="ghost" aria-label={`${role.id} · ${seatLabel} · ${t('pstack.inherit')}`} disabled={!editable}
-                      onClick={() => update(role.id, index, seat.inherit ? { ...INHERIT_SEAT, inherit: false } : { ...INHERIT_SEAT })}>
-                      {t('pstack.inherit')}
-                    </Button>
+                    <span className="dsh-judge-field-label">{t('pstack.inherit')}</span>
                   </div>
                   {!seat.inherit && (
                     <ModelRouteFields
@@ -185,7 +181,6 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
                         });
                       }}
                       onEffort={effort => update(role.id, index, { ...seat, effort: effort ?? '' })}
-                      onCommit={() => {}}
                     />
                   )}
                   {issue !== undefined && <p className="dsh-pstack-issue">{issue}</p>}
@@ -206,7 +201,9 @@ export function PstackRolesPanel({ t }: { t: Translate }) {
         </Button>
         {state.dirty && <span className="dsh-judge-desc">{t('pstack.unsaved')}</span>}
         {state.saved && !state.dirty && <span className="dsh-pstack-feedback" role="status">{t('pstack.saved')}</span>}
-        {state.saveError !== '' && <span className="dsh-judge-note-bad" role="alert">{t('pstack.saveFailed')}</span>}
+        {state.saveError !== '' && <span className="dsh-judge-note-bad" role="alert">
+          {t(state.saveError === 'invalid' ? 'pstack.saveInvalid' : 'pstack.saveFailed')}
+        </span>}
         {issues.length > 0 && <span className="dsh-pstack-issue">{t('pstack.issuesCount').replace('{n}', String(issues.length))}</span>}
       </div>
     </div>

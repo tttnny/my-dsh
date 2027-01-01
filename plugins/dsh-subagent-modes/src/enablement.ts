@@ -5,7 +5,6 @@ export const SETTINGS_NAMESPACE = 'dsh-subagent-judge-dispatch';
 
 export const SESSION_CHOICES = ['off', ...TAKEOVER_MODES] as const;
 export type SessionChoice = typeof SESSION_CHOICES[number];
-export const DEFAULT_SESSION_CHOICES = ['off', ...TAKEOVER_MODES] as const;
 export type LegacySessionChoice = typeof LEGACY_TAKEOVER_MODES[number];
 export type SessionOverrides = Readonly<Record<string, SessionChoice | LegacySessionChoice | boolean>>;
 
