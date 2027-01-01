@@ -26,6 +26,7 @@ export type PstackAgentType = typeof PSTACK_AGENT_TYPES[number];
 declare module '@deepseek-ai/dsh-session' {
   interface PluginRecordMap {
     'plugin:pstack/child': { version: 1; type: PstackAgentType; readonly: boolean };
+    'plugin:pstack/session': { version: 1 };
   }
 }
 
@@ -187,10 +188,11 @@ export class PstackRuntime {
     this.known.set(agent.id, agent);
     const pending = this.children.get(agent.id)
       ?? (agent.session.header.origin === 'subagent' ? this.pendingFromLog(agent) : undefined);
-    if (agent.session.header.origin === 'subagent' && pending === undefined && !this.hasPstackChoice()) return;
+    if (agent.session.header.origin === 'subagent' && pending === undefined
+      && !this.hasPstackChoice() && !this.hasPstackHistory(agent)) return;
     const rootId = pending?.rootId ?? await this.rootIdOf(agent);
     if (rootId !== undefined) this.rootIds.set(agent.id, rootId);
-    if (rootId === undefined || this.sessionChoice(rootId) !== 'pstack') return;
+    if (rootId === undefined || !(await this.shouldApply(agent, rootId, pending))) return;
     this.apply(agent, pending);
     if (pending !== undefined) this.recordChild(agent, pending);
   }
@@ -226,22 +228,68 @@ export class PstackRuntime {
     }
   }
 
+  private ownEvents(agent: Agent) {
+    return typeof agent.session.ownEvents === 'function' ? agent.session.ownEvents() : [];
+  }
+
+  private hasPstackRecord(agent: Agent): boolean {
+    return this.ownEvents(agent).some(event => {
+      const record = pluginRecordOf(event);
+      return record?.type === 'plugin:pstack/session' || record?.type === 'plugin:pstack/child';
+    });
+  }
+
+  private hasPstackHistory(agent: Agent): boolean {
+    if (this.hasPstackRecord(agent)) return true;
+    return this.ownEvents(agent).some(event => {
+      if (event.type !== 'system/message') return false;
+      const data = event.data as { message?: { source?: { sections?: unknown } } } | undefined;
+      const sections = data?.message?.source?.sections;
+      return Array.isArray(sections) && sections.some(section => {
+        if (section === null || typeof section !== 'object') return false;
+        const entry = section as { name?: unknown; state?: unknown };
+        return entry.name === 'pstack:mode' && entry.state === 'active';
+      });
+    });
+  }
+
+  private async shouldApply(agent: Agent, rootId: string, pending: PendingChild | undefined): Promise<boolean> {
+    if (agent.session.header.origin === 'subagent' && pending !== undefined) return true;
+    const settings = readConfigState(this.config);
+    const overrides = settings.sessionOverrides;
+    const hasOverride = overrides !== null && typeof overrides === 'object' && Object.hasOwn(overrides, rootId);
+    const choice = resolveSessionChoiceFor(settings, rootId).choice;
+    if (this.hasPstackHistory(agent)) return !(hasOverride && choice !== 'pstack');
+    return choice === 'pstack' && !sessionStarted(agent);
+  }
+
+  private recordSession(agent: Agent): void {
+    if (this.hasPstackRecord(agent)) return;
+    try {
+      appendPluginRecord(agent.session, 'plugin:pstack/session', { version: 1 });
+    } catch {
+    }
+  }
+
   reconcile(): Promise<void> {
     if (this.reconciling !== undefined) return this.reconciling;
     this.reconciling = (async () => {
+      const agents = this.ctx.get('agents');
+      for (const agent of agents?.list() ?? []) this.known.set(agent.id, agent);
       for (const [id, agent] of [...this.known]) {
-        const agents = this.ctx.get('agents');
-        if (agents !== undefined && agents.get(id as SessionId) !== agent) {
+        const liveAgents = this.ctx.get('agents');
+        if (liveAgents !== undefined && liveAgents.get(id as SessionId) !== agent) {
           this.forget(id);
           continue;
         }
         const rootId = await this.rootIdOf(agent);
         const started = sessionStarted(agent);
-        if (rootId === undefined || this.sessionChoice(rootId) !== 'pstack') {
+        const pending = this.children.get(id)
+          ?? (agent.session.header.origin === 'subagent' ? this.pendingFromLog(agent) : undefined);
+        const active = rootId !== undefined && await this.shouldApply(agent, rootId, pending);
+        if (!active) {
           if (!started) this.disposeState(id);
-        } else if (!this.states.has(id) && !started) {
-          const pending = this.children.get(id)
-            ?? (agent.session.header.origin === 'subagent' ? this.pendingFromLog(agent) : undefined);
+        } else if (!this.states.has(id)) {
           this.apply(agent, pending);
         }
       }
@@ -294,6 +342,7 @@ export class PstackRuntime {
     if (readonly) setSandboxMode(agent.session, 'read-only');
 
     this.states.set(agent.id, { agent, disposers });
+    this.recordSession(agent);
   }
 
   private promptText(): string {

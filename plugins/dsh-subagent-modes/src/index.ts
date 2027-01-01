@@ -69,6 +69,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
   ctx.effect(() => () => pstack.dispose(), 'dsh-subagent-modes: pstack cleanup');
   ctx.on('agent/disposed', ({ agent }) => { pstack.handleDisposed(agent); });
   (ctx.on as (event: string, listener: () => void) => void)('loader/volatile-update', () => { void pstack.reconcile(); });
+  void pstack.reconcile();
 
   const credentials = createJudgeCredentials(ctx.credentials);
   const policy = createJudgePolicy({

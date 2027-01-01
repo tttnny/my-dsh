@@ -84,7 +84,7 @@ function makeHarness(roles = defaultPstackRoles()) {
   };
   const ctx = {
     sessions: { get: id => sessions.get(id) },
-    agents: { get: id => agents.get(id) },
+    agents: { get: id => agents.get(id), list: () => [...agents.values()] },
     get: name => name === 'llm' ? llm : name === 'agents' ? ctx.agents : name === 'subagents' ? ctx.subagents : undefined,
     subagents: {
       getProvider: name => name === 'spawn' ? { capabilities: { agentOptions: true, depthLimit: true } } : undefined,
@@ -235,6 +235,45 @@ await test('空白会话选择 PStack 后配置变更会补挂 PStack', async ()
   await runtime.reconcile();
   assert.deepEqual(root.tools.map(tool => tool.name), ['pstack_subagent', 'pstack_interrupt']);
   assert.equal(root.sections.some(section => section.name === 'pstack:mode'), true);
+  runtime.dispose();
+});
+
+await test('配置保存重载后，已开始的 PStack 会话恢复 PStack 能力', async () => {
+  const h = makeHarness();
+  h.value.takeoverMode = 'pstack';
+  h.value.sessionOverrides = {};
+  const first = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  root.events.push({
+    type: 'system/message',
+    data: { message: { source: { kind: 'system-prompt', sections: [{ name: 'pstack:mode', state: 'active' }] } } },
+  });
+  root.events.push({ type: 'user/message', data: {} });
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await first.handleCreated(root.agent);
+  assert.equal(root.tools.length, 2);
+  first.dispose();
+  h.value.takeoverMode = 'judge';
+  const second = new PstackRuntime(h.ctx, h.config);
+  await second.reconcile();
+  assert.equal(root.tools.length, 4, '重载后已开始的 PStack 会话应重新挂载工具');
+  assert.equal(root.sections.filter(section => section.name === 'pstack:mode').length, 2);
+  second.dispose();
+});
+
+await test('PStack 会话记录可在没有系统提示历史时恢复 PStack', async () => {
+  const h = makeHarness();
+  h.value.takeoverMode = 'pstack';
+  h.value.sessionOverrides = {};
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('root', h.ctx);
+  root.events.push({ type: 'user/message', data: {} });
+  root.events.push({ type: 'plugin:pstack/session', seq: 1, time: 0, ignorable: true, data: { version: 1 } });
+  h.sessions.set('root', { header: { id: 'root' } });
+  h.agents.set('root', root.agent);
+  await runtime.handleCreated(root.agent);
+  assert.deepEqual(root.tools.map(tool => tool.name), ['pstack_subagent', 'pstack_interrupt']);
   runtime.dispose();
 });
 
