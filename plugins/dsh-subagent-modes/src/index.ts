@@ -81,6 +81,7 @@ export function apply(ctx: Context, config: PluginConfigRefs): void {
     ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]);
 
   ctx.inject(['settings'], (child) => {
+    child.on('settings/document-updated', () => { void pstack.reconcile(); });
     child.effect(
       () => child.settings.configure({ auto: false }, child.fiber),
       'dsh-subagent-judge-dispatch: settings page policy'

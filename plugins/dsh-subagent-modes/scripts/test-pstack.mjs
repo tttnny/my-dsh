@@ -221,6 +221,23 @@ await test('会话开始后配置变更不会补挂或摘除 PStack 状态', asy
   runtime.dispose();
 });
 
+await test('空白会话选择 PStack 后配置变更会补挂 PStack', async () => {
+  const h = makeHarness();
+  h.value.takeoverMode = 'judge';
+  h.value.sessionOverrides = {};
+  const runtime = new PstackRuntime(h.ctx, h.config);
+  const root = fakeAgent('blank-root', h.ctx);
+  h.sessions.set('blank-root', { header: { id: 'blank-root' } });
+  h.agents.set('blank-root', root.agent);
+  await runtime.handleCreated(root.agent);
+  assert.equal(root.tools.length, 0);
+  h.value.sessionOverrides = { 'blank-root': 'pstack' };
+  await runtime.reconcile();
+  assert.deepEqual(root.tools.map(tool => tool.name), ['pstack_subagent', 'pstack_interrupt']);
+  assert.equal(root.sections.some(section => section.name === 'pstack:mode'), true);
+  runtime.dispose();
+});
+
 await test('缺少 PStack 所需服务时不会抛错', async () => {
   const h = makeHarness();
   h.value.takeoverMode = 'pstack';
