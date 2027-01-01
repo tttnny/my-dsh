@@ -58,6 +58,7 @@ export const RULES_LIST_CSS = `
 .dsh-judge-rule-editor:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
 .dsh-judge-rule-count { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
 .dsh-judge-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
+.dsh-judge-rule-fields[data-inherited] { grid-template-columns: minmax(0, 1fr); }
 .dsh-judge-rule-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .dsh-judge-rule-field-label { color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
 .dsh-judge-rule-field > span.dsh-judge-rule-effort { box-sizing: border-box; width: 100%; min-width: 0; padding: 0 12px; border-color: var(--dsw-alias-border-l3); background: transparent; }
@@ -68,13 +69,14 @@ export const RULES_LIST_CSS = `
 type Translate = (key: JudgeDispatchLocaleKey) => string;
 type Direction = 'up' | 'down';
 const CLEAR_MODEL_SEARCH = 'clear-model-search';
+const INHERIT_MODEL_ID = 'pstack:inherit-parent';
 
-function providerLabel(option: ModelOption, models: readonly ModelOption[]): string {
+export function providerLabel(option: ModelOption, models: readonly ModelOption[]): string {
   const duplicate = models.some(item => item.provider !== option.provider && item.providerName === option.providerName);
   return duplicate ? `${option.providerName} (${option.provider})` : option.providerName;
 }
 
-function modelLabel(option: ModelOption, models: readonly ModelOption[]): string {
+export function modelLabel(option: ModelOption, models: readonly ModelOption[]): string {
   const duplicate = models.some(item => item.provider === option.provider && item.model !== option.model && item.label === option.label);
   return duplicate ? `${option.label} (${option.model})` : option.label;
 }
@@ -105,34 +107,50 @@ function commitRows(): void {
   void dispatchCardStore.commit('rows');
 }
 
-export function ModelRouteFields({ state, t, selection, scope, position, onModel, onEffort, onCommit }: {
+export function ModelRouteFields({ state, t, selection, scope, position, onModel, onEffort, onCommit, inheritOption }: {
   state: Pick<PageState, 'models' | 'catalogStatus' | 'writable'>;
   t: Translate;
   selection: ModelSelectionDraft;
-  scope: 'rule' | 'fixed';
+  scope: 'rule' | 'fixed' | 'pstack';
   position?: number;
   onModel: (provider: string, model: string) => void;
   onEffort: (effort: string | undefined) => void;
   onCommit?: () => void;
+  inheritOption?: { active: boolean; label: string; onSelect: () => void };
 }) {
   const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null);
   const [modelQuery, setModelQuery] = useState('');
   const { provider, model, effort, modelChosen, option, efforts } = readModelSelection(state, selection);
   const effortLabels = option?.effortLabels ?? {};
-  const modelLabelText = t(scope === 'fixed' ? 'fixedModel.model' : 'rows.colModel');
-  const effortLabelText = t(scope === 'fixed' ? 'fixedModel.effort' : 'rows.colEffort');
+  const inherited = inheritOption?.active === true;
+  const catalogReady = state.catalogStatus === 'ready';
+  const selectableModels = catalogReady ? state.models : [];
+  const modelLabelText = t(scope === 'fixed' ? 'fixedModel.model' : scope === 'pstack' ? 'pstack.model' : 'rows.colModel');
+  const effortLabelText = t(scope === 'fixed' ? 'fixedModel.effort' : scope === 'pstack' ? 'pstack.effort' : 'rows.colEffort');
   const suffix = position === undefined ? '' : ` ${position}`;
-  const modelText = model === '' ? t('rows.modelPlaceholder')
-    : option === undefined ? [model, provider].filter(Boolean).join(' · ')
-      : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
+  const routeText = option === undefined ? [model, provider].filter(Boolean).join(' · ')
+    : [modelLabel(option, state.models), providerLabel(option, state.models)].join(' · ');
+  const modelTitle = inherited ? inheritOption.label
+    : model === '' ? t('rows.modelPlaceholder')
+      : routeText;
+  const modelText = inherited ? inheritOption.label
+    : model === '' ? t('rows.modelPlaceholder')
+      : option !== undefined && scope === 'pstack' ? modelLabel(option, state.models) : routeText;
   const effortText = selection.useDefaultEffort === true ? t('rows.effortDefault') : (effortLabels[effort] ?? effort);
-  const selectedModel = modelChosen ? routeKey(provider, model) : undefined;
+  const selectedModel = inherited ? INHERIT_MODEL_ID : modelChosen ? routeKey(provider, model) : undefined;
   const selectedEffort = selection.useDefaultEffort ? 'default' : effort === '' ? 'unset' : `effort:${effort}`;
-  const modelMenuOpen = state.writable && state.models.length > 0 && openMenu === 'model';
-  const effortMenuOpen = state.writable && efforts !== undefined && openMenu === 'effort';
+  const modelMenuOpen = state.writable && (selectableModels.length > 0 || inheritOption !== undefined) && openMenu === 'model';
+  const effortMenuOpen = state.writable && catalogReady && efforts !== undefined && openMenu === 'effort';
+  const modelItems: MenuEntry[] = [
+    ...(inheritOption !== undefined && modelQuery.trim() === '' ? [
+      { id: INHERIT_MODEL_ID, label: inheritOption.label },
+      ...(selectableModels.length === 0 ? [] : [{ type: 'separator' as const, id: 'inherit-separator' }]),
+    ] : []),
+    ...modelMenuItems(selectableModels, modelQuery),
+  ];
 
   return (
-    <div className="dsh-judge-rule-fields">
+    <div className="dsh-judge-rule-fields" data-inherited={inherited ? '' : undefined}>
       <div className="dsh-judge-rule-field">
         <span className="dsh-judge-rule-field-label">{modelLabelText}</span>
         <Menu
@@ -140,8 +158,9 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
           open={modelMenuOpen}
           anchor={(
             <Button className="my-dsh-menu dsh-judge-rule-model" variant="outline" size="sm"
-              disabled={!state.writable || state.models.length === 0}
-              aria-label={`${modelLabelText}${suffix} · ${modelText}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
+              disabled={!state.writable || (selectableModels.length === 0 && inheritOption === undefined)}
+              title={modelTitle}
+              aria-label={`${modelLabelText}${suffix} · ${modelTitle}`} aria-haspopup="menu" aria-expanded={modelMenuOpen}
               onClick={() => {
                 setModelQuery('');
                 setOpenMenu(modelMenuOpen ? null : 'model');
@@ -149,8 +168,8 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
               <span>{modelText}</span>
             </Button>
           )}
-          items={modelMenuOpen ? modelMenuItems(state.models, modelQuery) : []}
-          footer={modelQuery === '' ? undefined : [{ id: CLEAR_MODEL_SEARCH, label: t('rows.modelSearchClear') }]}
+          items={modelMenuOpen ? modelItems : []}
+          footer={modelQuery === '' || selectableModels.length === 0 ? undefined : [{ id: CLEAR_MODEL_SEARCH, label: t('rows.modelSearchClear') }]}
           selectedId={selectedModel}
           onSelect={(id) => {
             if (id === CLEAR_MODEL_SEARCH) {
@@ -158,13 +177,18 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
               return;
             }
             setOpenMenu(null);
+            if (id === INHERIT_MODEL_ID) {
+              if (!inherited) inheritOption?.onSelect();
+              onCommit?.();
+              return;
+            }
             if (id === selectedModel) return;
             const picked = splitRouteKey(id);
             onModel(picked.provider, picked.model);
             onCommit?.();
           }}
           onClose={() => setOpenMenu(null)}
-          search={{
+          search={selectableModels.length === 0 ? undefined : {
             label: t('rows.modelSearch'), emptyMessage: t('rows.modelSearchEmpty'),
             value: modelQuery, onChange: setModelQuery, skipAutoFocusOnTouch: true,
           }}
@@ -173,7 +197,7 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
           portal
         />
       </div>
-      <div className="dsh-judge-rule-field">
+      {!inherited && <div className="dsh-judge-rule-field">
         <span className="dsh-judge-rule-field-label">{effortLabelText}</span>
         {efforts === undefined ? (
           <Input
@@ -189,7 +213,7 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
             className="my-dsh-choice" minWidthFromAnchor
             open={effortMenuOpen}
             anchor={(
-              <Button className="my-dsh-menu dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable}
+              <Button className="my-dsh-menu dsh-judge-rule-effort" variant="outline" size="sm" disabled={!state.writable || !catalogReady}
                 aria-label={`${effortLabelText}${suffix} · ${effortText || t('rows.effortPlaceholder')}`}
                 aria-haspopup="menu" aria-expanded={effortMenuOpen}
                 onClick={() => setOpenMenu(effortMenuOpen ? null : 'effort')}>
@@ -212,7 +236,7 @@ export function ModelRouteFields({ state, t, selection, scope, position, onModel
             portal
           />
         )}
-      </div>
+      </div>}
     </div>
   );
 }

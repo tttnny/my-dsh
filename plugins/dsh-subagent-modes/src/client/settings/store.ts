@@ -10,7 +10,7 @@ import { DESCRIPTION_MAX_CHARS, isOfferedRow, isSelectableRow } from '../../serv
 import type { LogEntry as LogRow } from '../../server/types.ts';
 import { judgeKeyRef, judgeOrigin, type CredentialsRemoteLike } from '../../server/credentials.ts';
 import {
-  defaultPstackRoles, normalizePstackRoles, PSTACK_ROLES, type PstackRoleTable,
+  defaultPstackRoles, normalizePstackRoles, PSTACK_ROLES, type PstackRoleTable, type PstackSeat,
 } from '../../pstack/roles.ts';
 
 export type { CredentialsRemoteLike };
@@ -260,6 +260,12 @@ export function buildModelOptions(groups: readonly ModelProviderGroup[]): ModelO
     }
   }
   return [...byRoute.values()];
+}
+
+export function pstackSeatSaved(seat: PstackSeat, saved: PstackRoleTable): boolean {
+  if (seat.inherit) return true;
+  return PSTACK_ROLES.some(role => saved[role.id].some(item => !item.inherit
+    && item.provider === seat.provider && item.model === seat.model && item.effort === seat.effort));
 }
 
 type ModelCatalogState = Pick<PageState, 'models' | 'catalogStatus'>;
@@ -574,7 +580,7 @@ export class DispatchCardStore {
 
   async loadModels(): Promise<void> {
     const revision = ++this.modelLoadRevision;
-    this.stage({ catalogStatus: 'loading', models: [] });
+    this.stage({ catalogStatus: 'loading' });
     let groups: readonly ModelProviderGroup[] | undefined;
     try {
       const response = await this.models?.catalog();
@@ -743,7 +749,11 @@ export class DispatchCardStore {
       if (!Array.isArray(seats) || seats.length === 0) return false;
       for (const seat of seats) {
         if (seat.inherit) continue;
-        if (seat.provider === '' || seat.model === '' || this.state.catalogStatus !== 'ready') return false;
+        if (seat.provider === '' || seat.model === '') return false;
+        if (this.state.catalogStatus !== 'ready') {
+          if (!pstackSeatSaved(seat, this.state.pstackRoles)) return false;
+          continue;
+        }
         const option = this.state.models.find(item => item.provider === seat.provider && item.model === seat.model);
         if (option === undefined) return false;
         if (seat.effort !== '' && !option.efforts.includes(seat.effort)) return false;

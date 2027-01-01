@@ -363,4 +363,56 @@ await test('模型目录不可用时仍可保存 inherit-parent 配置，配置�
   unavailable.detach();
 });
 
+await test('模型目录不可用时保留已保存的路由，只阻止新指定的路由', async () => {
+  const roles = defaultPstackRoles();
+  roles['bug-fix'] = [{ inherit: false, provider: 'p', model: 'm1', effort: 'high' }];
+  const writes = [];
+  const form = {
+    getSnapshot: () => ({ status: 'ready', writable: true, value: { pstackRoles: roles } }),
+    subscribe: () => () => {},
+    mutate: async (ops) => { writes.push(ops); return true; },
+  };
+  const store = new DispatchCardStore();
+  store.attach({ form, models: { catalog: async () => ({ ok: false }) }, remote: null, credentials: null, t: key => key });
+  await store.loadModels();
+  assert.equal(store.getState().catalogStatus, 'unavailable');
+  const newRoute = defaultPstackRoles();
+  newRoute['bug-fix'] = roles['bug-fix'];
+  newRoute['perf-issue'] = [{ inherit: false, provider: 'p', model: 'm2', effort: '' }];
+  assert.equal(await store.savePstack(newRoute), false, '新指定的路由仍必须等目录可校验');
+  const allowed = defaultPstackRoles();
+  allowed['bug-fix'] = roles['bug-fix'];
+  allowed['hillclimb'] = [
+    { inherit: true, provider: '', model: '', effort: '' },
+    { inherit: true, provider: '', model: '', effort: '' },
+  ];
+  assert.equal(await store.savePstack(allowed), true, '未改变的已保存路由可以随其他改动一起保存');
+  assert.equal(writes.length, 1);
+  assert.equal(await store.savePstack(defaultPstackRoles()), true, '可以把已保存路由改回跟随父模型');
+  assert.equal(writes.length, 2);
+  store.detach();
+});
+
+await test('模型目录重新读取失败时保留已加载的模型显示', async () => {
+  let calls = 0;
+  const form = {
+    getSnapshot: () => ({ status: 'ready', writable: true, value: { pstackRoles: defaultPstackRoles() } }),
+    subscribe: () => () => {},
+    mutate: async () => true,
+  };
+  const store = new DispatchCardStore();
+  store.attach({ form, models: { catalog: async () => {
+    calls += 1;
+    return calls === 1
+      ? { ok: true, value: { groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm1', name: 'Model 1' }] }] } }
+      : { ok: false };
+  } }, remote: null, credentials: null, t: key => key });
+  await store.loadModels();
+  assert.equal(store.getState().models.length, 1);
+  await store.loadModels();
+  assert.equal(store.getState().catalogStatus, 'unavailable');
+  assert.equal(store.getState().models.length, 1, '重读失败时保留旧目录供显示');
+  store.detach();
+});
+
 console.log(`${passed}/${passed} passed`);

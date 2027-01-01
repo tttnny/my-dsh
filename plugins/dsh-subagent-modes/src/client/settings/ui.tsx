@@ -198,11 +198,6 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [tab]);
-  useEffect(() => {
-    if (defaultChoice === 'off') return;
-    if (tab !== defaultChoice) setTab(defaultChoice);
-  }, [defaultChoice]);
-
   const reasonText = (reason?: string) => {
     const key = `reason.${reason ?? 'other'}`;
     return Object.hasOwn(en, key) ? t(key as never) : t('reason.unknown');
@@ -519,13 +514,13 @@ export function JudgeDispatchPanel(props: PropsRuntime<'plugins.bundle.config'> 
       {statusPanel}
       {defaultModePanel}
       <SegmentedTabs items={[
-        { value: 'judge' as const, label: t('takeoverMode.judge'), id: 'judge-tab-judge', panelId: 'judge-panel-judge' },
-        { value: 'fixed' as const, label: t('takeoverMode.fixed'), id: 'judge-tab-fixed', panelId: 'judge-panel-fixed' },
-        { value: 'pstack' as const, label: t('tab.pstack'), id: 'judge-tab-pstack', panelId: 'judge-panel-pstack' },
+        { value: 'judge' as const, label: t('tab.judgeConfig'), id: 'judge-tab-judge', panelId: 'judge-panel-judge' },
+        { value: 'fixed' as const, label: t('tab.fixedConfig'), id: 'judge-tab-fixed', panelId: 'judge-panel-fixed' },
+        { value: 'pstack' as const, label: state.pstackDirty ? `${t('tab.pstack')} · ${t('pstack.unsavedShort')}` : t('tab.pstack'), id: 'judge-tab-pstack', panelId: 'judge-panel-pstack' },
       ]} value={tab} onChange={next => {
         void dispatchCardStore.flush();
         setTab(next);
-      }} label={t('tab.modes')} />
+      }} label={t('tab.modeConfig')} />
       <div className="dsh-judge-panel" role="tabpanel" id={`judge-panel-${tab}`} aria-labelledby={`judge-tab-${tab}`}>
         {tab === 'pstack' ? <PstackRolesPanel t={t} /> : tab === 'judge' ? judgePanel : fixedPanel}
       </div>

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 import { installDom, loadClientBundle, primitivesStub } from '../../../tools/lib/dom-harness.mjs';
+import { defaultPstackRoles } from '../src/pstack/roles.ts';
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -113,9 +114,9 @@ const primitives = primitivesStub({
   }),
   Tag: ({ children }) => createElement('span', null, children),
   CodeBlock: ({ code }) => createElement('pre', { 'data-code': code }, code),
-  SegmentedTabs: ({ items, value, onChange }) => createElement(
+  SegmentedTabs: ({ items, value, onChange, label }) => createElement(
     'div',
-    { role: 'tablist' },
+    { role: 'tablist', 'aria-label': label },
     items.map((item) => createElement(
       'button',
       { key: item.value, type: 'button', role: 'tab', 'aria-selected': item.value === value, onClick: () => onChange(item.value) },
@@ -340,7 +341,7 @@ await test('配置页「新会话默认模式」下拉列出四种选择，切�
     assert.equal(defaultModeSection().querySelector('#judge-takeover-label')?.textContent, zh['newSessionDefault.label']);
     assert.equal(control()?.textContent, zh['takeoverMode.judge']);
     assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.judgeDesc']);
-    assert.ok(defaultModeSection().compareDocumentPosition(container.querySelector('[role="tablist"]')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, '新会话默认模式在模式标签页上方');
+    assert.ok(defaultModeSection().compareDocumentPosition(container.querySelector('[role="tablist"]')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, '新会话默认模式在配置标签页上方');
 
     await click(control());
     let menu = defaultModeSection().querySelector('[role="menu"]');
@@ -356,7 +357,7 @@ await test('配置页「新会话默认模式」下拉列出四种选择，切�
     assert.equal(control()?.textContent, zh['takeoverMode.fixed']);
     assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.fixedDesc']);
     assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: 'fixed' }]);
-    assert.equal(modeTab(zh['takeoverMode.fixed']).getAttribute('aria-selected'), 'true', '切换默认模式后显示对应配置');
+    assert.equal(modeTab(zh['tab.judgeConfig']).getAttribute('aria-selected'), 'true', '切换默认模式不切配置页签');
 
     await click(control());
     menu = defaultModeSection().querySelector('[role="menu"]');
@@ -373,7 +374,7 @@ await test('配置页「新会话默认模式」下拉列出四种选择，切�
     assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.offDesc']);
     assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['enabled'], value: false }]);
     assert.equal(modeTab(zh['sessionToggle.stateOff']), undefined, '关闭不占标签页');
-    assert.equal(modeTab(zh['takeoverMode.judge']).getAttribute('aria-selected'), 'true', '关闭默认模式时仍可查看其他模式配置');
+    assert.equal(modeTab(zh['tab.judgeConfig']).getAttribute('aria-selected'), 'true', '关闭默认模式时保留当前配置页签');
 
     await click(control());
     menu = defaultModeSection().querySelector('[role="menu"]');
@@ -387,49 +388,51 @@ await test('配置页「新会话默认模式」下拉列出四种选择，切�
     assert.equal(control()?.textContent, zh['takeoverMode.pstack']);
     assert.equal(defaultModeSection().querySelector('.dsh-judge-mode-desc')?.textContent, zh['takeoverMode.pstackDesc']);
     assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['takeoverMode'], value: 'pstack' }]);
-    assert.equal(modeTab(zh['tab.pstack']).getAttribute('aria-selected'), 'true', '切换默认模式为 PStack 后显示 PStack 配置');
+    assert.equal(modeTab(zh['tab.judgeConfig']).getAttribute('aria-selected'), 'true', '切换默认模式为 PStack 也不切配置页签');
+    assert.equal(modeTab(zh['tab.pstack']).getAttribute('aria-selected'), 'false');
     assert.equal(container.querySelector(`[aria-label="${zh['ready.label']}"] strong`)?.textContent, zh['ready.pstack']);
   } finally {
     await act(async () => { hostUser = previous; publishHost(); });
   }
 });
 
-await test('配置页用模式标签页查看按任务类型指派、固定子代理模型与 PStack，不改变新会话默认模式', async () => {
+await test('配置页用配置标签页查看任务判断、固定模型与 PStack 席位，不改变新会话默认模式', async () => {
   const previous = hostUser;
   try {
     const tab = (label) => [...container.querySelectorAll('[role="tab"]')].find(node => node.textContent === label);
     const before = writes.length;
     const tabs = [...container.querySelectorAll('[role="tab"]')];
     assert.deepEqual(tabs.map(node => node.textContent), [
-      zh['takeoverMode.judge'], zh['takeoverMode.fixed'], zh['tab.pstack'],
+      zh['tab.judgeConfig'], zh['tab.fixedConfig'], zh['tab.pstack'],
     ]);
+    assert.equal(container.querySelector('[role="tablist"]')?.getAttribute('aria-label'), zh['tab.modeConfig']);
     assert.equal(tab(zh['sessionToggle.stateOff']), undefined, '关闭不占标签页');
-    assert.equal(tab(zh['takeoverMode.judge']).getAttribute('aria-selected'), 'true');
+    assert.equal(tab(zh['tab.judgeConfig']).getAttribute('aria-selected'), 'true');
     const status = container.querySelector(`[aria-label="${zh['ready.label']}"]`);
-    assert.ok(status.compareDocumentPosition(container.querySelector('[role="tablist"]')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, '共享就绪状态在模式标签页上方');
+    assert.ok(status.compareDocumentPosition(container.querySelector('[role="tablist"]')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, '共享就绪状态在配置标签页上方');
     assert.equal(defaultModeSection().querySelector('button.dsh-judge-mode-trigger')?.textContent, zh['takeoverMode.judge']);
     assert.ok(judgeSection());
     assert.equal(fixedSection(), null);
-    assert.ok(logPanel(), '按任务类型指派标签页显示日志');
+    assert.ok(logPanel(), '任务判断标签页显示日志');
 
-    await click(tab(zh['takeoverMode.fixed']));
-    assert.equal(tab(zh['takeoverMode.fixed']).getAttribute('aria-selected'), 'true');
+    await click(tab(zh['tab.fixedConfig']));
+    assert.equal(tab(zh['tab.fixedConfig']).getAttribute('aria-selected'), 'true');
     assert.equal(writes.length, before, '切换标签页只改变显示，不写默认模式');
     assert.equal(defaultModeSection().querySelector('button.dsh-judge-mode-trigger')?.textContent, zh['takeoverMode.judge']);
     assert.ok(fixedSection());
     assert.equal(judgeSection(), null);
-    assert.equal(logPanel(), null, '固定模式不显示日志');
+    assert.equal(logPanel(), null, '固定模型不显示日志');
 
-    await click(tab(zh['takeoverMode.judge']));
-    assert.equal(writes.length, before, '返回按任务类型指派标签页不写默认模式');
+    await click(tab(zh['tab.judgeConfig']));
+    assert.equal(writes.length, before, '返回任务判断标签页不写默认模式');
     assert.ok(judgeSection());
     assert.ok(logPanel());
 
     await click(tab(zh['tab.pstack']));
     assert.ok(container.querySelector('.dsh-pstack-role'));
-    assert.equal(logPanel(), null, 'PStack 标签页不显示日志');
-    assert.equal(writes.length, before, 'PStack 标签页不写默认模式');
-    await click(tab(zh['takeoverMode.judge']));
+    assert.equal(logPanel(), null, 'PStack 席位标签页不显示日志');
+    assert.equal(writes.length, before, 'PStack 席位标签页不写默认模式');
+    await click(tab(zh['tab.judgeConfig']));
   } finally {
     await act(async () => { hostUser = previous; publishHost(); });
   }
@@ -439,13 +442,13 @@ await test('模式配置项分标签页显示，固定模型只在固定标签�
   const previous = hostUser;
   try {
     const tab = (label) => [...container.querySelectorAll('[role="tab"]')].find(node => node.textContent === label);
-    if (tab(zh['takeoverMode.judge']).getAttribute('aria-selected') !== 'true') await click(tab(zh['takeoverMode.judge']));
+    if (tab(zh['tab.judgeConfig']).getAttribute('aria-selected') !== 'true') await click(tab(zh['tab.judgeConfig']));
     assert.ok(judgeSection());
     assert.ok(rowsSection());
     assert.ok(logPanel());
     assert.equal(fixedSection(), null);
 
-    await click(tab(zh['takeoverMode.fixed']));
+    await click(tab(zh['tab.fixedConfig']));
     const fixed = () => fixedSection().querySelector('.dsh-judge-fixed-model');
     assert.ok(fixed());
     assert.ok(fixedSection().textContent.includes(zh['fixedModel.desc']));
@@ -467,7 +470,7 @@ await test('模式配置项分标签页显示，固定模型只在固定标签�
     await click(buttonIn(fixed(), 'High'));
     assert.equal(writes.length, unchanged, '重复选择当前模型或强度不写入');
 
-    await click(tab(zh['takeoverMode.judge']));
+    await click(tab(zh['tab.judgeConfig']));
     assert.ok(judgeSection());
     assert.equal(fixedSection(), null);
   } finally {
@@ -499,9 +502,9 @@ await test('配置、规则与固定模型各有对应操作，继续自动保�
   assert.ok(buttonIn(rowsSection(), zh['rows.add']));
   assert.ok(judgeSection().textContent.includes(zh['judge.notTested']));
   assert.ok(judgeSection().textContent.includes(zh['write.saved']));
-  await click(modeTab(zh['takeoverMode.fixed']));
+  await click(modeTab(zh['tab.fixedConfig']));
   assert.ok(fixedSection().querySelector('.dsh-judge-fixed-model'));
-  await click(modeTab(zh['takeoverMode.judge']));
+  await click(modeTab(zh['tab.judgeConfig']));
 });
 
 await test('没读取官方授权也能按 DSH 模型目录显示可用规则数', () => {
@@ -540,6 +543,7 @@ await test('就绪只显示一行，未满足项带「前往」并聚焦对应�
   } finally {
     await act(async () => { hostUser = previous; publishHost(); });
   }
+  await click(modeTab(zh['tab.judgeConfig']));
 });
 
 await test('文字格离开才写，写的是这一格的新值', async () => {
@@ -981,7 +985,7 @@ const appliedTypeKey = '74346857-f5d9-4e48-8e57-f5fce934ae80';
 const keptTypeKey = '866a58f2-9781-4dac-bf42-49f24e926732';
 
 await test('日志首次读取时给出状态，读到后显示最近 10 条的范围和恢复提示', async () => {
-  if (modeTab(zh['takeoverMode.judge']).getAttribute('aria-selected') !== 'true') await click(modeTab(zh['takeoverMode.judge']));
+  if (modeTab(zh['tab.judgeConfig']).getAttribute('aria-selected') !== 'true') await click(modeTab(zh['tab.judgeConfig']));
   assert.equal(logPanel().querySelector('.dsh-judge-log-message[role=status]')?.textContent, zh['log.loading']);
   assert.equal(buttonIn(logPanel(), zh['log.refreshing'])?.disabled, true);
   await act(async () => firstLog.resolve(logOk([
@@ -1514,28 +1518,97 @@ await test('正文开关按已保存的状态显示，拒绝写入只在日志�
 
 await test('PStack 页签编辑 9 个角色席位并保存 pstackRoles', async () => {
   const tab = (label) => [...container.querySelectorAll('[role="tab"]')].find(node => node.textContent === label);
+  const pstackTab = () => [...container.querySelectorAll('[role="tab"]')].find(node => node.textContent?.startsWith(zh['tab.pstack']));
   await click(tab(zh['tab.pstack']));
-  const roles = [...container.querySelectorAll('.dsh-pstack-role')];
-  assert.equal(roles.length, 9);
-  const first = roles[0];
+  const roles = () => [...container.querySelectorAll('.dsh-pstack-role')];
+  assert.equal(roles().length, 9);
+  const first = roles()[0];
+  assert.equal(container.querySelector('.dsh-pstack-savebar'), null, '干净状态不显示保存栏');
+  assert.equal(first.querySelectorAll('.dsh-pstack-seat').length, 0, '角色默认收起，先看用途和当前路线');
+  assert.ok(first.textContent.includes(zh['pstack.role.feature-refactoring.name']));
+  assert.ok(first.textContent.includes(zh['pstack.role.feature-refactoring.desc']));
+  assert.ok(first.textContent.includes(zh['pstack.inherit']));
+  assert.equal(first.querySelector('input[type="checkbox"]'), null, '继承父模型不再用开关表达');
+  await click(buttonIn(first, zh['pstack.edit']));
   assert.equal(first.querySelectorAll('.dsh-pstack-seat').length, 1);
-  assert.equal(first.querySelector('input[type="checkbox"]').checked, true, '默认继承父模型');
-  assert.match(first.querySelector('input[type="checkbox"]').getAttribute('aria-label') ?? '', /feature-refactoring/);
+  assert.equal(first.querySelector('.dsh-pstack-role-summary'), null, '展开后不再重复显示路线摘要');
+  assert.equal(first.querySelector('.dsh-pstack-seat-actions'), null, '单席位不显示移动和删除图标');
+  const modelButton = first.querySelector(`button[aria-label*="${zh['pstack.model']}"]`);
+  assert.match(modelButton?.getAttribute('aria-label') ?? '', new RegExp(zh['pstack.inherit']));
+  await click(modelButton);
+  const modelMenu = container.querySelector('[role="menu"]');
+  const modelSearch = modelMenu.querySelector(`[aria-label="${zh['rows.modelSearch']}"]`);
+  assert.ok(modelSearch, '模型菜单带搜索框');
+  await type(modelSearch, 'does not exist');
+  assert.equal(modelMenu.querySelectorAll('button[role="menuitem"]:not([data-menu-footer])').length, 0, '搜索时先隐藏父模型选项，便于显示无匹配');
+  assert.ok(modelMenu.textContent.includes(zh['rows.modelSearchEmpty']));
+  await type(modelSearch, '');
+  const modelItems = [...modelMenu.querySelectorAll('button[role="menuitem"]')];
+  assert.ok(modelItems.some(item => item.textContent === zh['pstack.inherit']), '模型菜单提供跟随父模型选项');
+  const picked = modelItems.find(item => item.textContent === 'DeepSeek');
+  assert.ok(picked, '模型菜单直接列出具体模型');
+  await click(picked);
+  assert.ok(first.querySelector(`button[aria-label*="${zh['pstack.effort']}"]`), '指定模型后才出现推理强度');
+  const selectedModelButton = first.querySelector(`button[aria-label*="${zh['pstack.model']}"]`);
+  assert.equal(selectedModelButton?.textContent, 'DeepSeek', 'PStack 模型按钮只显示模型名');
+  assert.match(selectedModelButton?.getAttribute('title') ?? '', /Magpie/);
+  assert.match(selectedModelButton?.getAttribute('aria-label') ?? '', /Magpie/);
+  assert.equal(pstackTab()?.textContent, `${zh['tab.pstack']} · ${zh['pstack.unsavedShort']}`, '有草稿时页签显示未保存');
+  assert.ok(container.querySelector('.dsh-pstack-savebar')?.textContent.includes(zh['pstack.unsaved']), '有草稿时出现保存栏');
   await click(buttonIn(first, zh['pstack.addSeat']));
   assert.equal(first.querySelectorAll('.dsh-pstack-seat').length, 2);
-  await click(tab(zh['takeoverMode.judge']));
-  await click(tab(zh['tab.pstack']));
-  const reopened = [...container.querySelectorAll('.dsh-pstack-role')][0];
+  assert.ok(first.querySelector('.dsh-pstack-seat-actions'), '多席位时才显示移动和删除图标');
+  await click(tab(zh['tab.judgeConfig']));
+  assert.equal(pstackTab()?.textContent, `${zh['tab.pstack']} · ${zh['pstack.unsavedShort']}`, '切走后未保存标记仍在');
+  await click(pstackTab());
+  const reopened = roles()[0];
+  assert.equal(reopened.querySelectorAll('.dsh-pstack-seat').length, 0, '切换页签保留草稿但收起编辑区');
+  assert.ok(reopened.textContent.includes(zh['pstack.seatCountMixed'].replace('{n}', '2').replace('{routed}', '1')));
+  await click(buttonIn(reopened, zh['pstack.edit']));
   assert.equal(reopened.querySelectorAll('.dsh-pstack-seat').length, 2, '切换页签保留未保存草稿');
   await click(buttonByText(zh['pstack.save']));
   const last = writes.at(-1);
   assert.equal(last?.[0]?.path?.[0], 'pstackRoles');
   assert.equal(last[0].value['feature-refactoring'].length, 2);
+  assert.equal(last[0].value['feature-refactoring'][0].inherit, false);
+  assert.equal(last[0].value['feature-refactoring'][0].model, 'deepseek/deepseek-flash');
   assert.equal(last[0].value['feature-refactoring'][1].inherit, true);
+  assert.ok(container.querySelector('.dsh-pstack-savebar')?.textContent.includes(zh['pstack.saved']), '保存后底部短暂显示已保存');
+  assert.equal(pstackTab()?.textContent, zh['tab.pstack'], '保存后页签去掉未保存标记');
+  await click(buttonByText(zh['pstack.reset']));
+  assert.ok(buttonByText(zh['pstack.resetConfirm']), '恢复需要二次确认');
+  await click(buttonIn(roles()[0], zh['pstack.collapse']));
+  assert.ok(buttonByText(zh['pstack.reset']), '展开或收起角色会解除恢复确认');
   await click(buttonByText(zh['pstack.reset']));
   await click(buttonByText(zh['pstack.resetConfirm']));
   assert.equal(writes.at(-1)?.[0]?.value?.['feature-refactoring']?.length, 1, '确认恢复后直接保存默认席位');
-  await click(tab(zh['takeoverMode.judge']));
+  assert.equal(writes.at(-1)?.[0]?.value?.['feature-refactoring']?.[0]?.inherit, true);
+  await click(tab(zh['tab.judgeConfig']));
+});
+
+await test('PStack 收起角色显示问题计数和修正入口', async () => {
+  const previous = hostUser;
+  try {
+    const roles = defaultPstackRoles();
+    roles['bug-fix'] = [{ inherit: false, provider: 'magpie', model: 'missing-model', effort: '' }];
+    await act(async () => {
+      hostUser = { ...previous, pstackRoles: roles };
+      publishHost();
+    });
+    const tab = (label) => [...container.querySelectorAll('[role="tab"]')].find(node => node.textContent === label);
+    await click(tab(zh['tab.pstack']));
+    const role = [...container.querySelectorAll('.dsh-pstack-role')].find(node => node.querySelector('code')?.textContent === 'bug-fix');
+    assert.ok(role);
+    assert.equal(role.querySelector('.dsh-pstack-role-issue')?.textContent, zh['pstack.roleIssueCount'].replace('{n}', '1'));
+    const fix = buttonIn(role, zh['pstack.reviewIssues']);
+    assert.ok(fix, '收起角色直接提供修正入口');
+    await click(fix);
+    assert.equal(role.querySelectorAll('.dsh-pstack-seat').length, 1);
+    assert.ok(role.querySelector('.dsh-pstack-issue')?.textContent.includes(zh['pstack.invalidModelUnavailable']));
+    assert.equal(role.querySelector('.dsh-pstack-role-summary'), null, '展开后不再显示摘要');
+  } finally {
+    await act(async () => { hostUser = previous; publishHost(); });
+  }
 });
 
 await act(async () => { reactRoot.unmount(); });
