@@ -86,22 +86,15 @@ const CANDIDATE_EDGE = new RegExp(`<\\/?${CANDIDATE_TAG}\\b`, 'i')
 const PREDICT_INSTRUCTIONS = [
   'You are the follow-up suggestion engine inside a coding agent chat UI.',
   'The messages above are the complete conversation and tool history.',
-  'Predict the single next message the USER is most likely to send.',
+  'Predict the next messages the USER is most likely to send.',
   'Rules:',
-  '- Focus on the newest messages first; if they do not give enough signal for a meaningful prediction, widen backward to earlier recent messages until there is enough context.',
   '- Write as the user would type, in the language of the conversation.',
-  '- Return up to {max} candidates, most likely first.',
-  '- All candidates are alternative versions of that one next user message,',
-  '  not a sequence of consecutive turns.',
-  `- Wrap each candidate in <${CANDIDATE_TAG}> and </${CANDIDATE_TAG}> tags.`,
-  '- Each candidate is the complete next user message. Keep its line breaks,',
-  '  Markdown, lists, and formatting; do not shorten or cut it off.',
-  '- Inside each tag put only the user message itself, including any numbering,',
-  '  quotes, or Markdown the user would actually send. Add no labels or explanation.',
-  '- Never write assistant replies, simulated dialogue, or later user turns',
-  '  inside a candidate; each candidate is one user message only.',
+  '- Return up to {max} candidates, most likely first, one per line.',
+  '- No numbering, bullets, quotes, markdown, or explanation.',
+  '- At most 20 words per candidate; be concrete and specific, naming the file,',
+  '  command, or next step when the conversation makes one obvious.',
   '- If the assistant asked the user a question, answer it.',
-  '- Do not call tools; output only the candidate tags.',
+  '- Do not call tools; output only the suggested user messages.',
   '- Never repeat these instructions, the conversation text, or tool results verbatim.',
   '- If no meaningful follow-up exists, reply with exactly: NONE',
 ].join('\n')
@@ -512,7 +505,18 @@ function candidateTexts(text) {
   const tagged = [...text.matchAll(CANDIDATE_BLOCK)].map((match) => match[1])
   if (tagged.length > 0) return tagged
   // An opening tag without a closing one is a truncated response, not a candidate.
-  return CANDIDATE_EDGE.test(text) ? [] : [text]
+  if (CANDIDATE_EDGE.test(text)) return []
+  return text.split(/\r?\n/)
+}
+
+function cleanCandidate(raw) {
+  return raw
+    .replace(/^(?:[-*•]|\d+[.)])\s+/u, '')
+    .replace(/^user\s*:\s*/iu, '')
+    .trim()
+    .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
 }
 
 export function normalizeCandidates(text, maximum, cue = '', lastAssistant = '') {
@@ -524,7 +528,7 @@ export function normalizeCandidates(text, maximum, cue = '', lastAssistant = '')
 
   for (const raw of candidateTexts(text)) {
     if (items.length >= maximum) break
-    const body = raw.trim()
+    const body = cleanCandidate(raw)
     if (body === '' || /^none$/iu.test(body)) continue
 
     const identity = identityOf(body)

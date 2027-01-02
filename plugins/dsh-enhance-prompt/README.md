@@ -75,14 +75,14 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 宿主复用主会话的完整请求前缀，并在 history 末尾追加一条 user 预测指令：
 
-- `next`：只在最近一条消息是助手回复时工作；预测用户接下来最可能发送的单条下一条消息。指令要求从最新消息开始聚焦，最新消息不足以推断时再逐步向前扩展上下文；多条候选是这同一条消息的不同备选，指令明确禁止把助手回复、模拟对话或后续多轮消息写进同一条候选。
+- `next`：只在最近一条消息是助手回复时工作；预测用户接下来最可能发送的下一条消息，按旧规则每行给出一个简洁候选。
 - 前缀由 `session.deriveMessages()`、`session.requestHeader()?.tools` 与 `session.toolHistory()` 组成；不改写 system 消息，也不把预测指令放进 `system` 参数。
 - 宿主在助手消息落定时记下会话序号。等待或准备调用期间若序号发生变化，本轮跳过预测；同一轮紧随助手消息的 `step/end`、`turn/end` 与时间线报告不改变对话内容，可继续预测。只有显式配置 `predict.provider` / `predict.model` 时才切换到自定义路由。
 - 预测中输入框显示「正在预测中……」；有预测结果时，输入框为空就整句以灰色显示，输入与候选开头一致时只把未输入的后缀以灰色接在后面；草稿含换行（`Shift+Enter` 产生的 `<br>` 或独立段落）时同样按换行拼接后比对前缀。草稿非空时要求光标确认在草稿末尾；光标还没落进输入框时按未聚焦处理，所以点进输入框不会让提示闪一下。
 - 宿主监听 `session/event`：带正文且没有工具调用的 `assistant/message` 一落定，即在该回合的持久化 KV 存储里先写一条 `pending` 记录，再调用模型；`turn/end` 仍按完成 / 最大 token 的规则兜底（已有记录会挡住重复调用）。结果按 `sessionId + turn` 落盘为 `ready`、`none` 或 `error`。
 - 预测过程中关闭浏览器或整个 Web 界面都不影响宿主任务；重新打开页面时会从 `/enhance-prompt/prediction` 读回持久化结果。无头运行同样走宿主事件触发，并在 `agent/turn-stopping` 等待预测落盘，不需要浏览器参与；若事件 `payload.signal` 提供，会把该取消信号接入预测任务（取消内部任务 controller，与 `predict.timeoutMs` 超时 signal 一并传给 `prepareCall`/流请求），在 `finally` 移除监听器，监听器本身返回 `undefined`，不改变 serial 返回值契约。
 - 预测调用超时或模型故障会持久化为 `error`，输入框显示「预测请求错误」，错误文字旁有一个 22px 高的小「重试」按钮（复用 locale `retry` 文案）。仅当错误原因为 `model-unavailable` 时，「重试」前还会多一个同规格的「配置模型」按钮：点击通过官方 `pluginNavigation.openBundle('@lynn123411/dsh-enhance-prompt')` 打开插件详情的「设置」tab，不切换当前会话；宿主未提供 `pluginNavigation` 时不渲染该按钮，其他错误仍只有「重试」。错误文字与按钮渲染在独立图层上，外层 `pointer-events: none`、按钮 `pointer-events: auto`，不再塞在 `aria-hidden`、`pointer-events: none` 的排版副本里；草稿非空或编辑器聚焦时按原规则收起，不遮挡输入。点击「重试」后客户端先本地切到 `pending`（显示「正在预测中……」），同时向 `/enhance-prompt/prediction` POST `{ sessionId, action: 'retry', turn }`，响应后再驱动一次状态轮询。同一 ACP 会话已有时间线或增强请求时，先等待它们结束，再启动预测计时。等候超过 25 秒、进入新一轮或宿主重启中断时，过期预测以 `none` 结束，不自动重发。
-- 模型输出按 `<candidate>` 标签逐条清理：去掉首尾空白，跳过 `NONE`、重复项、提示词自身的标签和任务句；候选正文原样保留（包括引号和编号）。
+- 模型输出按行清理：去编号/项目符号、引号、`user:` 前缀，跳过 `NONE`、重复项、提示词自身的标签和任务句；兼容模型自行用 `<candidate>` 标签包裹的候选，按标签逐条清理，被截断的标签不展示半截候选。
 - 持久化存储按 session 维护最新记录索引，`/prediction` 直接读索引，只返回回合号等于当前回合的记录；回合号大于当前回合的记录不会展示，没有对应记录时返回 `waiting` 或 `idle` 状态。每个 session 只保留最近 20 回合（`PREDICTION_RETENTION_TURNS`），更老的记录在新结果落盘或启动恢复时从内存和 KV 删除，旧的记录键与记录内容格式仍可读取并在原地更新。
 
 浏览器半边把宿主持久化的快照当作唯一事实来源（除用户手动点击「重试」触发宿主重跑外不改动宿主状态）：显示什么完全由「快照 + 草稿 + 光标是否在末尾」推导出来。光标有三种状态：在末尾、不在末尾、未知（选区还没落进输入框）；只有「不在末尾」和「未知」会让非空草稿收起建议。Tab 采纳只把后缀写进草稿，不改任何状态，所以采纳后删掉一个字符或清空草稿，同一条建议会立刻回来。Alt+↓ / Alt+↑ 只改当前候选序号，换回合时归零。
@@ -121,7 +121,7 @@ dsh plugin --profile web add @lynn123411/dsh-enhance-prompt
 
 **预测**复用主会话前缀，不写会话：
 
-- `next` 的末尾预测指令要求按对话语言预测用户最可能发送的单条下一条消息，从最新消息开始聚焦，最新消息不足以推断时再逐步向前扩展上下文；用 `<candidate>...</candidate>` 包住每个候选（最多 `maxSuggestions` 条，为同一条消息的不同备选，严禁写入助手回复或多轮模拟对话）：候选是完整的用户消息，保留换行、列表与 Markdown，不限制词数或字符数；未用标签包裹时，整段文本作为一条候选。
+- `next` 的末尾预测指令要求按对话语言预测用户最可能发送的下一条消息，每行一个候选（最多 `maxSuggestions` 条），候选不超过 20 词、不带编号/项目符号/引号/Markdown/解释，并尽量点明文件、命令或下一步；输出按行解析，兼容用 `<candidate>` 标签包裹的候选。
 - 预测沿用主会话的 system、tools、toolHistory 与派生消息，然后在末尾追加预测指令。默认沿用主会话模型和思考强度，默认只返回 1 个候选，可在配置卡中修改候选数量（1–5）。
 
 ## 限制
@@ -152,7 +152,7 @@ cd plugins/dsh-enhance-prompt && pnpm check
 
 - `templates.test.mjs`：两份增强模板的 sha256 与字节数、占位符替换、trim/剥引号、合并配置的默认值与钳制、推理档位回退、错误分类、模型路线优先级。
 - `host.test.mjs`：增强路由的匿名 401、非 owner 403 且业务回调未执行、owner 流式成功、会话模型回退、`max-tokens` 不写半截、provider 错误分类、超时、缺少模型、客户端断开中止、请求形状校验；测试替身按真实契约对同一 prepared call 的第二次 `stream()` 抛 `INVALID_PREPARED_CALL`，覆盖自动修复重新 `prepareCall`、前缀不变、`reset` 事件以及修复准备失败的错误事件。
-- `predict.test.mjs`：只保留状态路由的断言、持久化状态接口的 owner 校验与请求校验、手动重试成功/再次失败/并发去重/非错误忽略、单数提示词约束、最新消息聚焦指令、当前回合校验（不返回回合号大于当前回合的记录）、会话缺失与无模型路线、候选清理、完整前缀与末尾指令、预测档位（含 `xhigh`）与终止原因、`assistant/message` 落定即触发且只触发一次、关闭开关、错误状态落盘、无 Web 服务的 headless 组合及 `turn-stopping` 外部 signal 取消与监听清理。
+- `predict.test.mjs`：只保留状态路由的断言、持久化状态接口的 owner 校验与请求校验、手动重试成功/再次失败/并发去重/非错误忽略、原始单行精简指令约束、当前回合校验（不返回回合号大于当前回合的记录）、会话缺失与无模型路线、候选清理、完整前缀与末尾指令、预测档位（含 `xhigh`）与终止原因、`assistant/message` 落定即触发且只触发一次、关闭开关、错误状态落盘、无 Web 服务的 headless 组合及 `turn-stopping` 外部 signal 取消与监听清理。
 - `prediction-store.test.mjs`：按 `sessionId + turn` 的幂等写入、`retry` 原位替换错误记录且拒绝覆盖 `pending`、重新打开读取最新结果、过期 `pending` 恢复为无建议并保留中断原因、按 session 的最新索引、最近 20 回合保留与 KV 删除、旧记录键兼容、KV 后端选择与脏记录清理。
 - `settings.test.mjs`：设置读写合并、`{ values, defaults, ranges, efforts }` 响应形状、数值/字段/模型校验、`xhigh` 放行、旧 `predict.nextEnabled` 迁移与保存清理、模型目录失败、非 owner、缺 configEditor、写入失败。
 - `client.test.mjs`：三处座位注册（预测幽灵、增强按钮、配置卡）、增强四态、HoverCard 包装与回退、流式预览逐字追加与修复 `reset`、停止、复制、替换草稿（引用/附件也可替换，含引用时显示提示）、草稿变更与错误处理、SSE 解析、首行 Switch 草稿保存、`modelDirectories` 缓存优先与下拉惰性加载、错误重试按钮独立渲染与成功/失败分支、`model-unavailable` 的「配置模型」入口与无 `pluginNavigation` 时隐藏、配置控件和提交字段校验、设置快照发布、预测轮询退避/上限/隐藏暂停、预测快照、快照合并、显示推导、候选快捷键提示、副本复制的排版属性、插件改名后的中文文案、错误文案。

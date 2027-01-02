@@ -467,46 +467,40 @@ test('an empty Session route settles as none without calling the model', async (
   assert.equal(calls, 0)
 })
 
-test('candidate normalisation keeps messages intact and filters NONE and echoes', () => {
+test('candidate normalisation strips line markers, quotes and filters NONE and echoes', () => {
   assert.deepEqual(normalizeCandidates(' 完整消息 ', 1), ['完整消息'])
   assert.deepEqual(normalizeCandidates('NONE', 5), [])
   assert.deepEqual(
     normalizeCandidates('A long assistant reply that is at least forty characters long\n', 5, '', 'A long assistant reply that is at least forty characters long'),
     [],
   )
-  assert.deepEqual(normalizeCandidates('first\nsecond\nthird\n', 2), ['first\nsecond\nthird'])
+  assert.deepEqual(normalizeCandidates('first\nsecond\nthird\n', 2), ['first', 'second'])
+  assert.deepEqual(normalizeCandidates('1. first\n- second\nuser: third\n"fourth"\n', 5), ['first', 'second', 'third', 'fourth'])
 })
 
-test('candidate normalisation keeps complete multiline messages and tagged candidates', () => {
-  assert.deepEqual(normalizeCandidates(MULTILINE_CANDIDATE, 1), [MULTILINE_CANDIDATE])
-  assert.deepEqual(normalizeCandidates('第一条\n第二条\n第三条', 5), ['第一条\n第二条\n第三条'])
+test('candidate normalisation splits lines and still accepts tagged candidates', () => {
+  assert.deepEqual(normalizeCandidates('第一条\n第二条\n第三条', 5), ['第一条', '第二条', '第三条'])
   assert.deepEqual(
-    normalizeCandidates(`<candidate>${MULTILINE_CANDIDATE}</candidate>\n<candidate>第二条\n第二行</candidate>`, 5),
-    [MULTILINE_CANDIDATE, '第二条\n第二行'],
+    normalizeCandidates('<candidate>Try this</candidate>\n<candidate>Second idea</candidate>', 5),
+    ['Try this', 'Second idea'],
   )
   assert.deepEqual(normalizeCandidates('<candidate>NONE</candidate><candidate>好</candidate>', 5), ['好'])
   assert.deepEqual(normalizeCandidates('<candidate>被截断的候选', 1), [])
-  assert.deepEqual(normalizeCandidates('<candidate>user: 完整消息</candidate>', 1), ['user: 完整消息'])
-  assert.deepEqual(normalizeCandidates('<candidate>"完整消息"</candidate>', 1), ['"完整消息"'])
-  const echoed = '一'.repeat(20) + '\n' + '二'.repeat(20)
+  assert.deepEqual(normalizeCandidates('<candidate>user: 完整消息</candidate>', 1), ['完整消息'])
+  assert.deepEqual(normalizeCandidates('<candidate>"完整消息"</candidate>', 1), ['完整消息'])
+  const echoed = '一'.repeat(40)
   assert.deepEqual(normalizeCandidates(echoed, 1, '', echoed), [])
   assert.deepEqual(normalizeCandidates('a'.repeat(700), 1), ['a'.repeat(700)])
 })
 
-test('the prediction instruction asks for complete messages and drops the word cap', () => {
-  assert.match(PREDICT_INSTRUCTIONS, /<candidate>/)
-  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /20 words|one per line|At most/i)
-})
-
-test('the prediction instruction asks for one next user message and alternative candidates only', () => {
-  assert.match(PREDICT_INSTRUCTIONS, /single next message/)
-  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /next messages|messages the USER is most likely/)
-  assert.match(PREDICT_INSTRUCTIONS, /alternative versions of that one next user message/)
-  assert.match(PREDICT_INSTRUCTIONS, /Never write assistant replies, simulated dialogue, or later user turns/)
-  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /assistant messages|next assistant/)
-  assert.match(PREDICT_INSTRUCTIONS, /Focus on the newest messages first/)
-  assert.match(PREDICT_INSTRUCTIONS, /widen backward to earlier recent messages/)
-  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /revive an earlier topic/)
+test('the prediction instruction restores the original one-per-line concise rules', () => {
+  assert.match(PREDICT_INSTRUCTIONS, /Predict the next messages the USER is most likely to send\./)
+  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /<candidate>/)
+  assert.match(PREDICT_INSTRUCTIONS, /Return up to \{max\} candidates, most likely first, one per line\./)
+  assert.match(PREDICT_INSTRUCTIONS, /No numbering, bullets, quotes, markdown, or explanation\./)
+  assert.match(PREDICT_INSTRUCTIONS, /At most 20 words per candidate/)
+  assert.match(PREDICT_INSTRUCTIONS, /output only the suggested user messages/)
+  assert.doesNotMatch(PREDICT_INSTRUCTIONS, /single next message|alternative versions|Never write assistant replies|Focus on the newest messages/)
 })
 
 test('buildPredictionRequest keeps the full prefix and appends the instruction', () => {
@@ -591,22 +585,22 @@ test('a completed turn triggers exactly one host prediction without any client r
   assert.equal(calls, 1)
 })
 
-test('host prediction keeps a complete multiline candidate and sends the tagged instruction', async () => {
+test('host prediction keeps a concise candidate and sends the one-per-line instruction', async () => {
   const capture = {}
   const session = sessionOf([
     { role: 'user', content: [{ type: 'text', text: 'hello' }] },
     { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] },
   ], 4)
-  const full = MULTILINE_CANDIDATE
   const routes = mount({
     session,
-    prepareCall: (options) => streamCall(`<candidate>${full}</candidate>\n`, capture)(options),
+    prepareCall: (options) => streamCall('继续修复这个测试\n', capture)(options),
   })
   emitTurnEnd(routes, session, 2)
-  assert.deepEqual(await waitForPrediction(routes), { status: 'ready', turn: 2, items: [full] })
+  assert.deepEqual(await waitForPrediction(routes), { status: 'ready', turn: 2, items: ['继续修复这个测试'] })
   const instruction = capture.request.messages.at(-1).content[0].text
-  assert.match(instruction, /<candidate>/)
-  assert.doesNotMatch(instruction, /20 words/)
+  assert.match(instruction, /one per line/)
+  assert.match(instruction, /20 words per candidate/)
+  assert.doesNotMatch(instruction, /<candidate>/)
 })
 
 test('a finished assistant message starts one host prediction before turn/end', async () => {
