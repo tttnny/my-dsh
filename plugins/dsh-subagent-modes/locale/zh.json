@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "子代理模式",
-    "description": "按任务为子代理选模型和推理等级，固定到同一个模型，或为当前会话开启 PStack。PStack 只在该会话增加随包技能、角色席位路由、只读子代理和 pstack 委派工具，并隐藏原生委派工具；角色模型在插件设置页配置，不再使用 setup-pstack。其他 preset 和非 DSH agent 不受影响。",
+    "description": "按任务为子代理选模型和推理等级，固定到同一个模型，或为当前会话开启 PStack。PStack 只在该会话增加随包技能、角色席位路由、只读子代理和 pstack 委派工具，并隐藏原生委派工具；角色模型在插件设置页配置，不再使用 setup-pstack。PStack 不绑定 agent preset：PTC 与标准模式（非 PTC）都可按会话开启；未开启的会话不受影响，非 DSH agent 也不受影响。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

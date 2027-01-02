@@ -48,7 +48,7 @@
     <tr>
       <td rowspan="2"><b>🧠 Agent 工作流</b><br><i>面向模型与流程，随 profile 生效</i></td>
       <td><a href="./plugins/dsh-subagent-modes"><code>@lynn123411/dsh-subagent-modes</code></a></td>
-      <td><b>子代理模式</b><br>派工时可按判断模型或固定模型改写子代理的模型与思考强度，也可把 PStack 工作流设为新会话默认或按会话开启：随包技能、角色席位路由、只读沙箱与 pstack 委派工具。模型菜单里可直接切换关闭、按任务类型指派、固定子代理模型、PStack 四种；PStack 只在开启的会话生效，其他 preset 不受影响。</td>
+      <td><b>子代理模式</b><br>派工时可按判断模型或固定模型改写子代理的模型与思考强度，也可把 PStack 工作流设为新会话默认或按会话开启：随包技能、角色席位路由、只读沙箱与 pstack 委派工具。模型菜单里可直接切换关闭、按任务类型指派、固定子代理模型、PStack 四种；PStack 只在开启的会话生效，不改变 DSH 的 agent preset，PTC 与标准模式（非 PTC）都可按会话开启，未开启的会话保持该 preset 的原生工具调用方式。</td>
       <td><code>dsh plugin --profile web add @lynn123411/dsh-subagent-modes</code></td>
     </tr>
     <tr>

@@ -22,7 +22,7 @@
 - 不新增“试判断”。
 - 不在模型菜单的“子代理模式”里显示最近一次判断结果。
 - 不新增“判断失败时”配置项；判断失败、未匹配或无可用类型时继续退回 DSH 原生逻辑。
-- PStack 是可设为新会话默认、也可按会话覆盖的第四种互斥模式，不新增 preset、不全局注册技能或工具、不修改内置 preset；PStack 关闭时原 judge / 固定模型行为不变。
+- PStack 是可设为新会话默认、也可按会话覆盖的第四种互斥模式，不新增 preset、不全局注册技能或工具、不修改内置 preset；PStack 关闭时原 judge / 固定模型行为不变。PStack 不绑定 DSH agent preset：PTC 与标准模式（非 PTC）都可按会话开启；未开启的会话不注入 PStack 提示、工具或技能。
 - 保留旧 loader 行 id、设置命名空间、日志目录与 API 路径 `dsh-subagent-judge-dispatch`，只把包名改为 `@lynn123411/dsh-subagent-modes`，避免旧配置迁移。
 - PStack 技能随包维护 DSH 原生副本，保留用户手动 `/name` 触发与跨技能 `read`；不恢复 `setup-pstack`，不读写 `~/.agents/pstack-models.md`，角色模型只通过插件设置页配置。
 - PStack 子代理只启动 fresh，嵌套最多 2 层；角色、席位、类型与只读由 `pstack_subagent` 显式表达，原生委派工具在 PStack 会话内隐藏。

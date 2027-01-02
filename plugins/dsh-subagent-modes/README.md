@@ -8,7 +8,7 @@
 
 - **清单由你写**：每一行写一段判定依据，再从 DSH 的模型目录选模型与推理等级。菜单按提供方分组，可以搜索模型名和提供方。推理等级可以选「模型默认」，也可以指定档位。可以先保存未填完的规则，关掉、没填完或缺描述的规则都不参与判断。
 - **模型菜单二级设置**：模型菜单根列表里的「子代理模式」行显示当前选择和右箭头，点开后进入同一套二级设置 pane，直接切换本会话的四种选择：关闭、按任务类型指派、固定子代理模型、PStack，选择后整个菜单自动收起；会话开始后四个选项禁用并提示新建会话；并有「配置…」入口跳到本插件详情页，宿主没有插件导航服务时不显示该入口。
-- **PStack 模式**：只在选中该模式的会话中生效。PStack 会话会注册随包技能、角色席位提示和 `pstack_subagent` / `pstack_interrupt`，隐藏原生委派与模型发现工具，并按角色表设置子代理模型、只读沙箱和子代理类型。进入工作流仍由用户输入 `/poteto-mode`；插件不自动开启或固定 poteto 规则。
+- **PStack 模式**：只在选中该模式的会话中生效。PStack 不绑定 DSH agent preset：PTC 与标准模式（非 PTC）都可按会话开启；未开启的会话保持该 preset 的原生工具调用方式，不注入 PStack 提示、工具或技能。PStack 会话会注册随包技能、角色席位提示和 `pstack_subagent` / `pstack_interrupt`，隐藏原生委派与模型发现工具，并按角色表设置子代理模型、只读沙箱和子代理类型。进入工作流仍由用户输入 `/poteto-mode`；插件不自动开启或固定 poteto 规则。
 - **只改两样**：只改写子代理使用的模型与思考强度，不改名字、不改标题、不动主对话，其余一概沿用 DSH 原本的派工流程。
 - **判断永不打断派工**：判断和路线校验共用 5 秒。判断服务不可用、答复不符合清单、固定子代理模型不可用、校验失败或时间用完时，子代理沿用宿主已经解析好的路线。
 - **导入导出**：连接设置与任务类型各有一个导入导出菜单。粘贴 JSON 后先核对改动，确认后才写入。连接设置只导出服务地址和判断模型。
@@ -53,10 +53,10 @@ dsh plugin --profile web add @lynn123411/dsh-subagent-modes
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
-| `enabled` | true | 没有单独选择的会话是否默认开启判断。 |
+| `enabled` | true | 没有单独选择的会话是否按 `takeoverMode` 默认开启；关闭时为 `off`。 |
 | `takeoverMode` | `judge` | 三档模式：`judge` 按任务类型指派，调用判断服务选出类型并使用该类型规则配置的模型；`fixed` 固定子代理模型，所有子代理都使用 `fixedRoute`，不调用判断服务；`pstack` 让新会话默认进入 PStack 工作流，不运行判断服务或固定模型。 |
 | `forceRoute` | true | 「强制路由」开关，只在 `judge` 模式生效：开启时命中规则覆盖父智能体指定的模型；关闭时父智能体指定的模型优先，只在未指定时按任务类型判断。 |
-| `sessionOverrides` | `{}` | 会话 id 对应的模式选择，规范值为 `off`、`judge`、`fixed`、`pstack`，优先于 `enabled` 与 `takeoverMode` 的默认值；只在会话开始前由会话菜单写入，会话开始后选项禁用，运行时也不会给已开始的会话补挂或摘除 PStack 状态。旧值仍可读：`false` 等于 `off`，布尔 `true` 固定按 `judge` 处理（不随全局默认模式改变而漂移），旧版 `force` 与 `when-unspecified` 解析为 `judge` 并分别固定 `forceRoute` 为 `true` 与 `false`（`when-unspecified` 不会继承全局强制路由）；`judge` 跟随全局 `forceRoute`。切回默认值时通常删除该记录，若基础配置会恢复相反的值则保留明确选择。会话被删除时插件会移除对应记录；插件启动时也会清理持久化中已不存在的会话记录。 |
+| `sessionOverrides` | `{}` | 会话 id 对应的模式选择，规范值为 `off`、`judge`、`fixed`、`pstack`，优先于 `enabled` 与 `takeoverMode` 的默认值；只在会话开始前由会话菜单写入，会话开始后选项禁用；配置变化不会给已开始的会话补挂或摘除 PStack 状态，插件重载后的恢复见下文「PStack 模式」。旧值仍可读：`false` 等于 `off`，布尔 `true` 固定按 `judge` 处理（不随全局默认模式改变而漂移），旧版 `force` 与 `when-unspecified` 解析为 `judge` 并分别固定 `forceRoute` 为 `true` 与 `false`（`when-unspecified` 不会继承全局强制路由）；`judge` 跟随全局 `forceRoute`。切回默认值时通常删除该记录，若基础配置会恢复相反的值则保留明确选择。会话被删除时插件会移除对应记录；插件启动时也会清理持久化中已不存在的会话记录。 |
 | `logEnabled` | true | 判断结果写不写进日志文件。 |
 | `logDetails` | true | 是否为新日志保留任务正文和类型描述。 |
 | `endpointUrl` | 空 | 判断服务地址，按读者填的原样存，发请求时才补路径。 |
@@ -76,6 +76,10 @@ dsh plugin --profile web add @lynn123411/dsh-subagent-modes
 每个角色默认一个 `inherit-parent` 席位；多席位角色调用 `pstack_subagent` 时必须传 1 起始的 `seat`。工具参数为 `role`、`seat?`、`type?`（`general-purpose` / `poteto-agent` / `comment-sicko`）、`readonly?`、`reasoning_effort?`、`description`、`prompt`。模型与 provider 只能来自角色席位；单次只能覆盖思考强度。路由在启动前不可用时降级为父模型，并在工具结果中明确说明；无效的单次 effort 会直接报错。子代理只启动 fresh，嵌套最多 2 层。
 
 PStack 会话内隐藏原生 `subagent`、`subagent_fork`、`list_subagent_models`、`interrupt_agent`，保留 `list_agents`、`send_message`、`wait_agent`，并注册 `pstack_interrupt`。只读子代理拒绝写文件工具并设置 `read-only` 沙箱；`comment-sicko` 默认只读文件工具。随包技能只在这些会话注册，用户仍用 `/name` 手动触发；子技能用 `read <skill-root>/<name>/SKILL.md` 调用。插件不自动开启或固定 poteto 规则。
+
+PStack 与会话的 agent preset 无关：PTC（智能体模式）与 DSH 标准模式（`standard`，界面「传统模式」）都可按会话开启；PStack 只给选中的会话注册提示段、工具和技能 provider，未开启的会话保持该 preset 的原生工具调用方式，不会被注入或替换原生委派工具。
+
+插件重载后，新的运行实例会从已加载的 agent 恢复已开始的 PStack 会话：优先使用持久 `plugin:pstack/session` 记录，缺少记录时使用历史系统提示中的 active `pstack:mode` 段；除非该会话有明确的非 PStack `sessionOverrides`，否则重新注册 PStack 工具、提示段、技能 provider 和角色表。已经开始的非 PStack 会话不会被改成 PStack，已开始的 PStack 会话也不会因配置变化被摘除。
 
 PStack 技能由 `skills/pstack` 随包维护，是 DSH 原生改写版；`setup-pstack` 已删除，角色模型只通过本插件设置页配置。上游来源、更新步骤和检查脚本见 [`docs/pstack-upstream.md`](docs/pstack-upstream.md) 与 `UPSTREAM.json`。
 
@@ -174,7 +178,7 @@ cd plugins/dsh-subagent-modes && pnpm check
 - **`scripts/test-card.mjs`** 打的是 `src/`，守配置卡片状态机、先填密钥后换站点时的清理、失败的日志读取与重试、静默刷新、行提示单一来源、规则复制与批量启停、卸载清理与重挂、行标识在排序后保持不变，以及清单与判断服务设置的导入导出。
 - 配置标签页检查覆盖「新会话默认模式」下拉的四种选择与写入、三种配置标签页的切换不改默认模式、切换默认模式不跳配置页签、关闭不占标签页、共享就绪状态和默认模式位于标签页上方，以及日志只在「任务判断」标签页展示。`scripts/smoke-client.mjs` 检查构建后的样式，`scripts/test-render.mjs` 用宿主控件替身检查渲染和交互。实际尺寸和浮层定位仍需在浏览器里核对。
 - **`scripts/test-render.mjs`** 也用 React 和 jsdom 验证配置状态、就绪清单的「前往」聚焦、密钥站点变更提示、规则复制与批量启停、日志复制 JSON、窗口 focus 静默刷新、模型菜单根摘要（menuitem、data-model-menu-pane、状态与加载禁用、openPane）与同 key pane（四选一语义、初始焦点、配置按钮先 dismiss 再 openBundle、子代理隐藏与只读/锁定/失败逻辑、会话开始后禁用切换并提示新建会话）、PStack 角色席位编辑、收起角色修正入口、保存反馈与未保存页签标记、导入确认和日志筛选，并断言日志详情不再剥离 `Timeline:` 前缀。
-- **`scripts/test-pstack.mjs`** 验证 9 个固定角色、会话级 PStack 模式、随包技能与工具注册、角色席位路由、多席位校验、只读与人格策略、路由不可用降级、目录不可用时保留已保存路由、会话开始后不补挂或摘除 PStack 状态、缺少所需服务时安全跳过以及角色表设置读写。
+- **`scripts/test-pstack.mjs`** 验证 9 个固定角色、会话级 PStack 模式、随包技能与工具注册、角色席位路由、多席位校验、只读与人格策略、路由不可用降级、目录不可用时保留已保存路由、会话开始后不补挂或摘除 PStack 状态、空白会话配置变更补挂、插件重载后从持久记录或历史提示恢复已开始的 PStack 会话、缺少所需服务时安全跳过以及角色表设置读写。
 - **`assert-lib-untracked.mjs`**：`lib/` 是构建镜像，不入 git。
 
 要肉眼确认页面上的形态，用仓库的 `node tools/verify-client.mjs dsh-subagent-judge-dispatch --needle '<你新写的文案>'`。
