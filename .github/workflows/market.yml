@@ -46,7 +46,7 @@ jobs:
           package-manager-cache: false
 
       - name: Cache package dependencies and corepack
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             plugins/dsh-model-submenu/node_modules
