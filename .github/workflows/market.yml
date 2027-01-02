@@ -45,6 +45,14 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Cache package dependencies and corepack
+        uses: actions/cache@v4
+        with:
+          path: |
+            plugins/dsh-model-submenu/node_modules
+            ~/.cache/node/corepack
+          key: market-deps-${{ runner.os }}-${{ hashFiles('plugins/dsh-model-submenu/pnpm-lock.yaml') }}
+
       - name: Install the repository YAML parser
         working-directory: plugins/dsh-model-submenu
         run: corepack pnpm install --frozen-lockfile

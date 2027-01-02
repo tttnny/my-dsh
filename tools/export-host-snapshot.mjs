@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { loadTypescript } from './lib/dependency-policy.mjs';
 import { dshSourceDir, git, readSourceFile, sourceTag } from './lib/dsh-source.mjs';
-import { compareVersions, kernelFromInstallDir, readJson, repoRoot, resolvePackageDirFrom } from './lib/repo.mjs';
+import { caretRange, compareVersions, kernelBaselines, kernelFromInstallDir, readJson, repoRoot, resolvePackageDirFrom } from './lib/repo.mjs';
 
 export const SNAPSHOT_KEYS = [
   'dshVersion',
@@ -17,6 +17,7 @@ export const SNAPSHOT_KEYS = [
   'peerRequiredHostExports',
   'guideAddedCountBetweenTags',
   'lateGuidesOutsideRange',
+  'baselines',
 ];
 
 const DEFAULT_PLATFORM_MODULES = [
@@ -151,7 +152,18 @@ export function buildSourceSnapshot({ sourceDir, tag, fromTag, tsModule = loadTy
   const peerRequiredHostExports = extractPolicyMap(tsModule, policyText, 'PEER_REQUIRED_HOST_EXPORTS');
 
   const guides = extractGuidesBetweenTags(sourceDir, prevTag, tag);
-  const dshVersion = tag.startsWith('dsh-v') ? tag.slice(5) : (JSON.parse(readSourceFile(sourceDir, tag, 'apps/cli/package.json') ?? '{}').version ?? tag);
+  const cliText = readSourceFile(sourceDir, tag, 'apps/cli/package.json') ?? '{}';
+  const cliPkg = JSON.parse(cliText);
+  const dshVersion = tag.startsWith('dsh-v') ? tag.slice(5) : (cliPkg.version ?? tag);
+  const cliDeps = { ...cliPkg.dependencies, ...cliPkg.peerDependencies };
+  const baselines = {
+    dsh: dshVersion,
+    ...(typeof cliDeps['@deepseek-ai/cordis'] === 'string' ? { cordis: caretRange(cliDeps['@deepseek-ai/cordis']) } : {}),
+    ...(typeof cliDeps['@deepseek-ai/schemastery'] === 'string' ? { schemastery: caretRange(cliDeps['@deepseek-ai/schemastery']) } : {}),
+    ...(cliDeps['@deepseek-ai/cordis-plugin-include'] === undefined ? {} : { cordisInclude: cliDeps['@deepseek-ai/cordis-plugin-include'] }),
+    ...(cliDeps['@deepseek-ai/cordis-plugin-loader'] === undefined ? {} : { cordisLoader: cliDeps['@deepseek-ai/cordis-plugin-loader'] }),
+    ...(cliDeps['@deepseek-ai/cordis-plugin-group'] === undefined ? {} : { cordisGroup: cliDeps['@deepseek-ai/cordis-plugin-group'] }),
+  };
 
   return {
     dshVersion,
@@ -163,6 +175,7 @@ export function buildSourceSnapshot({ sourceDir, tag, fromTag, tsModule = loadTy
     peerRequiredHostExports,
     guideAddedCountBetweenTags: guides.count,
     lateGuidesOutsideRange: guides.late,
+    baselines,
   };
 }
 
@@ -222,6 +235,7 @@ export function buildInstalledSnapshot({ installDir, baselineSnapshotPath, tsMod
     peerRequiredHostExports: baseline.peerRequiredHostExports ?? {},
     guideAddedCountBetweenTags: baseline.dshVersion === kernel.version ? (baseline.guideAddedCountBetweenTags ?? 0) : 0,
     lateGuidesOutsideRange: baseline.dshVersion === kernel.version ? (baseline.lateGuidesOutsideRange ?? []) : [],
+    baselines: Object.fromEntries(Object.entries(kernelBaselines(kernel)).filter(([, value]) => value !== undefined)),
   };
 }
 

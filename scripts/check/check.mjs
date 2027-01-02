@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-import { execFile, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { availableParallelism, cpus } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
 import { currentKernel, hasDependencies, listPackages, repoRoot } from '../../tools/lib/repo.mjs';
 import { affectedPackages, existsCommit, githubCheck, selectPackages } from './check-scope.mjs';
 import { checkComments, commentError, commentParserPackage } from './comments.mjs';
 import { checkCommitMessage, checkStaged } from './hooks.mjs';
 
 const root = repoRoot(import.meta.dirname);
-const exec = promisify(execFile);
 const maxBuffer = 64 * 1024 * 1024;
 
 const USAGE = `用法：node scripts/check/check.mjs [选项]
@@ -44,7 +44,8 @@ export function readOptions(argv, env = process.env) {
   if (ledgerOnly && values.install) throw new Error('--ledger-only 无需 --install');
   if (values['require-kernel'] && values['no-require-kernel']) throw new Error('--require-kernel 与 --no-require-kernel 互斥');
 
-  const github = argv.length === 0 ? githubCheck(root, env) : null;
+  const explicitScope = base !== undefined || paths !== undefined || ledgerOnly === true;
+  const github = explicitScope ? null : githubCheck(root, env);
   const packages = listPackages(root);
   const scopeBase = github?.scoped ? github.base : base;
   const selected = ledgerOnly ? []
@@ -81,6 +82,47 @@ function run(command, cwd, passthrough, env = process.env) {
     stderr: result.stderr ?? '',
     error: result.error?.message,
   };
+}
+
+function runAsync(command, cwd, env = process.env) {
+  return new Promise((resolve) => {
+    const child = spawn(command[0], command.slice(1), {
+      cwd, env, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdout = [];
+    const stderr = [];
+    child.stdout.on('data', (chunk) => stdout.push(chunk));
+    child.stderr.on('data', (chunk) => stderr.push(chunk));
+    child.on('error', (error) => {
+      resolve({ status: 2, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), error: error.message });
+    });
+    child.on('close', (code, signal) => {
+      resolve({
+        status: code ?? 1,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+      });
+    });
+  });
+}
+
+function parallelism() {
+  return Math.max(1, availableParallelism?.() ?? cpus().length);
+}
+
+async function runPool(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  const width = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: width }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }));
+  return results;
 }
 
 export function resolveKernelAvailable(env = process.env) {
@@ -163,9 +205,18 @@ export function summarize(results, json, io = {}) {
 export async function checkRepository({ json, install, comments, scoped, packages, selected, requireKernel = false, kernelResolver = resolveKernelAvailable }) {
   const results = [];
   const installArgs = ['install', '--frozen-lockfile'];
+  const workers = parallelism();
+  const packageLimit = Math.min(Math.max(1, selected.length), workers);
+  const taskConcurrency = Math.max(1, Math.floor(workers / Math.max(1, packageLimit * 2)));
   let binDir;
   let packageEnv;
   let parserInstall;
+
+  const emit = (result) => {
+    if (json) return;
+    if (result.stdout) process.stdout.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+  };
 
   function pnpmEnvironment() {
     if (packageEnv) return packageEnv;
@@ -182,35 +233,32 @@ export async function checkRepository({ json, install, comments, scoped, package
     return packageEnv;
   }
 
-  async function runPackage(entry, args) {
-    if (!install) return run(['pnpm', ...args], entry.dir, !json);
-    try {
-      const output = await exec('pnpm', args, { cwd: entry.dir, env: pnpmEnvironment(), encoding: 'utf8', maxBuffer });
-      return { status: 0, ...output };
-    } catch ({ code, stdout, stderr, message }) {
-      if (Number.isInteger(code)) return { status: code, stdout, stderr };
-      return { status: 2, stdout, stderr, error: message };
-    }
+  async function runPackage(entry, args, extraEnv = {}) {
+    return runAsync(['pnpm', ...args], entry.dir, { ...(install ? pnpmEnvironment() : process.env), ...extraEnv });
   }
 
   function prepareParser() {
-    if (!install || parserInstall) return;
-    const entry = packages.find(({ rel }) => rel === commentParserPackage);
-    if (!entry) throw new Error(`找不到注释解析器所在的包：${commentParserPackage}`);
-    parserInstall = run(['pnpm', ...installArgs], entry.dir, !json, pnpmEnvironment());
-    results.push({ name: entry.rel, packageRel: entry.rel, command: 'pnpm install --frozen-lockfile', ...parserInstall });
+    if (!install) return;
+    if (parserInstall === undefined) {
+      const entry = packages.find(({ rel }) => rel === commentParserPackage);
+      if (!entry) throw new Error(`找不到注释解析器所在的包：${commentParserPackage}`);
+      parserInstall = run(['pnpm', ...installArgs], entry.dir, !json, pnpmEnvironment());
+      results.push({ name: entry.rel, packageRel: entry.rel, command: 'pnpm install --frozen-lockfile', ...parserInstall });
+    }
     if (parserInstall.status !== 0) throw new Error(`注释解析器安装失败：${parserInstall.error ?? parserInstall.status}`);
+  }
+
+  function directCheckArgs(entry) {
+    const script = entry.pkg.scripts?.check;
+    if (typeof script !== 'string') return undefined;
+    const match = /^node\s+\.\.\/\.\.\/tools\/package-check\.mjs(?:\s+(.*))?$/u.exec(script.trim());
+    if (!match) return undefined;
+    return ['../../tools/package-check.mjs', ...(match[1] ? match[1].split(/\s+/u) : [])];
   }
 
   async function checkPackage(entry) {
     const name = entry.rel;
     const checks = [];
-    if (install && hasDependencies(entry.pkg)) {
-      const alreadyInstalled = name === commentParserPackage && parserInstall;
-      const result = alreadyInstalled || await runPackage(entry, installArgs);
-      if (!alreadyInstalled) checks.push({ name, packageRel: name, command: 'pnpm install --frozen-lockfile', ...result });
-      if (result.status !== 0) return checks;
-    }
     if (typeof entry.pkg.scripts?.check !== 'string') {
       checks.push({ name, packageRel: name, command: '(没有 check 脚本)', status: 0, skipped: '包未声明 scripts.check' });
     } else if (hasDependencies(entry.pkg) && !existsSync(join(entry.dir, 'node_modules'))) {
@@ -220,21 +268,22 @@ export async function checkRepository({ json, install, comments, scoped, package
       checks.push({ name, packageRel: name, command: 'pnpm check', status: 2, missingDependencies: true,
         error: `缺 node_modules：先在 ${name} 安装依赖${worktreeHint}` });
     } else {
-      if (!json && !install) console.log(`\n=== ${name} → pnpm check`);
-      checks.push({ name, packageRel: name, command: 'pnpm check', ...await runPackage(entry, ['check']) });
+      const direct = directCheckArgs(entry);
+      const env = { ...(install ? pnpmEnvironment() : process.env), DSH_TASK_CONCURRENCY: String(taskConcurrency) };
+      const result = direct
+        ? await runAsync([process.execPath, ...direct], entry.dir, env)
+        : await runPackage(entry, ['check'], { DSH_TASK_CONCURRENCY: String(taskConcurrency) });
+      checks.push({ name, packageRel: name, command: 'pnpm check', ...result });
     }
     return checks;
   }
 
-  function runCheck(name, script, options = [], args = []) {
-    const path = `scripts/check/${script}`;
-    const result = run([process.execPath, ...options, path, ...args], root, !json);
-    results.push({ name, command: ['node', ...options, path, ...args].join(' '), ...result });
-  }
-
-  function runTool(name, file, args = []) {
-    const result = run([process.execPath, file, ...args], root, !json);
-    results.push({ name, command: ['node', file, ...args].join(' '), ...result });
+  async function executeRepoTask(task) {
+    const args = task.tool
+      ? [task.file, ...(task.args ?? [])]
+      : [...(task.options ?? []), `scripts/check/${task.script}`, ...(task.args ?? [])];
+    const result = await runAsync([process.execPath, ...args], root);
+    return { name: task.name, command: ['node', ...args].join(' '), ...result };
   }
 
   try {
@@ -244,6 +293,27 @@ export async function checkRepository({ json, install, comments, scoped, package
         : comments?.base ? `HEAD 相对 ${comments.base}` : '当前检查范围跳过';
       console.log(`check: 代码注释检查 · ${commentScope}`);
     }
+    let installOutcomes = [];
+    if (install) {
+      const parserEntry = packages.find(({ rel }) => rel === commentParserPackage);
+      if (!parserEntry) throw new Error(`找不到注释解析器所在的包：${commentParserPackage}`);
+      const targets = [];
+      const seen = new Set();
+      for (const entry of [...selected.filter(entry => hasDependencies(entry.pkg)), parserEntry]) {
+        if (seen.has(entry.rel)) continue;
+        seen.add(entry.rel);
+        targets.push(entry);
+      }
+      installOutcomes = await runPool(targets, Math.min(workers, 8), async (entry) => {
+        const result = await runPackage(entry, installArgs);
+        return {
+          entry,
+          result: { name: entry.rel, packageRel: entry.rel, command: 'pnpm install --frozen-lockfile', ...result },
+        };
+      });
+      parserInstall = installOutcomes.find(({ entry }) => entry.rel === commentParserPackage)?.result;
+    }
+
     if (comments) {
       let check;
       try {
@@ -255,48 +325,13 @@ export async function checkRepository({ json, install, comments, scoped, package
       if (check.status !== 0) return summarize(results, json);
     }
 
-    prepareParser();
-    runCheck('（敏感信息与临时产物）', 'leaks.mjs');
-    runCheck('（泄漏检查回归）', 'test-leaks.mjs', ['--test']);
-    runCheck('（插件配置控件与共享组件）', 'config-controls.test.mjs', ['--test']);
-    runCheck('（dsh-theme 配置页宽版布局）', 'config-layout.test.mjs', ['--test']);
-    runCheck('（详情文档与配图）', 'assert-detail.mjs');
-    runCheck('（详情配图门禁回归）', 'test-plugin-details.mjs', ['--test']);
-    runCheck('（开发软链写入范围）', 'test-dev-link.mjs', ['--test']);
-    runCheck('（工作树依赖软链）', 'test-worktree-links.mjs', ['--test']);
-    runCheck('（工具帮助契约）', 'test-tool-help.mjs', ['--test']);
-    runCheck('（代理文档）', 'agent-docs.mjs');
-    runCheck('（代理文档回归）', 'test-agent-docs.mjs', ['--test']);
-    runCheck('（Cordis 运行时契约）', 'cordis-contract.mjs');
-    runCheck('（Cordis 契约回归）', 'test-cordis-contract.mjs', ['--test']);
-    runCheck('（宿主包面与清单契约）', 'host-package-contract.mjs');
-    runCheck('（宿主包面契约回归）', 'test-host-package-contract.mjs', ['--test']);
-    runCheck('（退役 API 与参数契约）', 'retired-api-contract.mjs');
-    runCheck('（退役 API 契约回归）', 'test-retired-api-contract.mjs', ['--test']);
-    runCheck('（Patch YAML 契约）', 'patch-contract.mjs');
-    runCheck('（Patch YAML 契约回归）', 'test-patch-contract.mjs', ['--test']);
-    runCheck('（Slot 与导航契约）', 'slot-contract.mjs');
-    runCheck('（Slot 契约回归）', 'test-slot-contract.mjs', ['--test']);
-    runCheck('（文档退役包引用）', 'retired-doc-refs.mjs');
-    runCheck('（退役文档引用回归）', 'test-retired-doc-refs.mjs', ['--test']);
-    runCheck('（git 钩子跳过口径回归）', 'test-hooks.mjs', ['--test']);
-    runCheck('（检查编排器回归）', 'test-check-runner.mjs', ['--test']);
-    runCheck('（DSH 源码发现）', 'test-dsh-source.mjs', ['--test']);
-    runCheck('（环境诊断脱敏）', 'test-dsh-env.mjs', ['--test']);
-    runCheck('（客户端清单解析）', 'test-client-bundles.mjs', ['--test']);
-    runCheck('（检查范围）', 'test-check-scope.mjs', ['--test']);
-    runCheck('（发布包验收回归）', 'test-verify-release.mjs', ['--test']);
-    runCheck('（工具面台账回归）', 'test-ledger-tools.mjs', ['--test']);
-    runCheck('（仓库台账不变量回归）', 'test-ledger-invariants.mjs', ['--test']);
-    runCheck('（变异文件还原）', 'test-mutate.mjs', ['--test']);
-    runCheck('（会话改动回顾）', 'test-session-changes.mjs', ['--test']);
-    runCheck('（取证与代理工具）', 'test-agent-tools.mjs', ['--test']);
-    runCheck('（缓存取证校验）', 'test-cache-check.mjs', ['--test']);
-    runCheck('（内核发现与解析回归）', 'test-repo-kernels.mjs', ['--test']);
-    runCheck('（内核基线政策回归）', 'test-dsh-baseline.mjs', ['--test']);
-    runCheck('（内核差异比对回归）', 'test-kernel-diff.mjs', ['--test']);
-    runCheck('（宿主契约快照回归）', 'test-host-snapshot.mjs', ['--test']);
-    runCheck('（新插件脚手架回归）', 'test-new-plugin.mjs', ['--test']);
+    const installFailed = new Set();
+    for (const { entry, result } of installOutcomes) {
+      results.push(result);
+      if (!json) console.log(`\n=== ${entry.rel} → pnpm install --frozen-lockfile`);
+      emit(result);
+      if (result.status !== 0) installFailed.add(entry.rel);
+    }
 
     let kernelInfo;
     try {
@@ -305,58 +340,143 @@ export async function checkRepository({ json, install, comments, scoped, package
       kernelInfo = undefined;
     }
     const gate = kernelGateResults(kernelInfo, requireKernel);
+    if (gate.some(item => item.status !== 0)) {
+      results.push(...gate);
+      return summarize(results, json);
+    }
     if (gate.length > 0) {
       results.push(...gate);
-      if (gate.some(item => item.status !== 0)) return summarize(results, json);
       if (!json) console.log('check: 本机没有已安装的 DSH 内核，跳过内核基线检查（见末尾跳过汇总）');
-    } else if (selected.length > 0) {
+    }
+
+    prepareParser();
+
+    const repoTasks = [
+      { name: '（仓库台账不变量回归）', script: 'test-ledger-invariants.mjs' },
+      { name: '（详情配图门禁回归）', script: 'test-plugin-details.mjs' },
+      { name: '（工具帮助契约）', script: 'test-tool-help.mjs' },
+      { name: '（宿主契约快照回归）', script: 'test-host-snapshot.mjs' },
+      { name: '（发布包验收回归）', script: 'test-verify-release.mjs' },
+      { name: '（工作树依赖软链）', script: 'test-worktree-links.mjs' },
+      { name: '（变异文件还原）', script: 'test-mutate.mjs' },
+      { name: '（工具面台账回归）', script: 'test-ledger-tools.mjs' },
+      { name: '（git 钩子跳过口径回归）', script: 'test-hooks.mjs' },
+      { name: '（缓存取证校验）', script: 'test-cache-check.mjs' },
+      { name: '（插件配置控件与共享组件）', script: 'config-controls.test.mjs' },
+      { name: '（环境诊断脱敏）', script: 'test-dsh-env.mjs' },
+      { name: '（会话改动回顾）', script: 'test-session-changes.mjs' },
+      { name: '（内核基线政策回归）', script: 'test-dsh-baseline.mjs' },
+      { name: '（DSH 源码发现）', script: 'test-dsh-source.mjs' },
+      { name: '（内核差异比对回归）', script: 'test-kernel-diff.mjs' },
+      { name: '（新插件脚手架回归）', script: 'test-new-plugin.mjs' },
+      { name: '（检查范围）', script: 'test-check-scope.mjs' },
+      { name: '（Cordis 运行时契约）', script: 'cordis-contract.mjs' },
+      { name: '（Cordis 契约回归）', script: 'test-cordis-contract.mjs' },
+      { name: '（宿主包面与清单契约）', script: 'host-package-contract.mjs' },
+      { name: '（宿主包面契约回归）', script: 'test-host-package-contract.mjs' },
+      { name: '（退役 API 与参数契约）', script: 'retired-api-contract.mjs' },
+      { name: '（退役 API 契约回归）', script: 'test-retired-api-contract.mjs' },
+      { name: '（Patch YAML 契约）', script: 'patch-contract.mjs' },
+      { name: '（Patch YAML 契约回归）', script: 'test-patch-contract.mjs' },
+      { name: '（Slot 与导航契约）', script: 'slot-contract.mjs' },
+      { name: '（Slot 契约回归）', script: 'test-slot-contract.mjs' },
+      { name: '（代理文档回归）', script: 'test-agent-docs.mjs' },
+      { name: '（退役文档引用回归）', script: 'test-retired-doc-refs.mjs' },
+      { name: '（开发软链写入范围）', script: 'test-dev-link.mjs' },
+      { name: '（检查编排器回归）', script: 'test-check-runner.mjs' },
+      { name: '（客户端清单解析）', script: 'test-client-bundles.mjs' },
+      { name: '（取证与代理工具）', script: 'test-agent-tools.mjs' },
+      { name: '（内核发现与解析回归）', script: 'test-repo-kernels.mjs' },
+      { name: '（dsh-theme 配置页宽版布局）', script: 'config-layout.test.mjs' },
+      { name: '（敏感信息与临时产物）', script: 'leaks.mjs' },
+      { name: '（泄漏检查回归）', script: 'test-leaks.mjs' },
+      { name: '（详情文档与配图）', script: 'assert-detail.mjs' },
+      { name: '（代理文档）', script: 'agent-docs.mjs' },
+      { name: '（文档退役包引用）', script: 'retired-doc-refs.mjs' },
+    ];
+    if (gate.length === 0 && selected.length > 0) {
       const scope = scoped ? ['--only', selected.map(({ rel }) => rel).join(',')] : [];
-      runTool('（DSH 内核基线）', 'tools/dsh-baseline.mjs', ['--check', ...(requireKernel ? ['--require-kernel'] : []), ...scope]);
+      repoTasks.push({
+        name: '（DSH 内核基线）',
+        tool: true,
+        file: 'tools/dsh-baseline.mjs',
+        args: ['--check', ...(requireKernel ? ['--require-kernel'] : []), ...scope],
+      });
     }
-
-    const queue = selected.entries();
-    const checked = new Array(selected.length);
-    async function worker() {
-      for (const [index, entry] of queue) {
-        const checks = await checkPackage(entry);
-        checked[index] = checks;
-        if (json) continue;
-        for (const { name, command, stdout, stderr, skipped } of checks) {
-          if (install || skipped) console.log(`\n=== ${name} → ${command}`);
-          if (stdout) process.stdout.write(stdout);
-          if (stderr) process.stderr.write(stderr);
-        }
-      }
-    }
-    await Promise.all(Array.from({ length: install ? 2 : 1 }, worker));
-    results.push(...checked.flat());
-
     if (selected.some(({ rel }) => rel === commentParserPackage)
         && existsSync(join(root, commentParserPackage, 'node_modules'))) {
-      runCheck('（注释规则自检）', 'comments.test.mjs', ['--test']);
-      runCheck('（组合与市场索引 YAML）', 'test-preset-yaml.mjs', ['--test']);
+      repoTasks.unshift(
+        { name: '（组合与市场索引 YAML）', script: 'test-preset-yaml.mjs' },
+        { name: '（注释规则自检）', script: 'comments.test.mjs' },
+      );
     }
-    const packagePaths = selected.map(({ rel }) => rel).join(',');
-    runCheck('（仓库台账）', 'assert-ledger.mjs', [], [
-      ...(scoped ? ['--tool-packages', packagePaths] : []),
-      ...(requireKernel ? ['--require-kernel'] : []),
+
+    const [repoResults, packageChecks] = await Promise.all([
+      runPool(repoTasks, Math.max(1, Math.min(repoTasks.length, workers - packageLimit)), executeRepoTask),
+      runPool(selected, packageLimit, async (entry) => {
+        if (installFailed.has(entry.rel)) return [];
+        return checkPackage(entry);
+      }),
     ]);
+    for (const result of repoResults) {
+      results.push(result);
+      emit(result);
+    }
+    for (const checks of packageChecks) {
+      for (const check of checks) {
+        results.push(check);
+        if (!json && (check.command === 'pnpm check' || install || check.skipped)) {
+          console.log(`\n=== ${check.name} → ${check.command}`);
+        }
+        emit(check);
+      }
+    }
+
+    const packagePaths = selected.map(({ rel }) => rel).join(',');
+    const postEntries = [];
+    postEntries.push({
+      task: {
+        name: '（仓库台账）',
+        script: 'assert-ledger.mjs',
+        args: [
+          ...(scoped ? ['--tool-packages', packagePaths] : []),
+          ...(requireKernel ? ['--require-kernel'] : []),
+        ],
+      },
+    });
     if (!scoped || selected.length > 0) {
-      const args = scoped ? ['--packages', packagePaths] : [];
-      runCheck('（产物新鲜度）', 'assert-artifacts.mjs', [], args);
+      postEntries.push({
+        task: {
+          name: '（产物新鲜度）',
+          script: 'assert-artifacts.mjs',
+          args: scoped ? ['--packages', packagePaths] : [],
+        },
+      });
       if (selected.length > 0) {
         const { packable } = selectArchiveTargets(selected, results);
         if (packable.length > 0) {
-          runCheck('（生产归档检查）', 'leaks.mjs', [], ['--pack', packable.join(',')]);
+          postEntries.push({
+            task: { name: '（生产归档检查）', script: 'leaks.mjs', args: ['--pack', packable.join(',')] },
+          });
         } else {
-          results.push({
-            name: '（生产归档检查）',
-            command: 'leaks.mjs --pack',
-            status: 0,
-            skipped: '选中包全部未通过包级检查，无可打包对象',
+          postEntries.push({
+            result: {
+              name: '（生产归档检查）',
+              command: 'leaks.mjs --pack',
+              status: 0,
+              skipped: '选中包全部未通过包级检查，无可打包对象',
+            },
           });
         }
       }
+    }
+    const postTasks = postEntries.filter(entry => entry.task).map(entry => entry.task);
+    const postResults = await runPool(postTasks, Math.max(1, postTasks.length), executeRepoTask);
+    const postByTask = new Map(postTasks.map((task, index) => [task, postResults[index]]));
+    for (const entry of postEntries) {
+      const result = entry.result ?? postByTask.get(entry.task);
+      results.push(result);
+      emit(result);
     }
     return summarize(results, json);
   } finally {

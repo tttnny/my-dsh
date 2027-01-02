@@ -36,9 +36,9 @@
     "build": "node build.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node build.mjs && node scripts/smoke-host.mjs && node scripts/smoke-client.mjs && node scripts/test-nudge.mjs && node scripts/test-config.mjs && node scripts/test-row-model.mjs && node scripts/test-notify-node.mjs && node scripts/test-card.mjs && node scripts/test-render.mjs && node scripts/test-host-assembler.mjs",
+    "test": "node build.mjs && node ../../tools/package-check.mjs --tests",
     "assert:lib-untracked": "node scripts/assert-lib-untracked.mjs",
-    "check": "pnpm typecheck && pnpm test && pnpm assert:lib-untracked"
+    "check": "node ../../tools/package-check.mjs --typecheck"
   },
   "dsh": {
     "bundle": {

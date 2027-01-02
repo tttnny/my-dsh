@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { rmSync } from 'node:fs';
 import fsPromises, * as fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { mock } from 'node:test';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -496,21 +497,32 @@ await test('判断调用：超时走 timeout，且不重试', async () => {
   let calls = 0;
   let signal;
   let finishResponse;
-  const outcome = await judgeTaskType(
-    { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
-    [row()],
-    '任务正文',
-    async (_url, init) => {
-      calls += 1;
-      signal = init.signal;
-      return new Promise((resolve) => { finishResponse = resolve; });
-    },
-  );
-  assert.equal(calls, 1, '不重试');
-  assert.equal(outcome.kind, 'fallback');
-  assert.equal(outcome.reason, 'timeout');
-  assert.equal(signal.aborted, true);
-  finishResponse(new Response('{}'));
+  let started;
+  const startedPromise = new Promise((resolve) => { started = resolve; });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const pending = judgeTaskType(
+      { url: 'http://judge.invalid', model: 'judge-x', apiKey: '' },
+      [row()],
+      '任务正文',
+      async (_url, init) => {
+        calls += 1;
+        signal = init.signal;
+        started();
+        return new Promise((resolve) => { finishResponse = resolve; });
+      },
+    );
+    await startedPromise;
+    mock.timers.tick(5000);
+    const outcome = await pending;
+    assert.equal(calls, 1, '不重试');
+    assert.equal(outcome.kind, 'fallback');
+    assert.equal(outcome.reason, 'timeout');
+    assert.equal(signal.aborted, true);
+  } finally {
+    finishResponse?.(new Response('{}'));
+    mock.timers.reset();
+  }
 });
 
 await test('日志：读取保留最近 LOG_KEEP 条，新的在前', async () => {

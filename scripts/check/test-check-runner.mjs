@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { kernelGateResults, readOptions, selectArchiveTargets, summarize } from './check.mjs';
+
+const repo = resolve(import.meta.dirname, '../..');
 
 test('requireKernel 时无内核记 status 2 失败且汇总非零与 ok:false', () => {
   const gate = kernelGateResults(undefined, true);
@@ -53,4 +58,24 @@ test('readOptions 解析 --require-kernel / --no-require-kernel 与 CI 默认', 
   assert.equal(readOptions(['--ledger-only'], { GITHUB_ACTIONS: 'true' }).requireKernel, true);
   assert.equal(readOptions(['--ledger-only', '--require-kernel'], {}).requireKernel, true);
   assert.equal(readOptions(['--ledger-only'], {}).requireKernel, false);
+});
+
+test('readOptions 在 GitHub Actions 中带常规选项仍应用 PR 范围，显式范围选项优先', (t) => {
+  const tmp = join(repo, 'tmp');
+  mkdirSync(tmp, { recursive: true });
+  const dir = mkdtempSync(join(tmp, 'check-runner-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const event = join(dir, 'event.json');
+  writeFileSync(event, JSON.stringify({ pull_request: { base: { sha } }, before: sha }));
+  const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: event };
+  const scoped = readOptions(['--install', '--require-kernel'], env);
+  assert.equal(scoped.scoped, true);
+  assert.equal(scoped.install, true);
+  assert.deepEqual(scoped.selected, []);
+  assert.deepEqual(scoped.comments, { base: sha });
+  const explicit = readOptions(['--packages', 'plugins/dsh-theme'], env);
+  assert.equal(explicit.scoped, true);
+  assert.deepEqual(explicit.selected.map(({ rel }) => rel), ['plugins/dsh-theme']);
+  assert.equal(explicit.comments, undefined);
 });

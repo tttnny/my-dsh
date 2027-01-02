@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -123,6 +123,7 @@ process.stdout.write(readFileSync(process.env.PRESET_YAML_TEST_DUMP, 'utf8'));
   return { dir, put, run, compose };
 }
 
+describe('test-preset-yaml', { concurrency: true }, () => {
 test('preset composition accepts equivalent YAML layout and reads order from the target patch config', async (t) => {
   const { compose } = fixture(t);
   for (const yaml of [dump, formattedDump]) {
@@ -286,4 +287,5 @@ test('preset diff accepts earlier official orders and reports unrelated nested o
     assert.match(stdout, /preset-copy: ok/u);
   }
   await assert.rejects(diff(nestedOrder(row('cordis', 5), 18)), /官方： +order: 18/u);
+});
 });

@@ -38,7 +38,7 @@
   "scripts": {
     "build": "node build.mjs",
     "prepack": "node build.mjs",
-    "check": "node build.mjs && node --test 'test/*.test.mjs'"
+    "check": "node ../../tools/package-check.mjs"
   },
   "dsh": {
     "bundle": {

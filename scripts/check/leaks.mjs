@@ -1,9 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { listPackages, repoRoot } from '../../tools/lib/repo.mjs';
 import { selectPackages } from './check-scope.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const USAGE = `用法：node scripts/check/leaks.mjs [--staged | --archive <tgz> | --pack [包列表]]
 
@@ -80,10 +83,25 @@ export function checkArchive(file) {
   if (!paths.length || new Set(paths).size !== paths.length || paths.some(p => !p.startsWith('package/') || p.split('/').includes('..'))) {
     throw Error('生产归档路径无效');
   }
-  checkAll(paths, name => tar('-xOzf', file, '--', name), true);
+  const root = repoRoot(import.meta.dirname);
+  const tmp = join(root, 'tmp');
+  mkdirSync(tmp, {recursive:true});
+  const dir = mkdtempSync(join(tmp, 'leak-archive-'));
+  try {
+    tar('-xzf', file, '-C', dir);
+    checkAll(paths, name => {
+      try {
+        return readFileSync(join(dir, name));
+      } catch {
+        return undefined;
+      }
+    }, true);
+  } finally {
+    if (dirname(dir) === tmp && basename(dir).startsWith('leak-archive-')) rmSync(dir, {recursive:true,force:true});
+  }
 }
 
-function scanBuilds(selected) {
+async function scanBuilds(selected) {
   const root = repoRoot(import.meta.dirname);
   const tmp = join(root, 'tmp');
   mkdirSync(tmp, {recursive:true});
@@ -91,14 +109,15 @@ function scanBuilds(selected) {
   try {
     const packages = listPackages(root);
     const entries = selected ? selectPackages(packages, selected.split(',')) : packages;
-    for (const entry of entries) {
-      if (entry.pkg.private) continue;
+    await Promise.all(entries.map(async entry => {
+      if (entry.pkg.private) return;
       const args = ['pack','--ignore-scripts','--json','--pack-destination',dir];
-      const [pkg] = JSON.parse(execFileSync('npm',args,{cwd:entry.dir,encoding:'utf8',maxBuffer}));
+      const { stdout } = await execFileAsync('npm', args, {cwd:entry.dir,encoding:'utf8',maxBuffer});
+      const [pkg] = JSON.parse(stdout);
       if (pkg.name !== entry.name || basename(pkg.filename) !== pkg.filename) throw Error('归档与项目不符');
       checkArchive(join(dir,pkg.filename));
       console.log(`已扫描 ${entry.name} 的 ${pkg.files.length} 个归档文件`);
-    }
+    }));
   } finally {
     if (dirname(dir) === tmp && basename(dir).startsWith('archive-check-')) rmSync(dir,{recursive:true,force:true});
   }
@@ -109,7 +128,7 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
     const [, , option,file] = process.argv;
     if (process.argv.includes('--help') || process.argv.includes('-h')) console.log(USAGE);
     else if (option === '--archive' && file) checkArchive(resolve(file));
-    else if (option === '--pack') scanBuilds(file);
+    else if (option === '--pack') await scanBuilds(file);
     else if (!option || option === '--staged') checkSources(process.cwd(), option === '--staged');
     else throw Error(`认不得的参数 ${process.argv.slice(2).join(' ')}；用法 node scripts/check/leaks.mjs [--staged | --archive <tgz> | --pack [包列表]]（--help 看完整用法）`);
   } catch (error) {

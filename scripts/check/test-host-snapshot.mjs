@@ -30,6 +30,16 @@ test('源码 tag 生成与 --check 比对、schema 键与现有入库快照完�
   put('packages/a/package.json', JSON.stringify({ name: '@deepseek-ai/pkg-a', version: '9.9.8' }));
   put('packages/plain/package.json', JSON.stringify({ name: 'not-scoped', version: '9.9.8' }));
   put('packages/client/web/src/platform.ts', "export const PLATFORM_MODULES = ['react', 'zod'] as const;\n");
+  put('apps/cli/package.json', JSON.stringify({
+    name: '@deepseek-ai/dsh', version: '9.9.8',
+    dependencies: {
+      '@deepseek-ai/cordis': '~4.3.1-alpha.3',
+      '@deepseek-ai/schemastery': '~3.21.1-alpha.3',
+      '@deepseek-ai/cordis-plugin-include': '~1.3.1-alpha.3',
+      '@deepseek-ai/cordis-plugin-loader': '~1.3.1-alpha.3',
+      '@deepseek-ai/cordis-plugin-group': '~1.3.1-alpha.3',
+    },
+  }));
   put('scripts/package-dependency-policy.ts', [
     "export const SAFE_HOST_DEPENDENCY_EXPORTS = { '@deepseek-ai/pkg-a': ['foo'] } as const;",
     "export const PEER_REQUIRED_HOST_EXPORTS = { '@deepseek-ai/pkg-b': ['Bar', 'Baz'] } satisfies Record<string, readonly string[]>;",
@@ -55,11 +65,19 @@ test('源码 tag 生成与 --check 比对、schema 键与现有入库快照完�
   assert.deepEqual(Object.keys(snap), SNAPSHOT_KEYS);
   assert.equal(snap.dshVersion, '9.9.9');
   assert.equal(snap.sourceTag, 'dsh-v9.9.9');
-  assert.deepEqual(snap.packageNames, ['@deepseek-ai/pkg-a', '@deepseek-ai/pkg-b']);
+  assert.deepEqual(snap.packageNames, ['@deepseek-ai/dsh', '@deepseek-ai/pkg-a', '@deepseek-ai/pkg-b']);
   assert.ok(snap.slotMapKeys.includes('foo.bar') && snap.slotMapKeys.includes('baz'));
   assert.deepEqual(snap.platformModules, ['react', 'zod']);
   assert.deepEqual(snap.safeHostDependencyExports, { '@deepseek-ai/pkg-a': ['foo'] });
   assert.deepEqual(snap.peerRequiredHostExports, { '@deepseek-ai/pkg-b': ['Bar', 'Baz'] });
+  assert.deepEqual(snap.baselines, {
+    dsh: '9.9.9',
+    cordis: '^4.3.1-alpha.3',
+    schemastery: '^3.21.1-alpha.3',
+    cordisInclude: '~1.3.1-alpha.3',
+    cordisLoader: '~1.3.1-alpha.3',
+    cordisGroup: '~1.3.1-alpha.3',
+  });
   assert.equal(snap.guideAddedCountBetweenTags, 2);
   assert.equal(snap.lateGuidesOutsideRange.length, 1);
   const late = snap.lateGuidesOutsideRange[0];

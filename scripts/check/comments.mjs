@@ -195,7 +195,7 @@ function readWorkingFile(path) {
   return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, 'utf8') : undefined;
 }
 
-function* changedFiles(range, workingTree) {
+function* changedFiles(range, workingTree, git) {
   const entries = git('diff', '--raw', '-z', '--no-abbrev', '--find-renames', ...range, '--').split('\0');
   const untracked = new Set(workingTree ? git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean) : []);
   for (let i = 0; i + 1 < entries.length;) {
@@ -210,12 +210,18 @@ function* changedFiles(range, workingTree) {
   for (const path of untracked) yield { path };
 }
 
-export function checkComments({ base, workingTree = false, prepareParser } = {}) {
+export function checkComments({ base, workingTree = false, prepareParser, root: rootDir = root, error = console.error } = {}) {
+  const git = (...args) => execFileSync('git', args, { cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const gitQuiet = (...args) => execFileSync('git', args, { cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  const readWorkingFile = (path) => {
+    const file = resolve(rootDir, path);
+    return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, 'utf8') : undefined;
+  };
   loadScope(workingTree ? readWorkingFile : path => gitQuiet('show', base === undefined ? `:${path}` : `HEAD:${path}`));
   const range = workingTree ? ['HEAD'] : base === undefined ? ['--cached'] : [base, 'HEAD'];
   let status = 0;
   let parserPrepared = false;
-  for (const { path, oldPath, before, after } of changedFiles(range, workingTree)) {
+  for (const { path, oldPath, before, after } of changedFiles(range, workingTree, git)) {
     const kind = language(path);
     if (!kind) continue;
     const updated = workingTree ? readWorkingFile(path) : git('cat-file', 'blob', after);
@@ -243,7 +249,7 @@ export function checkComments({ base, workingTree = false, prepareParser } = {})
         const [text, count] = original;
         allowed.set(text, count - 1);
       } else {
-        console.error(`${path}:${comment.line}: 新增代码注释 ${comment.text.split('\n')[0]}`);
+        error(`${path}:${comment.line}: 新增代码注释 ${comment.text.split('\n')[0]}`);
         status = 1;
       }
     }

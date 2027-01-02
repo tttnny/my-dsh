@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import { createDetailChecker } from './assert-detail.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 const checker = 'scripts/check/assert-detail.mjs';
@@ -32,10 +33,17 @@ function fixture(t) {
   const locale = (language, detail) => put(`${plugin}/locale/${language}.json`, JSON.stringify({ meta: { detail } }));
   const artwork = (content) => put(`${plugin}/${image}`, content);
   const document = (path) => put(`${plugin}/${path}`, '![Feature preview](preview.svg)\n');
-  const run = (expected, ...args) => {
-    const result = spawnSync(process.execPath, [...args, checker], { cwd: root, encoding: 'utf8' });
-    assert.equal(result.status, expected, result.stdout + result.stderr);
-    return result;
+  const run = (expected) => {
+    const detail = createDetailChecker(root);
+    const packageCount = detail.checkAll();
+    const status = detail.ioErrors.length > 0 ? 2 : detail.failures.length > 0 ? 1 : 0;
+    const stderr = [
+      ...detail.ioErrors,
+      ...detail.warnings.map((warning) => '! ' + warning),
+      ...detail.failures.map((failure) => '✗ ' + failure),
+    ].join('\n');
+    assert.equal(status, expected, stderr);
+    return { status, stdout: '', stderr, packageCount, failures: detail.failures, warnings: detail.warnings };
   };
   return { root, put, locale, document, artwork, run };
 }
@@ -107,7 +115,7 @@ test('warns when a valid image exceeds the configurable Host default', (t) => {
 });
 
 test('reports I/O errors separately from invalid detail declarations', (t) => {
-  const { locale, run } = fixture(t);
+  const { root, locale, run } = fixture(t);
   locale('en', 'docs/missing.md');
   assert.match(run(1).stderr, /不存在或不是文件/u);
   const preload = `import fs from 'node:fs';
@@ -120,7 +128,9 @@ fs.readFileSync = (path, ...args) => {
   return read(path, ...args);
 };
 syncBuiltinESMExports();`;
-  assert.match(run(2, '--import', `data:text/javascript,${encodeURIComponent(preload)}`).stderr, /simulated EACCES/u);
+  const failed = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(preload)}`, checker], { cwd: root, encoding: 'utf8' });
+  assert.equal(failed.status, 2, failed.stdout + failed.stderr);
+  assert.match(failed.stderr, /simulated EACCES/u);
 });
 
 test('详情图首层为整幅浅蓝底，内容卡片可用主题色', (t) => {

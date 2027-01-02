@@ -23,13 +23,43 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Cache target DSH kernel
+        id: kernel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/dsh-kernel
+          key: dsh-kernel-${{ runner.os }}-${{ vars.TARGET_DSH_VERSION || '0.4.1-alpha.2' }}
+
       - name: Install target DSH kernel for contract checks
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        env:
+          TARGET_DSH: ${{ vars.TARGET_DSH_VERSION || '0.4.1-alpha.2' }}
+        run: npm install --prefix "$HOME/.cache/dsh-kernel" --no-audit --no-fund "@deepseek-ai/dsh@${TARGET_DSH}"
+
+      - name: Export target DSH kernel path
         env:
           TARGET_DSH: ${{ vars.TARGET_DSH_VERSION || '0.4.1-alpha.2' }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/dsh-kernel" --no-audit --no-fund "@deepseek-ai/dsh@${TARGET_DSH}"
-          echo "DSH_INSTALL_DIR=$RUNNER_TEMP/dsh-kernel/node_modules/@deepseek-ai/dsh" >> "$GITHUB_ENV"
+          echo "DSH_INSTALL_DIR=$HOME/.cache/dsh-kernel/node_modules/@deepseek-ai/dsh" >> "$GITHUB_ENV"
           echo "DSH_KERNEL_VERSION=$TARGET_DSH" >> "$GITHUB_ENV"
+
+      - name: Cache package dependencies and corepack
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            plugins/*/node_modules
+            ~/.cache/node/corepack
+          key: node-modules-${{ runner.os }}-${{ hashFiles('plugins/*/pnpm-lock.yaml') }}
+
+      - name: Cache pnpm store
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('plugins/*/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
 
       - name: Check repository
         run: npm run check -- --install --require-kernel

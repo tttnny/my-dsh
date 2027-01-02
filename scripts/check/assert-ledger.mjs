@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { DetailValidationError, pluginDetails } from '../../tools/lib/plugin-details.mjs';
 import { firstDifference, loadCopies, normalize } from '../../tools/lib/preset-copies.mjs';
@@ -35,7 +35,7 @@ function cnNumber(text) {
   return digits[text];
 }
 
-function documentedTools(entry) {
+function documentedTools(entry, fail) {
   const claims = [];
   for (const name of ['README.md', 'DETAILS.md']) {
     const path = join(entry.dir, name);
@@ -55,9 +55,11 @@ function documentedTools(entry) {
   return claims;
 }
 
+let bundleLoadSeq = 0;
 async function registeredTools(bundle) {
   if (!existsSync(bundle)) throw new Error('缺构建产物，请先在包目录运行 pnpm check');
-  const plugin = await import(pathToFileURL(bundle).href);
+  bundleLoadSeq += 1;
+  const plugin = await import(`${pathToFileURL(bundle).href}?load=${bundleLoadSeq}`);
   const apply = plugin.apply ?? plugin.default?.apply;
   if (typeof apply !== 'function') throw new Error('插件入口没有导出 apply');
 
@@ -122,9 +124,10 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
-const root = repoRoot(resolve(join(import.meta.dirname, '..')));
-const quiet = args.quiet === true;
+export async function runLedger({ root: rootDir, argv = process.argv.slice(2), quiet: quietOption } = {}) {
+const args = parseArgs(argv);
+const root = rootDir ?? repoRoot(resolve(join(import.meta.dirname, '..')));
+const quiet = quietOption ?? args.quiet === true;
 
 const findings = [];
 const fail = (file, message) => findings.push({ file, message });
@@ -178,12 +181,13 @@ if (requireKernel && targetKernel === undefined) {
   fail('（目标内核）', `要求内核可用（--require-kernel），但无法定位目标 DSH 内核：${kernelError?.message ?? '未知错误'}（不回退离线快照版本）`);
 }
 const kernelBase = targetKernel === undefined ? undefined : kernelBaselines(targetKernel);
+const offlineBase = baselineSnapshot?.baselines;
 const targetDsh = targetKernel !== undefined
   ? targetKernel.version
   : requireKernel ? undefined : (wantKernelVersion ?? baselineSnapshot?.dshVersion);
 const dshRangeExpected = targetDsh ? `^${targetDsh}` : undefined;
-const cordisExpected = typeof args.cordis === 'string' ? args.cordis : (kernelBase?.cordis ?? '^4.3.0');
-const schemasteryExpected = typeof args.schemastery === 'string' ? args.schemastery : (kernelBase?.schemastery ?? '^3.21.0');
+const cordisExpected = typeof args.cordis === 'string' ? args.cordis : (kernelBase?.cordis ?? offlineBase?.cordis ?? '^4.3.1-alpha.3');
+const schemasteryExpected = typeof args.schemastery === 'string' ? args.schemastery : (kernelBase?.schemastery ?? offlineBase?.schemastery ?? '^3.21.1-alpha.3');
 const cordisPluginExpected = new Set(['~1.3.0', '1.3.0']);
 const CORDIS_PLUGIN_BASELINE_KEYS = {
   '@deepseek-ai/cordis-plugin-include': 'cordisInclude',
@@ -301,7 +305,7 @@ for (const entry of packages) {
     }
     if (name.startsWith('@deepseek-ai/cordis-plugin-')) {
       const baseKey = CORDIS_PLUGIN_BASELINE_KEYS[name];
-      const baseRange = baseKey === undefined || kernelBase === undefined ? undefined : kernelBase[baseKey];
+      const baseRange = baseKey === undefined ? undefined : (kernelBase?.[baseKey] ?? offlineBase?.[baseKey]);
       for (const d of decls) {
         if (baseRange !== undefined && majorMinorOf(d.range) !== majorMinorOf(baseRange)) {
           fail(file, `${d.field}.${name} = ${d.range}，主/次版本须匹配内核基线 ${baseRange}`);
@@ -964,7 +968,7 @@ for (const entry of args['source-only'] ? [] : pluginPackages) {
       }
     }
   }
-  const claims = documentedTools(entry);
+        const claims = documentedTools(entry, fail);
   if (claims.length === 0) continue;
   let definitions;
   try {
@@ -1043,15 +1047,26 @@ for (const entry of packages) {
   }
 }
 
-if (findings.length === 0) {
-  if (!quiet) {
-    console.log(`assert-ledger: ok（${packages.length} 个包；开发副本 ${localProfiles.length} 个 profile）`);
+  return { findings, status: findings.length === 0 ? 0 : 1, packages, localProfiles, quiet };
+}
+
+export function ledgerFailureText(findings) {
+  const lines = [`assert-ledger: ${findings.length} 处不一致`];
+  for (const finding of findings) {
+    lines.push(`  ${finding.file}`);
+    for (const line of finding.message.split('\n')) lines.push(`    ${line}`);
   }
-  process.exit(0);
+  return lines.join('\n');
 }
-console.error(`assert-ledger: ${findings.length} 处不一致`);
-for (const finding of findings) {
-  console.error(`  ${finding.file}`);
-  for (const line of finding.message.split('\n')) console.error(`    ${line}`);
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const result = await runLedger({ argv: process.argv.slice(2) });
+  if (result.status === 0) {
+    if (!result.quiet) {
+      console.log(`assert-ledger: ok（${result.packages.length} 个包；开发副本 ${result.localProfiles.length} 个 profile）`);
+    }
+  } else {
+    console.error(ledgerFailureText(result.findings));
+    process.exitCode = 1;
+  }
 }
-process.exit(1);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 
 const repo = resolve(import.meta.dirname, '../..');
 
@@ -42,16 +42,24 @@ function sandbox(t) {
 }
 
 function run(env, file, args) {
-  const result = spawnSync(process.execPath, [file, ...args], { cwd: repo, env, encoding: 'utf8' });
-  assert.ifError(result.error);
-  return result;
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [file, ...args], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', (error) => resolve({ status: 2, stdout, stderr: stderr + error.message }));
+    child.on('close', (code) => resolve({ status: code ?? 1, stdout, stderr }));
+  });
 }
 
-test('每个工具都能用 --help 或 -h 打印用法并以 0 退出', (t) => {
-  const { dir, env } = sandbox(t);
-  for (const { file, flags } of tools) {
-    for (const arg of ['--help', '-h']) {
-      const result = run(env, file, [arg]);
+describe('test-tool-help', { concurrency: true }, () => {
+  test('每个工具都能用 --help 或 -h 打印用法并以 0 退出', async (t) => {
+    const { dir, env } = sandbox(t);
+    const results = await Promise.all(tools.flatMap(({ file, flags }) => ['--help', '-h'].map(async (arg) => ({
+      file, flags, arg, result: await run(env, file, [arg]),
+    }))));
+    for (const { file, flags, arg, result } of results) {
       assert.equal(result.status, 0, `${file} ${arg} 退出码 ${result.status}\n${result.stdout}${result.stderr}`);
       assert.ok(result.stdout.includes(basename(file)), `${file} 的用法里没有命令名：\n${result.stdout}`);
       assert.ok(result.stdout.includes('--help'), `${file} 的用法里没有 --help`);
@@ -59,15 +67,17 @@ test('每个工具都能用 --help 或 -h 打印用法并以 0 退出', (t) => {
         assert.ok(result.stdout.includes(flag), `${file} 的用法里没有 ${flag}：\n${result.stdout}`);
       }
     }
-  }
-  assert.deepEqual(readdirSync(dir), [], '拿用法不该产生文件；有工具在打印帮助前做了别的事');
-});
+    assert.deepEqual(readdirSync(dir), [], '拿用法不该产生文件；有工具在打印帮助前做了别的事');
+  });
 
-test('未知参数以非零退出，错误里指出那个参数', (t) => {
-  const { env } = sandbox(t);
-  for (const { file } of tools) {
-    const result = run(env, file, ['--not-a-real-option']);
-    assert.notEqual(result.status, 0, `${file} 对未知参数返回了 ${result.status}\n${result.stdout}`);
-    assert.match(result.stderr, /--not-a-real-option/, `${file} 的错误没提未知参数：\n${result.stderr}`);
-  }
+  test('未知参数以非零退出，错误里指出那个参数', async (t) => {
+    const { env } = sandbox(t);
+    const results = await Promise.all(tools.map(async ({ file }) => ({
+      file, result: await run(env, file, ['--not-a-real-option']),
+    })));
+    for (const { file, result } of results) {
+      assert.notEqual(result.status, 0, `${file} 对未知参数返回了 ${result.status}\n${result.stdout}`);
+      assert.match(result.stderr, /--not-a-real-option/, `${file} 的错误没提未知参数：\n${result.stderr}`);
+    }
+  });
 });

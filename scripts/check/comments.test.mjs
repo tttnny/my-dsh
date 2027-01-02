@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { checkComments } from './comments.mjs';
 
 const repo = join(import.meta.dirname, '../..');
 
@@ -20,7 +21,18 @@ function fixture(t) {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8' });
   }
   function lint(...args) {
-    return spawnSync(process.execPath, ['scripts/check/comments.mjs', ...args], { cwd: root, encoding: 'utf8' });
+    if (args[0] === '--inventory') {
+      return spawnSync(process.execPath, ['scripts/check/comments.mjs', ...args], { cwd: root, encoding: 'utf8' });
+    }
+    let stderr = '';
+    const error = (line) => { stderr += line + '\n'; };
+    if (args[0] === '--staged' && args.length === 1) {
+      return { status: checkComments({ root, error }), stderr };
+    }
+    if (args[0] === '--base' && args.length === 2) {
+      return { status: checkComments({ root, base: args[1], error }), stderr };
+    }
+    throw new Error(`unsupported lint args: ${args.join(' ')}`);
   }
 
   git('init', '-q');
